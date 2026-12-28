@@ -65,7 +65,7 @@ impl NodeInstance {
 impl NodeInstance {
     /// The changes of one run after another.
     #[function(gives = Out::changes)]
-    pub fn changes(&mut self) -> meshes::Value {
+    fn changes(&mut self) -> meshes::Value {
         let changes = self.of_run();
         self.run += 1;
         meshes::Value::of(changes, self.held)
@@ -73,8 +73,7 @@ impl NodeInstance {
 }
 
 pub fn node() -> Node {
-    // Its code in `scalar` is the instance's own: nothing calls it in code built together.
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![meshes::port(Out::changes).gives(triangles::COORDINATES)],
         knobs: vec![
             setting::seed(1.0, "which sample"),
@@ -84,5 +83,5 @@ pub fn node() -> Node {
         ..Node::new(mr_core::instance_maker(|k: &Knobs| {
             Box::new(NodeInstance { seed: k.get("seed") as u32, count: k.get("count") as u32, edits: k.get("edits") as u32, held: triangles::held_out(k, Out::changes), run: 0 })
         }))
-    }.formed(NodeInstance::forms(), "scalar", None)
+    })
 }

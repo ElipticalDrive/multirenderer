@@ -2,17 +2,15 @@
 //! off a side of a cell drawn within `range` cells each side of the origin, with that side's
 //! orientation, one in eight with none (`crate::random::off_a_face`); what the pixel is answered
 //! there. `seed` chooses the points.
-use std::sync::Arc;
-
 use crate::edges::{
     camera_data,
-    field::{self, Field},
+    field,
     arriving_light::{self, Arriving, Sample},
 };
 use crate::random::off_a_face;
 use crate::setting;
 use crate::nodes::arriving_samples::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Node, InputRole};
 
 const WGSL: &str = concat!(
     crate::random::hash_wgsl!(),
@@ -31,37 +29,28 @@ pub struct NodeInstance {
     range: u32,
 }
 
-/// The sample at pixel `px`, for scalar code built together (what is asked compiled in where the
-/// build gives it as its provider's own value) and its node's own `call` alike.
-#[inline]
-pub fn samples<S: Arriving + ?Sized>(instance: &NodeInstance, px: [u32; 2], extent: [u32; 2], arriving: &S) -> Sample {
-    let (p, n) = off_a_face(px[1] * extent[0] + px[0], instance.seed, instance.range);
-    Sample(arriving.arriving(p, n, px))
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let (arriving, extent) = (io.read::<arriving_light::Value>(In::arriving).clone(), io.extent);
-        let out = Field::from_fn(io, |px| samples(self, px, extent, &*arriving));
-        io.write::<field::Value<Sample>>(Out::samples, Arc::new(out));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The sample at each pixel.
+    #[function(gives = Out::samples)]
+    #[inline]
+    pub fn samples(&self, extent: [u32; 2], arriving: impl Arriving) -> impl Fn([u32; 2]) -> Sample {
+        move |px| {
+            let (p, n) = off_a_face(px[1] * extent[0] + px[0], self.seed, self.range);
+            Sample(arriving.arriving(p, n, px))
+        }
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![arriving_light::port(In::arriving), camera_data::port(In::view)],
-        outputs: vec![field::port::<Sample>(Out::samples)],
+        outputs: vec![field::port::<Sample>(Out::samples).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![setting::seed(1.0, "which points"), setting::size("range", 12.0, (1.0, 65536.0), "points are drawn within this many cells of the origin")],
-        functions: vec![FnDecl {
-            reads: vec![In::arriving.read(Access::Calls)],
-            writes: vec![Out::samples.write(mr_core::Out::One)],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("samples", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{samples}"))],
+        code: vec![("wgsl", WGSL)],
         probes: Some(0),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { seed: k.get("seed") as u32, range: (k.get("range") as u32).max(1) })),
         )
-    }
+    })
 }

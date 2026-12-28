@@ -11,9 +11,7 @@ use crate::edges::{
 };
 use crate::tree_mesh::Nearest;
 use crate::nodes::triangles_query::{In, Out};
-use mr_core::{
-    Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, Ray, Read, Write,
-};
+use mr_core::{Node, Ray};
 
 /// The triangles, and how far past a hit the point naming its cell is taken.
 pub struct Mesh(triangles::Value, f32);
@@ -60,13 +58,6 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
 "
 );
 
-/// Its query, for scalar code built together and its node's own `call` alike: the triangles
-/// it was given last.
-#[inline]
-pub fn query(instance: &NodeInstance) -> Mesh {
-    Mesh(instance.kept.tris.clone(), instance.behind)
-}
-
 #[derive(Default)]
 pub struct NodeInstance {
     kept: Kept,
@@ -74,23 +65,32 @@ pub struct NodeInstance {
     behind: f32,
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        if f == 0 {
-            self.kept.take(&triangles::input(io, In::triangles));
-        } else {
-            ray_query::put(io, Out::query, query(self));
-        }
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The triangles kept, new only where they are others.
+    #[function(afresh)]
+    fn update(&mut self, triangles: &triangles::Value) {
+        self.kept.take(&triangles.narrowed(0));
     }
+    /// Its query: the triangles it was given last.
+    #[function(gives = Out::query)]
+    #[inline]
+    pub fn query(&self) -> Mesh {
+        Mesh(self.kept.tris.clone(), self.behind)
+    }
+    #[state]
     fn words_version(&self) -> u64 {
         self.kept.version
     }
+    #[state]
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.kept.words()]
     }
+    #[state]
     fn takes_words(&self) -> bool {
         true
     }
+    #[state]
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         self.kept.take_words(&words[0]);
     }
@@ -99,25 +99,11 @@ impl DynInstance for NodeInstance {
 /// The declaration of the technique `triangle_query` (a node of its own, in `nodes/`),
 /// made here once for it and for this type's generator [`node`].
 pub fn technique() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![triangles::port(In::triangles)],
         outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION).gives(ray_query::WEIGHTS).gives(ray_query::EXIT)],
         knobs: vec![ray_query::behind_knob(ray_query::BEHIND as f64)],
-        functions: vec![
-            FnDecl {
-                reads: vec![In::triangles.read(Access::AtAny)],
-                writes: vec![Write::State],
-                apis: vec!["scalar"],
-                ..FnDecl::new("update", Domain::Once)
-            },
-            FnDecl {
-                reads: vec![Read::State],
-                writes: vec![Out::query.write(mr_core::Out::Callable)],
-                apis: vec!["scalar", "wgsl"],
-                ..FnDecl::new("query", Domain::Open)
-            },
-        ],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{query}"))],
+        code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases {
             // Of triangles met at one distance the one whose computed t rounds lower is hit (of
             // equal ones the first listed).
@@ -127,7 +113,7 @@ pub fn technique() -> Node {
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { behind: k.get("behind") as f32, ..NodeInstance::default() })),
         )
-    }
+    })
 }
 
 /// The generator of queries over triangles with code on every device, for the checks of what reads

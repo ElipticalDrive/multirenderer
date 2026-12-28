@@ -3,17 +3,15 @@
 //! cut. Each fifth of the pixels asks twice as far around the origin as the one before, the nearest
 //! up to `range` cells: a state may be about the few cells of a small world and about all that
 //! is around it. `seed` chooses the cells.
-use std::sync::Arc;
-
 use crate::edges::{
     camera_data,
-    field::{self, Field},
+    field,
     the_world::world_state::{self, Sample},
 };
 use crate::random::hash;
 use crate::setting;
 use crate::nodes::state_samples::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Node, InputRole};
 
 struct NodeInstance {
     seed: u32,
@@ -28,32 +26,29 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let state = io.read::<world_state::Value>(In::state).state();
-        let width = io.extent[0];
-        let cells: Vec<_> = io.places().map(|px| self.cell(px[1] * width + px[0])).collect();
-        io.write::<field::Value<Sample>>(Out::samples, Arc::new(Field { values: Sample::of(state.as_ref(), &cells) }));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The samples, row by row.
+    #[function(gives = Out::samples)]
+    fn samples(&self, extent: [u32; 2], state: &world_state::Value) -> impl Fn([u32; 2]) -> Sample {
+        let place = move |px: [u32; 2]| px[1] * extent[0] + px[0];
+        let cells: Vec<_> = (0..extent[0] * extent[1]).map(|i| self.cell(i)).collect();
+        let all = Sample::of(state.state().as_ref(), &cells);
+        move |px| all[place(px) as usize]
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![world_state::port(In::state), camera_data::port(In::view)],
-        outputs: vec![field::port::<Sample>(Out::samples)],
+        outputs: vec![field::port::<Sample>(Out::samples).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![
             setting::seed(1.0, "which cells"),
             setting::size("range", 12.0, (1.0, 65536.0), "the nearest cells sampled lie within this many of the origin"),
         ],
-        functions: vec![FnDecl {
-            reads: vec![In::state.read(Access::AtAny)],
-            writes: vec![Out::samples.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("samples", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
         probes: Some(0),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { seed: k.get("seed") as u32, range: k.get("range") as u32 })),
         )
-    }
+    })
 }

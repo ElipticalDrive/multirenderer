@@ -3,18 +3,16 @@
 //! to `range` long, one in eight of no length and one in eight of a length below 0; of one of the
 //! first `media` media of the world's list, drawn alike. Each number is drawn without rounding
 //! (`crate::random::exact`); `seed` chooses them.
-use std::sync::Arc;
-
 use crate::edges::{
     camera::{self, Camera},
     camera_data,
-    field::{self, Field},
+    field,
     medium_stretch::{self, Sample, Stretches},
 };
 use crate::random::{exact, hash};
 use crate::setting;
 use crate::nodes::stretch_samples::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Node, InputRole};
 
 const WGSL: &str = concat!(
     crate::random::hash_wgsl!(),
@@ -41,52 +39,42 @@ pub struct NodeInstance {
     media: u32,
 }
 
-/// The sample at pixel `px`, for scalar code built together (what is asked and the camera compiled in
-/// where the build gives them as their providers' own values) and its node's own `call` alike.
-#[inline]
-pub fn samples<S: Stretches + ?Sized, C: Camera + ?Sized>(instance: &NodeInstance, px: [u32; 2], extent: [u32; 2], stretch: &S, cam: &C) -> Sample {
-    let i = 4 * (px[1] * extent[0] + px[0]);
-    let r = |k: u32| hash(hash(instance.seed) ^ (i + k));
-    let pick = r(2);
-    let from = if pick.is_multiple_of(4) { 0.0 } else { exact(r(0), instance.range).abs() };
-    let length = exact(r(1), instance.range).abs();
-    let length = match pick / 4 % 8 {
-        0 => 0.0,
-        1 => -length,
-        _ => length,
-    };
-    Sample(stretch.seen(&cam.ray(px, extent), from, length, (r(3) % instance.media) as usize, px))
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let (stretch, cam) = (io.read::<medium_stretch::Value>(In::stretch).clone(), io.read::<camera::Value>(In::camera).clone());
-        let extent = io.extent;
-        let out = Field::from_fn(io, |px| samples(self, px, extent, &*stretch, &*cam));
-        io.write::<field::Value<Sample>>(Out::samples, Arc::new(out));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The sample at each pixel.
+    #[function(gives = Out::samples)]
+    #[inline]
+    pub fn samples(&self, extent: [u32; 2], stretch: impl Stretches, camera: impl Camera) -> impl Fn([u32; 2]) -> Sample {
+        move |px| {
+            let i = 4 * (px[1] * extent[0] + px[0]);
+            let r = |k: u32| hash(hash(self.seed) ^ (i + k));
+            let pick = r(2);
+            let from = if pick.is_multiple_of(4) { 0.0 } else { exact(r(0), self.range).abs() };
+            let length = exact(r(1), self.range).abs();
+            let length = match pick / 4 % 8 {
+                0 => 0.0,
+                1 => -length,
+                _ => length,
+            };
+            Sample(stretch.seen(&camera.ray(px, extent), from, length, (r(3) % self.media) as usize, px))
+        }
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![medium_stretch::port(In::stretch), camera_data::port(In::view), camera::port(In::camera)],
-        outputs: vec![field::port::<Sample>(Out::samples)],
+        outputs: vec![field::port::<Sample>(Out::samples).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![
             setting::seed(1.0, "which stretches and media"),
             setting::size("range", 32.0, (1.0, 65536.0), "stretches start within this distance of the eye and are at most this long"),
             setting::size("media", 5.0, (1.0, 64.0), "how many of the world's media are asked of, from the first"),
         ],
-        functions: vec![FnDecl {
-            reads: vec![In::stretch.read(Access::Calls), In::camera.read(Access::Calls)],
-            writes: vec![Out::samples.write(mr_core::Out::One)],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("samples", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{samples}"))],
+        code: vec![("wgsl", WGSL)],
         probes: Some(0),
         ..Node::new(mr_core::instance_maker(|k| {
             let number = |name| (k.get(name) as u32).max(1);
             Box::new(NodeInstance { seed: k.get("seed") as u32, range: number("range"), media: number("media") })
         }))
-    }
+    })
 }

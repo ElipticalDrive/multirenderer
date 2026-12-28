@@ -89,7 +89,9 @@ pub trait Chooses {
 impl Node {
     /// It with the functions `forms`, the facts of each as its form says: written in the native
     /// API `api`, their code built together there `code` where they have one name for every node
-    /// instance. A function has code in `api` and in every API the node states code for.
+    /// instance. A function has code in `api` and in every API the node states code for; one
+    /// writing its node instance, which may well be done on the host for code elsewhere, only in
+    /// those whose text has it (`$self.NAME`).
     ///
     /// A function giving a closure whose output's edge type has functions called over its edges
     /// gives those; any other closure is one value per cell of the output's grid
@@ -106,6 +108,12 @@ impl Node {
         apis.sort_unstable();
         apis.dedup();
         let holds_state = forms.iter().any(|f| f.writes);
+        let texts = self.code.clone();
+        let has = |of: &str, name: &str| {
+            let named = format!("$self.{name}");
+            let ends = |rest: &str| !rest.starts_with(|c: char| c == '_' || c.is_alphanumeric());
+            of == api || texts.iter().any(|(a, text)| *a == of && text.split(&named).skip(1).any(ends))
+        };
         for form in forms {
             let name = form.name;
             let output = form.gives.map(|gives| {
@@ -136,7 +144,7 @@ impl Node {
             self.functions.push(FnDecl {
                 reads: (holds_state && !form.afresh).then_some(Read::State).into_iter().chain(form.takes.iter().map(read)).collect(),
                 writes: form.writes.then_some(Write::State).into_iter().chain(form.gives.map(|gives| Write::Output { port: unplaced(gives), how })).collect(),
-                apis: if form.timer { vec![api] } else { apis.clone() },
+                apis: apis.iter().copied().filter(|of| if form.timer { *of == api } else { !form.writes || has(of, name) }).collect(),
                 chooses: form.chooses,
                 pure: !form.timer,
                 formed: Some(Formed { extent: form.extent, choices: form.choices, timer: form.timer }),

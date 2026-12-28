@@ -14,7 +14,7 @@ use crate::edges::the_world::meshes::triangles::{self, Cornered, Triangle};
 use crate::random::{self, hash};
 use crate::setting;
 use crate::nodes::triangles_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, Knobs, OutputRole, Read, Write};
+use mr_core::{Node, Knobs};
 
 struct NodeInstance {
     /// The parts its triangles hold.
@@ -77,8 +77,11 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
+#[mr_macros::functions]
+impl NodeInstance {
+    /// This run's triangles.
+    #[function(gives = Out::triangles)]
+    fn triangles(&mut self) -> triangles::Value {
         let tris = (0..self.count).map(|k| if self.touch != 0 { self.touching(k) } else { self.triangle(k) }).collect();
         // With the coordinates, one of four pictures or none, each corner somewhere in it or up to
         // a picture's size past it, on quarters of it.
@@ -87,13 +90,14 @@ impl DynInstance for NodeInstance {
             [r, r >> 8].map(|r| (r % 13) as f32 / 4.0 - 1.0)
         };
         let picture = |k: usize| self.random(16 * k as u32 + 14) % 5;
-        triangles::give(io, Out::triangles, self.held, tris, |k, _| Some(Cornered { picture: picture(k), at: [0, 1, 2].map(|c| at(k, c)) }));
+        let given = triangles::holding(self.held, tris, |k, _| Some(Cornered { picture: picture(k), at: [0, 1, 2].map(|c| at(k, c)) }));
         self.run += 1;
+        given
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![triangles::port(Out::triangles).gives(triangles::COORDINATES).within(triangles::TOUCHING, &[("touch", 1.0)]).within(triangles::CROWDED, &[("touch", 2.0)])],
         knobs: vec![
             setting::seed(1.0, "which sample"),
@@ -101,14 +105,8 @@ pub fn node() -> Node {
             setting::size("range", 8.0, (1.0, 65536.0), "the box of corners, cells each side of the origin"),
             setting::count("touch", 0.0, (0.0, 2.0), "1: triangles on the cell grid that touch (share edges, fold, lie on each other); 2: the same, near the origin, so that meshes lie on each other"),
         ],
-        functions: vec![FnDecl {
-            reads: vec![Read::State],
-            writes: vec![Write::State, Out::triangles.write(mr_core::Out::Emit)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("triangles", Domain::Once)
-        }],
         ..Node::new(
             mr_core::instance_maker(|k: &Knobs| Box::new(NodeInstance { seed: k.get("seed") as u32, count: k.get("count") as u32, range: (k.get("range") as u32).max(1), touch: k.get("touch") as u32, run: 0, held: triangles::held_out(k, Out::triangles) })),
         )
-    }
+    })
 }

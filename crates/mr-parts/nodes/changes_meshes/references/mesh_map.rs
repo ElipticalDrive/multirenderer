@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::edges::the_world::meshes::{self, Change, instances::{self, Instance}, triangles::{self, Coordinates, Cornered, Full, Triangle}};
 use crate::nodes::changes_meshes::{In, Out, storage};
-use mr_core::{Node, DynInstance, Io, Members, PartBits, Set, known::{Expect, Known, KnownRun, given}};
+use mr_core::{Node, Members, PartBits, Set, known::{Expect, Known, KnownRun, given}};
 
 #[derive(Default)]
 struct NodeInstance {
@@ -23,32 +23,37 @@ fn set<T>(map: &mut BTreeMap<u32, T>, number: u32, to: Option<T>) {
     };
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        match f {
-            0 => {
-                for change in io.read::<meshes::Value>(In::changes).iter() {
-                    match *change {
-                        Change::Triangle(number, to) => set(&mut self.triangles, number, to),
-                        Change::Copy(number, to) => set(&mut self.copies, number, to),
-                    }
-                }
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The changes taken in.
+    #[function]
+    fn update(&mut self, changes: &meshes::Value) {
+        for change in changes.iter() {
+            match *change {
+                Change::Triangle(number, to) => set(&mut self.triangles, number, to),
+                Change::Copy(number, to) => set(&mut self.copies, number, to),
             }
-            1 => {
-                let all: Vec<Triangle<Full>> = self.triangles.values().copied().collect();
-                let plain = all.iter().map(triangles::to).collect();
-                triangles::give(io, Out::triangles, self.held, plain, |k, _| all[k].parts.get::<Coordinates>());
-            }
-            _ => io.write::<instances::Value>(Out::instances, Arc::new(self.copies.values().copied().collect())),
         }
+    }
+    /// The mesh.
+    #[function(gives = Out::triangles)]
+    fn triangles(&self) -> triangles::Value {
+        let all: Vec<Triangle<Full>> = self.triangles.values().copied().collect();
+        let plain = all.iter().map(triangles::to).collect();
+        triangles::holding(self.held, plain, |k, _| all[k].parts.get::<Coordinates>())
+    }
+    /// Its placements.
+    #[function(gives = Out::instances)]
+    fn instances(&self) -> instances::Value {
+        Arc::new(self.copies.values().copied().collect())
     }
 }
 
 pub fn node() -> Node {
-    storage(Node {
+    NodeInstance::node("scalar", storage(Node {
         known: mr_core::known_maker(answers),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { held: triangles::held_out(k, Out::triangles), ..Default::default() })))
-    })
+    }))
 }
 
 /// Triangle of `material`, showing the picture of that number.

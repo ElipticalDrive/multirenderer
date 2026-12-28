@@ -12,19 +12,16 @@
 #[path = "../tests/volume_probe.rs"]
 mod tests;
 
-use std::sync::Arc;
 use crate::random::hash;
 
 use crate::edges::{
     camera_data,
-    field::{self, Field},
+    field,
     voxel_volume::{self, BoxSample, Sample, VoxelVolume, WalkSample},
 };
 use crate::setting;
 use crate::nodes::volume_samples::{In, Out};
-use mr_core::{
-    Access, AtRun, Choices, Node, Cursor, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole,
-};
+use mr_core::{AtRun, Choices, Chooses, Node, Cursor, InputRole};
 
 /// The optional functions of its volume it asks where offered, in the order of its choices.
 const CHOICES: [&str; 2] = ["empty", "cursor"];
@@ -185,94 +182,49 @@ pub struct NodeInstance {
     choices: AtRun,
 }
 
-/// The sample at pixel `px`, for scalar code built together (the volume compiled in where the
-/// build gives it as its provider's own value, the choices its volume's offers make given
-/// first) and its node's own `call` alike.
-#[inline]
-pub fn samples<C: Choices, T: VoxelVolume + ?Sized>(
-    _: C,
-    instance: &NodeInstance,
-    px: [u32; 2],
-    extent: [u32; 2],
-    v: &T,
-) -> Sample {
-    sample(v, px[1] * extent[0] + px[0], instance.seed, instance.range)
+impl Chooses for NodeInstance {
+    fn choices(&self) -> AtRun {
+        self.choices
+    }
 }
 
-/// The box asked at pixel `px` and what `empty` said of it, as [`samples`].
-#[inline]
-pub fn empties<C: Choices, T: VoxelVolume + ?Sized>(
-    choices: C,
-    instance: &NodeInstance,
-    px: [u32; 2],
-    extent: [u32; 2],
-    v: &T,
-) -> BoxSample {
-    empty_box(choices, v, px[1] * extent[0] + px[0], instance.seed, instance.range)
-}
-
-/// The walk with a cursor from pixel `px`'s cell, as [`samples`].
-#[inline]
-pub fn walks<C: Choices, T: VoxelVolume + ?Sized>(
-    choices: C,
-    instance: &NodeInstance,
-    px: [u32; 2],
-    extent: [u32; 2],
-    v: &T,
-) -> WalkSample {
-    walk(choices, v, px[1] * extent[0] + px[0], instance.seed, instance.range)
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        let v: &voxel_volume::Value = io.read(In::volume);
-        let (size, choices) = (io.extent, self.choices);
-        match f {
-            0 => {
-                let out = Field::from_fn(io, |px| samples(choices, self, px, size, &**v));
-                io.write::<field::Value<Sample>>(Out::samples, Arc::new(out));
-            }
-            1 => {
-                let out = Field::from_fn(io, |px| empties(choices, self, px, size, &**v));
-                io.write::<field::Value<BoxSample>>(Out::empty, Arc::new(out));
-            }
-            _ => {
-                let out = Field::from_fn(io, |px| walks(choices, self, px, size, &**v));
-                io.write::<field::Value<WalkSample>>(Out::cursor, Arc::new(out));
-            }
-        }
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The sample at each pixel.
+    #[function(gives = Out::samples)]
+    #[inline]
+    pub fn samples(&self, extent: [u32; 2], volume: impl VoxelVolume) -> impl Fn([u32; 2]) -> Sample {
+        move |px| sample(&volume, px[1] * extent[0] + px[0], self.seed, self.range)
+    }
+    /// The box asked at each pixel and what `empty` said of it.
+    #[function(gives = Out::empty)]
+    #[inline]
+    pub fn empties<C: Choices, V: VoxelVolume>(&self, choices: C, extent: [u32; 2], volume: V) -> impl Fn([u32; 2]) -> BoxSample {
+        move |px| empty_box(choices, &volume, px[1] * extent[0] + px[0], self.seed, self.range)
+    }
+    /// The walk with a cursor from each pixel's cell.
+    #[function(gives = Out::cursor)]
+    #[inline]
+    pub fn walks<C: Choices, V: VoxelVolume>(&self, choices: C, extent: [u32; 2], volume: V) -> impl Fn([u32; 2]) -> WalkSample {
+        move |px| walk(choices, &volume, px[1] * extent[0] + px[0], self.seed, self.range)
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![
             CHOICES.iter().fold(voxel_volume::port(In::volume), |p, c| p.chooses(c)),
             camera_data::port(In::view),
         ],
-        outputs: vec![
-            field::port::<Sample>(Out::samples),
-            field::port::<BoxSample>(Out::empty),
-            field::port::<WalkSample>(Out::cursor),
-        ],
+        outputs: vec![field::port::<Sample>(Out::samples).sized(In::view.extent(&camera_data::PIXELS)), field::port::<BoxSample>(Out::empty).sized(In::view.extent(&camera_data::PIXELS)), field::port::<WalkSample>(Out::cursor).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![setting::seed(1.0, "which cells"), setting::size("range", 12.0, (1.0, 65536.0), "cells sampled within this many of the origin")],
-        functions: [("samples", Out::samples), ("empties", Out::empty), ("walks", Out::cursor)]
-            .into_iter()
-            .map(|(name, to)| FnDecl {
-                reads: vec![In::volume.read(Access::Calls)],
-                writes: vec![to.write(mr_core::Out::One)],
-                apis: vec!["scalar", "wgsl"],
-                ..FnDecl::new(name, Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-            })
-            .collect(),
         code: vec![
             ("wgsl", WGSL),
-            ("scalar", concat!(module_path!(), "::{samples, empties, walks}")),
         ],
         probes: Some(0),
         ..Node::new(mr_core::instance_maker(|k| {
             let choices = CHOICES.iter().map(|c| k.offers(In::volume, c)).collect();
             Box::new(NodeInstance { seed: k.get("seed") as u32, range: (k.get("range") as u32).max(1), choices })
         }))
-    }
+    })
 }
