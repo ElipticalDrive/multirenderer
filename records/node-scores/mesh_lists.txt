@@ -1,0 +1,4 @@
+# Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
+# Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
+mesh_lists vs mesh_map (scalar on cpu)	triangles	280/280
+mesh_lists vs mesh_map (scalar on cpu)	instances	97/97

@@ -7,7 +7,7 @@ use mr_testing::{built, end, sized, pipeline, set_field};
 
 #[path = "sources/planted_world.rs"]
 mod planted_world;
-use planted_world::{In, Out, Planted, mesh_alone, with_lamp};
+use planted_world::{In, Out, Planted, copies_and_ground, ground, mesh_alone, placed, with_lamp};
 
 /// The inputs a pipeline of `g` is fed.
 fn inputs(g: &BuiltPipeline) -> Vec<String> {
@@ -239,7 +239,7 @@ fn a_node_giving_lights_alone_lights_the_picture() {
 /// The voxels of the world and its mesh joined, each storage wired from the one world input; with
 /// `mesh` alone the mesh's query, with `cells` alone the cells'.
 fn both_shown(mesh: bool, cells: bool) -> BuiltPipeline {
-    use mr_parts::parts::{ChangesVolume, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera, VolumeQuery};
+    use mr_parts::parts::{ChangesMeshes, ChangesVolume, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera, VolumeQuery};
     built(|s| {
         let view = s.input("camera data").named("view").field("w", 64).field("h", 40);
         let world = s.input("world").named("world");
@@ -255,9 +255,10 @@ fn both_shown(mesh: bool, cells: bool) -> BuiltPipeline {
             walk.query
         });
         let of_mesh = mesh.then(|| {
-            let tris = s.add(TrianglesQuery::TriangleBvh).named("tris");
-            tris.triangles(world);
-            tris.instances(world);
+            let (meshes, tris) = (s.add(ChangesMeshes::MeshLists).named("meshes"), s.add(TrianglesQuery::TriangleBvh).named("tris"));
+            meshes.changes(world);
+            tris.triangles(meshes.triangles);
+            tris.instances(meshes.instances);
             tris.query
         });
         match (of_cells, of_mesh) {
@@ -285,8 +286,8 @@ fn both_shown(mesh: bool, cells: bool) -> BuiltPipeline {
 fn volume_and_meshes_are_each_held_by_itself_and_empty_where_a_world_has_none() {
     let of = |mesh, cells| inputs(&both_shown(mesh, cells)).into_iter().filter(|n| n.starts_with("world.volume") || n.starts_with("world.meshes")).collect::<Vec<_>>();
     assert_eq!(of(false, true), ["world.volume"]);
-    assert_eq!(of(true, false), ["world.meshes.triangles", "world.meshes.instances"]);
-    assert_eq!(of(true, true).len(), 3);
+    assert_eq!(of(true, false), ["world.meshes"]);
+    assert_eq!(of(true, true).len(), 2);
 
     let lib = mr_parts::library();
     for (world, mesh) in [(("mesh_alone", mesh_alone()), true), (tests_world(), false)] {
@@ -297,21 +298,35 @@ fn volume_and_meshes_are_each_held_by_itself_and_empty_where_a_world_has_none() 
     }
 }
 
+/// `g`, the pipeline `mesh`, showing its world's mesh in place of its own input node's.
+fn of_the_worlds_mesh(g: &mut BuiltPipeline) {
+    let world = mr_testing::world(g).to_string();
+    g.edges.iter_mut().filter(|e| e.from.instance == "mesh").for_each(|e| e.from = end("meshes.triangles"));
+    g.inputs.retain(|i| i.name != "mesh");
+    g.instances.push(mr_testing::instance_of("meshes", "mesh_lists"));
+    g.edges.push(mr_testing::link(&world, "meshes.changes"));
+}
+
+/// The words of a triangle with its coordinates, as the change setting triangle 0 of a world's mesh to
+/// it.
+fn change_of(triangle: &[u32]) -> Vec<u32> {
+    [&[0, 0, 1], &triangle[..9], &[0; 3], &triangle[9..]].concat()
+}
+
 /// A mesh stating no texture coordinates has no texture: where textures on meshes are requested it
-/// is drawn in its material's plain colour, as where no texture is, and what would place them says so
-/// once, naming it. One stating them is drawn by them, and nothing is said.
+/// is drawn in its material's plain colour, as where no texture is, and the storage that would give
+/// them says so once, naming it. One stating them is drawn by them.
 #[test]
 fn a_mesh_without_texture_coordinates_is_drawn_plain_and_said() {
     let of = |asked: f64| {
         let mut g = pipeline("mesh");
         let world = mr_testing::world(&g).to_string();
         [("textures", asked), ("mesh_textures", asked)].iter().for_each(|(f, v)| set_field(&mut g, "view", f, Some(*v)));
-        g.edges.iter_mut().filter(|e| e.from.instance == "mesh").for_each(|e| e.from.instance = world.clone());
-        g.inputs.retain(|i| i.name != "mesh");
+        of_the_worlds_mesh(&mut g);
         if g.edges.iter().all(|e| e.to.to_string() != "shade.pictures") {
             g.edges.push(mr_testing::link(&world, "shade.pictures"));
         }
-        (g, format!("{world}.meshes.triangles"))
+        (g, format!("{world}.meshes"))
     };
     let lib = mr_parts::library();
     let shown = |asked: f64, own: Option<&[u32]>| {
@@ -322,8 +337,8 @@ fn a_mesh_without_texture_coordinates_is_drawn_plain_and_said() {
         mr_parts::set_size(&mut fed, [64, 40]).unwrap();
         let mut run = fed.run_settled().unwrap_or_else(|e| panic!("{e}"))[0].words.to_vec();
         if let Some(words) = own {
-            // In place of the world's.
-            fed.set_input(&mesh, &InputElement::of("triangles", &["coordinates"]), words.to_vec()).unwrap();
+            // After the world's, in the place of its triangle.
+            fed.set_input(&mesh, &InputElement::of("mesh changes", &["coordinates"]), words.to_vec()).unwrap();
             run = fed.compiled.settled_values().unwrap()[0].words.to_vec();
         }
         (run, fed.warned(), mesh)
@@ -332,13 +347,12 @@ fn a_mesh_without_texture_coordinates_is_drawn_plain_and_said() {
     assert_eq!(said, []);
     let (run, said, mesh) = shown(1.0, None);
     assert!(run == plain, "another picture than its material's colour");
-    assert!(said.len() == 1 && said[0].0 == "mapped", "{said:?}");
+    assert!(said.len() == 1 && said[0].0 == "meshes", "{said:?}");
     assert!(["plain colour", &mesh, "states no texture coordinates"].iter().all(|w| said[0].1.contains(w)), "{said:?}");
     let corners = [6.0f32, 1.0, 6.0, 14.0, 9.0, 4.0, 4.0, 7.0, 14.0].map(f32::to_bits);
     let at = [0.0f32, 0.0, 1.0, 0.0, 0.0, 1.0].map(f32::to_bits);
-    let own: Vec<u32> = corners.into_iter().chain([1, 1]).chain(at).collect();
-    let (run, said, _) = shown(1.0, Some(&own));
-    assert_eq!(said, []);
+    let own = change_of(&corners.into_iter().chain([1, 1]).chain(at).collect::<Vec<u32>>());
+    let (run, ..) = shown(1.0, Some(&own));
     assert!(run != plain, "its texture is seen");
 }
 
@@ -346,7 +360,7 @@ fn a_mesh_without_texture_coordinates_is_drawn_plain_and_said() {
 /// colours, is said once, at the mesh, naming the triangle and what is lacking, whether the mesh is
 /// the world's or an input node's own; it is drawn in its material's plain colour, that of the last
 /// material where its own has none. One naming what there is says nothing, and so does one naming a
-/// texture where none are requested. Set right again, nothing stands.
+/// texture where none are requested. Set right again, nothing stands of an input node's own.
 #[test]
 fn a_triangle_naming_what_the_materials_lack_is_drawn_plain_and_said_once() {
     let lib = mr_parts::library();
@@ -361,8 +375,7 @@ fn a_triangle_naming_what_the_materials_lack_is_drawn_plain_and_said_once() {
             let world = mr_testing::world(&g).to_string();
             [("textures", asked), ("mesh_textures", asked)].iter().for_each(|(f, v)| set_field(&mut g, "view", f, Some(*v)));
             if !own {
-                g.edges.iter_mut().filter(|e| e.from.instance == "mesh").for_each(|e| e.from.instance = world.clone());
-                g.inputs.retain(|i| i.name != "mesh");
+                of_the_worlds_mesh(&mut g);
             }
             if g.edges.iter().all(|e| e.to.to_string() != "shade.pictures") {
                 g.edges.push(mr_testing::link(&world, "shade.pictures"));
@@ -372,19 +385,23 @@ fn a_triangle_naming_what_the_materials_lack_is_drawn_plain_and_said_once() {
             let mut fed = Fed::of(p, feeder);
             mr_parts::set_size(&mut fed, [64, 40]).unwrap();
             fed.run_settled().unwrap_or_else(|e| panic!("{e}"));
-            (fed, if own { "mesh".to_string() } else { format!("{world}.meshes.triangles") }, format!("{world}.materials"))
+            (fed, if own { "mesh".to_string() } else { format!("{world}.meshes") }, format!("{world}.materials"))
         };
         let (mut with, mesh, materials) = fed(1.0);
         let (mut without, ..) = fed(0.0);
         let shown = |fed: &mut Fed, words: Vec<u32>| {
-            fed.set_input(&mesh, &InputElement::of("triangles", &["coordinates"]), words).unwrap();
+            let (ty, words) = if own { ("triangles", words) } else { ("mesh changes", change_of(&words)) };
+            // What is said of a change stays: what it brought is what was not said before.
+            let before = if own { vec![] } else { fed.warned() };
+            fed.set_input(&mesh, &InputElement::of(ty, &["coordinates"]), words).unwrap();
             let run = fed.compiled.settled_values().unwrap()[0].words.to_vec();
-            (run, fed.warned())
+            (run, fed.warned().into_iter().filter(|w| !before.contains(w)).collect::<Vec<_>>())
         };
         let (textured, said) = shown(&mut with, triangle(1, there));
         assert_eq!(said, [], "own {own}: the last texture");
         let (plain, said) = shown(&mut with, triangle(1, 0));
-        assert_eq!(said.len(), 1, "own {own}: no coordinates alone: {said:?}");
+        // The world's own mesh stated none either, which was said.
+        assert_eq!(said.len(), usize::from(own), "own {own}: no coordinates alone: {said:?}");
         assert!(textured != plain, "own {own}: its texture is seen");
 
         let (run, said) = shown(&mut with, triangle(1, there + 1));
@@ -402,5 +419,100 @@ fn a_triangle_naming_what_the_materials_lack_is_drawn_plain_and_said_once() {
         let words = ["last material's colour", &mesh, "triangle 0", &format!("material {} of {last}", last + 1), &format!("{materials}.colours")];
         assert!(words.iter().all(|w| said[0].1.contains(w)), "own {own}: {said:?}");
         assert_eq!(shown(&mut without, triangle(last, 0)).1, [], "own {own}: set right again");
+    }
+}
+
+/// How far the view of [`walked`] reaches, and the pixels it has.
+const REACH: i32 = 14;
+const PIXELS: [u32; 2] = [48, 30];
+
+/// The world's mesh seen from near, its storage the node `storage`; where `parts` it wants what the
+/// input node `matters` names. What the storage holds is given too.
+fn walked(storage: &str, parts: bool, gpu: bool) -> BuiltPipeline {
+    let mut g = both_shown(true, false);
+    for (field, value) in [("fov", 70.0), ("view_reach", f64::from(REACH))] {
+        set_field(&mut g, "view", field, Some(value));
+    }
+    let meshes = mr_testing::instance_mut(&mut g, "meshes");
+    *meshes = mr_testing::instance_of("meshes", storage);
+    if parts {
+        meshes.knobs.push(("strategy".into(), 1.0));
+        g.inputs.push(mr_testing::input_instance("matters", "world state", &[]));
+        g.edges.push(mr_testing::link("matters", "meshes.heuristic"));
+    }
+    mr_testing::show(&mut g, "triangles", "meshes.triangles");
+    mr_testing::show(&mut g, "instances", "meshes.instances");
+    if gpu {
+        // The query is asked in the code of the hits.
+        mr_testing::on_gpu(&mut g, |n| ["cam", "prim", "shade"].contains(&n.id.as_str()));
+    }
+    g
+}
+
+/// A view going through a world of copies of a mesh, and through one of a large mesh standing once,
+/// both going on meanwhile, sees with the pieces lying in a box about it what it sees with the whole
+/// world: natively and on the GPU, by every storage. Its storage holds at each step what lies in the
+/// box, and nothing of the boxes before; so too where the pipeline is started over on the way, its
+/// storage then beginning as at its first run.
+#[test]
+fn a_view_going_through_a_world_in_parts_sees_the_whole_world() {
+    let lib = mr_parts::library();
+    for (k, world) in copies_and_ground().into_iter().enumerate() {
+        for (storage, gpu) in [("mesh_lists", false), ("mesh_map", false), ("mesh_lists", true)] {
+            let made = |parts: bool| {
+                let p = mr_testing::made(&walked(storage, parts, gpu), &lib, mr_core::Options::default())?;
+                let feeder = Feeder::among(&[("planted", world.clone())], &p.inputs(), &[]).unwrap();
+                let mut fed = Fed::of(p, feeder);
+                mr_parts::set_size(&mut fed, PIXELS).unwrap();
+                Some(fed)
+            };
+            let (Some(mut whole), Some(mut parted)) = (made(false), made(true)) else {
+                assert!(gpu, "a device natively");
+                continue;
+            };
+            let mut pictures = std::collections::BTreeSet::new();
+            for step in 0..8u32 {
+                let what = format!("world {k}, {storage}, gpu {gpu}, step {step}");
+                let eye = [9 * step as i32 - 30, 4, 5 * step as i32 - 20];
+                let (lo, hi) = (eye.map(|c| c - REACH - 1), eye.map(|c| c + REACH + 1));
+                let matters = parted.input_element("matters").unwrap().clone();
+                if step == 5 {
+                    // Nothing is wanted but where nothing is: nothing held before is there again.
+                    parted.set_input("matters", &matters, planted_world::matters(100, [9000; 3], [9001; 3])).unwrap();
+                    parted.restart().unwrap_or_else(|e| panic!("{what}: {e}"));
+                    let begun = parted.compiled.settled_values().unwrap_or_else(|e| panic!("{what}: {e}"));
+                    assert!(begun[1].words.is_empty() && begun[2].words.is_empty(), "{what}: something held before is there");
+                }
+                parted.set_input("matters", &matters, planted_world::matters(step + 1, lo, hi)).unwrap();
+                let [all, some] = [&mut whole, &mut parted].map(|p| {
+                    let to = [eye[0] + 6, eye[1] - 3, eye[2] + 5];
+                    for (field, v) in ["x", "y", "z", "tx", "ty", "tz"].into_iter().zip(eye.into_iter().chain(to)) {
+                        p.set_input_field("view", field, f64::from(v)).unwrap();
+                    }
+                    p.run_settled().unwrap_or_else(|e| panic!("{what}: {e}"))
+                });
+                assert!(all[0].words == some[0].words, "{what}: another picture than of the whole world");
+                pictures.insert(some[0].words.to_vec());
+                // What each piece's bounds meet; none lies within a margin of the box's sides.
+                let meets = |least: [f32; 3], past: [f32; 3]| (0..3).all(|a| least[a] < hi[a] as f32 && past[a] > lo[a] as f32);
+                let value = step + 1;
+                let held = [&some[1], &some[2]].map(|o| o.words.to_vec());
+                let lie = |size: usize, held: &[u32], at: &[usize]| held.chunks_exact(size).map(|w| at.iter().map(|&i| f32::from_bits(w[i])).collect::<Vec<_>>()).collect::<Vec<_>>();
+                if k == 0 {
+                    let lying = placed(value).into_iter().filter(|at| meets(at.map(|c| c + 0.25), at.map(|c| c + 2.75)));
+                    assert_eq!(lie(12, &held[1], &[3, 7, 11]), lying.map(Vec::from).collect::<Vec<_>>(), "{what}: the copies held");
+                    assert_eq!(held[0], all[1].words.to_vec(), "{what}: the mesh, whole");
+                } else {
+                    let lying = ground(value).into_iter().filter(|c| {
+                        let of = |of: fn(f32, f32) -> f32| [0, 1, 2].map(|a| [c[a], c[3 + a], c[6 + a]].into_iter().reduce(of).unwrap());
+                        meets(of(f32::min), of(f32::max))
+                    });
+                    assert_eq!(lie(17, &held[0], &[0, 1, 2, 3, 4, 5, 6, 7, 8]), lying.map(Vec::from).collect::<Vec<_>>(), "{what}: the triangles held");
+                    assert_eq!(held[1].len(), 12, "{what}: its one placement");
+                }
+                assert!(some[1].words.len() + some[2].words.len() < (all[1].words.len() + all[2].words.len()) / 10, "{what}: little of it is held");
+            }
+            assert!(pictures.len() > 6, "world {k}: every step sees another picture");
+        }
     }
 }

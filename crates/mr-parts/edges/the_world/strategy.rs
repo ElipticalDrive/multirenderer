@@ -118,8 +118,9 @@ impl Strategy for All {
     }
 }
 
-/// Wants what the heuristic names, the highest priority first, but what the source cannot ever give;
-/// all, where no heuristic is bound: nothing says then what matters.
+/// Wants what the heuristic names, the highest priority first, but what the source cannot ever give,
+/// and lets go what it names as not needed; all, where no heuristic is bound: nothing says then what
+/// matters.
 #[derive(Default)]
 pub struct ByPriority;
 
@@ -127,17 +128,18 @@ impl Strategy for ByPriority {
     const NAME: &'static str = "by_priority";
     const INPUTS: &'static [fn() -> Port] = &[|| world_state::port(In::heuristic)];
     fn wants(&mut self, _: &State, told: &State, inputs: &[Option<&State>], _: &Knobs) -> Vec<Entry> {
-        by_what_matters(told, inputs[0])
+        let let_go = inputs[0].into_iter().flat_map(|h| &h.entries).filter(|e| e.mark == Mark::LetGo);
+        by_what_matters(told, inputs[0]).into_iter().chain(let_go.copied()).collect()
     }
 }
 
-/// What `heuristic` names, each box to be wanted, the highest priority first, but what the source
-/// cannot ever give, as it `told`; everything without a heuristic.
+/// What `heuristic` names, each box to be wanted but those it lets go, the highest priority first,
+/// but what the source cannot ever give, as it `told`; everything without a heuristic.
 pub(super) fn by_what_matters(told: &State, heuristic: Option<&State>) -> Vec<Entry> {
     let Some(heuristic) = heuristic else { return vec![wanted(EVERYWHERE, 0.0)] };
     let never = |e: &&Entry| told.entries.iter().any(|t| t.mark == Mark::CannotEver && t.covers(e));
     let of = |e: &Entry| Entry { mark: Mark::Wanted, ..*e };
-    let mut wanted: Vec<Entry> = heuristic.entries.iter().filter(|e| !never(e)).map(of).collect();
+    let mut wanted: Vec<Entry> = heuristic.entries.iter().filter(|e| e.mark != Mark::LetGo && !never(e)).map(of).collect();
     wanted.sort_by(|a, b| b.priority.total_cmp(&a.priority));
     wanted
 }

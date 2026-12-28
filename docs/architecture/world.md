@@ -51,6 +51,8 @@ What its parts hold: [lights, media, textures](world-parts.md).
     asks for all the edge holds.
   - **◇** No region is refused, widened or narrowed for its shape. Information the edge does not
     hold, or the source cannot give there, is marked as a region that failed is.
+  - **◇** What has no place in space, materials and lighting, is part of no region: it comes whole,
+    whichever regions are wanted.
 
 ### G27 The world edge carries both ways
 

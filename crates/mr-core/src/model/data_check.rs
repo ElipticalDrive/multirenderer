@@ -37,7 +37,8 @@ pub enum DataTest {
     Beside(fn() -> TypeId, fn(&[u32], &[u32]) -> Option<String>),
 }
 
-/// A check of two members' values where they meet, stated by the type holding both.
+/// A check of two members' values where they meet, stated by the type holding both. Of changes the
+/// first is what came of them, as it enters.
 #[derive(Clone, Copy, Debug)]
 pub struct Meets {
     /// The types of the two members as declared: the one naming what the other is to hold, then

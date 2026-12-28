@@ -15,16 +15,16 @@ use mr_core::{
 };
 
 use crate::boxes::Cuboid;
-use crate::edges::the_world::{self, volume, in_pieces::InPieces, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Entry, Hints, Mark, State}};
+use crate::edges::the_world::{self, meshes::{self, instances}, volume, in_pieces::InPieces, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Entry, Hints, Mark, State}};
 use crate::edges::voxel_volume;
 use crate::{Clock, Feeder};
 use mr_core::{PortRole, asking::{Answers, Request}};
 
-mr_core::roles! { in { volume, cells, wanted, heuristic } out { cells, changes, told, volume } }
+mr_core::roles! { in { volume, copies, cells, wanted, heuristic } out { cells, changes, told, volume } }
 
 mr_core::parts! {
     Planted {
-        Counts = "planted_counts", Source = "planted_source",
+        Counts = "planted_counts", Places = "planted_places", Source = "planted_source",
         Reads = "planted_reads", Deaf = "planted_deaf",
     }
 }
@@ -140,9 +140,12 @@ struct Log {
 /// Which cells a planted source gives with value `n`, after what it heard.
 type Cells = fn(n: u32, heard: Option<&State>) -> Vec<[i32; 3]>;
 
-/// A source giving the cells `.1` says, each of material 1, a value a tick of its clock, and
+/// The stored form of cells, each full, as an edge of cells or of another part of the world has it.
+type Words = fn(&[[i32; 3]]) -> Vec<u32>;
+
+/// A source giving the cells `.1` says, each of material 1, in the form `.5`, a value a tick of its clock, and
 /// telling the number of its value; to readers that hold nothing any more, all it gave.
-struct Logged(Arc<Mutex<Log>>, Cells, Vec<[i32; 3]>, Clock, Option<u32>);
+struct Logged(Arc<Mutex<Log>>, Cells, Vec<[i32; 3]>, Clock, Option<u32>, Words);
 
 impl mr_core::asking::Source for Logged {
     fn asked(&mut self, wanted: &Request, to: &mut Answers) {
@@ -163,18 +166,29 @@ impl mr_core::asking::Source for Logged {
             let cells = (self.1)(log.given, log.heard.last());
             self.2.extend(&cells);
             if !wanted.anew {
-                to.give(words_of_cells(&cells), told(log.given));
+                to.give((self.5)(&cells), told(log.given));
             }
         }
         if wanted.anew && log.given > 0 {
             log.anew += 1;
-            to.give(words_of_cells(&self.2), told(log.given));
+            to.give((self.5)(&self.2), told(log.given));
         }
     }
 }
 
 fn words_of_cells(cells: &[[i32; 3]]) -> Vec<u32> {
     cells.iter().flat_map(|c| [c[0] as u32, c[1] as u32, c[2] as u32, 1]).collect()
+}
+
+/// Copies of a mesh there is none of, one moved to each cell, of the number its x is.
+fn words_of_copies(cells: &[[i32; 3]]) -> Vec<u32> {
+    let copy = |c: &[i32; 3]| {
+        let mut by = instances::Instance::IDENTITY;
+        by.m.iter_mut().zip(c).for_each(|(row, at)| row[3] = *at as f32);
+        meshes::Change::Copy(c[0] as u32, Some(by))
+    };
+    let port = meshes::port(mr_core::PortRole::UNNAMED);
+    (port.stored.expect("a stored form").upload)(&(Box::new(meshes::Value::of(cells.iter().map(copy).collect(), 0)) as mr_core::Value))
 }
 
 fn stated(words: &[u32]) -> Option<State> {
@@ -203,6 +217,16 @@ impl DynInstance for Counts {
         let volume: &voxel_volume::Value = io.read(In::volume);
         let held = (0..ROW).filter(|&x| [0, -1].iter().any(|&y| volume.material([x, y, 0]) != 0));
         let held: Vec<u32> = held.map(|x| x as u32).collect();
+        io.write(Out::cells, held);
+    }
+}
+
+/// Gives by their x where the copies held stand.
+struct Places;
+
+impl DynInstance for Places {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let held: Vec<u32> = io.read::<instances::Value>(In::copies).iter().map(|by| by.m[0][3] as u32).collect();
         io.write(Out::cells, held);
     }
 }
@@ -256,6 +280,14 @@ fn library() -> Library {
         ..Node::new(mr_core::instance_maker(|_| Box::new(Counts)))
     };
     lib.nodes_mut().push((Planted::Counts.name(), mr_core::node_maker(move || counts.clone())));
+    let places = Node {
+        inputs: vec![instances::port(In::copies)],
+        outputs: vec![numbers("cells")],
+        functions: vec![FnDecl { reads: vec![In::copies.read(Access::AtAny)], writes: vec![Out::cells.write(mr_core::Out::One)], apis: lib.native_apis(), ..FnDecl::new("ask", Domain::Once) }],
+        doc: "Says where copies stand.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Places)))
+    };
+    lib.nodes_mut().push((Planted::Places.name(), mr_core::node_maker(move || places.clone())));
     let reads = Node {
         inputs: vec![numbers("cells")],
         outputs: vec![numbers("cells")],
@@ -289,6 +321,11 @@ fn receivers(lib: &Library) -> Vec<(&'static str, usize, PortRole)> {
     all.filter_map(|(name, c)| stating(&c).map(|i| (name, i, c.inputs[i].role()))).collect()
 }
 
+/// Whether receiver `name` is one of a world's meshes, not of its cells.
+fn of_meshes(lib: &Library, name: &str) -> bool {
+    lib.node(name).unwrap().inputs[0].typed() == meshes::port(mr_core::PortRole::UNNAMED).typed()
+}
+
 /// The devices node `name` keeps its state on, of the processor and the first GPU.
 fn devices(lib: &Library, name: &str) -> &'static [&'static str] {
     let native = lib.native_apis();
@@ -297,12 +334,14 @@ fn devices(lib: &Library, name: &str) -> &'static [&'static str] {
 }
 
 /// Receiver `name` on the device `on` reading a world, given the strategy `given`, picked by its
-/// name where `picked`, of the log `log`; its volume asked for its cells.
+/// name where `picked`, of the log `log`; its volume asked for its cells, or its copies for theirs.
 fn receiving(lib: &Library, name: &str, on: &str, given: Choice, picked: bool, log: u32) -> Assembled {
     let (_, _, input) = receivers(lib).into_iter().find(|r| r.0 == name).expect("a receiver");
     let c = lib.node(name).unwrap();
-    let volume = c.outputs.iter().find(|o| o.typed() == voxel_volume::port(mr_core::PortRole::UNNAMED).typed());
-    let volume = volume.unwrap_or_else(|| panic!("`{name}` gives no volume: teach this test what it gives")).role();
+    let (counted, asked) = if of_meshes(lib, name) { (Planted::Places, In::copies) } else { (Planted::Counts, In::volume) };
+    let ty = lib.node(counted.name()).unwrap().inputs[0].typed();
+    let held = c.outputs.iter().find(|o| o.typed() == ty);
+    let held = held.unwrap_or_else(|| panic!("`{name}` gives no volume and no copies: teach this test what it gives")).role();
     let s = Pipeline::default();
     let strategy = given.name();
     let instance = s.add(lib.listing(name).unwrap()).named("receiver").within(s.unit(&[on]).named("there")).choice(given).knob("log", f64::from(log));
@@ -310,8 +349,8 @@ fn receiving(lib: &Library, name: &str, on: &str, given: Choice, picked: bool, l
         instance.knob(STRATEGY, strategy);
     }
     instance.read(input, s.input(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("world"));
-    let counts = s.add(Planted::Counts).named("counts");
-    counts.read(In::volume, instance.out(volume));
+    let counts = s.add(counted).named("counts");
+    counts.read(asked, instance.out(held));
     s.output(counts.out(Out::cells)).named("cells");
     s.assembled(lib.clone()).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
@@ -331,10 +370,22 @@ const VOLUME: &str = "world.volume";
 
 /// What feeds a pipeline its world from a planted source giving `cells`, and that source's log.
 fn fed(cells: Cells) -> (Feeder, Arc<Mutex<Log>>) {
-    let input = (VOLUME.to_string(), volume::port(mr_core::PortRole::UNNAMED).category_name());
+    fed_as(VOLUME, volume::port(mr_core::PortRole::UNNAMED), words_of_cells, cells)
+}
+
+/// [`fed`], of the world's part receiver `name` of `lib` takes.
+fn fed_to(lib: &Library, name: &str, cells: Cells) -> (Feeder, Arc<Mutex<Log>>) {
+    match of_meshes(lib, name) {
+        true => fed_as("world.meshes", meshes::port(mr_core::PortRole::UNNAMED), words_of_copies, cells),
+        false => fed(cells),
+    }
+}
+
+fn fed_as(input: &str, port: Port, words: Words, cells: Cells) -> (Feeder, Arc<Mutex<Log>>) {
+    let input = (input.to_string(), port.category_name());
     let log = Arc::<Mutex<Log>>::default();
     let mut feeder = Feeder::among(&[], std::slice::from_ref(&input), &[]).unwrap();
-    feeder.supplying(&input, Box::new(Logged(log.clone(), cells, vec![], feeder.clock(), None))).unwrap();
+    feeder.supplying(&input, Box::new(Logged(log.clone(), cells, vec![], feeder.clock(), None, words))).unwrap();
     (feeder, log)
 }
 
@@ -367,9 +418,9 @@ fn boxes(state: &State) -> Vec<Cuboid> {
     state.entries.iter().map(|e| (e.lo, e.hi)).collect()
 }
 
-/// Of a storage on each engine, one whose state is on a GPU first where one opens.
+/// Of a storage of cells on each engine, one whose state is on a GPU first where one opens.
 fn storages(lib: &Library) -> Vec<(&'static str, &'static str)> {
-    let all = receivers(lib);
+    let all: Vec<_> = receivers(lib).into_iter().filter(|r| !of_meshes(lib, r.0)).collect();
     let there = all.iter().find(|r| devices(lib, r.0).len() > 1).expect("a storage updating on a GPU").0;
     let here = all.iter().find(|r| devices(lib, r.0).len() == 1).expect("a storage kept on the host").0;
     vec![(there, "gpu"), (there, "cpu"), (here, "cpu")]
@@ -400,7 +451,7 @@ fn any_receivers_strategy_is_replaced_by_a_pipelines_own() {
             assert_eq!(c.code, listed.code, "{name}: its code");
             let Some(mut p) = compiled(&g) else { continue };
             there += usize::from(*on != "cpu");
-            let (mut feeder, log) = fed(along);
+            let (mut feeder, log) = fed_to(&lib, name, along);
             for n in 1..=4 {
                 assert_eq!(run(&mut p, &mut feeder), (1..=n).collect::<Vec<_>>(), "{name} on {on}");
             }
@@ -408,7 +459,7 @@ fn any_receivers_strategy_is_replaced_by_a_pipelines_own() {
             assert!(!heard.is_empty() && heard.iter().all(|s| boxes(s) == BOXES), "{name} on {on}: {heard:?}");
             // Given and not picked: all is wanted. Then picked, by the knob alone.
             let mut p = compiled(&receiving(&lib, name, on, strategy::<ThreeBoxes>(), false, new_log())).expect("opened above");
-            let (mut feeder, log) = fed(along);
+            let (mut feeder, log) = fed_to(&lib, name, along);
             (0..3).for_each(|_| _ = run(&mut p, &mut feeder));
             assert_eq!(log.lock().unwrap().heard, [], "{name} on {on}");
             let mine = lib_modes(&listed);

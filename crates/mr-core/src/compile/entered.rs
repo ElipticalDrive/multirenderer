@@ -15,7 +15,8 @@
 //!
 //! Two input nodes holding values of two members of one type are held against each other as that
 //! type says ([`crate::Meets`]), once for the pipeline, whoever reads them: a warning at the one
-//! naming what the other lacks ([`Meeting`]).
+//! naming what the other lacks ([`Meeting`]). Changes are held so as they enter, against what the
+//! other holds then; the warning stays, as any of a change does.
 //!
 //! What crosses between machines is looked at once more, where it arrives, by those reading it
 //! there: a message cut short is refused as it is read ([`crate::wire`]), but one whose bits were
@@ -359,9 +360,11 @@ impl CompiledPipeline {
     fn look_at_met(&mut self, due: &BTreeMap<String, Due>) {
         let met: Vec<Meeting> = self.meetings.iter().filter(|m| m.values.iter().any(|v| due.contains_key(&v.0))).cloned().collect();
         let was = self.caller.warned.clone();
-        self.caller.warned.retain(|s| !met.iter().any(|m| m.found(s)));
+        let stays = |s: &Standing| self.entering.iter().any(|e| e.input.name() == s.input && e.input.port().changes.is_some());
+        let kept = was.iter().filter(|s| stays(s) || !met.iter().any(|m| m.found(s))).cloned().collect();
+        self.caller.warned = kept;
         for Meeting { values: [(a, _), (b, _)], check } in met {
-            let (Some(named), Some(held)) = (self.held_at(&a), self.held_at(&b)) else { continue };
+            let (Some(named), Some(held)) = (self.held_at(&a).or_else(|| self.changes_at(&a)), self.held_at(&b)) else { continue };
             let form = |name: &str| self.entering.iter().find(|e| e.input.name() == name).and_then(|e| e.input.port().stored);
             let (Some(of_a), Some(of_b)) = (form(&a), form(&b)) else { continue };
             let Some(wrong) = (check.test)((&of_a, &named), (&of_b, &held)) else { continue };
@@ -370,8 +373,18 @@ impl CompiledPipeline {
             if !was.contains(&standing) {
                 eprintln!("warning: {}", standing.said);
             }
-            self.caller.warned.push(standing);
+            if !self.caller.warned.contains(&standing) {
+                self.caller.warned.push(standing);
+            }
         }
+    }
+
+    /// The changes input node `name` was given that no run took yet, as one.
+    fn changes_at(&self, name: &str) -> Option<Arc<[u32]>> {
+        let input = &self.entering.iter().find(|e| e.input.name() == name)?.input;
+        let (element, words) = self.caller.inputs.iter().find(|s| s.name == name)?.words.as_ref()?;
+        input.port().changes?;
+        crate::input::taken(input.port(), input.element(), name, element, &words.one()).ok()
     }
 
     /// What input node `name` was given, by its caller or in the pipeline; `None` where nothing

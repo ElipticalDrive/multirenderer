@@ -352,7 +352,8 @@ pub(crate) struct InputSet {
 /// a type of changes, where no run took what was set there before), after that, both taken.
 pub(crate) fn set_whole(sets: &mut Vec<InputSet>, name: &str, element: &InputElement, words: Arc<[u32]>, waits: Option<&Port>) {
     let before = sets.iter().position(|i| i.name == name).map(|at| sets.remove(at));
-    let waiting = waits.and_then(|port| Some((port, port.changes?, before?)));
+    // Joined in the form they are given in, whatever of it their readers hold.
+    let waiting = waits.and_then(|port| Some((port, holding(port, element).changes?, before?)));
     let waiting = waiting.filter(|(.., b)| b.words.as_ref().is_none_or(|(e, _)| e == element));
     let given = match waiting {
         Some((port, join, before)) => {

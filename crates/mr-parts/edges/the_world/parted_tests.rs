@@ -497,6 +497,37 @@ fn a_world_in_parts_is_set_anew_reread_and_wanted_whole() {
     assert_eq!(kept.0, slab_at(50, value + 1), "nobody says what they want: all");
 }
 
+/// What a receiver let go is said gone, so it holds what it wants and no more; let go in the request a
+/// reader made anew is answered by, it is given that one once it is wanted again.
+#[test]
+fn what_is_let_go_is_taken_away_and_comes_again() {
+    let (mut feeder, mut kept) = (slabs(true), Hears::default());
+    let (left, right) = (wish([0; 3], [4, 1, 10], 0.0), wish([5, 0, 0], [9, 1, 10], 0.0));
+    let let_go = Entry { mark: Mark::LetGo, ..left };
+    let asked = |number, entries: &[Entry]| vec![(VOLUME.to_string(), Request { number, wants: Some(wanting(number, entries).into()), anew: false })];
+    until("the part given", || {
+        kept.hear(&feeder.given(kept.given().is_empty(), asked(1, &[left])));
+        !kept.given().is_empty()
+    });
+    let whole = slab_at(0, 1);
+    let part = |at: Entry| within(&whole, &[at]);
+    assert!(kept.0 == part(left) && !kept.0.is_empty());
+    kept.hear(&feeder.given(false, asked(2, &[right, let_go])));
+    assert_eq!(kept.0, part(right));
+    kept.hear(&feeder.given(false, asked(3, &[left, right])));
+    assert_eq!(kept.0, within(&whole, &[left, right]));
+    // A reader made anew beside one that is not, the left let go at once.
+    let mut anew = Hears::default();
+    feeder.anew(&[VOLUME.to_string()]);
+    for (number, wants) in [(4, vec![right, let_go]), (5, vec![left, right])] {
+        let values = feeder.given(false, asked(number, &wants));
+        kept.hear(&values);
+        anew.hear(&values);
+        let wanted: Vec<Entry> = wants.into_iter().filter(|e| e.mark == Mark::Wanted).collect();
+        assert_eq!((&anew.0, &kept.0), (&within(&whole, &wanted), &within(&whole, &wanted)), "request {number}");
+    }
+}
+
 /// A world held (its clock not ticking, as where the pipeline around is paused) gives what its
 /// readers come to want all the same, of the world as it stands: asked again and again with no
 /// tick, it gives the part once it is made, no value of time with it, and time goes on from there

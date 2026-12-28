@@ -1,7 +1,7 @@
 //! The world, as the pipeline's code around a pipeline feeds it: one value in four parts, each a
 //! member of an edge type of its own, held as a value of its own ([`mr_core::Parts::members`]) and
 //! given only where a node reads it: `volume` (this run's changes to the cells, [`volume`]),
-//! `meshes` (a mesh and the placements of its copies, [`meshes`]), `materials` (the colours of the
+//! `meshes` (this run's changes to a mesh and the placements of its copies, [`meshes`]), `materials` (the colours of the
 //! materials, their pictures where textures are read, the light they let through where transparency
 //! is and the media inside them where media are: [`materials`]) and `lighting` (the sky and its
 //! light, and its lights: [`lighting`]). A node reads a part as `PART`, a part of a part as
@@ -74,12 +74,12 @@ pub(crate) use of_members;
 of_members! {
     World: "world", "The world: its volume, its meshes, its materials and its lighting, each part given where it is read.";
     "volume": "this run's changes to the cells, what is held first" = || volume::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, W::VOLUME?);
-    "meshes": "a mesh and the placements of its copies" = meshes::members, meshes::member::<W>;
+    "meshes": "this run's changes to a mesh and the placements of its copies" = || meshes::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, W::TRIANGLES.map(|_| meshes::feed::<W> as crate::NewFeed)?);
     "materials": "the materials' colours, their pictures, the light they let through and the media inside them" = materials::members, materials::member::<W>;
     "lighting": "the sky and its light, and the lights" = lighting::members, lighting::member::<W>;
-    gives volume::Value, meshes::triangles::Value, meshes::instances::Value, materials::Value, materials::pictures::Value,
+    gives volume::Value, meshes::Value, materials::Value, materials::pictures::Value,
         materials::transmission::Value, lighting::sky::Lights, lighting::lights::Value, materials::media::Value,
-        meshes::Meshes, materials::Materials, lighting::Lighting
+        materials::Materials, lighting::Lighting
 }
 
 /// A port carrying the world, holding the parts its node reads ([`Port::reads`]) or gives
@@ -92,26 +92,39 @@ pub fn port(role: impl Role) -> Port {
     Port { name: role.name(), ..whole }.parts(Parts { input_knobs: lighting::lights::day::INPUT_KNOBS, ..parts }).one_input().meets(MEETS).generators(GENERATORS)
 }
 
-/// The checks that the materials hold what the triangles of a mesh name: the textures (where both
-/// are read: textures on meshes are) and the colours (a list of none is its reader's to say).
+/// The checks that the materials hold what the triangles of a mesh name, the world's or an input
+/// node's own: the textures (where both are read: textures on meshes are) and the colours (a list of
+/// none is its reader's to say).
 const MEETS: &[Meets] = &[
-    Meets::of::<meshes::triangles::Value, materials::pictures::Value>(|mesh, (_, pictures)| {
-        let there = materials::pictures::count(pictures) as u32;
-        let (k, n) = named(mesh, meshes::triangles::TEXTURE, there)?;
-        Some(format!("its triangle {k} names texture {} of {there}", n - 1))
-    }, "its material's plain colour"),
-    Meets::of::<meshes::triangles::Value, materials::Value>(|mesh, (_, colours)| {
-        let there = (colours.len() / materials::Material::WORDS) as u32;
-        let (k, n) = named(mesh, "material", there).filter(|_| there > 0)?;
-        Some(format!("its triangle {k} is of material {n} of {there}"))
-    }, "the last material's colour"),
+    Meets::of::<meshes::Value, materials::pictures::Value>(textures_there, PLAIN),
+    Meets::of::<meshes::triangles::Value, materials::pictures::Value>(textures_there, PLAIN),
+    Meets::of::<meshes::Value, materials::Value>(colours_there, OF_LAST),
+    Meets::of::<meshes::triangles::Value, materials::Value>(colours_there, OF_LAST),
 ];
 
-/// The first triangle of a mesh whose field `field` is a number past `there`, and that number; none
-/// where its form holds no such field.
+/// What a triangle is drawn in without its texture, and without its material's colour.
+const PLAIN: &str = "its material's plain colour";
+const OF_LAST: &str = "the last material's colour";
+
+fn textures_there(mesh: (&Stored, &[u32]), (_, pictures): (&Stored, &[u32])) -> Option<String> {
+    let there = materials::pictures::count(pictures) as u32;
+    let (k, n) = named(mesh, meshes::triangles::TEXTURE, there)?;
+    Some(format!("its triangle {k} names texture {} of {there}", n - 1))
+}
+
+fn colours_there(mesh: (&Stored, &[u32]), (_, colours): (&Stored, &[u32])) -> Option<String> {
+    let there = (colours.len() / materials::Material::WORDS) as u32;
+    let (k, n) = named(mesh, "material", there).filter(|_| there > 0)?;
+    Some(format!("its triangle {k} is of material {n} of {there}"))
+}
+
+/// The first triangle of a mesh whose field `field` is a number past `there`, by its own number
+/// where its form states one, and that number of the field; none where its form holds no such field.
 fn named((form, words): (&Stored, &[u32]), field: &str, there: u32) -> Option<(usize, u32)> {
-    let at = form.fields.iter().find(|f| f.name == field)?.word;
-    words.chunks_exact(form.words).map(|t| t[at]).enumerate().find(|(_, n)| *n > there)
+    let word = |name: &str| form.fields.iter().find(|f| f.name == name).map(|f| f.word);
+    let (at, number) = (word(field)?, word("number"));
+    let (k, t) = words.chunks_exact(form.words).enumerate().find(|(_, t)| t[at] > there)?;
+    Some((number.map_or(k, |n| t[n] as usize), t[at]))
 }
 
 /// The world's generators, each giving one member part; per part, its cases
@@ -119,8 +132,8 @@ fn named((form, words): (&Stored, &[u32]), field: &str, there: u32) -> Option<(u
 /// world held in part, its parts arriving and leaving), the colours, the pictures, the light let
 /// through, the sky (picked, random, a day's), the lights (a day's sun with a direction and a
 /// point light, before the sun alone and a random direction light) and the media (of every
-/// shape, before one filling all of space), then the mesh and the placements of its copies (each
-/// picked, then random).
+/// shape, before one filling all of space), then the mesh and the placements of its copies, as
+/// changes (picked scripts, then random).
 const GENERATORS: &[&str] = &[
     "picked_changes",
     "random_changes",
@@ -139,10 +152,8 @@ const GENERATORS: &[&str] = &[
     "random_direction_light",
     "varied_media",
     "one_medium",
-    "picked_triangles",
-    "random_triangles",
-    "picked_instances",
-    "random_instances",
+    "picked_meshes",
+    "random_meshes",
 ];
 
 /// What a world states of its own: its volume, its mesh or both, its colours
@@ -191,20 +202,22 @@ pub fn world<W: Own>(doc: &'static str, settings: &'static [mr_core::KnobDecl]) 
     crate::World { doc, settings: lighting::lights::day::with_day(settings, W::SUN_SIZE), port, feed: member::<W>, repeats, small: W::SMALL }
 }
 
-/// Beside the world, its textures' levels, which a node makes of its pictures, and what the sides of
-/// its edge say to each other ([`world_state`]). What its members'
+/// Beside the world, its textures' levels, which a node makes of its pictures, the whole lists a
+/// storage of its meshes gives, and what the sides of its edge say to each other ([`world_state`]). What its members'
 /// values use: the sky lighting, lights of a size their extent, lights naming a
 /// texture light textures, pictures textures (fractional coordinates where a face's corners do not
 /// cover its picture once, and transparency where one refines the light let through), a material
 /// letting light through transparency, media media. What lies between two values is said of its
-/// changes to the cells, and how they are given in parts ([`parted`]). Textures are shown as a sheet of the materials' faces
+/// changes to the cells and to the meshes, and how they are given in parts ([`parted`]). Textures are shown as a sheet of the materials' faces
 /// ([`materials::sheet`]).
 pub fn edge_type() -> crate::EdgeType {
     crate::EdgeType {
         uses: vec![lighting::sky::uses(), lighting::lights::uses(), materials::pictures::uses(), materials::transmission::uses(), materials::media::uses()],
-        between: vec![volume::between()],
-        parting: vec![parted::parting()],
+        between: vec![volume::between(), meshes::between()],
+        parting: vec![parted::parting::<volume::Change, volume::Value>(), parted::parting::<meshes::pieces::Lying, meshes::Value>()],
         observers: vec![materials::observer()],
-        ..crate::EdgeType::of(port).and(materials::levels::output(mr_core::PortRole::UNNAMED)).and(world_state::port(mr_core::PortRole::UNNAMED)).grid_of::<world_state::Sample>()
+        ..crate::EdgeType::of(port).and(materials::levels::output(mr_core::PortRole::UNNAMED))
+            .and(meshes::triangles::port(mr_core::PortRole::UNNAMED)).and(meshes::instances::port(mr_core::PortRole::UNNAMED))
+            .and(world_state::port(mr_core::PortRole::UNNAMED)).grid_of::<world_state::Sample>()
     }
 }

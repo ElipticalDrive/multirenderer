@@ -14,8 +14,9 @@
 //!
 //! A box given stays given, its later changes given as they are made: what the readers hold is at
 //! every value what the providers have, in the boxes told as given and nowhere else. One its readers
-//! let go ([`Mark::LetGo`]) is forgotten, with what lies in no other, unless they want it or hold any
-//! of it; what of it reaches them after that is theirs to drop. Of a world made
+//! let go ([`Mark::LetGo`]) is forgotten, unless they want it or hold any of it, and what lies in no
+//! other is given as gone: what a source and its readers keep is what is wanted, not all that ever was.
+//! Of a world made
 //! anew by other settings nothing is given yet: it says from which value on what it gave before is no
 //! more ([`Mark::LetGo`]), so who asks for a world in pieces asks for all of it again.
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,7 +25,7 @@ use std::thread::JoinHandle;
 
 use mr_core::Element;
 
-use super::volume::{self, Change};
+use super::volume::Change;
 use super::world_state::{self, Entry, Mark, State};
 use mr_core::asking::{Answers, Request, Source};
 
@@ -46,8 +47,13 @@ pub trait Piece: Copy + PartialEq + Send + 'static {
     fn read(words: &[u32]) -> Self;
     fn write(&self, words: &mut Vec<u32>);
     fn id(&self) -> Self::Id;
-    /// The box of cells it lies in, of any of which it is part; none: it is gone.
+    /// The box of cells it lies in, of any of which it is part; none: it is gone, or lies nowhere
+    /// itself ([`Keeps::beside`]).
     fn lies(&self) -> Option<Cuboid>;
+    /// Whether it is gone.
+    fn is_gone(&self) -> bool {
+        self.lies().is_none()
+    }
     /// The piece `id`, gone.
     fn gone(id: Self::Id) -> Self;
 }
@@ -60,6 +66,21 @@ pub trait Keeps<P: Piece>: Default + Send + 'static {
     fn set(&mut self, piece: P) -> P;
     /// The pieces lying in the box `at`, one lying partly in it too.
     fn within(&self, at: Cuboid) -> Vec<P>;
+    /// All pieces, also those lying nowhere themselves.
+    fn all(&self) -> Vec<P> {
+        self.within(EVERYWHERE)
+    }
+    /// Takes in the changes a world's feed gives, `words` their stored form: the pieces that are, or
+    /// lie, otherwise than before, as they are now.
+    fn takes(&mut self, words: &[u32]) -> Vec<P> {
+        let changes: Vec<P> = read(words).collect();
+        changes.iter().for_each(|c| _ = self.set(*c));
+        changes
+    }
+    /// As [`Provider::beside`].
+    fn beside(&mut self, _held: &Self) -> Vec<P> {
+        vec![]
+    }
     /// As [`Provider::first`].
     fn first(&self, _within: Cuboid, _side: i32, _known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
         None
@@ -76,6 +97,11 @@ pub trait Provider<P: Piece = Change>: Send {
     /// What lies in the box `asked`, of whatever sides, as it is after the changes it gave last.
     /// It answers at once: what takes long it does elsewhere, saying [`Answer::NotNow`] meanwhile.
     fn give(&mut self, asked: &Entry) -> Answer<P>;
+    /// What is to be otherwise with its readers beside what lies in the boxes given, once they hold
+    /// `held`: what lies nowhere itself and is needed, or no more, for what does.
+    fn beside(&mut self, _held: &P::Kept) -> Vec<P> {
+        vec![]
+    }
     /// Where cells it holds of the box `within` lie, also those a provider before it has: of the
     /// aligned cubes of `side` cells a side the first by (z, y, x) with one of which `known` does not
     /// say that it is known; none where there is none, or it cannot tell: whoever asks then wants the
@@ -113,6 +139,8 @@ pub struct Parted<P: Piece = Change> {
     given: BTreeMap<Cuboid, Given>,
     /// The boxes forgotten of which its readers keep something, lying in a box wanted too.
     left: Vec<Cuboid>,
+    /// What was forgotten and its next value says gone, as it was.
+    let_go: Before<P>,
     /// What of the wanted is not given, each with what is said of it: why, or where its first cells
     /// lie.
     unmet: Vec<(Entry, Entry)>,
@@ -181,7 +209,7 @@ impl<P: Piece> Parted<P> {
         let wanted = vec![entry(EVERYWHERE, Mark::Wanted, 0)];
         let (given, unmet, gone, said) = (BTreeMap::new(), vec![], BTreeSet::new(), vec![]);
         let (count, at_once, at, world, request) = (after.count, AT_ONCE, 0, None, None);
-        Parted { providers, at_once, count, wanted, asked: Asked::default(), ahead: None, given, left: vec![], unmet, held, heard: true, begun: false, since: None, clock, at, world, less: false, request, gone, said, answered: false }
+        Parted { providers, at_once, count, wanted, asked: Asked::default(), ahead: None, given, left: vec![], let_go: Before::new(), unmet, held, heard: true, begun: false, since: None, clock, at, world, less: false, request, gone, said, answered: false }
     }
 
     /// A world's feed made by `new`, at the settings of `clock`'s world.
@@ -252,9 +280,9 @@ impl<P: Piece> Parted<P> {
         self.given.iter().any(|(at, g)| g.by == by && lies_in(piece, at))
     }
 
-    /// Forgets the boxes given that its readers let go, want no longer whole and hold nothing of, and
-    /// what lies in none left: wanted again, they are given again. What lies in a box wanted, not given
-    /// yet, its readers keep: it is forgotten once that box is not wanted either.
+    /// Forgets the boxes given that its readers let go, want no longer whole and hold nothing of; what
+    /// lies in none left its next value says gone. Wanted again, they are given again. What lies in a
+    /// box wanted, not given yet, its readers keep: it is forgotten once that box is not wanted either.
     fn forget(&mut self) {
         let Asked { wanted, held, let_go, may_hold, .. } = &self.asked;
         let stays = |at: &Cuboid| covered(*at, wanted) || held.iter().chain(may_hold).any(|b| meet(b, at));
@@ -269,7 +297,8 @@ impl<P: Piece> Parted<P> {
                 } else if wanted.iter().any(|b| lies_in(&piece, b)) {
                     kept = true;
                 } else {
-                    self.held.set(P::gone(piece.id()));
+                    let had = self.held.set(P::gone(piece.id()));
+                    self.let_go.entry(piece.id()).or_insert(had);
                 }
             }
             self.left.extend(kept.then_some(at));
@@ -284,15 +313,15 @@ impl<P: Piece> Parted<P> {
     /// its readers hold of the one before; what they want stands.
     pub(super) fn next(&mut self, tick: bool) -> Vec<u32> {
         if let Some((new, _)) = self.world.filter(|w| tick && w.1 != self.clock.settings().times) {
-            let after = After { held: words(self.held.within(EVERYWHERE)), count: self.count };
-            let (wanted, asked, gone) = (std::mem::take(&mut self.wanted), std::mem::take(&mut self.asked), std::mem::take(&mut self.gone));
+            let after = After { held: words(self.held.all()), count: self.count };
+            let (wanted, asked, gone, let_go) = (std::mem::take(&mut self.wanted), std::mem::take(&mut self.asked), std::mem::take(&mut self.gone), std::mem::take(&mut self.let_go));
             let (heard, less, request, at, answered) = (self.heard, self.less, self.request, self.at, self.answered);
             let since = Some(self.count.wrapping_add(1));
-            *self = Parted { wanted, asked, gone, heard, less, request, since, at, answered, at_once: self.at_once, ..Parted::of_world(new, after, self.clock.clone()) };
+            *self = Parted { wanted, asked, gone, let_go, heard, less, request, since, at, answered, at_once: self.at_once, ..Parted::of_world(new, after, self.clock.clone()) };
         }
-        let mut before = Before::new();
+        let mut before = std::mem::take(&mut self.let_go);
         if !std::mem::replace(&mut self.begun, true) {
-            before = self.held.within(EVERYWHERE).into_iter().map(|p| (p.id(), p)).collect();
+            before.extend(self.held.all().into_iter().map(|p| (p.id(), p)));
             self.held = P::Kept::default();
         }
         if tick {
@@ -309,10 +338,13 @@ impl<P: Piece> Parted<P> {
             }
         }
         self.give(&mut before);
+        for by in 0..self.providers.len() {
+            self.providers[by].beside(&self.held).into_iter().for_each(|p| self.put(p, &mut before));
+        }
         self.ahead = self.look_ahead();
         let now = before.into_iter().map(|(id, had)| (had, self.held.at(id)));
         let now: Vec<P> = now.filter(|(had, p)| had != p).map(|(_, p)| p).collect();
-        self.gone.extend(now.iter().filter(|p| p.lies().is_none()).map(P::id));
+        self.gone.extend(now.iter().filter(|p| p.is_gone()).map(P::id));
         words(now)
     }
 
@@ -398,9 +430,11 @@ impl<P: Piece> Source for Parted<P> {
             // The one value made is all there is, the first; else all held, and before it what went
             // that a reader who heard the rest may not know of.
             let first = values.len() == 1 && !self.answered;
+            // What was forgotten and not said yet is so said too.
+            self.gone.extend(std::mem::take(&mut self.let_go).into_keys());
             let now = if first { values.remove(0) } else {
-                let gone = self.gone.iter().map(|&id| self.held.at(id)).filter(|p| p.lies().is_none());
-                words(gone.chain(self.held.within(EVERYWHERE)))
+                let gone = self.gone.iter().map(|&id| self.held.at(id)).filter(P::is_gone);
+                words(gone.chain(self.held.all()))
             };
             return self.answer(now, to);
         }
@@ -426,7 +460,7 @@ fn lies_in<P: Piece>(piece: &P, at: &Cuboid) -> bool {
 }
 
 /// The pieces of a stored form, and the stored form of pieces.
-fn read<P: Piece>(words: &[u32]) -> impl Iterator<Item = P> {
+pub(super) fn read<P: Piece>(words: &[u32]) -> impl Iterator<Item = P> {
     words.chunks_exact(P::WORDS).map(P::read)
 }
 
@@ -546,10 +580,9 @@ struct Made<P: Piece> {
 impl<P: Piece> Made<P> {
     /// The next value taken in: its changes.
     fn step(&mut self) -> Vec<P> {
-        let changes: Vec<P> = read(&(self.feed)()).collect();
-        changes.iter().for_each(|c| _ = self.holds.set(*c));
+        let changes = (self.feed)();
         self.count += 1;
-        changes
+        self.holds.takes(&changes)
     }
 
     /// Goes on to the value `asked` tells, which may rise meanwhile.
@@ -588,6 +621,10 @@ impl<P: Piece> Provider<P> for OfFeed<P> {
         self.made.as_ref().map_or(Answer::NotNow, |m| Answer::Has(m.holds.within((asked.lo, asked.hi))))
     }
 
+    fn beside(&mut self, held: &P::Kept) -> Vec<P> {
+        self.made.as_mut().map_or(vec![], |m| m.holds.beside(held))
+    }
+
     fn first(&self, within: Cuboid, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
         self.made.as_ref()?.holds.first(within, side, known)
     }
@@ -607,11 +644,11 @@ impl<P: Piece> OfFeed<P> {
     }
 }
 
-/// How a world's changes to the cells are given in parts: by [`Parted`].
-pub(super) fn parting() -> Parting {
+/// How a world's changes of type `V`, each a piece `P`, are given in parts: by [`Parted`].
+pub(super) fn parting<P: Piece, V: 'static>() -> Parting {
     Parting {
-        ty: std::any::TypeId::of::<volume::Value>(),
-        new: |new, clock| Box::new(Parted::<Change>::of_world(new, After::default(), clock)),
+        ty: std::any::TypeId::of::<V>(),
+        new: |new, clock| Box::new(Parted::<P>::of_world(new, After::default(), clock)),
         whole: |count| {
             let entries = vec![entry(EVERYWHERE, Mark::Given, count)];
             State { serial: count, as_of: count, entries, ..State::default() }.words()

@@ -677,6 +677,8 @@ impl Port {
             type_fns: v.type_fns,
             functions: v.functions,
             empty: v.empty,
+            // Joined in the variant's own form, where its values are changes here.
+            changes: self.changes.and(v.changes),
             ..self.clone()
         }
     }
