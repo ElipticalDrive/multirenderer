@@ -605,10 +605,11 @@ fn api_misfit(apis: &[(&'static str, ApiDecl)], name: &str, c: &Node) -> Option<
 /// element item, named as the function, under every choice of that code; and per use of a
 /// port, the item of the port's type that use takes: `len` of the input a function over items
 /// runs over, `at` of an input read at its own index, `open` of one
-/// it calls, `collect` of an output it writes one value or emits to, `scattered` of one it
-/// scatters to. A build computes open functions only in place inside their callers, so an open
-/// function reading at its own index, or a function not open writing open functions, is refused
-/// too, as is one writing a whole grid by one call.
+/// it calls, `collect` of an output it writes one value or emits to (none where its code gives the
+/// finished value, [`crate::FnDecl::gives_finished`]), `scattered` of one it scatters to. A build
+/// computes open functions only in place inside their callers, so an open function reading at its
+/// own index, or a function not open writing open functions, is refused too, as is one writing a
+/// whole grid by one call.
 fn use_misfit(apis: &[(&'static str, ApiDecl)], name: &str, c: &Node) -> Option<String> {
     use crate::{Access, Domain, Out, Read, Write};
     let fusing = |a: &str| apis.iter().any(|(n, d)| *n == a && d.facts.native && d.facts.fuses);
@@ -651,6 +652,8 @@ fn use_misfit(apis: &[(&'static str, ApiDecl)], name: &str, c: &Node) -> Option<
             let &Write::Output { port, how } = w else { continue };
             let Some(port) = c.outputs.get(port) else { continue };
             let item = match how {
+                // Its code gives the value itself.
+                Out::One if f.gives_finished() => continue,
                 Out::One | Out::Emit | Out::Work => "collect",
                 Out::Scatter(..) => "scattered",
                 Out::Whole(_) => {

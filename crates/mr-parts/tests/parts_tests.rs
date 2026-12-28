@@ -25,6 +25,7 @@ const LIT: (mr_parts::parts::SurfaceColours, mr_parts::parts::DirectLights, mr_p
 #[path = "boundary.rs"] mod boundary;
 #[path = "boxed.rs"] mod boxed;
 #[path = "builds.rs"] mod builds;
+#[path = "built_calls.rs"] mod built_calls;
 #[path = "camera_axes.rs"] mod camera_axes;
 #[path = "cases.rs"] mod cases;
 #[path = "categories.rs"] mod categories;

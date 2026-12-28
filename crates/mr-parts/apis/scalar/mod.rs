@@ -64,7 +64,9 @@
 //!   `own(&E) -> W`, where a function written in one of the two forms reads it at its own index:
 //!   the element as what its reader asks, implementing the type's trait and handed by value;
 //!   `view(&V) -> &W`, where stated, the form its built code reads a value in: every value
-//!   read is bound through it, so `at`, `len` and a function taking the whole value take `&W`;
+//!   read is bound through it, so `at`, `len` and a function taking the whole value take `&W`. Of a
+//!   type whose elements hold parts, `at` and `view` are of the set held, named in the port's code:
+//!   a function generic over the set is given its type by what it reads;
 //! - a node giving open functions: per such function, `fn NAME(instance, ARGS) -> V`, `V`
 //!   its own value of them (implementing its edge type's trait), ARGS as above (never at its
 //!   own index), but an input it calls taken by value, generic over its edge type's trait (the
@@ -259,6 +261,7 @@ fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>
         let Some((port, how)) = w.output() else { continue };
         let slot = instance.slots[port];
         match how {
+            Out::One if decl.gives_finished() => {}
             Out::One | Out::Emit | Out::Work => stated(slot, "collect"),
             Out::Scatter(..) => stated(slot, "scattered"),
             Out::Whole(_) | Out::Callable => unreachable!("a whole grid, or open functions of a function not open: refused by `meta::use_misfit`"),
@@ -377,8 +380,10 @@ fn called(plan: &Plan, n: usize, f: usize, call: &str, me: String, index: &str, 
             format!("{call}({args})")
         }
         Some(form) => {
+            // Taking them where its node chooses by nothing, it is given none.
+            let chosen = form.choices.then(|| some(chosen).unwrap_or("::mr_core::No".to_string()));
             let extent = form.extent.then(|| "extent".to_string());
-            let args = [me].into_iter().chain(some(chosen).filter(|_| form.choices)).chain(extent).chain(args).collect::<Vec<_>>().join(", ");
+            let args = [me].into_iter().chain(chosen).chain(extent).chain(args).collect::<Vec<_>>().join(", ");
             let at = if matches!(decl.domain, Domain::Grid(_)) { "(px)" } else { "" };
             format!("{call}({args}){at}")
         }
@@ -654,6 +659,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             // is said by the type's own code, never run. Returned, its calls alone are counted.
             grids += matches!(how, Out::Scatter(..)) as usize;
             let of = match how {
+                Out::One if decl.gives_finished() => continue,
                 Out::Scatter(..) => format!("{}([0, 0], |_| o{k}.pop().map(|(_, _, v)| v))", port_fn(plan, slot, "scattered")?),
                 _ if Some(k) == returned => continue,
                 _ => format!("{}(o{k})", port_fn(plan, slot, "collect")?),
@@ -664,6 +670,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
         w.binds.push(Bind::Output(slot));
         let b = w.binds.len() - 1;
         let value = match how {
+            Out::One if decl.gives_finished() => format!("o{k}.pop().expect(\"called once\")"),
             Out::One | Out::Emit | Out::Work => {
                 let collect = port_fn(plan, slot, "collect")?;
                 if how == Out::One && Some(k) != returned {
@@ -735,6 +742,8 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
     let call = element(plan, n, f)?;
     let value = called(plan, n, f, &call, me, index, args);
     let (value, keep) = match returned.map(|k| (k, decl.writes[k])) {
+        // The value itself, as its stand-alone form writes it.
+        Some((k, _)) if decl.gives_finished() => (value, format!("o{k}.push(value);")),
         Some((k, Write::Output { port, .. })) => (formed(plan, n, instance.slots[port], &value), format!("o{k}.push(value);")),
         Some((k, Write::Unread { port, .. })) => {
             let collect = port_fn(plan, instance.slots[port], "collect")?;
