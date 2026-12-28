@@ -188,6 +188,11 @@ impl Line {
         self.first.get(instance)?.last().map(|f| f.0)
     }
 
+    /// Whether source node instance `instance` gave a value yet.
+    pub(super) fn gave(&self, instance: &str) -> bool {
+        self.given.contains_key(instance)
+    }
+
     /// Whether a section reading it is owed what was given ([`Queue::owe`]).
     pub(super) fn owes(&self) -> bool {
         self.started && self.queues.values().any(|q| !q.unread && q.is_owed())
