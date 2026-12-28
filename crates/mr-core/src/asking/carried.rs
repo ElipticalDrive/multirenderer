@@ -17,8 +17,8 @@
 //!   in the same run and, over an asynchronous edge, in the same place of the queue. An input
 //!   node's is an input node of its own beside it ([`told`]), given with the next value set there
 //!   ([`crate::CompiledPipeline::set_input`]). A pipeline may hand it to any other input of its
-//!   type too, as it does what a node says: by the output [`TOLD_PORT`] of the input node
-//!   ([`wired`]).
+//!   type too, as it does what a node says: by the output [`TOLD_PORT`] of the input node,
+//!   or that of the member it is said of ([`wired`]).
 //!
 //! A receiver with strategies that says nothing wants all, and so all is wanted of its edge,
 //! whatever the others want: nothing is said over it, and the source gives all. A passive reader
@@ -223,35 +223,54 @@ fn answered(port: &Port) -> Vec<(&'static str, Port)> {
     (0..members).flat_map(|k| answered(&port.member(k))).collect()
 }
 
-/// `pipeline` with each end naming what an input node's source tells ([`TOLD_PORT`]) that of the
-/// input node given it ([`told`]), which every stage after this takes as any input node; none where
-/// no end names it. Refused: of an input node whose type is not answered back, or has several
-/// members that are.
+/// `pipeline` with each end naming what an input node's source tells ([`TOLD_PORT`], of a member of
+/// its value that member's: `told.MEMBER`) that of the input node given it ([`told`]), which every
+/// stage after this takes as any input node; none where no end names it. Refused: of an input node
+/// whose type is not answered back, of a member that is not there or not answered back, and of none
+/// where several are.
 pub(crate) fn wired(pipeline: &BuiltPipeline, lib: &Library) -> (Option<BuiltPipeline>, Vec<Invalid>) {
     let ends = pipeline.edges.iter().map(|e| &e.from).chain(pipeline.outputs.iter().map(|o| &o.1));
-    let ends: Vec<&End> = ends.chain(pipeline.groups.iter().flat_map(|g| &g.members).map(|m| &m.1)).filter(|e| e.port == TOLD_PORT).collect();
+    let ends: Vec<&End> = ends.chain(pipeline.groups.iter().flat_map(|g| &g.members).map(|m| &m.1)).filter(|e| is_at(TOLD_PORT, &e.port)).collect();
     let (mut out, mut refused) = (None, vec![]);
     for i in pipeline.inputs.iter().filter(|i| ends.iter().any(|e| e.instance == i.name)) {
-        let named = End { instance: i.name.clone(), port: TOLD_PORT.into() };
         // A type the library has not is refused where the input nodes are made.
         let Ok(port) = crate::input::stored_type(lib, &i.ty) else { continue };
         let out = out.get_or_insert_with(|| pipeline.clone());
-        let from = match &answered(&port)[..] {
-            [(member, back)] => telling(out, &member.replacen(INPUT_PORT, &i.name, 1), back),
-            all => {
-                let (why, said) = match all {
-                    [] => (Why::Unknown, format!("`{}` is not answered back: nothing is told of its values", i.ty)),
-                    _ => (Why::NotBuilt, format!("several members of `{}` are answered back, and to say which is not built", i.ty)),
-                };
-                refused.push(Invalid::new(why, &named, said));
-                out.refused.extend(out.edges.iter().filter(|e| e.from == named).map(|e| e.to.clone()));
-                continue;
-            }
-        };
-        let ends = out.edges.iter_mut().map(|e| &mut e.from).chain(out.outputs.iter_mut().map(|o| &mut o.1));
-        ends.chain(out.groups.iter_mut().flat_map(|g| &mut g.members).map(|m| &mut m.1)).filter(|e| **e == named).for_each(|e| *e = from.clone());
+        let all = answered(&port);
+        let mut named: Vec<&End> = ends.iter().copied().filter(|e| e.instance == i.name).collect();
+        named.sort_by_key(|e| &e.port);
+        named.dedup();
+        for named in named {
+            let from = match said_of(&all, named, &i.ty) {
+                Ok((member, back)) => telling(out, &member.replacen(INPUT_PORT, &i.name, 1), back),
+                Err((why, said)) => {
+                    refused.push(Invalid::new(why, named, said));
+                    out.refused.extend(out.edges.iter().filter(|e| e.from == *named).map(|e| e.to.clone()));
+                    continue;
+                }
+            };
+            let ends = out.edges.iter_mut().map(|e| &mut e.from).chain(out.outputs.iter_mut().map(|o| &mut o.1));
+            ends.chain(out.groups.iter_mut().flat_map(|g| &mut g.members).map(|m| &mut m.1)).filter(|e| **e == *named).for_each(|e| *e = from.clone());
+        }
     }
     (out, refused)
+}
+
+/// Which of the members `all` answered back ([`answered`]) of a value of type `ty` the end `named`
+/// says it is told of: the one it names, or the only one; else why none.
+fn said_of<'m>(all: &'m [(&'static str, Port)], named: &End, ty: &str) -> Result<&'m (&'static str, Port), (Why, String)> {
+    // The members by their paths in the value, as the end says one.
+    let path = |of: &str| of.split_once('.').map(|(_, path)| path.to_string());
+    let list = || all.iter().filter_map(|m| path(m.0)).map(|m| format!("`{m}`")).collect::<Vec<_>>().join(", ");
+    match (path(&named.port), all) {
+        (_, []) => Err((Why::Unknown, format!("`{ty}` is not answered back: nothing is told of its values"))),
+        (None, [one]) => Ok(one),
+        (None, _) => Err((Why::Conflict, format!("several members of `{ty}` are answered back ({}): it says of which it is told", list()))),
+        (Some(member), _) => all.iter().find(|m| path(m.0).as_ref() == Some(&member)).ok_or_else(|| {
+            let there = if list().is_empty() { "it has no members".to_string() } else { format!("those that are: {}", list()) };
+            (Why::Unknown, format!("`{ty}` has no member `{member}` that is answered back ({there})"))
+        }),
+    }
 }
 
 /// Whether an edge of `pipeline` enters input `end`: the pipeline's own says what it hears.

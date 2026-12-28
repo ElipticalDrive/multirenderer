@@ -149,3 +149,10 @@ pub fn matters(serial: u32, lo: [i32; 3], hi: [i32; 3]) -> Vec<u32> {
     let entries = vec![entry(lo, hi, Mark::Wanted), entry([i32::MIN; 3], [i32::MAX; 3], Mark::LetGo)];
     State { serial, entries, ..State::default() }.words()
 }
+
+/// What a side wants, its value of number `serial`: the box from `lo` to `hi`.
+pub fn wants(serial: u32, lo: [i32; 3], hi: [i32; 3]) -> Vec<u32> {
+    use the_world::world_state::{Entry, Mark, State};
+    let entries = vec![Entry { lo, hi, info: 0, priority: 0.0, mark: Mark::Wanted, as_of: 0 }];
+    State { serial, entries, ..State::default() }.words()
+}

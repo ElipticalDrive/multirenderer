@@ -161,6 +161,9 @@ fn text(pipeline: &BuiltPipeline, description: &str, typed: Option<Values>) -> R
     let read = |end: &End| match (is_input(&end.instance), end.port == INPUT_PORT) {
         (true, true) => of(&objects, "input node", &end.instance),
         (true, false) if end.port == TOLD_PORT => Ok(format!("{}.told()", of(&objects, "input node", &end.instance)?)),
+        (true, false) if let Some(member) = end.port.strip_prefix(TOLD_PORT).and_then(|m| m.strip_prefix('.')) => {
+            Ok(format!("{}.told_of({member:?})", of(&objects, "input node", &end.instance)?))
+        }
         (true, false) => Err(format!("input node `{}` gives `{INPUT_PORT}` and `{TOLD_PORT}`, not `{}`", end.instance, end.port)),
         (false, true) if is_group(&end.instance) => of(&objects, "group", &end.instance),
         (false, _) => {

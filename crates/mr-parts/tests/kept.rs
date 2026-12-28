@@ -17,18 +17,19 @@
 //! now held: a storage lets go of those that left. A node keeping what it makes on disk
 //! answers, given that back, as when it makes it anew.
 use mr_testing::unopened;
-use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
+use std::{hash::{DefaultHasher, Hash, Hasher}, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
 
 use mr_core::{Node, Domain, DynInstance, FnDecl, BuiltPipeline, InputElement, Io, Library, Need, Options, Port, CompiledPipeline, Read, Write, scoring};
 use mr_parts::image::Image;
 use mr_parts::parts::ChangesFaces;
 
+#[path = "sources/changes.rs"]
+mod changes;
+use changes::{Says, World};
+
 mr_core::roles! { in { view } out { faces } }
 
 const SCREEN: [u32; 2] = [160, 100];
-
-/// A world as cells and their materials (no entry: empty).
-type World = BTreeMap<[i32; 3], u32>;
 
 /// A pipeline's code of a pipeline, its inputs given their first values but `world`, set per run.
 struct Run {
@@ -501,26 +502,26 @@ fn written_every_run(c: &Node) -> Node {
 /// Per run, every output's name and words, and the functions run.
 type Given = Vec<(Vec<(String, Vec<u32>)>, Vec<String>)>;
 
-/// An input of changes: its name, its element and the words of the whole world.
-type Changing = (String, InputElement, Vec<u32>);
+/// An input of a world's changes: its name, its element and how a world's cells are said in it.
+type Changing = (String, InputElement, Says);
 
 /// `g` as a pipeline over 16 x 16, skipping what need not run or not, its other inputs given their
-/// first values, and its inputs of changes. `None` where a device it needs cannot be opened.
+/// first values, and its inputs of a world's changes, whichever type of them. `None` where a device
+/// it needs cannot be opened.
 fn changing(lib: &Library, g: &BuiltPipeline, skips: bool) -> Option<(CompiledPipeline, Vec<Changing>)> {
     // Nothing built: no build swapped in between runs.
     let options = Options { fuse: false, ..Options::default() };
     let mut p = mr_testing::made(&asking(g, lib, skips), lib, options)?;
     mr_parts::set_size(&mut p, [16, 16]).unwrap();
     let inputs = p.inputs();
-    let of_changes = |name: &str| {
-        let (_, ty) = inputs.iter().find(|(n, _)| n == name).expect("an input");
-        mr_core::input::stored_type(lib, ty).unwrap().changes.is_some()
-    };
-    let mut changing = vec![];
+    let changing = inputs.iter().filter_map(|(name, ty)| {
+        let says = changes::said_as(&mr_core::input::stored_type(lib, ty).unwrap())?;
+        Some((name.clone(), InputElement::of(ty, &[]), says))
+    });
+    let changing: Vec<Changing> = changing.collect();
     for (name, element, words) in mr_testing::feeder(&inputs).values(&[]) {
-        match of_changes(&name) {
-            true => changing.push((name, element, words)),
-            false => p.set_input(&name, &element, words).unwrap(),
+        if changing.iter().all(|c| c.0 != name) {
+            p.set_input(&name, &element, words).unwrap();
         }
     }
     assert!(!changing.is_empty(), "no input of changes: {inputs:?}");
@@ -556,23 +557,31 @@ fn to_run(c: &Node, f: usize, ran: &[&[String]]) -> Vec<bool> {
     all_runs.collect()
 }
 
+/// An edit of `world`: three cells changed, one taken away and one set where none was.
+fn edit(world: &World) -> World {
+    let mut edit = few(world);
+    let gone = world.iter().find(|(c, m)| **m != 0 && !edit.contains_key(*c)).expect("a fourth solid cell");
+    let top = world.keys().max_by_key(|c| c[1]).expect("cells");
+    edit.extend([(*gone.0, 0), ([top[0], top[1] + 1, top[2]], 1)]);
+    edit
+}
+
 /// What `g` gives over the whole world, three empty changes, an edit of a few cells and an empty
 /// change ([`RUNS`]), its other inputs still, skipping what need not run or not. `None` where a
 /// device it needs cannot be opened.
 fn over_changes(lib: &Library, g: &BuiltPipeline, skips: bool) -> Option<Given> {
     let (mut p, changing) = changing(lib, g, skips)?;
-    let edit = |world: &[u32]| {
-        let cells = world.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect();
-        few(&cells).iter().flat_map(|(c, &m)| [c[0] as u32, c[1] as u32, c[2] as u32, m]).collect()
-    };
+    let fed = mr_testing::feeder(&[("world".into(), changes::cells_type())]).values(&[]);
+    let (_, _, words) = fed.into_iter().find(|v| v.0 == "world").expect("the tests' world has cells");
+    let world: World = words.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect();
     let all_runs = RUNS.map(|one_run| {
-        for (name, element, world) in &changing {
-            let words = match one_run {
-                "world" => world.clone(),
-                "edit" => edit(world),
-                _ => vec![],
-            };
-            p.set_input(name, element, words).unwrap();
+        let value = match one_run {
+            "world" => world.clone(),
+            "edit" => edit(&world),
+            _ => World::new(),
+        };
+        for (name, element, says) in &changing {
+            p.set_input(name, element, says(&value)).unwrap();
         }
         let out = p.next_values().unwrap_or_else(|e| panic!("{e}"));
         (out.into_iter().map(|o| (o.name, o.words.to_vec())).collect(), p.ran())
@@ -719,9 +728,11 @@ struct Scale {
 }
 
 /// A node that says after each of its calls how many words its bindings hold, and leaves its
-/// node to be weighed where its pipeline drops it.
+/// node to be weighed where its pipeline drops it: that of the instance called, not of another
+/// its pipeline made and never ran, which holds nothing.
 struct Weighed {
     inner: Option<Box<dyn DynInstance>>,
+    called: bool,
     scale: Arc<Mutex<Scale>>,
 }
 
@@ -733,6 +744,7 @@ impl Weighed {
 
 impl DynInstance for Weighed {
     fn call(&mut self, function: usize, io: &mut Io) {
+        self.called = true;
         self.inner.as_mut().expect("held until dropped").call(function, io);
         self.scale.lock().unwrap().words = self.inner().words().iter().map(Vec::len).sum();
     }
@@ -747,8 +759,9 @@ impl DynInstance for Weighed {
 impl Drop for Weighed {
     fn drop(&mut self) {
         // Not where a call failed: the test fails by that.
-        if let Ok(mut scale) = self.scale.lock() {
-            scale.instance = self.inner.take();
+        if self.called && let Ok(mut scale) = self.scale.lock() {
+            let other = scale.instance.replace(self.inner.take().expect("held until dropped"));
+            assert!(other.is_none() || std::thread::panicking(), "two instances of one node instance ran");
         }
     }
 }
@@ -759,14 +772,13 @@ impl Drop for Weighed {
 fn weighed(lib: &Library, name: &str, c: &Node, values: &[World]) -> Option<(Vec<usize>, usize)> {
     let scale = Arc::new(Mutex::new(Scale::default()));
     let (new, said) = (c.new.clone(), scale.clone());
-    let new = mr_core::instance_maker(move |k| Box::new(Weighed { inner: Some(new(k)), scale: said.clone() }));
+    let new = mr_core::instance_maker(move |k| Box::new(Weighed { inner: Some(new(k)), called: false, scale: said.clone() }));
     let lib = with(lib, name, Node { new, ..c.clone() });
     let g = still_pipeline(&lib, name, true).unwrap_or_else(|why| panic!("{name}: {why}"));
     let (mut p, changing) = changing(&lib, &g, true)?;
     let words = values.iter().map(|value| {
-        let changes: Vec<u32> = value.iter().flat_map(|(c, &m)| [c[0] as u32, c[1] as u32, c[2] as u32, m]).collect();
-        for (input, element, _) in &changing {
-            p.set_input(input, element, changes.clone()).unwrap();
+        for (input, element, says) in &changing {
+            p.set_input(input, element, says(value)).unwrap();
         }
         p.next_values().unwrap_or_else(|e| panic!("{name}: {e}"));
         scale.lock().unwrap().words

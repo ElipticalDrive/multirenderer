@@ -70,7 +70,7 @@ fn seen(lib: &Library, node: &str, cells: &[[i32; 3]], told: Option<&State>) -> 
         look.read(In::view, view);
         look.read(In::volume, store.volume).late();
         if told.is_some() {
-            look.read(In::told, world.told());
+            look.read(In::told, world.told_of("volume"));
         }
         s.output(look.knob("side", SIDE).out(Out::seen)).named("seen");
     });

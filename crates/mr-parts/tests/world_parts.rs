@@ -2,7 +2,7 @@
 //! shipped pipeline, a part no node reads (lighting where the view requests none, pictures
 //! without textures) is no input of the pipeline's code, so it is neither fed, stored nor bound.
 use mr_core::{BuiltPipeline, InputElement, Library, CompiledPipeline};
-use mr_parts::{Fed, World, feed::Feeder};
+use mr_parts::{Fed, World, feed::Feeder, parts::{ChangesMeshes, ChangesVolume}};
 use mr_testing::{built, end, sized, pipeline, set_field};
 
 #[path = "sources/planted_world.rs"]
@@ -419,6 +419,76 @@ fn a_triangle_naming_what_the_materials_lack_is_drawn_plain_and_said_once() {
         let words = ["last material's colour", &mesh, "triangle 0", &format!("material {} of {last}", last + 1), &format!("{materials}.colours")];
         assert!(words.iter().all(|w| said[0].1.contains(w)), "own {own}: {said:?}");
         assert_eq!(shown(&mut without, triangle(last, 0)).1, [], "own {own}: set right again");
+    }
+}
+
+/// What a world's source tells of its cells reaches one storage and what it tells of its meshes
+/// another, each named by its member, though both are of one type: each storage, natively and on
+/// the GPU, is asked by what it is told and gives of the cells it holds those in the box named to
+/// it. The pipeline written out says so too.
+#[test]
+fn each_reader_is_told_of_the_member_it_names() {
+    let lib = mr_parts::library();
+    for gpu in [false, true] {
+        let mut g = built(|s| {
+            let world = s.input("world").named("world");
+            for member in ["volume", "meshes"] {
+                let store = s.add(ChangesVolume::BrickMap).named(&format!("by_{member}"));
+                store.changes(world);
+                store.asked(world.told_of(member));
+                s.output(store.held).named(member);
+            }
+            let lists = s.add(ChangesMeshes::MeshLists).named("lists");
+            lists.changes(world);
+            s.output(lists.triangles).named("triangles");
+        });
+        assert!(["volume", "meshes"].iter().all(|m| g.to_string().contains(&format!(".told_of({m:?})"))), "{g}");
+        if gpu {
+            mr_testing::on_gpu(&mut g, |n| n.id.starts_with("by_"));
+        }
+        let Some(mut p) = mr_testing::made(&g, &lib, mr_core::Options::default()) else {
+            assert!(gpu, "a device natively");
+            eprintln!("SKIPPED: no GPU can be opened here");
+            continue;
+        };
+        let inputs = p.inputs();
+        let set = |p: &mut CompiledPipeline, name: &str, words: Vec<u32>| {
+            let ty = &inputs.iter().find(|i| i.0 == name).unwrap_or_else(|| panic!("no input {name}: {inputs:?}")).1;
+            p.set_input(name, &InputElement::of(ty, &[]), words).unwrap();
+        };
+        // A cell at 0 and one at 5, of materials 1 and 2.
+        for (member, x) in [("volume", 0), ("meshes", 5)] {
+            set(&mut p, &mr_core::asking::told(&format!("world.{member}")), planted_world::wants(1, [x, 0, 0], [x + 1, 1, 1]));
+        }
+        // What is told of a value comes with it.
+        set(&mut p, "world.volume", vec![0, 0, 0, 1, 5, 0, 0, 2]);
+        set(&mut p, "world.meshes", change_of(&[0; 10]));
+        let out = p.settled_values().unwrap_or_else(|e| panic!("gpu {gpu}: {e}"));
+        let gave = |name: &str| out.iter().find(|o| o.name == name).map(|o| o.words.to_vec());
+        assert_eq!((gave("volume"), gave("meshes")), (Some(vec![0, 0, 0, 1]), Some(vec![5, 0, 0, 2])), "gpu {gpu}");
+        assert_eq!(gave("triangles").map(|t| t.len()), Some(17), "gpu {gpu}: the mesh's one triangle");
+    }
+}
+
+/// Of a world several members are answered back: to be told of none by name is refused, naming
+/// them, and so is one that is not there, at the end that says it; the others stand.
+#[test]
+fn a_member_told_of_is_named_where_there_are_several() {
+    let told = |of: Option<&str>| {
+        let g = built(|s| {
+            let world = s.input("world").named("world");
+            let store = s.add(ChangesVolume::BrickMap).named("store");
+            store.changes(world);
+            store.asked(of.map_or(world.told(), |m| world.told_of(m)));
+            s.output(store.held).named("held");
+        });
+        let refused = CompiledPipeline::compile(&g, &mr_parts::library()).err().unwrap_or_default();
+        refused.into_iter().map(|e| (e.why, e.at.to_string(), e.reason)).collect::<Vec<_>>()
+    };
+    assert_eq!(told(Some("volume")), []);
+    for (of, why, at) in [(None, mr_core::Why::Conflict, "world.told"), (Some("lighting"), mr_core::Why::Unknown, "world.told.lighting")] {
+        let refused = told(of);
+        assert!(matches!(&refused[..], [(w, a, said)] if *w == why && a == at && said.contains("`volume`, `meshes`")), "{of:?}: {refused:?}");
     }
 }
 

@@ -86,15 +86,17 @@ impl Node {
     /// A function giving a closure whose output's edge type has functions called over its edges
     /// gives those; any other closure is one value per cell of the output's grid
     /// ([`Port::sized`]). One called one at a time runs once a run, gives the output's value
-    /// whole and writes its node's state. An input asked through its functions is called where its edge type has functions
-    /// called over its edges, and is else read at the caller's own cell; a finished value is
-    /// read anywhere. One taking a timer has no code but in `api` and is not pure: what it gives
-    /// depends on when it is called.
+    /// whole, and reads and writes its node's state, which a closure beside it reads too. An input
+    /// asked through its functions is called where its edge type has functions called over its
+    /// edges, and is else read at the caller's own cell; a finished value is read anywhere. One
+    /// taking a timer has no code but in `api` and is not pure: what it gives depends on when it is
+    /// called.
     pub fn formed(mut self, forms: Vec<Signature>, api: &'static str, code: Option<&'static str>) -> Node {
         self.code.extend(code.map(|code| (api, code)));
         let mut apis: Vec<&'static str> = self.code.iter().map(|(api, _)| *api).chain([api]).collect();
         apis.sort_unstable();
         apis.dedup();
+        let keeps = forms.iter().any(|form| form.called != Called::Closure);
         for form in forms {
             let name = form.name;
             let output = self.outputs.iter().find(|p| p.name == form.gives);
@@ -118,7 +120,7 @@ impl Node {
                 Read::Input { input: unplaced(role), how }
             };
             self.functions.push(FnDecl {
-                reads: form.takes.iter().map(read).collect(),
+                reads: keeps.then_some(Read::State).into_iter().chain(form.takes.iter().map(read)).collect(),
                 writes: (!closure).then_some(Write::State).into_iter().chain([Write::Output { port: unplaced(form.gives), how }]).collect(),
                 apis: if form.timer { vec![api] } else { apis.clone() },
                 pure: !form.timer,

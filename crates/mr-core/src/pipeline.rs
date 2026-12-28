@@ -267,8 +267,8 @@ fn numbers(set: &Values, decls: &[KnobDecl]) -> Result<Vec<(String, f64)>, Strin
 #[derive(Clone, Debug)]
 enum Source {
     Input(usize),
-    /// What is told of the value of an input node.
-    Told(usize),
+    /// What is told of the value of an input node, or of the member of it named.
+    Told(usize, Option<String>),
     NodeInstance(usize, String),
     /// A group: a member of it, or the whole.
     Group(usize, Option<String>),
@@ -818,7 +818,10 @@ impl Pipeline {
         let groups = instances.split_off(made.instances.len());
         let end = |from: &Source| match from {
             Source::Input(at) => End { instance: inputs[*at].clone(), port: INPUT_PORT.into() },
-            Source::Told(at) => End { instance: inputs[*at].clone(), port: TOLD_PORT.into() },
+            Source::Told(at, member) => {
+                let port = member.as_ref().map_or(TOLD_PORT, |m| crate::members::name(TOLD_PORT, m));
+                End { instance: inputs[*at].clone(), port: port.into() }
+            }
             Source::NodeInstance(at, port) => End { instance: instances[*at].clone(), port: port.clone() },
             Source::Group(at, member) => End { instance: groups[*at].clone(), port: member.clone().unwrap_or(INPUT_PORT.into()) },
         };
@@ -1030,8 +1033,15 @@ impl<'s> Input<'s> {
 
     /// What its source tells of its values, where its type is answered back ([`crate::Port::back`]):
     /// handed to any input of the type that is told in, whether or not anybody asks for less than all.
+    /// Of a value several members of which are answered back, [`Input::told_of`] says which.
     pub fn told(self) -> Output<'s> {
-        Output { of: self.of, from: Source::Told(self.at) }
+        Output { of: self.of, from: Source::Told(self.at, None) }
+    }
+
+    /// What its source tells of the member `name` of its values (`PART`, or `PART.PART` of a member
+    /// of a member, as [`Group::out`] names one).
+    pub fn told_of(self, name: &str) -> Output<'s> {
+        Output { of: self.of, from: Source::Told(self.at, Some(name.into())) }
     }
 }
 

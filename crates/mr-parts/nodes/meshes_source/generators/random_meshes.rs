@@ -8,7 +8,7 @@ use crate::edges::the_world::meshes::{self, COPY, Change, TRIANGLE, instances::I
 use crate::nodes::meshes_source::Out;
 use crate::random::{self, hash};
 use crate::setting;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, Knobs, Members, OutputRole, PartBits, Read, Set, Write};
+use mr_core::{Node, Knobs, Members, PartBits, Set};
 
 struct NodeInstance {
     seed: u32,
@@ -39,7 +39,8 @@ impl NodeInstance {
         Change::Triangle(number, Some(Triangle { corners, material: 1 + r(9) as u16 % 7, parts: Full::NONE.with::<Coordinates>(coordinates) }))
     }
 
-    fn changes(&self) -> Vec<Change> {
+    /// The changes of this run.
+    fn of_run(&self) -> Vec<Change> {
         let copies = self.count.div_ceil(4);
         if self.run == 0 {
             let all = (0..self.count).map(|k| (TRIANGLE, k)).chain((0..copies).map(|k| (COPY, k)));
@@ -60,14 +61,19 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        io.write(Out::changes, meshes::Value::of(self.changes(), self.held));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The changes of one run after another.
+    #[function(gives = Out::changes)]
+    pub fn changes(&mut self) -> meshes::Value {
+        let changes = self.of_run();
         self.run += 1;
+        meshes::Value::of(changes, self.held)
     }
 }
 
 pub fn node() -> Node {
+    // Its code in `scalar` is the instance's own: nothing calls it in code built together.
     Node {
         outputs: vec![meshes::port(Out::changes).gives(triangles::COORDINATES)],
         knobs: vec![
@@ -75,14 +81,8 @@ pub fn node() -> Node {
             setting::count("count", 24.0, (0.0, 1024.0), "triangles of the first run"),
             setting::count("edits", 12.0, (0.0, 1024.0), "changes a run after the first"),
         ],
-        functions: vec![FnDecl {
-            reads: vec![Read::State],
-            writes: vec![Write::State, Out::changes.write(mr_core::Out::Emit)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("changes", Domain::Once)
-        }],
         ..Node::new(mr_core::instance_maker(|k: &Knobs| {
             Box::new(NodeInstance { seed: k.get("seed") as u32, count: k.get("count") as u32, edits: k.get("edits") as u32, held: triangles::held_out(k, Out::changes), run: 0 })
         }))
-    }
+    }.formed(NodeInstance::forms(), "scalar", None)
 }

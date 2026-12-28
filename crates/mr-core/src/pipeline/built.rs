@@ -318,7 +318,8 @@ pub struct GroupSpec {
 pub const INPUT_PORT: &str = "value";
 
 /// The name of the output of an input node giving what its source tells of its values, where the
-/// input's type is answered back ([`crate::Port::back`]).
+/// input's type is answered back ([`crate::Port::back`]); of a member of the value, `told.MEMBER`
+/// ([`crate::members::name`]).
 pub const TOLD_PORT: &str = "told";
 
 /// A knob the pipeline's code states of its own ([`crate::Pipeline::knob`]) and the value the
