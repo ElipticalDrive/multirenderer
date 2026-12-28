@@ -77,6 +77,7 @@ fn the_knob_set_while_running_shows_as_compiled_at_its_value() {
     for (name, gpu) in [("spine-lit-medium", false), ("spine-lit-medium", true), ("plain", false)] {
         let (Some(mut p), Some(at)) = (compiled_pipeline(name, 24, gpu), compiled_pipeline(name, 6, gpu)) else { continue };
         p.set_knob("faintest", "stops", 6.0).unwrap_or_else(|e| panic!("{name}: {e}"));
+        p.finish_builds();
         assert!(picture(p) == picture(at), "{name}, gpu {gpu}");
     }
 }
