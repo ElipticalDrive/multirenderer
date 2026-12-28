@@ -5,9 +5,13 @@
 use std::any::TypeId;
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
 
-use crate::{ApiDecl, CheckedBy, Node, EdgeOf, BuiltPipeline, Library, Meaning, MetaField, Need, NodeType, Port, Takes, compile::check_declaration, model::{KnobDecl, declared_twice, named_twice, unstated}};
+pub(crate) mod judged;
+
+pub use crate::model::made::{Made, MadeNode, fit, means};
+pub(crate) use crate::model::made::with_members;
+use crate::model::made::carries_meaning;
+use crate::{ApiDecl, CheckedBy, Node, EdgeOf, BuiltPipeline, Library, Meaning, Need, NodeType, Port, Takes, compile::check_declaration, model::{KnobDecl, declared_twice, named_twice, unstated}};
 
 /// Sorted types.
 fn sorted(t: impl Iterator<Item = TypeId>) -> Vec<TypeId> {
@@ -29,129 +33,6 @@ pub(crate) fn same_type(a: &Node, b: &Node) -> bool {
     a.is.is_some() && a.is == b.is
 }
 
-/// The library's declarations, each made once ([`Library::made`]).
-pub struct Made {
-    /// The identity of the library they were made from ([`Library::identity`]).
-    identity: u64,
-    /// The node types by name.
-    pub types: Vec<(&'static str, NodeType)>,
-    /// The nodes in the library's order.
-    pub parts: Vec<MadeNode>,
-    /// A port of each edge type, each type once: those the library's edge types declare
-    /// ([`Library::edges`]) and their members, to any depth, whether or not a node carries
-    /// them; then those only its nodes carry ([`Made::undeclared`]). Every walk over edge
-    /// types goes over this list.
-    pub edges: Vec<Port>,
-    /// How many of [`Made::edges`] are declared: the first of them.
-    declared: usize,
-    /// The stored ones among them, found once when first asked
-    /// ([`crate::input::stored_types`]).
-    pub(crate) stored: std::sync::OnceLock<Vec<(String, crate::Port)>>,
-}
-
-
-/// A node of the library: its name, declaration, node type (an index into
-/// [`Made::types`]) and meaning ([`meaning`]).
-pub struct MadeNode {
-    /// Its name in the library.
-    pub name: &'static str,
-    /// Its declaration.
-    pub node: Node,
-    /// Its node type: an index into [`Made::types`].
-    pub ty: Option<usize>,
-    /// What it is to the checks.
-    pub meaning: Option<Meaning>,
-}
-
-impl Made {
-    /// The index into [`Made::types`] of `c`'s node type.
-    pub(crate) fn type_at(&self, c: &Node) -> Option<usize> {
-        c.is.and_then(|is| self.types.iter().position(|(_, t)| t.is == Some(is)))
-    }
-
-    /// The name of `p`'s node type.
-    pub fn type_name(&self, p: &MadeNode) -> Option<&'static str> {
-        p.ty.map(|t| self.types[t].0)
-    }
-
-    /// The name the user sees for edge type `e`: the category its ports declare
-    /// ([`crate::Port::category_name`]); a type the library has not by its Rust type's name,
-    /// paths cut.
-    pub fn edge_named(&self, e: &EdgeOf) -> String {
-        self.edges.iter().find(|p| p.typed() == e.ty).map_or_else(|| crate::input::shortened(e.ty_name), crate::Port::category_name)
-    }
-
-    /// Every port the nodes state.
-    pub fn ports(&self) -> impl Iterator<Item = &Port> {
-        self.parts.iter().flat_map(|p| p.node.inputs.iter().chain(&p.node.outputs))
-    }
-
-    /// A port of each edge type the library's edge types declare, their members among them.
-    pub(crate) fn declared(&self) -> &[Port] {
-        &self.edges[..self.declared]
-    }
-
-    /// A port of each edge type a node carries and no edge type of the library declares: a
-    /// pipeline's own.
-    pub fn undeclared(&self) -> &[Port] {
-        &self.edges[self.declared..]
-    }
-
-    /// The nodes of node type `ty`, in the library's order.
-    pub fn of_type<'a>(&'a self, ty: &'a str) -> impl Iterator<Item = &'a MadeNode> + 'a {
-        self.parts.iter().filter(move |p| self.type_name(p) == Some(ty))
-    }
-
-    /// The inputs of the role named `role` the nodes of node type `ty` have.
-    fn inputs_of<'a>(&'a self, ty: &'a str, role: &'a str) -> impl Iterator<Item = &'a Port> + 'a {
-        self.of_type(ty).flat_map(|p| &p.node.inputs).filter(move |p| p.name == role)
-    }
-
-    /// The node `name`.
-    pub fn part(&self, name: &str) -> Option<&MadeNode> {
-        self.parts.iter().find(|p| p.name == name)
-    }
-}
-
-impl Library {
-    /// The library's entry of node `name`: the name as listed and the function making it.
-    pub fn listed(&self, name: &str) -> Option<&(&'static str, crate::MakeNode)> {
-        self.nodes().iter().find(|(n, _)| *n == name)
-    }
-
-    /// Every node and node type of the library made once, with each node's type and
-    /// meaning: kept while the library keeps its identity, made anew when it changes. A
-    /// node's function gives the same declaration each time while it is listed under the
-    /// same name.
-    pub fn made(&self) -> Arc<Made> {
-        let identity = self.identity();
-        let lock = || self.made.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(m) = lock().as_ref().filter(|m| m.identity == identity) {
-            return m.clone();
-        }
-        let types: Vec<(&'static str, NodeType)> =
-            self.types().iter().map(|(n, f)| (*n, f())).collect();
-        let mut made = Made { identity, types, parts: vec![], edges: vec![], declared: 0, stored: Default::default() };
-        made.parts = self
-            .nodes()
-            .iter()
-            .map(|(name, f)| {
-                let node = self.declaration(name, f);
-                let ty = made.type_at(&node);
-                let meaning = ty.and_then(|t| means(&made.types[t].1, &node).ok().flatten());
-                MadeNode { name, node, ty, meaning }
-            })
-            .collect();
-        let mut edges = vec![];
-        self.edges().iter().flat_map(|e| &e.1).for_each(|p| with_members(p, &mut edges));
-        made.declared = edges.len();
-        made.ports().for_each(|p| with_members(p, &mut edges));
-        made.edges = edges;
-        let made = Arc::new(made);
-        *lock() = Some(made.clone());
-        made
-    }
-}
 
 /// The node type `c` states, where the library declares it.
 pub fn type_of(lib: &Library, c: &Node) -> Option<(&'static str, NodeType)> {
@@ -211,87 +92,6 @@ pub fn taken<'g>(pipeline: &'g BuiltPipeline, lib: &Library) -> (Cow<'g, BuiltPi
     (Cow::Owned(BuiltPipeline { edges, ..pipeline.clone() }), kept)
 }
 
-/// The meaning `meta` carries under `t`'s fields, or why it does not fit the fields: every field of
-/// the fields stated once with a value it allows, or not stated where the field has a default
-/// (which it is then given) or values carrying meanings (whoever states none is none of these), no
-/// other field, at most one value carrying a meaning. A subtype field ([`MetaField::subtype`])
-/// lists no values and has no default: any value fits the fields, and a reference states one. That
-/// a node is compared is no value of a form ([`means`]).
-pub fn fit(t: &NodeType, meta: &[(&'static str, &'static str)]) -> Result<Option<Meaning>, String> {
-    if let Some(f) = t.fields.iter().find(|f| f.subtype && (!f.values.is_empty() || f.default.is_some())) {
-        let field = f.name;
-        return Err(format!("its type's field `{field}` is a subtype, whose values are those its references declare, yet it lists values or a default of its own"));
-    }
-    let compared = |f: &&MetaField| f.values.iter().any(|v| v.meaning == Some(Meaning::Compared));
-    if let Some(f) = t.fields.iter().find(compared) {
-        return Err(format!("its type's field `{}` has a value saying that a node is compared, which one says by naming its reference", f.name));
-    }
-    let unallowed = |f: &MetaField| f.default.filter(|d| !f.values.iter().any(|v| v.name == *d));
-    if let Some((f, d)) = t.fields.iter().find_map(|f| unallowed(f).map(|d| (f, d))) {
-        let allowed: Vec<&str> = f.values.iter().map(|v| v.name).collect();
-        let field = f.name;
-        let allowed = list(&allowed);
-        return Err(format!("its type's field `{field}` defaults to `{d}`, a value it does not allow (it allows: {allowed})"));
-    }
-    let mut meaning = None;
-    let unstated = t.fields.iter().filter(|f| !meta.iter().any(|(g, _)| *g == f.name));
-    let given = unstated.filter_map(|f| Some((f.name, f.default?)));
-    let meta: Vec<(&str, &str)> = meta.iter().copied().chain(given).collect();
-    for (field, value) in &meta {
-        let Some(f) = t.fields.iter().find(|f| f.name == *field) else {
-            let known: Vec<&str> = t.fields.iter().map(|f| f.name).collect();
-            return Err(format!("its type has no field `{field}` (its fields: {})", list(&known)));
-        };
-        if meta.iter().filter(|(g, _)| g == field).count() > 1 {
-            return Err(format!("it states field `{field}` more than once"));
-        }
-        if f.subtype {
-            continue;
-        }
-        let Some(v) = f.values.iter().find(|v| v.name == *value) else {
-            let allowed: Vec<&str> = f.values.iter().map(|v| v.name).collect();
-            return Err(format!("field `{field}` allows no value `{value}` (it allows: {})", list(&allowed)));
-        };
-        if let Some(m) = v.meaning {
-            if meaning.is_some() {
-                return Err("more than one of its values carries a meaning to the checks".into());
-            }
-            meaning = Some(m);
-        }
-    }
-    let required = |f: &MetaField| if f.subtype { meaning == Some(Meaning::Reference) } else { !carries_meaning(f) };
-    if let Some(f) = t.fields.iter().find(|f| required(f) && !meta.iter().any(|(g, _)| *g == f.name)) {
-        return Err(format!("it states no value of field `{}`", f.name));
-    }
-    Ok(meaning)
-}
-
-/// What node `c` of node type `t` is to the checks, or why what it states does not fit the
-/// type's fields ([`fit`]): the meaning its metadata carries; compared, where it names the
-/// reference it is tested by ([`Node::tested`]), or states nothing and is a source whose type
-/// declares what checks it ([`NodeType::checked_by`]); else none: it is unchecked.
-pub fn means(t: &NodeType, c: &Node) -> Result<Option<Meaning>, String> {
-    let stated = fit(t, c.meta)?;
-    let states = |of: fn(&MetaField) -> bool| c.meta.iter().find(|(f, _)| t.fields.iter().any(|g| g.name == *f && of(g)));
-    match (stated, c.tested) {
-        (Some(_), Some(r)) => {
-            let (field, value) = states(carries_meaning).copied().unwrap_or_default();
-            Err(format!("it states `{field}` `{value}` and names the reference `{r}`: it is the one or compared with the other"))
-        }
-        (None, Some(r)) => match states(|f| f.subtype) {
-            Some((field, value)) => Err(format!("it states `{field}` `{value}` and names the reference `{r}`, which says that of both")),
-            None => Ok(Some(Meaning::Compared)),
-        },
-        (None, None) if states(carries_meaning).is_none() && c.inputs.is_empty() && !t.checked_by.is_empty() => Ok(Some(Meaning::Compared)),
-        (stated, None) => Ok(stated),
-    }
-}
-
-/// Whether a value of `f` carries a meaning to the checks.
-fn carries_meaning(f: &MetaField) -> bool {
-    f.values.iter().any(|v| v.meaning.is_some())
-}
-
 /// Whether `t`'s fields offers a value carrying a meaning to the checks: else no node instance of
 /// the type could state that it is its reference, and every node of it is refused ([`refused`]).
 pub(crate) fn offers_meaning(t: &NodeType) -> bool {
@@ -299,7 +99,7 @@ pub(crate) fn offers_meaning(t: &NodeType) -> bool {
 }
 
 /// The job of its node type `c` does, as (field, value) of the fields that are subtypes
-/// ([`MetaField::subtype`]): as the reference it names states it, or it itself where it names none.
+/// ([`crate::MetaField::subtype`]): as the reference it names states it, or it itself where it names none.
 pub fn job(made: &Made, c: &Node) -> Vec<(&'static str, &'static str)> {
     let from = c.tested.map_or(Some(c), |r| made.part(r).map(|p| &p.node));
     let (Some(t), Some(from)) = (made.type_at(c), from) else { return vec![] };
@@ -313,10 +113,6 @@ pub fn facts(made: &Made, c: &Node) -> Vec<(&'static str, &'static str)> {
     let named = c.tested.map(|r| ("tested by", r));
     let read = named.map_or(vec![], |_| job(made, c));
     c.meta.iter().copied().chain(named).chain(read).collect()
-}
-
-fn list(names: &[&str]) -> String {
-    if names.is_empty() { "none".into() } else { names.join(", ") }
 }
 
 /// What `c` is to the checks ([`means`]). None where it is unchecked, or where it is refused
@@ -453,18 +249,6 @@ fn declared_misfit(lib: &Library) -> Vec<String> {
     let twice = all.iter().filter(|(_, p)| !std::ptr::eq(first(p).1, *p));
     let twice = twice.map(|(n, p)| format!("`{}` and `{n}` declare one {}: a type is declared in one place", first(p).0, edge_type(p)));
     nothing.chain(twice).collect()
-}
-
-/// Adds to `types` a port of `port`'s type and of each of its members', to any depth, each type
-/// once.
-pub(crate) fn with_members(port: &Port, types: &mut Vec<Port>) {
-    if types.iter().any(|p| p.ty == port.ty) {
-        return;
-    }
-    types.push(port.clone());
-    if let Some(parts) = port.parts.as_ref().filter(|p| p.members) {
-        (0..parts.parts.len()).for_each(|k| with_members(&port.member(k), types));
-    }
 }
 
 /// Who states which inputs and outputs are of what data: a node type, of those every node of it
@@ -671,7 +455,7 @@ fn undecided(lib: &Library, made: &Made, name: &str, c: &Node) -> Option<String>
             Some(format!("node `{name}`: it and `{}` both probe edge type `{}`: nothing says which shows a value of it", other.name, port.category_name()))
         }
         Some(Meaning::Reference) => None,
-        _ => crate::scoring::tied(lib, name, c),
+        _ => judged::tied(lib, name, c),
     }
 }
 
@@ -728,7 +512,7 @@ pub fn refusal(lib: &Library, name: &str, c: &Node) -> Option<String> {
     misfit(&made, lib, name, c).or_else(|| {
         let (t, ty) = &made.types[made.type_at(c)?];
         let why = checks(&made, t, ty).1.into_iter().next();
-        why.map(|why| format!("node `{name}`: {why}")).or_else(|| undecided(lib, &made, name, c)).or_else(|| crate::picked::own_misfit(lib, name, c))
+        why.map(|why| format!("node `{name}`: {why}")).or_else(|| undecided(lib, &made, name, c)).or_else(|| judged::own_misfit(lib, name, c))
     })
 }
 
@@ -748,7 +532,7 @@ fn misfit(made: &Made, lib: &Library, name: &str, c: &Node) -> Option<String> {
         .or_else(|| use_misfit(apis, name, c))
         .or_else(|| declared_twice(&format!("node `{name}`"), &c.knobs))
         .or_else(|| c.loss.misfit(name, c))
-        .or_else(|| crate::scoring::settling::misfit(made, name, c))
+        .or_else(|| judged::misfit(made, name, c))
         .or_else(|| misfit_in_type(made, name, c))
         .or_else(|| crate::model::receiver_misfit(c).map(|why| format!("node `{name}`: {why}")))
         .or_else(|| check_declaration(c, lib).err().map(|why| format!("node `{name}` declares itself wrongly: {why}")))
@@ -760,7 +544,7 @@ fn misfit(made: &Made, lib: &Library, name: &str, c: &Node) -> Option<String> {
 fn unranged(made: &Made, name: &str, c: &Node) -> Option<String> {
     let (_, ty) = &made.types[made.type_at(c)?];
     let judged = matches!(means(ty, c).ok().flatten(), Some(Meaning::Compared | Meaning::Reference));
-    let k = c.knobs.iter().filter(|_| judged).find(|k| k.range.is_none() && crate::scoring::tried_at_its_ends(c, k))?;
+    let k = c.knobs.iter().filter(|_| judged).find(|k| k.range.is_none() && judged::tried_at_its_ends(c, k))?;
     Some(format!(
         "node `{name}`: its knob `{}` states neither a range (`KnobDecl::range`) nor modes, so its checks would try it at its default alone; \
          of a seed, whose values are all alike, state any range that starts at 0, as 0 to 255",
@@ -1095,14 +879,14 @@ fn misfit_in_type(made: &Made, name: &str, c: &Node) -> Option<String> {
 
 /// Why what node `name` (`c`), of node type `t`, names as its reference
 /// ([`Node::tested`]) is none it could be compared with, if so: none of its type, no
-/// reference, or one requiring an input it lacks ([`crate::scoring::lacked`]).
+/// reference, or one requiring an input it lacks ([`judged::lacked`]).
 fn reference_misfit(made: &Made, t: &str, name: &str, c: &Node) -> Option<String> {
     let named = c.tested?;
     let why = match made.part(named) {
         None => "which the library has not".to_string(),
         Some(p) if !same_type(&p.node, c) => format!("which is of node type `{}`", made.type_name(p).unwrap_or("none")),
         Some(p) if p.meaning != Some(Meaning::Reference) => "which is no reference".into(),
-        Some(p) => crate::scoring::lacked(c, &p.node)?,
+        Some(p) => judged::lacked(c, &p.node)?,
     };
     Some(format!("node `{name}` of node type `{t}` names as its reference `{named}`, {why}"))
 }

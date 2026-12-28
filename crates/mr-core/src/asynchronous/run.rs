@@ -13,7 +13,8 @@ use crate::{
     model::{Out, Write},
     scheduler::{Scheduler, Step, Task, Work, waiting as waiting_for},
 };
-use super::{open::{Gift, HandedClosure}, queue::{Begun, Line, Mark, News, NodeInstances, brings, Crossing, OfPorts, Owed, Queue, ReadBy, Reader, Reads, Set, There, Words, changes}};
+use crate::pipeline::closure::{Gift, HandedClosure};
+use super::{queue::{Begun, Line, Mark, News, NodeInstances, brings, Crossing, OfPorts, Owed, Queue, ReadBy, Reader, Reads, Set, There, Words, changes}};
 
 /// A section as the scheduler and the sections reading it see it: its line and what runs it.
 pub(super) struct Shared {

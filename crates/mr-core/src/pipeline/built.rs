@@ -61,7 +61,8 @@
 //! where fusion would erase it (see [`crate::CompiledPipeline::observe`]). An edge left out by a
 //! feature its view does not request is not made, so not observed ([`crate::features`]).
 
-use crate::{KnobDecl, Topology, asynchronous, source::Places};
+use crate::{KnobDecl, Library, Node, Topology, model::held::{Held, declared}, source::Places};
+use super::{closure::HandedClosure, gate, waiting};
 
 #[derive(Clone, Debug, PartialEq)]
 /// A node instance as a pipeline states it.
@@ -203,7 +204,7 @@ impl GateSpec {
     /// its steps, else the declared default;
     /// `None` where a gate has no such knob.
     pub fn knob(&self, name: &str) -> Option<f64> {
-        let declared = crate::gate::KNOBS.iter().find(|k| k.name == name)?;
+        let declared = gate::KNOBS.iter().find(|k| k.name == name)?;
         let set = self.knobs.iter().rev().find(|(n, _)| n == name);
         Some(set.map_or(declared.default_value(), |(_, v)| declared.rounded(*v)))
     }
@@ -256,7 +257,7 @@ impl Timing {
 
     /// The knobs it declares.
     pub fn declared_knobs(&self) -> &'static [KnobDecl] {
-        if self.is_asynchronous() { asynchronous::KNOBS } else { &[] }
+        if self.is_asynchronous() { waiting::KNOBS } else { &[] }
     }
 
     /// Its knobs as set, by name.
@@ -390,7 +391,7 @@ pub struct BuiltPipeline {
     pub halves: Vec<(String, Half)>,
     /// Per node instance, the parts of their types its ports hold, as [`crate::parts::apply`]
     /// traced them from the readers; set by the compiler.
-    pub held: Vec<(String, crate::parts::Held)>,
+    pub held: Vec<(String, Held)>,
     /// Per output, the parts of its type it asks, where not every one ([`crate::parts`]); set by
     /// the system.
     pub asked: Vec<(String, Vec<String>)>,
@@ -453,7 +454,7 @@ pub struct Opened {
     /// part, each once, sorted.
     pub nodes: Vec<String>,
     /// What they are made over, as the rest of the pipeline has it compiled; none until it tells.
-    pub(crate) over: Option<crate::asynchronous::HandedClosure>,
+    pub(crate) over: Option<HandedClosure>,
 }
 
 /// A gate of an edge, as the node instance standing for it on the edge is said in messages.
@@ -500,9 +501,9 @@ impl BuiltPipeline {
     /// What its node instance `instance` declares in `lib`, with the functions alone that it holds
     /// of it ([`BuiltPipeline::half`]); none of an unknown node.
     pub(crate) fn declared(&self, lib: &crate::Library, instance: &InstanceSpec) -> Option<crate::Node> {
-        let Some(half) = self.half(&instance.id) else { return crate::parts::node(lib, self, instance) };
+        let Some(half) = self.half(&instance.id) else { return node(lib, self, instance) };
         let whole = InstanceSpec { id: half.of.clone(), ..instance.clone() };
-        crate::parts::node(lib, self, &whole).map(|c| c.holding(&half.functions).0)
+        node(lib, self, &whole).map(|c| c.holding(&half.functions).0)
     }
     /// The functions it holds of node instance `instance`, where not all
     /// ([`BuiltPipeline::halves`](field@BuiltPipeline::halves)).
@@ -511,7 +512,7 @@ impl BuiltPipeline {
     }
     /// What node instance `instance`'s ports hold
     /// ([`BuiltPipeline::held`](field@BuiltPipeline::held)).
-    pub fn held(&self, instance: &str) -> crate::parts::Held {
+    pub fn held(&self, instance: &str) -> Held {
         self.held.iter().find(|(n, _)| n == instance).map_or_else(Default::default, |(_, h)| h.clone())
     }
 }
@@ -525,4 +526,9 @@ impl std::fmt::Display for BuiltPipeline {
             Err(why) => writeln!(f, "// No pipeline builds it: {why}\n{self:?}"),
         }
     }
+}
+
+/// The node of node instance `spec` of `pipeline`, its ports holding the parts traced for it.
+pub fn node(lib: &Library, pipeline: &BuiltPipeline, spec: &InstanceSpec) -> Option<Node> {
+    lib.node(&spec.node).map(|c| declared(c, &pipeline.held(&spec.id)))
 }

@@ -15,7 +15,8 @@ use crate::{
     label::{Asking, Labelled},
     scheduler::{Scheduler, Task, Work},
 };
-use super::{open::Gift, sectioned::Section, queue::{Crossing, Line, Mark, Queue, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, SectionPipeline, Runs, Shared, Stopped, Taken, drop_contained}};
+use crate::pipeline::closure::Gift;
+use super::{sectioned::Section, queue::{Crossing, Line, Mark, Queue, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, SectionPipeline, Runs, Shared, Stopped, Taken, drop_contained}};
 
 /// The producers of a pipeline ([`CompiledPipeline::asked_in_runs`]).
 pub struct AskedInRuns(Vec<Arc<Shared>>);

@@ -7,7 +7,7 @@ pub type MakeNode = std::sync::Arc<dyn Fn() -> Node + Send + Sync>;
 /// `f` held as a [`MakeNode`], the knobs of its strategies the node's
 /// ([`crate::strategy`]), what its functions state by a role naming the port of it.
 pub fn node_maker(f: impl Fn() -> Node + Send + Sync + 'static) -> MakeNode {
-    std::sync::Arc::new(move || crate::strategy::with_knobs(f()).placed())
+    std::sync::Arc::new(move || crate::model::strategy::with_knobs(f()).placed())
 }
 
 /// `f` held as a [`MakeNode`], its node of the node type whose placed node instance is `T`

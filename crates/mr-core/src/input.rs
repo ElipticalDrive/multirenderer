@@ -5,38 +5,12 @@
 //! pipeline gives. Setting it remakes no node and builds nothing: it is a value, not a knob.
 use std::sync::Arc;
 
+pub(crate) use crate::model::made::shortened;
 use crate::{
     Node, Domain, DynInstance, FnDecl, Io, Library, Out, Port, Read, Write,
     compile::{Invalid, Why},
     pipeline::{BuiltPipeline, INPUT_PORT, InstanceSpec},
 };
-
-/// The auto traits a type of open functions names, which tell no two apart.
-const AUTO: [&str; 5] = ["marker::Send", "marker::Sync", "marker::Unpin", "panic::unwind_safe::UnwindSafe", "panic::unwind_safe::RefUnwindSafe"];
-
-/// `ty_name` without auto traits and spaces (but after `dyn`), each path cut to its last
-/// segment: the name of a type no category is declared of.
-pub(crate) fn shortened(ty_name: &str) -> String {
-    let mut name = ty_name.to_string();
-    for auto in AUTO {
-        name = name.replace(&format!(" + core::{auto}"), "");
-    }
-    let mut out = String::new();
-    let mut path = String::new();
-    let last = |p: &str| p.rsplit("::").next().unwrap_or_default().to_string();
-    for c in name.chars() {
-        if c.is_alphanumeric() || c == '_' || c == ':' {
-            path.push(c);
-        } else {
-            out.push_str(&last(&path));
-            if c != ' ' || path == "dyn" {
-                out.push(c);
-            }
-            path.clear();
-        }
-    }
-    out + &last(&path)
-}
 
 /// Every stored type of the library ([`crate::meta::Made::edges`]), each once, by the name the user
 /// sees ([`Port::category_name`]), as the port of an input node of that type; and the raw stream,

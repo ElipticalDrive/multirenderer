@@ -140,7 +140,7 @@ impl OwnCases {
     }
 
     /// Why they may not stand on node `c` of `lib`, if so.
-    fn refused(&self, lib: &Library, c: &Node) -> Option<String> {
+    pub(crate) fn refused(&self, lib: &Library, c: &Node) -> Option<String> {
         let Some(i) = c.inputs.iter().position(|p| p.name == self.input) else {
             return Some("it has no such input".into());
         };
@@ -170,11 +170,6 @@ impl OwnCases {
         let mut within = mode_sets(c).into_iter().flat_map(|modes| regions(c, &modes, i));
         within.find(|r| staying(output, &[*r]).is_none()).map(|r| format!("the input accepts values inside {} alone, where their generator's output does not state it stays", r.name))
     }
-}
-
-/// Why the cases node `name` (`c`) states of its own are refused, if they are.
-pub(crate) fn own_misfit(lib: &Library, name: &str, c: &Node) -> Option<String> {
-    c.cases.own.iter().find_map(|o| o.refused(lib, c).map(|why| format!("node `{name}` states cases of its own for `{}`: {why}", o.input)))
 }
 
 /// `lib` with the generators of the cases node `name` (`c`) states of its own, for its

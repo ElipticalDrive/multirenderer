@@ -5,6 +5,8 @@
 //!   node type by the nodes of that type, for code they share);
 //! - the core names no image, colour, screen or pixel: no word of its source, comments
 //!   included, says one (an image's size is a value at an input node; grids are sized by values).
+//! - the parts of the system (library, builder, editor, pipelines) name each other only the way
+//!   they may, but for what is recorded, which only falls.
 //!
 //! A renderer written as a Rust program (`pipelines/`) says nodes by their Rust values, and by
 //! name where text comes in (`naming::PIPELINES`); so does test code, which states pipelines.
@@ -549,6 +551,18 @@ fn the_new_part_script_knows_every_kind_of_part() {
     said.sort();
     kinds.sort();
     assert_eq!(said, kinds, "scripts/new_node.py: {line}");
+}
+
+/// No more than is recorded crosses a line between the library, the builder, the editor and the
+/// pipelines the wrong way, nor from what defines a part to any of them (`scripts/parting.py`); and
+/// the script finds a wrong use planted.
+#[test]
+fn no_part_of_the_system_names_more_of_another_than_is_recorded() {
+    for asked in ["--self-check", "--check"] {
+        let ran = std::process::Command::new("python3").arg(root().join("scripts/parting.py")).arg(asked).output();
+        let Ok(out) = ran else { return eprintln!("SKIPPED: no python3 runs here") };
+        assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    }
 }
 
 /// What a test names a scratch file's place by past [`mr_testing::Scratch`]: a directory every

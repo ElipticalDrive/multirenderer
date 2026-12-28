@@ -216,6 +216,12 @@ pub trait Part {
     }
 }
 
+/// The reference `reference`, a value of the enum of a node's own node type, as the node
+/// names it ([`crate::Node::tested`]).
+pub fn tested_by(reference: impl crate::pipeline::Part) -> Option<&'static str> {
+    Some(reference.name())
+}
+
 /// Declares an enum whose values are nodes of no node type's own enum (planted by a test, say),
 /// each by its name in the library it is compiled with: `NAME { VALUE = "its name", .. }`. A node
 /// instance of one is a [`NodeInstance`], its inputs and outputs named by any role.

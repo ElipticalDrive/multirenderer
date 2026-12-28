@@ -40,54 +40,10 @@
 //! different sets of them (it is made one way, never copied for it).
 use std::collections::HashMap;
 
-use crate::pipeline::{End, BuiltPipeline, INPUT_PORT, InstanceSpec};
+pub use crate::model::held::{Held, declared};
+pub use crate::pipeline::built::node;
+use crate::pipeline::{End, BuiltPipeline, INPUT_PORT};
 use crate::{Node, Invalid, Knobs, Library, PartBits, Parts, Port, Why};
-
-/// What one node's ports hold: per input and per output (by name), the bits of the parts held
-/// ([`crate::Parts::bits`]); a port not listed holds none.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Held {
-    /// Per input, its name and the bits of the parts its value holds.
-    pub inputs: Vec<(&'static str, PartBits)>,
-    /// Per output, its name and the bits of the parts its value holds.
-    pub outputs: Vec<(&'static str, PartBits)>,
-    /// The knobs needing recompilation ([`crate::InputKnob::recompiles`]) whose values reach
-    /// its inputs from the input nodes stating them, through the edges and the nodes passing a
-    /// value of their type on: each name once, with its value.
-    pub knobs: Vec<(&'static str, f64)>,
-}
-
-impl Held {
-    fn of(list: &[(&'static str, PartBits)], port: &str) -> PartBits {
-        list.iter().find(|(p, _)| *p == port).map_or(0, |(_, m)| *m)
-    }
-    /// The bits of the parts held on input `port`; 0 where none.
-    pub fn input(&self, port: &str) -> PartBits {
-        Held::of(&self.inputs, port)
-    }
-    /// The bits of the parts held on output `port`; 0 where none.
-    pub fn output(&self, port: &str) -> PartBits {
-        Held::of(&self.outputs, port)
-    }
-}
-
-/// `decl` with each port of a type stating parts declared as the type holding what `held`
-/// says it holds.
-pub fn declared(mut decl: Node, held: &Held) -> Node {
-    for p in &mut decl.inputs {
-        *p = p.holding(held.input(p.name));
-    }
-    for p in &mut decl.outputs {
-        *p = p.holding(held.output(p.name));
-    }
-    crate::members::expand(&mut decl, held);
-    decl
-}
-
-/// The node of node instance `spec` of `pipeline`, its ports holding the parts traced for it.
-pub fn node(lib: &Library, pipeline: &BuiltPipeline, spec: &InstanceSpec) -> Option<Node> {
-    lib.node(&spec.node).map(|c| declared(c, &pipeline.held(&spec.id)))
-}
 
 /// `knobs` given `decl`'s inputs and what its ports hold ([`Knobs::held_in`], [`Knobs::held_out`]).
 pub fn knobs(mut knobs: Knobs, decl: &Node, held: &Held) -> Knobs {
@@ -153,7 +109,7 @@ impl<'g> Table<'g> {
         // A port of a type of members stands as the members a turn before found held
         // ([`crate::members::traced`]): the parts of each are traced in this turn.
         let expanded = |mut c: Node, id: &str| {
-            crate::members::expand(&mut c, &pipeline.held(id));
+            crate::model::held::expand(&mut c, &pipeline.held(id));
             (c.inputs, c.outputs)
         };
         let mut ports: Vec<Option<(Vec<Port>, Vec<Port>)>> =

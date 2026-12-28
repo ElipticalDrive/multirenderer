@@ -17,9 +17,10 @@ use crate::{
     scheduler::Scheduler,
     source::Places,
 };
+use crate::pipeline::closure::{Gift, HandedClosure};
 use super::{
     demand::demanded,
-    open::{Gift, HandedClosure, closure_of, gifts},
+    open::{closure_of, gifts},
     producer::{Lines, Made, Paused, Producer, RunsOn, only_inputs, start},
     queue::{SectionId, Queue, ReadBy, Reads, Reader, waiting},
     run::{Arrival, ComesFrom, Feed, Given, Gives, Runs, Shared},

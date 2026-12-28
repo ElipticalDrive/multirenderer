@@ -208,18 +208,23 @@ use crate::{
 };
 
 mod building;
-mod built;
+pub(crate) mod built;
 pub mod chain;
+pub(crate) mod closure;
 mod conversion;
+pub(crate) mod gate;
 pub mod generic;
 mod settings;
+pub(crate) mod topology;
 mod typed;
+pub(crate) mod waiting;
 mod written;
 pub use building::Builder;
 pub use built::{BuiltPipeline, EdgeSpec, End, GateSpec, GroupSpec, Half, Kept, INPUT_PORT, TOLD_PORT, InputSpec, InstanceSpec, Opened, PipelineKnob, PipelineKnobs, Through, Timing};
 pub use conversion::{CONVERSION_FIELDS, Conversion, Converted, GivesOf, TakesOf};
 pub use settings::{PLACE, Said, Settings};
-pub use typed::{Connects, Given, Holds, Listed, Marked, Part, Placed, Read, Reads, Untyped, resolved};
+pub use typed::{Connects, Given, Holds, Listed, Marked, Part, Placed, Read, Reads, Untyped, resolved, tested_by};
+pub use crate::model::Defined;
 pub use written::{Typed, by_name, word, written};
 
 /// A value given to a knob or a field: a number, or the name of one of the knob's modes.
@@ -368,31 +373,6 @@ pub struct Definition {
     make: Box<dyn Fn(&Library) -> Node>,
     ty: Option<(&'static str, MakeNodeType)>,
     of: Defined,
-}
-
-/// What a node a pipeline defines is told by, in two runs of the pipeline: what makes it, and how
-/// two such are compared.
-#[derive(Clone)]
-pub struct Defined {
-    by: Arc<dyn Any + Send + Sync>,
-    same: fn(&dyn Any, &dyn Any) -> bool,
-}
-
-impl std::fmt::Debug for Defined {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str("defined by its pipeline")
-    }
-}
-
-impl Defined {
-    /// By `v`, equal to what tells the same node in another run.
-    pub(crate) fn by<T: PartialEq + Send + Sync + 'static>(v: T) -> Defined {
-        Defined { by: Arc::new(v), same: |a, b| a.downcast_ref::<T>().is_some_and(|a| Some(a) == b.downcast_ref::<T>()) }
-    }
-    /// Whether what this says, and `other`, of another run of the pipeline, are surely one node.
-    pub(crate) fn same(&self, other: &Defined) -> bool {
-        (self.same)(&*self.by, &*other.by)
-    }
 }
 
 struct MadeKnob {
@@ -876,7 +856,7 @@ impl Pipeline {
         for e in &made.edges {
             let (from, to) = (end(&e.from), End { instance: instances[e.to].clone(), port: e.port.clone() });
             let said = |why: String| format!("edge {from} -> {to}: {why}");
-            let gate = |g: &Gate| Ok(GateSpec { knobs: numbers(&g.knobs, crate::gate::KNOBS)?, holds: None, places: g.places.clone() });
+            let gate = |g: &Gate| Ok(GateSpec { knobs: numbers(&g.knobs, gate::KNOBS)?, holds: None, places: g.places.clone() });
             g.edges.push(EdgeSpec {
                 timing: e.how.timing().map_err(said)?,
                 gates: e.how.gates.iter().map(gate).collect::<Result<_, String>>().map_err(said)?,

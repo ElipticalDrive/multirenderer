@@ -6,19 +6,7 @@ use std::{
     sync::{Arc, Weak},
 };
 
-use crate::{Backend, Buf, Port, compile::{Failure, OutputLabel, Since}, far::Lost, label::Labelled, pipeline::EdgeSpec, input::{GivenWhole, InputSet}, model::{KnobDecl, Spacing}};
-use super::open::HandedClosure;
-
-/// The knobs an asynchronous edge has.
-pub(crate) const KNOBS: &[KnobDecl] = &[KnobDecl {
-    name: "waiting",
-    default: Some(1.0),
-    doc: "how many finished values may wait on the edge (a whole number from 1, or inf)",
-    range: Some((1.0, 64.0)),
-    step: 1.0,
-    spacing: Spacing::Logarithmic,
-    ..KnobDecl::NONE
-}];
+use crate::{Backend, Buf, Port, compile::{Failure, OutputLabel, Since}, far::Lost, label::Labelled, pipeline::EdgeSpec, input::{GivenWhole, InputSet}, pipeline::closure::HandedClosure};
 
 /// How many finished values may wait on asynchronous edge `e` (`None`: any number), or why
 /// what it says is no such number.

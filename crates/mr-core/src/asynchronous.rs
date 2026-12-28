@@ -164,10 +164,12 @@ mod run;
 mod sections;
 mod whole;
 
-pub(crate) use open::{Called, Gift, HandedClosure, empties, handed, stored_beside, values};
+pub(crate) use open::{handed, stored_beside};
+pub(crate) use crate::pipeline::closure::{Called, Gift, HandedClosure, empties, values};
 pub(crate) use sectioned::{AsyncEdge, Split, Together, split};
 pub use producer::AskedInRuns;
 pub use producer::Paused;
 pub(crate) use producer::{Lines, Instead, Producer, RunsOn, Sets, asked_in_runs, hold_all, hold_first, mark_read, release_first, restart, round, settled, stand_in, standing, tasks};
-pub(crate) use queue::{Begun, Crossing, KNOBS, Mark, News, NodeInstances, OfPorts, SectionId, There, Words, waiting};
+pub(crate) use queue::{Begun, Crossing, Mark, News, NodeInstances, OfPorts, SectionId, There, Words, waiting};
+pub(crate) use crate::pipeline::waiting::KNOBS;
 pub(crate) use run::{Arrival, ComesFrom, Feed, Gives, Taken, Tap, arrive_as, arrived_there, feeds, takes_there};

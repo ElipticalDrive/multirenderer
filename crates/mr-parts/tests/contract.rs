@@ -79,7 +79,7 @@ const LIBRARY: ThingKind = ThingKind {
     name: "library",
     ty: "mr_core::Library",
     dir: "",
-    made_of: &[],
+    made_of: &["Made", "MadeNode", "Code"],
     all: |seen| vec![Thing::new("shipped", seen.library.clone())],
     promises: &[
         says("it is refused nothing, and every check of its nodes can be fed", Author, Walk {
@@ -109,6 +109,7 @@ const NODE: ThingKind = ThingKind {
         "FnDecl", "Shape", "KnobShape", "Samplings", "StatedSteps", "OwnFacts", "DynInstance", "AsAny", "Io", "InstanceRef", "Group",
         "Choices", "AtRun", "No", "On", "Off", "Signature", "Formed", "Chooses", "Grouped", "Timer",
         "Nearest", "Unique", "Combined", "Emitted", "InGrid",
+        "Defined", "Held", "OpenCalls",
     ],
     all: nodes,
     promises: &[
@@ -119,11 +120,11 @@ const NODE: ThingKind = ThingKind {
             planted: || passing(|c| c.is = Some(TypeId::of::<u8>())),
         }),
         rule("Q9", Author, Refusal {
-            when: Listed, by: "mr_core::meta::fit", ask: refused, said: "its metadata does not fit the fields of its node type",
+            when: Listed, by: "mr_core::model::made::fit", ask: refused, said: "its metadata does not fit the fields of its node type",
             planted: || passing(|c| c.meta = &[("sort", "odd")]),
         }),
         rule("Q9", Author, Refusal {
-            when: Listed, by: "mr_core::meta::means", ask: refused, said: "it is the one or compared with the other",
+            when: Listed, by: "mr_core::model::made::means", ask: refused, said: "it is the one or compared with the other",
             planted: || library(vec![Node { tested: Some("two"), ..reference() }, reference()], passes, vec![]),
         }),
         rule("Q9", Author, Refusal {
@@ -441,6 +442,7 @@ const EDGE_TYPE: ThingKind = ThingKind {
         "Port", "Category", "InformationKind", "Stored", "DataCheck", "Meets", "ApiType", "Element", "Form", "Combining", "Difference", "Field", "Empty",
         "TypeFn", "EdgeFn", "Region", "Within", "Cursor", "CursorValue", "Parts", "TypePart", "Follows", "Family",
         "ElementPart", "Members", "Set", "Laid", "Nil", "Has", "Not", "Valued", "Chosen", "AskedBy",
+        "Modes", "Cells", "Split", "Splitting", "Joins", "Way", "Streaming", "Stream",
     ],
     all: |seen| edge_types(seen).into_iter().map(|p| Thing::new(p.category_name(), p)).collect(),
     promises: &[
@@ -649,7 +651,7 @@ const NODE_TYPE: ThingKind = ThingKind {
             planted: || library(vec![passer()], || NodeType { fields: &[], ..passes() }, vec![]),
         }),
         rule("Q9", Author, Refusal {
-            when: Listed, by: "mr_core::meta::fit", ask: refused, said: "is a subtype, whose values are those its references declare",
+            when: Listed, by: "mr_core::model::made::fit", ask: refused, said: "is a subtype, whose values are those its references declare",
             planted: || {
                 const SUBTYPE: MetaField = MetaField { name: "sort", values: &[MetaValue { name: "odd", meaning: None }], subtype: true, ..MetaField::NONE };
                 library(vec![passer()], || NodeType { fields: &[MetaField::IS_COMPARED, SUBTYPE], ..passes() }, vec![])
@@ -731,7 +733,7 @@ const API: ThingKind = ThingKind {
     name: "API",
     ty: "mr_core::ApiDecl",
     dir: "apis",
-    made_of: &[],
+    made_of: &["Files", "Kept", "KeptFile", "Shared"],
     all: |seen| seen.library.apis().iter().map(|(n, d)| Thing::new(n, d.clone())).collect(),
     promises: &[
         rule("D5", Author, Type("mr_core::ApiFacts")),
@@ -853,7 +855,7 @@ const PIPELINE: ThingKind = ThingKind {
     name: "pipeline",
     ty: "mr_core::BuiltPipeline",
     dir: "",
-    made_of: &[],
+    made_of: &["Invalid"],
     all: |seen| seen.pipelines.iter().map(|(n, g)| Thing::new(n, g.clone())).collect(),
     promises: &[
         says("what no pipeline is is refused, saying why", Pipeline, Test("pipelines::what_no_pipeline_is_is_refused")),

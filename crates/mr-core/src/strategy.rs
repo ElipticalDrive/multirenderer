@@ -1,11 +1,11 @@
 //! What a receiver wants of an edge that is answered back, decided by a strategy picked for its node.
 //!
-//! An input of such a type states strategies ([`Port::strategies`](fn@Port::strategies)), each a
+//! An input of such a type states strategies ([`Port::strategies`](fn@crate::Port::strategies)), each a
 //! [`Choice`] of the knob [`STRATEGY`] of its node; a pipeline gives a node one more of its own
 //! ([`crate::pipeline::NodeInstance::choice`]). The knob, and the knobs of every strategy, are the
 //! node's own ([`with_knobs`]). What a strategy is given and gives is the type's to say: nothing
 //! here knows it. Of a generic node, one writing any type say, the type its input takes states them
-//! for it ([`Port::asked_by`](fn@Port::asked_by)).
+//! for it ([`Port::asked_by`](fn@crate::Port::asked_by)).
 //!
 //! Before all else the compiler makes every such node instance of the node listed with what runs
 //! its strategies and says what the one picked wants ([`Node::asks`](field@Node::asks)), and
@@ -24,38 +24,9 @@
 //! that is marked with no timing is an asynchronous one, so what makes it and the strategy are not
 //! one section, and nobody waits for either.
 use crate::pipeline::{BuiltPipeline, Defined, InstanceSpec, Timing};
-use crate::{Choice, Node, Invalid, Knob, Library, Receiver, Why};
-
-/// The knob of a node saying which of its strategies.
-pub const STRATEGY: &str = "strategy";
-
-/// The input of `c` that states strategies, by its index, and those.
-fn stated(c: &Node) -> Option<(usize, &[Choice])> {
-    c.inputs.iter().enumerate().find_map(|(i, p)| match &p.receiver {
-        Some(Receiver::Strategies(all)) => Some((i, &all[..])),
-        _ => None,
-    })
-}
-
-/// Whether knob `knob` of `c` says which strategy, or is one's own: what it changes is what is said
-/// back over an edge, never what the node gives.
-pub fn is_of(c: &Node, knob: &str) -> bool {
-    stated(c).is_some_and(|(_, all)| knob == STRATEGY || all.iter().any(|s| s.knobs().iter().any(|k| k.name == knob)))
-}
-
-/// The knobs of the strategies `all`.
-fn knobs(all: &[Choice]) -> Vec<crate::KnobDecl> {
-    crate::choice::knobs(STRATEGY, "which strategy says what of its edge the node instance wants", all)
-}
-
-/// `c` with the knobs of the strategies it states, where it has not got them.
-pub(crate) fn with_knobs(mut c: Node) -> Node {
-    if let Some((_, all)) = stated(&c).filter(|_| !c.knobs.iter().any(|k| k.name == STRATEGY)) {
-        let own = knobs(all);
-        c.knobs.extend(own);
-    }
-    c
-}
+pub use crate::model::strategy::{STRATEGY, is_of};
+use crate::model::strategy::{knobs, stated, with_knobs};
+use crate::{Choice, Node, Invalid, Knob, Library, Why};
 
 /// The strategy of `c` numbered `value`.
 fn numbered(c: &Node, value: f64) -> Option<&Choice> {

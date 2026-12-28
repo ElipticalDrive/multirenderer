@@ -1,4 +1,6 @@
 //! A node's declaration and the corner cases it states a policy for.
+use std::sync::Arc;
+
 use super::*;
 
 /// A node as it declares itself: everything the system knows of it. Its name is its
@@ -35,7 +37,7 @@ pub struct Node {
     /// checks read what it is from here ([`crate::meta`]), never from its name.
     pub meta: &'static [(&'static str, &'static str)],
     /// The reference it is compared with, a node of its own node type, by its name: that of
-    /// the value naming it ([`tested_by`]). None: it is unchecked, unless its metadata says what
+    /// the value naming it ([`crate::tested_by`]). None: it is unchecked, unless its metadata says what
     /// else it is to the checks, or it is a source, whose type says what checks it
     /// ([`NodeType::checked_by`]). What job of its type it does is that reference's to say
     /// ([`MetaField::subtype`]).
@@ -134,12 +136,6 @@ impl OwnFacts {
         self.hides.push((over, under.to_vec()));
         self
     }
-}
-
-/// The reference `reference`, a value of the enum of a node's own node type, as the node
-/// names it ([`Node::tested`]).
-pub fn tested_by(reference: impl crate::pipeline::Part) -> Option<&'static str> {
-    Some(reference.name())
 }
 
 /// The node `n` as its code declares it, held to state nothing the JSON beside its code says: what it
@@ -641,6 +637,31 @@ impl Node {
     /// put, an open one where its callers run.
     pub(crate) fn runs_in(&self, f: usize, api: &str, native: bool) -> bool {
         self.functions[f].apis.contains(&api) && (native || self.code(api).is_some())
+    }
+}
+
+/// What a node a pipeline defines is told by, in two runs of the pipeline: what makes it, and how
+/// two such are compared.
+#[derive(Clone)]
+pub struct Defined {
+    pub(crate) by: Arc<dyn Any + Send + Sync>,
+    pub(crate) same: fn(&dyn Any, &dyn Any) -> bool,
+}
+
+impl std::fmt::Debug for Defined {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("defined by its pipeline")
+    }
+}
+
+impl Defined {
+    /// By `v`, equal to what tells the same node in another run.
+    pub(crate) fn by<T: PartialEq + Send + Sync + 'static>(v: T) -> Defined {
+        Defined { by: Arc::new(v), same: |a, b| a.downcast_ref::<T>().is_some_and(|a| Some(a) == b.downcast_ref::<T>()) }
+    }
+    /// Whether what this says, and `other`, of another run of the pipeline, are surely one node.
+    pub(crate) fn same(&self, other: &Defined) -> bool {
+        (self.same)(&*self.by, &*other.by)
     }
 }
 

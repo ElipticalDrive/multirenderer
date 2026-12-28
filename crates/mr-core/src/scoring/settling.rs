@@ -19,9 +19,8 @@
 //! to go from the second run on, the first being of another value). It is a measurement, never
 //! judged.
 use super::*;
-
-/// The most runs a node states it needs to settle: eight ranges.
-pub const MOST: u32 = 128;
+pub use crate::meta::judged::MOST;
+use crate::meta::judged::own_earlier;
 
 /// What the third field of a record's line saying how an output settled starts with.
 pub const SETTLING: &str = "settling=";
@@ -130,39 +129,6 @@ impl std::fmt::Display for Settled {
         }
         self.measures.iter().try_for_each(|m| write!(f, "\t{m}"))
     }
-}
-
-/// The inputs of `c`, which settles, that are its own output of the run before, each with that
-/// output, by index. Which they are its ports say: an input stating what it holds where no run
-/// came before ([`crate::Port::starts_as`](field@crate::Port::starts_as)) is of a run before,
-/// and unless it is stated to be another input's ([`Node::before`](fn@Node::before)) or it is
-/// fed from round to round ([`iterations`]), of a node that builds up its result it is that
-/// result: its one output of the input's type. An error where that is not one.
-fn own_earlier(made: &crate::meta::Made, c: &Node) -> Result<Vec<(usize, usize)>, String> {
-    let (rounds, before) = (iterations(c), before_in(made, c));
-    let earlier = |i: &usize| c.inputs[*i].starts_as.is_some() && !rounds.iter().any(|r| r.1 == *i) && !before.iter().any(|b| b.0 == *i);
-    let mut own = vec![];
-    for i in (0..c.inputs.len()).filter(earlier) {
-        let input = &c.inputs[i];
-        let gives = |o: &usize| c.outputs[*o].typed() == input.typed() && c.outputs[*o].truth_of.is_none() && !rounds.iter().any(|r| r.0 == *o);
-        let outputs: Vec<usize> = (0..c.outputs.len()).filter(gives).collect();
-        let [o] = outputs[..] else {
-            return Err(format!("its input `{}` is of the run before, and {} of its outputs are of that type: which it is cannot be told", input.name, outputs.len()));
-        };
-        own.push((i, o));
-    }
-    Ok(own)
-}
-
-/// Why node `name` (`c`) cannot be measured settling as it states, if so.
-pub(crate) fn misfit(made: &crate::meta::Made, name: &str, c: &Node) -> Option<String> {
-    let runs = c.settles?;
-    let why = match own_earlier(made, c) {
-        _ if !runs.is_power_of_two() || runs > MOST => format!("the runs are a power of two up to {MOST}"),
-        Err(why) => why,
-        Ok(_) => return None,
-    };
-    Some(format!("node `{name}` states that it settles within {runs} runs: {why}"))
 }
 
 /// A node to be measured settling at the placement and policy of its check.
