@@ -23,10 +23,13 @@ far.
 
 ### T6, T7 A type is a set of functions
 
-- Every edge type is a set of functions, each over a domain: once per run, a finite grid, a finite
-  set of items, or open arguments such as a ray. A grid or item function can be stored in a buffer
-  or run inside its reader; an open one can only be called, compiled into its caller. There is no
-  separate kind of "code" edge.
+- Every edge type is a set of functions, each of one of three kinds. A synchronous function answers
+  now and runs one call at a time, never in parallel; it may write its node's state. It runs once
+  per run however many read it, all reading the finished result. A closure function is called once
+  and gives a closure holding a non-mutable reference to its node; the caller uses the closure until
+  its own scope ends, also in parallel, and does the writing. An asynchronous function is asked and
+  answers at its own pace ([G36]). What one item is, the type says; how many there are, the output.
+  There is no separate kind of "code" edge.
 - An edge type is an interface, not one piece of data (owner, 2026-11-29). One node may give several
   outputs, of several types, from one state; what no edge uses is optimised out at compilation.
   **◇** Each API names a node's functions per output, so two of its types may name the same
@@ -38,8 +41,8 @@ far.
   its stored form and other ways into a stream ([T23]); its splits ([T20]); its generators ([T11]);
   its parts and its empty value; and what is said back over them ([G36]), or that nothing is. What a
   node calls or gives over an edge is held to that before any code is made.
-- **◇** What follows from the declaration is never stated a second time. A value with a stored form or
-  a way is sent; one of members is sent member by member; one of functions is not, since they run
+- **◇** What follows from the declaration is never stated a second time. A value with a stored form
+  or a way is sent; one of members is sent member by member; one of closures is not, since they run
   where their caller does and what crosses is their node's state; of any other the type says why
   not. The knobs an edge brings the node reading it are those of its type's ways and strategies of
   asking; any other is the node's own.

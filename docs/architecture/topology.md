@@ -105,11 +105,11 @@ Not decided.
   simply refuse something ("you can't do that here"). **◇** What a unit offers follows from the APIs
   its devices support, not from naming a kind of device.
 
-### D10 An open function runs where its caller runs
+### D10 A closure runs where its caller runs
 
-- **◇** An open function runs where its caller runs, whatever unit its node is in ([C4]): its
-  component needs code for the caller's API, and the state it reads reaches the caller's device
-  in a form the component itself gives (its layout stays private).
+- **◇** A closure runs where its caller runs, whatever unit its node is in ([C4]): its component
+  needs code for the caller's API, and the state it reads reaches the caller's device in a form the
+  component itself gives (its layout stays private).
 
 ### D11 Batches
 
@@ -127,10 +127,10 @@ May come later than the rest.
 - A node runs on any single one of its unit's devices, chosen by the node, or is split across
   several (screen tiles, ray batches).
 - **◇** A split node runs a share of its calls on each of its devices: a function over a grid covers
-  the part the system gives it and writes one value per index of it, or scatters ([T21]); the
-  system joins the shares through each output's stored form. Only work whose every call depends on its own index alone and
-  writes no state splits; open functions run where their callers run, so a node of only those splits
-  trivially.
+  the part the system gives it and writes one value per index of it, or scatters ([T21]); the system
+  joins the shares through each output's stored form. Only work whose every call depends on its own
+  index alone and writes no state splits; closures run where their callers run, so a node of only
+  those splits trivially.
 
 ### D14, D15 Devices that cannot allocate while they work (a GPU)
 

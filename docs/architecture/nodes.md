@@ -2,8 +2,9 @@
 
 ### N1 A node owns state and exposes functions
 
-- A node owns state and exposes callable functions. It has no loop of its own and no executive
-  control: it never decides when it runs.
+- A node owns state and exposes callable functions. It has no executive control: it never decides
+  when it runs. A synchronous function may loop over what it was given and call closures in the
+  loop.
 
 ### O1 Knobs
 
@@ -45,12 +46,9 @@
 
 ### N6 What a function states
 
-Each function states what the system needs to drive and fuse it: its domain (what one call covers);
-how it reads each input (at its own index, at any index, or by calling); what it writes (its own
-state, one value at its own index, a whole grid of a stated size by one call, a scatter with a
-combine such as unique, nearest-wins or the one its element's type states, or items emitted);
-whether it is pure; its device and API pairs; and how many of its calls run as one band. The list
-may grow when a technique needs more. **◇** A function is pure unless it states otherwise.
+Each function states what the system needs to drive it: which inputs it calls and what it gives,
+both read from its signature; whether it must run though nothing it reads changed; its device and
+API pairs; and how many of its calls run as one band. The list may grow when a technique needs more.
 
 A function states what it reads, its own state included. One that writes its state without declaring
 that it reads it sets it from its declared reads alone, and the system relies on that: while those
@@ -58,13 +56,13 @@ reads are unchanged it need not run such a function again, and does not while th
 doing unchanged work again is on ([Features](features.md)). The checker shows one that does read it
 undeclared.
 
-An empty change changes nothing, so with that knob on a pure function folding changes into its state
-is not run when every change it reads is empty and its other reads are as at its last run. One that
-has to run regardless states itself not pure, or reads something that moves (owner, 2026-12-24).
+An empty change changes nothing, so with that knob on a function folding changes into its state is
+not run when every change it reads is empty and its other reads are as at its last run. One that has
+to run regardless states so, or reads something that moves (owner, 2026-12-24).
 
-- Any function of a node may write the node's state, several of them too. How they keep out of each
-  other's way is the node's own plan; a node failing at it is incorrect, its author's error and no
-  matter of its contract (owner, 2026-12-25).
+- Any synchronous function of a node may write the node's state, several of them too; a closure
+  writes nothing, on any API. How they keep out of each other's way is the node's own plan; a node
+  failing at it is incorrect, its author's error and no matter of its contract (owner, 2026-12-25).
 - **◇** Each output of a component is written by exactly one of its functions; a component stating
   none or two for an output is refused by the output's name.
 - A function may state that its calls run in bands: one band is a whole group of a GPU's threads,

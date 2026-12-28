@@ -4,13 +4,12 @@
 
 - A **gate** can sit on any edge whose value is bytes, in one place or several. Serialization cost
   is part of the simulation.
-  - A gate sends bytes, and a value is bytes only in its type's stored form (an open function's
-    being the state it runs over, below). A gate on a value with none is a type mismatch (owner,
-    2026-12-01).
-- An edge carrying an open function is gated like any other: what crosses is the state the function
-  runs over (the words of its node and of every node it calls), rebuilt on the far side, where the
-  function then runs over it (owner, 2026-11-30). A stored value such a function reads is part of
-  that state: its stored words cross beside the nodes' words (owner, 2026-12-01).
+  - A gate sends bytes, and a value is bytes only in its type's stored form (a closure's being the
+    state it runs over, below). A gate on a value with none is a type mismatch (owner, 2026-12-01).
+- An edge carrying a closure is gated like any other: what crosses is the state the closure runs
+  over (the words of its node and of every node it calls), rebuilt on the far side, where the
+  closure then runs over it (owner, 2026-11-30). A stored value such a closure reads is part of that
+  state: its stored words cross beside the nodes' words (owner, 2026-12-01).
 
 ### I2, I3 A gate is a real network with loss on it
 

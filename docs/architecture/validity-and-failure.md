@@ -17,8 +17,8 @@
 
 ### L4 What makes a structure invalid
 
-- Late edges whose open functions call each other in a cycle are a self-reference error: each call
-  around the cycle asks for a value further back, without end. It is an error of its own kind
+- Late edges whose closures call each other in a cycle are a self-reference error: each call around
+  the cycle asks for a value further back, without end. It is an error of its own kind
   (`SelfReference`), not a type mismatch (`TypeMismatch`; owner, 2026-12-01).
 - **◇** A structure is invalid by what its nodes, edges and units declare and by nothing else:
   mismatched types (`TypeMismatch`), a needed input missing (`MissingInput`), no implementation for a

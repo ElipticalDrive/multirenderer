@@ -74,9 +74,10 @@
   touches no file of the type (owner, 2026-12-04). **◇** Nodes are searched by their job, never
   matched by it.
 - The checks know two more duties a node may have besides the reference and one compared with it: a
-  generator makes sampled values of an edge type, and a probe turns an open output into stored
-  values. A type's metadata form says which of its values carry which of these meanings; a type may
-  add fields of its own (a subtype, a policy) (owner, 2026-12-01). A source's reference: [Q14].
+  generator makes sampled values of an edge type, and a probe turns an output of closures into
+  stored values. A type's metadata form says which of its values carry which of these meanings; a
+  type may add fields of its own (a subtype, a policy) (owner, 2026-12-01). A source's reference:
+  [Q14].
 - **◇** A node whose type only its own technique has (a discovery round) is checked the same way:
   its reference is the simplest node of that type, and where one round's choices are the node's own,
   what the rounds leave when run to the end is compared. Corner cases such a reference cannot state

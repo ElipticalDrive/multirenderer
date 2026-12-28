@@ -85,18 +85,18 @@ states as default ([G12]). A synchronous one may say another run than the same: 
   elements) (owner, 2026-11-30), or, where the input states another input it starts as, that one's
   value of the same run, as a history begins with the present colour (owner, 2026-12-24). The same
   statement gives an input fed by an iterated edge its first round's value ([Nodes](nodes.md)). A
-  value with no grid extent of its own (an open function, a set of items, an input value) is carried
-  across any change of size. Inputs such as the world and the view are set from outside the
-  structure and never change during a run, so they are read as they are at every point, late or not
-  (owner, 2026-12-02). The view's number (which of the view's values this one is, counted from the
-  first) belongs to the view and is fed with it from outside; no node keeps a count of its own for
-  it (owner, 2026-12-07).
-  - The late value of an open function is the function over its node's state as it stood at the end
-    of the run before; the system keeps that state, paying a copy only where the state is written
-    before the caller runs (owner, 2026-11-30).
-  - The empty value of an open type is stated by the edge type, as code per API (a query: every ray
-    misses; a volume: no cell). A type that states none, or has neither it nor a stored form, cannot
-    be carried late or asynchronously (owner, 2026-11-30). **◇** That is a type
+  value with no grid extent of its own (a closure, a set of items, an input value) is carried across
+  any change of size. Inputs such as the world and the view are set from outside the structure and
+  never change during a run, so they are read as they are at every point, late or not (owner,
+  2026-12-02). The view's number (which of the view's values this one is, counted from the first)
+  belongs to the view and is fed with it from outside; no node keeps a count of its own for it
+  (owner, 2026-12-07).
+  - The late value of a closure is the closure over its node's state as it stood at the end of the
+    run before; the system keeps that state, paying a copy only where the state is written before
+    the caller runs (owner, 2026-11-30).
+  - The empty value of a type of closures is stated by the edge type, as code per API (a query:
+    every ray misses; a volume: no cell). A type that states none, or has neither it nor a stored
+    form, cannot be carried late or asynchronously (owner, 2026-11-30). **◇** That is a type
     mismatch, not a gap.
 
 ### G15, G16 Asynchronous edges
@@ -140,8 +140,8 @@ states as default ([G12]). A synchronous one may say another run than the same: 
   not drive each other. A wish heard again sends nothing twice, and a newer one replaces the older.
 - How many values may wait is a knob of the edge: the use of memory is the user's to control (owner,
   2026-11-30). By default it is one: a reader has room once it took the last.
-- **◇** A section whose functions are all pure has a next value only once something it reads is
-  new. Until then it does not run, and its readers hold its last.
+- **◇** A section none of whose functions must run though nothing it reads changed has a next value
+  only once something it reads is new. Until then it does not run, and its readers hold its last.
 - A slow reader never holds a section up: of several readers, one wanting is enough (owner,
   2026-12-26).
 - What a slow reader has not taken is kept by the kind of value. Of a type of changes the values add

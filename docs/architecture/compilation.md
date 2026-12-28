@@ -18,16 +18,12 @@
 - Fusion is not a back end or an API: it is an input to the compiler, given on the structure and
   shown there (owner, 2026-11-29). An edge may ask to be fused or kept apart; unmarked, the general
   rules decide. A request the rules cannot meet is refused with their reason. The compiled structure
-  shows every edge's outcome (fused, stored and why, or an open function compiled into or called by
-  its caller).
+  shows every edge's outcome (compiled into its caller, or stored and why).
 - **◇** Fusion rules speak only of properties a node states about itself, so a new node fuses
   without anyone writing code for it. Where no rule applies, the boundary stays.
-- **◇** The first rule: a function over a grid reading an input at its own index computes that value
-  in place, calling its writer compiled in, when the writer is pure, over the same grid, runs each
-  call alone (not in bands), writes only that one value and reads nothing but at its own index or by
-  calling, both run on the same one back end, and its API states that its code can be compiled
-  together. The value is still stored for any other reader; a writer whose every read is fused is
-  not run.
+- **◇** A closure is compiled into its caller. A buffer stands between where the edge joins
+  sections, devices or machines, where the structure's edge asks, where either end is a synchronous
+  function, and where the reader asks other items than its own.
 - An output read by a node that is fused and by one that is not stays fused where it is fused and is
   also written to a buffer for the other reader.
 - Whether two nodes are fused may make no difference to the result's speed, because the existing
