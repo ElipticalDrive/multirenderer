@@ -23,7 +23,7 @@
 pub mod motion;
 pub(crate) mod poses;
 
-use mr_core::{ApiType, Category, DataCheck, Field, InputKnob, KnobDecl, Mode, Number, Parts, Port, Region, Role, Stored, Takes, TypePart, Value};
+use mr_core::{ApiType, Category, DataCheck, Field, InputKnob, KnobDecl, Number, Parts, Port, Region, Role, Stored, Takes, TypePart, Value};
 
 use crate::featured::{VIEWED, part};
 
@@ -205,13 +205,11 @@ fn variant(held: mr_core::PartBits) -> Port {
     )).code("scalar", concat!("mr_parts::narrowing::{Unchanged::<", module_path!(), "::View>::narrow, Unchanged::<", module_path!(), "::View>::to}")).stored(stored).numbered(NUMBER).parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: FEATURES, members: false, input_knobs: &[] })
 }
 
-/// The knobs of an input node of camera data (`input view : camera data level=1`): `level`
-/// lets a node accepting only level views be used on any view through it; `headroom` and
-/// `precision` state the form of the colour the pipeline gives out and need recompilation;
-/// `white` is the user's offset from the default white point, read by the pipeline's mapping;
-/// `anisotropy`, needing recompilation, how many samples a texture read takes at most, and
-/// `motion_terms`, needing it too, how many terms of the camera's motion are followed.
-const KNOBS: &[InputKnob] = &[LEVEL, HEADROOM, PRECISION, WHITE, ANISOTROPY, motion::TERMS];
+/// The knobs of an input node of camera data (`input view : camera data headroom=2`), each needing
+/// recompilation: `headroom` and `precision` state the form of the colour the pipeline gives out,
+/// `anisotropy` how many samples a texture read takes at most, `motion_terms` how many terms of the
+/// camera's motion are followed.
+const KNOBS: &[InputKnob] = &[HEADROOM, PRECISION, ANISOTROPY, motion::TERMS];
 
 /// The headroom of the colour form above full white, in whole bits; 0 (none): SDR. More than the
 /// highest the colour's form holds is refused by it ([`HIGHEST`](crate::image::HIGHEST)).
@@ -246,23 +244,6 @@ pub(crate) const PRECISION: InputKnob = InputKnob {
     widens: false,
 };
 
-/// The white point's offset from its default, [`WHITE_POINT`](crate::display::WHITE_POINT), in cd/m2: it scales nothing in
-/// the pipeline; the pipeline's mapping to a display reads it. Its range is white at 80 cd/m2
-/// (sRGB's) to 480.
-pub(crate) const WHITE: InputKnob = InputKnob {
-    knob: KnobDecl {
-        name: crate::display::WHITE,
-        default: Some(0.0),
-        doc: "The offset of full white from 203 cd/m2, read by the mapping to a display.",
-        range: Some((-123.0, 277.0)),
-        ..KnobDecl::NONE
-    },
-    apply: |_, _, _| {},
-    member: "",
-    recompiles: false,
-    widens: false,
-};
-
 /// The most samples a texture read takes along the long side of its footprint, 1 one sample: read by
 /// the one read of pictures by their levels (`materials::levels`), the references' too.
 pub(crate) const ANISOTROPY: InputKnob = InputKnob {
@@ -286,31 +267,6 @@ pub(crate) const ANISOTROPY: InputKnob = InputKnob {
 /// a view of no shift); a view looking straight up or down looks along z, tilted by 89 degrees
 /// at most. A pinhole camera of a level view gives rays of each screen column in one vertical
 /// plane.
-pub const LEVEL: InputKnob = InputKnob {
-    knob: KnobDecl {
-        name: "level",
-        default: Some(0.0),
-        doc: "At 1, makes every view level: the eye's height kept, looking up or down by lens shift only.",
-        modes: &[Mode { value: 0.0, name: "off" }, Mode { value: 1.0, name: "on" }],
-        ..KnobDecl::NONE
-    },
-    apply: |words, _, knobs| {
-        if knobs.iter().all(|&(n, v)| n != "level" || v == 0.0) {
-            return;
-        }
-        let v = View::of(words);
-        let l = level(&v);
-        let bits = |f: f32| f.to_bits();
-        [words[3], words[4], words[5], words[9]] = [bits(l.target[0]), bits(l.target[1]), bits(l.target[2]), bits(l.shift)];
-        // A level view looks up or down by its shift: no term of its motion turns it there.
-        (0..motion::MOST).for_each(|k| words[PLACE + motion::pitch(k)] = 0);
-    },
-    member: "",
-    recompiles: false,
-    widens: false,
-};
-
-/// `v` made level ([`LEVEL`]).
 pub fn level(v: &View) -> View {
     let d = [0, 1, 2].map(|k| f64::from(v.target[k]) - f64::from(v.eye[k]));
     let flat = d[0].hypot(d[2]);
@@ -325,6 +281,15 @@ pub fn level(v: &View) -> View {
         false => [v.eye[0], v.eye[1], v.eye[2] + 1.0],
     };
     View { target, shift: (f64::from(v.shift) + pitch.tan() / half) as f32, ..*v }
+}
+
+/// A value in its stored form made level ([`level`]).
+fn made_level(words: &mut [u32]) {
+    let made = level(&View::of(words));
+    words[3..6].copy_from_slice(&made.target.map(f32::to_bits));
+    words[9] = made.shift.to_bits();
+    // A level view looks up or down by its shift: no term of its motion turns it there.
+    (0..motion::MOST).for_each(|k| words[PLACE + motion::pitch(k)] = 0);
 }
 
 /// Outputs of an odd width and height: they have a middle column and a middle row of pixels.
@@ -347,7 +312,7 @@ pub fn edge_type() -> crate::EdgeType {
     };
     crate::EdgeType {
         view_numbers: vec![crate::ViewNumber { ty, part: NUMBER, field: "number" }],
-        viewpoints: vec![crate::Viewpoint { ty, fields: ["x", "y", "z", "tx", "ty", "tz"], of: look, motion: &motion::NAMES, terms: &motion::TERMS.knob, tell: motion::tell }],
+        viewpoints: vec![crate::Viewpoint { ty, fields: ["x", "y", "z", "tx", "ty", "tz"], of: look, level: made_level, motion: &motion::NAMES, terms: &motion::TERMS.knob, tell: motion::tell }],
         dimensions: vec![crate::Dimensions { ty, fields: ["w", "h"] }],
         ..crate::EdgeType::of(port)
     }

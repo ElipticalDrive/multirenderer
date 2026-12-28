@@ -183,14 +183,17 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
                                                (default 1.5)
   --speed=LENGTH (anywhere)                    fly: moved per second a move key is held (default 10)
   --fast=LENGTH (anywhere)                     fly: the same with Shift held (default 40)
+  --level-views (anywhere)                     fly: makes the view given level: the eye kept,
+                                               looking up or down by lens shift only
   --headroom=BITS (anywhere)                   run, fly and pattern: how far above white the
                                                display goes, in whole bits (2: four times white),
                                                for a window shown in HDR where the system offers
                                                it; needed where the system does not say it, 0 for
                                                SDR; a display the system says is in SDR stays so.
                                                view.headroom=BITS has the renderer give light
-                                               above white, view.white=OFFSET moves white from
-                                               203 cd/m2";
+                                               above white
+  --white=OFFSET (anywhere)                    run and fly: moves white from 203 cd/m2 by so
+                                               much, -123 to 277 (default 0)";
 
 /// The options each command has: the option as written (`=VALUE` where it takes one), and the
 /// commands it is given to (`worker` is what `run` and `fly` start with every option given).
@@ -205,7 +208,9 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("--look=RADIANS", &["fly", "worker"]),
     ("--speed=LENGTH", &["fly", "worker"]),
     ("--fast=LENGTH", &["fly", "worker"]),
+    ("--level-views", &["fly", "worker"]),
     ("--headroom=BITS", &["run", "fly", "pattern", "worker"]),
+    ("--white=OFFSET", &["run", "fly", "worker"]),
     ("--box", &["time"]),
     ("--judge", &["time"]),
     ("--record", &["time"]),

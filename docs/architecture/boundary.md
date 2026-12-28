@@ -93,9 +93,10 @@ The form is stated by the colour type, so the core still knows no colour: **◇*
 values are written in (see [Edge types](edge-types.md)), so every colour written is in it and no
 node makes it so itself.
 
-- The view carries three knobs for it: the white point (a default of 203 cd/m², BT.2408's reference
-  white, and the user's offset from it); the headroom above white, in whole bits (none: SDR; h bits:
-  up to 2^h times white); the precision, in bits after the point. The precision is a request, met or
+- The white point (a default of 203 cd/m², BT.2408's reference white, and the user's offset from it)
+  is the host's, whose mapping to the display alone reads it. The view carries two knobs for the
+  form: the headroom above white, in whole bits (none: SDR; h bits: up to 2^h times white); the
+  precision, in bits after the point. The precision is a request, met or
   exceeded, never missed: a node is free to use smaller numbers wherever they still meet it,
   chosen at compile time, so it costs nothing while running.
 - The precision is 8 bits after the point unless the user chose otherwise, a floor a carrier may

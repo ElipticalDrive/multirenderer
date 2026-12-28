@@ -125,6 +125,17 @@ pub fn setting() -> Result<Option<u32>, String> {
     given.map(bits).transpose()
 }
 
+/// The furthest the user puts full white from [`WHITE_POINT`], in cd/m2: at 80 (sRGB's) and at 480.
+const WHITE_OFFSETS: [f64; 2] = [-123.0, 277.0];
+
+/// The user's offset of full white from [`WHITE_POINT`], in cd/m2 (`--white=OFFSET` among `args`): 0
+/// where none is given.
+pub fn white_offset(args: &[String]) -> Result<f64, String> {
+    let Some(said) = args.iter().find_map(|a| a.strip_prefix("--white=")) else { return Ok(0.0) };
+    let [least, most] = WHITE_OFFSETS;
+    said.parse().ok().filter(|o| (least..=most).contains(o)).ok_or(format!("bad `--white={said}`: an offset from {WHITE_POINT} cd/m2, {least} to {most}"))
+}
+
 /// A window's surface, for drawing pixels.
 pub enum Surface {
     /// 8-bit codes, SDR.
@@ -373,6 +384,17 @@ mod tests {
         assert_eq!([told(None), told(Some(203.0)), told(Some(0.0))].map(|t| t.placed(203.0)), [203.0; 3]);
         assert_eq!([told(Some(400.0)).placed(203.0), told(Some(400.0)).placed(406.0)], [400.0, 800.0]);
         assert_eq!(Headroom::Most(1000.0).display(told(Some(400.0)).placed(203.0)).headroom, 1);
+    }
+
+    /// The offset of white is an option: none given 0, each end of its range taken, what lies
+    /// beyond or is no number refused, naming it.
+    #[test]
+    fn white_is_moved_by_an_option() {
+        let offset = |a: &str| white_offset(&["fly".to_string(), a.to_string()]);
+        assert_eq!(["--headroom=2", "--white=47", "--white=-123", "--white=277"].map(offset), [0.0, 47.0, -123.0, 277.0].map(Ok));
+        for bad in ["--white=-124", "--white=278", "--white=NaN", "--white=", "--white=x"] {
+            assert!(offset(bad).unwrap_err().contains(bad));
+        }
     }
 
     /// The headroom is of the picture's own white: the whole bits of light the display gives above

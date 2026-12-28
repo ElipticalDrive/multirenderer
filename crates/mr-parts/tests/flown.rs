@@ -56,6 +56,7 @@ fn an_option_given_changes_the_flight_alone() {
     let mut expected = was;
     expected.1.0.eye[1] = 50.0;
     assert_eq!(with("--fast=100"), expected);
+    assert_eq!(given(&["--level-views"]), Flight { level_views: true, ..Flight::default() });
 }
 
 #[test]

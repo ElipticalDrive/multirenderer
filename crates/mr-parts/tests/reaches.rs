@@ -326,8 +326,8 @@ fn a_reach_set_while_running_shows_as_compiled_at_its_value() {
 }
 
 #[test]
-fn the_names_the_view_had_for_them_are_refused() {
-    for name in ["view_reach", "light_reach", "media_reach"] {
+fn the_names_the_view_had_are_refused() {
+    for name in ["view_reach", "light_reach", "media_reach", "white", "level"] {
         let e = CompiledPipeline::compile(&pipeline(&format!("spine view.{name}=8")), &mr_parts::library()).err().expect("refused");
         assert!(e.iter().any(|e| e.to_string().contains("view") && e.reason.contains(name)), "{e:?}");
     }

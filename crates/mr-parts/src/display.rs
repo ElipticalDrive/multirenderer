@@ -3,27 +3,10 @@
 //! applies the display's curve, clips to the headroom the display states and rounds to its codes;
 //! it only converts (a tone curve is a post effect, before it). Not a node of any pipeline: the
 //! pipeline's code runs it after the pipeline, on whatever it shows or saves.
-use mr_core::{BuiltPipeline, Library, input};
 
-/// The default white point, in cd/m2: BT.2408's reference white. The view states the user's
-/// offset from it; the mapping reads their sum.
+/// The default white point, in cd/m2: BT.2408's reference white. The user's offset from it is the
+/// program's that shows the picture; the mapping is given their sum.
 pub const WHITE_POINT: f64 = 203.0;
-
-/// The knob by which an input node of a view states the user's offset from [`WHITE_POINT`], in
-/// cd/m2.
-pub const WHITE: &str = "white";
-
-/// The light of full white in output `output` of `pipeline`, in cd/m2: the default white point
-/// and the user's offset from it, as the view handed in whose picture it is states it (its knob
-/// [`WHITE`]); the default where no view reaches it.
-pub fn white(pipeline: &BuiltPipeline, lib: &Library, output: &str) -> f64 {
-    let offset = |name: String| {
-        let instance = pipeline.inputs.iter().find(|i| i.name == name)?;
-        let port = input::stored_type(lib, &instance.ty).ok()?;
-        input::knobs(&port, &instance.fields).into_iter().find(|(k, _)| k.knob.name == WHITE).map(|k| k.1)
-    };
-    WHITE_POINT + mr_core::pipeline::chain::viewed(pipeline, lib, output).into_iter().find_map(offset).unwrap_or(0.0)
-}
 
 /// How a display turns its codes into light, read the other way: the code of a light, and the form
 /// its codes have.

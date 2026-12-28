@@ -86,18 +86,20 @@ pub struct Flight {
     pub speed: f64,
     /// The same with the key for faster held too (`--fast`).
     pub fast: f64,
+    /// Whether each view given is made level (`--level-views`), as a node taking only such needs.
+    pub level_views: bool,
 }
 
 impl Default for Flight {
     fn default() -> Flight {
-        Flight { pitch_limit: 1.55, mouse: 0.005, look: 1.5, speed: 10.0, fast: 40.0 }
+        Flight { pitch_limit: 1.55, mouse: 0.005, look: 1.5, speed: 10.0, fast: 40.0, level_views: false }
     }
 }
 
 impl Flight {
-    /// The default with each option among `args` (`--NAME=VALUE`) set.
+    /// The default with each option among `args` (`--NAME=VALUE`, `--level-views`) set.
     pub fn given(args: &[String]) -> Result<Flight, String> {
-        let mut f = Flight::default();
+        let mut f = Flight { level_views: args.iter().any(|a| a == "--level-views"), ..Flight::default() };
         for (name, to) in [
             ("--pitch-limit", &mut f.pitch_limit),
             ("--mouse", &mut f.mouse),

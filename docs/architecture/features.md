@@ -78,7 +78,7 @@
     supported or requested is such a knob, boolean in most cases rather than generic (owner,
     2026-12-08), except one of a set switchable at run time (above), requested by a knob needing no
     recompilation (owner, 2026-12-22).
-  - The view's knobs for the colour leaving the renderer (white point, headroom, precision): see
+  - The view's knobs for the colour leaving the renderer (headroom, precision): see
     [Colour](boundary.md).
 - Support is a rule of every edge and is asked by the edge (owner, 2026-12-07, as one possible
   design, adopted; made precise by the owner, 2026-12-12): what an output's value uses follows from

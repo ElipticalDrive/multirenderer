@@ -24,7 +24,7 @@ use std::{
 use mr_core::{Failure, BuiltPipeline, InputValue, Isolated, Library, Reply, Restarted, Shot, compile::Output};
 use mr_parts::{
     Dimensions, Feeder, Viewpoint,
-    display::{self, WHITE_POINT},
+    display::WHITE_POINT,
     flown::{self, Flight, Given, Pose},
     paced::{Live, caps},
 };
@@ -79,8 +79,6 @@ struct View {
     /// A restart asked for and not yet answered; no frame is asked meanwhile.
     restarting: Option<Reply<Restarted>>,
     outputs: Vec<Output>,
-    /// The light of full white in each output, in cd/m2, by name.
-    whites: Vec<(String, f64)>,
     /// The outputs shown, by name (`run`'s connections to the window); `None`: every one.
     only: Option<Vec<String>>,
     /// A knob refused, a restart under way, or why the renderer failed (then it is asked
@@ -94,8 +92,9 @@ struct View {
 
 impl View {
     /// The input values of its next frame at the pose `look` and the frame's size `size`; its
-    /// worlds, a tick on, cross to the renderer first, with what its readers ask of them.
-    fn inputs(&mut self, (eye, target): ([f64; 3], [f64; 3]), size: Option<[u32; 2]>) -> Result<Vec<InputValue>, String> {
+    /// worlds, a tick on, cross to the renderer first, with what its readers ask of them. `level`:
+    /// the view flown is made level.
+    fn inputs(&mut self, (eye, target): ([f64; 3], [f64; 3]), size: Option<[u32; 2]>, level: bool) -> Result<Vec<InputValue>, String> {
         let mut fields = vec![(self.input.clone(), self.steer.set(eye, target))];
         if let Some(size) = size {
             fields.extend(self.sizes.iter().map(|(name, d)| (name.clone(), d.set(size))));
@@ -104,6 +103,9 @@ impl View {
         fields.extend(self.given.numbered(self.frames));
         let mut inputs = self.given.words(fields)?;
         self.given.moved(&mut inputs, self.began.elapsed(), false);
+        if let Some((_, _, view)) = inputs.iter_mut().find(|(name, ..)| level && *name == self.input) {
+            (self.steer.level)(view);
+        }
         // Of a renderer that failed, nothing crosses.
         let renderer = &self.renderer;
         self.feeder.carry(true, |answers| renderer.carry(answers).wait().ok())?;
@@ -136,6 +138,9 @@ struct Viewer {
     window: Option<(Arc<Window>, Surface)>,
     /// The display's headroom as the user says it (`--headroom`).
     headroom: Option<u32>,
+    /// The light of full white in every picture shown, in cd/m2: the default and the user's offset
+    /// from it (`--white`).
+    white: f64,
     /// Whether the shown output changed since it was drawn.
     stale: bool,
     /// Frames presented, all told.
@@ -194,7 +199,7 @@ impl Viewer {
     /// Whether the shown view gave a new frame.
     fn collect(&mut self) -> bool {
         let (shown, _) = self.shown();
-        let ((eye, target), size) = (self.pose.look(), self.size);
+        let ((eye, target), size, level) = (self.pose.look(), self.size, self.flight.level_views);
         let mut fresh = false;
         for (v, view) in self.views.iter_mut().enumerate() {
             if let Some(answer) = view.restarting.as_ref().and_then(Reply::ready) {
@@ -238,7 +243,7 @@ impl Viewer {
             }
             if view.asked.is_none() && view.restarting.is_none() && !view.failed && view.pace.due() {
                 view.pace.asked();
-                let inputs = match view.inputs((eye, target), size) {
+                let inputs = match view.inputs((eye, target), size, level) {
                     Ok(inputs) => inputs,
                     Err(e) => {
                         view.error = Some(e);
@@ -287,9 +292,8 @@ impl Viewer {
             window.set_title(&format!("{name}: {}: not shown (no observer of {}, or no grid)", output.name, output.ty));
             return fresh;
         };
-        let of_white = view.whites.iter().find(|w| w.0 == output.name).map_or(WHITE_POINT, |w| w.1);
         let grid = [seen.w, seen.h];
-        if surface.draw(seen, of_white, [w, h]) {
+        if surface.draw(seen, self.white, [w, h]) {
             self.presented += 1;
         } else {
             self.stale = true;
@@ -436,6 +440,7 @@ pub fn fly(
     let stretch = crate::paced::stretch()?.unwrap_or(Live::STRETCH);
     let flight = Flight::given(&std::env::args().collect::<Vec<_>>())?;
     let headroom = crate::surface::setting()?;
+    let white = WHITE_POINT + crate::surface::white_offset(&std::env::args().collect::<Vec<_>>())?;
     let mut views = vec![];
     let mut pose = None;
     for (pipeline, renderer, feeder) in flown {
@@ -445,7 +450,6 @@ pub fn fly(
             pose = Some(Pose::of(&pipeline, &lib, &input, &steer)?);
         }
         let given = Given::of(&pipeline, &lib)?;
-        let whites = pipeline.outputs.iter().map(|(name, _)| (name.clone(), display::white(&pipeline, &lib, name))).collect();
         let sizes = mr_parts::dimensioned(&mr_parts::inputs_of(&pipeline));
         let pace = Live::new(renderer.name(), size, cap, want)?.stretched(stretch);
         views.push(View {
@@ -460,7 +464,6 @@ pub fn fly(
             asked: None,
             restarting: None,
             outputs: vec![],
-            whites,
             only: only.as_mut().and_then(Iterator::next),
             error: None,
             failed: false,
@@ -495,6 +498,7 @@ pub fn fly(
         shown: (now, 0),
         window: None,
         headroom,
+        white,
         stale: true,
         presented: 0,
         caps: (caps(cap), caps(cap).iter().position(|c| *c == cap).expect("given"), want),

@@ -3150,7 +3150,7 @@ fn every_tip_goes_through_one_place() {
 }
 
 /// The view input lists the knobs its type states besides its fields, each its default where
-/// unsaid, with the type's one sentence as its hint (`level` among them), and the knobs of the
+/// unsaid, with the type's one sentence as its hint (`headroom` among them), and the knobs of the
 /// system itself; a field that is neither has no hint.
 #[test]
 fn the_view_input_lists_its_knobs_with_their_hints() {
@@ -3158,9 +3158,9 @@ fn the_view_input_lists_its_knobs_with_their_hints() {
     let g = pipeline("plain");
     let view = g.inputs.iter().find(|i| i.name == "view").unwrap();
     let fields = library.fields(view);
-    let level = fields.iter().find(|f| f.name == "level").expect("the knob `level`");
-    assert_eq!((level.value, level.decl.map(|d| d.default_value())), (0.0, Some(0.0)));
-    let knobs = ["level", "headroom", "precision", "white", "anisotropy", "motion_terms"];
+    let headroom = fields.iter().find(|f| f.name == "headroom").expect("the knob `headroom`");
+    assert_eq!((headroom.value, headroom.decl.map(|d| d.default_value())), (0.0, Some(0.0)));
+    let knobs = ["headroom", "precision", "anisotropy", "motion_terms"];
     for f in &fields {
         let doc = f.decl.expect("declared").doc;
         if knobs.contains(&f.name.as_str()) {

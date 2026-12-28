@@ -1,8 +1,7 @@
 //! The pipeline's mapping to a display: the SDR display's curve is the sRGB curve by its
 //! definition, white points move nothing on it, and the headroom a display states clips. On an
 //! HDR display the white point places full white and light above it has codes of its own, on the
-//! curve the standards publish. The white point is the default and the offset the view a picture is
-//! made for states.
+//! curve the standards publish.
 use mr_core::Element;
 use mr_core::compile::Output;
 use mr_parts::display::{Curve, Display};
@@ -130,50 +129,4 @@ fn an_output_is_shown_on_the_display_told() {
     let shown = mr_parts::seen(&output, None).expect("shown").on::<u16>(&hdr, WHITE);
     assert_eq!((shown.w, shown.h, &shown.rgb[..]), (2, 1, &[[0, 594, 669], [746, hdr.code(WHITE, 0.5) as u16, 0]][..]));
     assert_eq!(mr_parts::show(&output, None).expect("shown").rgb, [[0, 255, 255], [255, 188, 0]]);
-}
-
-/// Full white is the default white point and the offset the view states, for a picture made for
-/// the view and for one made for a second view of another size; of two views handed in, each
-/// picture's is its own view's.
-#[test]
-fn full_white_is_where_the_view_puts_it() {
-    use mr_parts::display::white;
-    let lib = mr_parts::library();
-    let mut g = mr_testing::pipeline("spine");
-    let image = g.outputs[0].0.clone();
-    assert_eq!(white(&g, &lib, &image), WHITE);
-    let view = g.inputs.iter().position(|i| i.name == "view").unwrap();
-    g.inputs[view].fields.push(("white".into(), 47.0));
-    assert_eq!(white(&g, &lib, &image), 250.0);
-    let (with, half) = mr_testing::scaled::scaled(&g, 0.5);
-    let chained = mr_core::pipeline::Builder::of(half, with.clone()).build(&Default::default(), Some(Default::default())).unwrap().pipeline;
-    assert_eq!(chained.outputs.len(), 2);
-    for (name, _) in &chained.outputs {
-        assert_eq!(white(&chained, &with, name), 250.0, "{name}");
-    }
-
-    // A second picture, all its nodes again, for a view of its own.
-    let mut second = g.inputs[view].clone();
-    (second.name, second.fields) = ("again".into(), vec![("white".into(), -23.0)]);
-    let instances: Vec<String> = g.instances.iter().map(|n| n.id.clone()).collect();
-    let anew = |id: &mut String| match id.as_str() {
-        "view" => *id = "again".into(),
-        n if instances.iter().any(|m| m == n) => *id += "_again",
-        _ => {}
-    };
-    let mut two = g.clone();
-    two.inputs.insert(0, second);
-    for mut n in g.instances.clone() {
-        anew(&mut n.id);
-        two.instances.push(n);
-    }
-    for mut e in g.edges.clone() {
-        anew(&mut e.from.instance);
-        anew(&mut e.to.instance);
-        two.edges.push(e);
-    }
-    let mut end = g.outputs[0].1.clone();
-    anew(&mut end.instance);
-    two.outputs.push(("other".into(), end));
-    assert_eq!([&image, "other"].map(|n| white(&two, &lib, n)), [250.0, 180.0]);
 }

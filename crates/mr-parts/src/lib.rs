@@ -263,6 +263,8 @@ pub struct Viewpoint {
     pub fields: [&'static str; 6],
     /// The eye and target of a value in its stored form.
     pub of: fn(&[u32]) -> Look,
+    /// Makes a value in its stored form level: the eye kept, looking up or down by its lens alone.
+    pub level: fn(&mut [u32]),
     /// The type's fields holding how the viewpoint moves; whoever gives values,
     /// one after the other, has each told the motion that led to it from those before
     /// ([`motion::Told`]).

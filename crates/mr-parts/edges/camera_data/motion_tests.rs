@@ -109,10 +109,9 @@ fn a_standing_camera_is_one_value() {
 /// The view made level is told no turning up or down: looking up while moving, it still leads back.
 #[test]
 fn a_level_view_leads_back() {
-    let knobs = [("level", 1.0)];
     let level = |v: View| {
         let mut words = v.words();
-        (super::super::LEVEL.apply)(&mut words, 0, &knobs);
+        super::super::made_level(&mut words);
         View::of(&words)
     };
     let one = told([0.0; 3], [0.3, 0.0], &[], 5000, VELOCITY, false);

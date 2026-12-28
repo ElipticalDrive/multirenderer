@@ -411,14 +411,6 @@ pub fn feeding(pipeline: &BuiltPipeline, output: &str) -> Vec<String> {
     pipeline.outputs.iter().find(|(n, _)| n == output).map_or(vec![], |(_, e)| reaching(pipeline, e.instance.clone()))
 }
 
-/// The input nodes that make the view whose grid output `output` of `pipeline` is over
-/// ([`stated_by`]); all those feeding it where no value states its grid.
-pub fn viewed(pipeline: &BuiltPipeline, lib: &Library, output: &str) -> Vec<String> {
-    let Some((_, end)) = pipeline.outputs.iter().find(|o| o.0 == output) else { return vec![] };
-    let instance = stated_by(pipeline, lib, end).map_or_else(|| end.instance.clone(), |v| v.1.instance);
-    reaching(pipeline, instance)
-}
-
 /// The input nodes whose values reach node instance `instance` of `pipeline` (itself, where it is
 /// one).
 fn reaching(pipeline: &BuiltPipeline, instance: String) -> Vec<String> {
