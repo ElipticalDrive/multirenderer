@@ -363,6 +363,8 @@ fn copied_pasted_duplicated_and_deleted_by_keys() {
 #[test]
 fn a_value_is_typed_taken_and_put_back() {
     let mut h = Hand::changed("plain", keyed, &format!("pick instance {}\n{LINES}", prim_id()));
+    // High enough for the rows under the rays: what is scrolled out is not painted.
+    h.size.y = 2400.0;
     h.settle();
     let value = |h: &Hand| {
         // The value left of its name.
@@ -383,7 +385,7 @@ fn a_value_is_typed_taken_and_put_back() {
     assert_eq!(knobs(&h), [("seed".to_string(), 7.0)]);
     // A click elsewhere takes it.
     typed(&mut h, "6");
-    h.click(EMPTY);
+    h.click(pos2(EMPTY.x, h.size.y - 70.0));
     assert_eq!(knobs(&h), [("seed".to_string(), 6.0)]);
     // Back to its default, by the value and by its name.
     let p = value(&h);
@@ -748,7 +750,8 @@ fn every_knob_is_in_the_knobs_pane() {
         assert_eq!(has(&h, &n.id) && has(&h, &n.node), knobs > 0, "{}", n.id);
     }
     let knobs = |h: &Hand| h.graph().instances.iter().find(|n| n.id == prim_id()).unwrap().knobs.clone();
-    let name = pane(&h).into_iter().find(|t| t.0 == "seed").unwrap().1;
+    // The rays' own: a world made inside may have a knob of that name too.
+    let name = pane(&h).into_iter().skip_while(|t| t.0 != prim_id()).find(|t| t.0 == "seed").unwrap().1;
     h.click(pos2(name.min.x - 100.0, name.center().y));
     h.write("7");
     h.key(Key::Enter);
@@ -1130,6 +1133,7 @@ fn every_mark_is_painted_as_its_row_says() {
         text.replaced("/// The renderer.", "mr_core::parts! { MadeUp { Extra = \"some_node\" } }\n\n/// The renderer.")
     };
     let mut h = Hand::changed("plain", made_up, LINES);
+    h.size.y = 2400.0; // so that the last node instance's row is painted
     h.settle();
     check(&h, "a node there is not", &[Mark::Unknown], row(&h, "extra"));
     // What a loop makes is changed by hand.
