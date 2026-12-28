@@ -16,8 +16,6 @@ const HEIGHT: f32 = 430.0;
 /// The size a window of pipelines opens at.
 const WINDOW: [f32; 2] = [1000.0, 700.0];
 const ROW: f32 = 20.0;
-/// A row's height where entries have pictures beside their names.
-const PICTURED: f32 = 30.0;
 /// The most room the chips take before they scroll.
 const CHIPS: f32 = 110.0;
 
@@ -99,7 +97,6 @@ fn title(choice: &Choice) -> String {
         Choice::Devices { id } => format!("the devices of {id}"),
         Choice::UnitDevices { name } => format!("the devices of unit {name}"),
         Choice::NewUnit { name } => format!("the device of the new unit {name}"),
-        Choice::Feeds { input } => format!("what feeds {input}"),
         Choice::Goes { output } => format!("{output} goes to"),
         Choice::File { beside: false } => "open".into(),
         Choice::File { beside: true } => "open beside".into(),
@@ -214,8 +211,7 @@ impl Picker {
 
     fn inside(&mut self, ui: &mut Ui, choice: &Choice, width: f32, height: f32) -> Option<String> {
         ui.set_width(width);
-        let pictured = self.groups.iter().flat_map(|g| &g.entries).any(|e| e.picture.is_some());
-        let tall = if pictured { PICTURED } else { ROW } * super::text_scale(ui);
+        let tall = ROW * super::text_scale(ui);
         let key = |g: keys::Gesture| g.taken(ui.ctx());
         let step = key(keys::NEXT_ENTRY) as isize - key(keys::LAST_ENTRY) as isize + 12 * (key(keys::PAGE_DOWN) as isize - key(keys::PAGE_UP) as isize);
         let enter = key(keys::CHOOSE);
@@ -479,12 +475,11 @@ fn chips(ui: &mut Ui, chips: &[Chip], open: &[String], chosen: &[Fact]) -> Optio
     clicked
 }
 
-/// A card's width and its picture's side.
+/// A card's width.
 const CARD: f32 = 380.0;
-const PICTURE: f32 = 240.0;
 
 /// The card of an entry beside the picker at `beside` (right of it, else left): its whole
-/// description, its facts by facet, a world's picture.
+/// description, its facts by facet.
 fn card_beside(ui: &Ui, beside: Rect, card: &Card) {
     let room = ui.ctx().content_rect();
     let x = if beside.max.x + 8.0 + CARD + MARGIN <= room.max.x { beside.max.x + 8.0 } else { (beside.min.x - 8.0 - CARD - MARGIN).max(room.min.x) };
@@ -508,25 +503,6 @@ fn card_inside(ui: &mut Ui, card: &Card) {
             ui.label(RichText::new(values.join(", ")).size(small).color(knobs::BRIGHT));
         });
     }
-    if let Some(p) = &card.picture {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(PICTURE), Sense::hover());
-        picture(ui, rect, p);
-    }
-}
-
-/// A world's picture in `rect`, its texture made once per picture and kept in egui's memory.
-fn picture(ui: &Ui, rect: Rect, p: &crate::describe::Picture) {
-    let id = egui::Id::new(("world picture", std::sync::Arc::as_ptr(p) as usize));
-    let texture = ui.ctx().data_mut(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
-        let rgb: Vec<u8> = p.rgb.iter().flatten().copied().collect();
-        let image = egui::ColorImage::from_rgb([p.w as usize, p.h as usize], &rgb);
-        let t = ui.ctx().load_texture(format!("world picture {}", id.value()), image, egui::TextureOptions::NEAREST);
-        ui.ctx().data_mut(|d| d.insert_temp(id, t.clone()));
-        t
-    });
-    let square = Rect::from_center_size(rect.center(), Vec2::splat(rect.width().min(rect.height())));
-    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-    ui.painter_at(rect).image(texture.id(), square, uv, Color32::WHITE);
 }
 
 /// Kept free between the picker and the window's edges, and beside the scroll bar.
@@ -548,30 +524,17 @@ fn wanted(ui: &Ui, e: &Entry) -> f32 {
     let wide = |text: &str, size: f32| ui.painter().layout_no_wrap(text.into(), FontId::proportional(size * s), Color32::WHITE).size().x;
     let marks: f32 = e.marks.iter().map(|m| wide(m, 11.0) + 13.0).sum();
     let said = if e.no.is_some() || !e.doc.is_empty() { SAID } else { 0.0 };
-    let said = said + if e.picture.is_some() { PICTURED * s * WIDE + 8.0 } else { 0.0 };
     let said = said + if e.also.is_some() { as_well(ui) } else { 0.0 };
     // As `entry` places them, and the scroll bar.
     24.0 + wide(e.text.lines().next().unwrap_or(""), 13.0) + 8.0 + marks + said + MARGIN
 }
 
-/// A picture's width, in its row's heights.
-const WIDE: f32 = 2.4;
-
-/// An entry: its name, its marks, then why it cannot fit or the start of what it says of itself;
-/// a world's picture at its right.
+/// An entry: its name, its marks, then why it cannot fit or the start of what it says of itself.
 fn entry(ui: &Ui, e: &Entry, rect: Rect, at: bool, hovered: bool) {
     let painter = ui.painter_at(rect);
     if at || hovered {
         painter.rect_filled(rect, 3.0, if at { Color32::from_rgb(44, 66, 104) } else { Color32::from_gray(50) });
     }
-    let mut rect = rect;
-    if let Some(p) = &e.picture {
-        let wide = rect.height() * WIDE;
-        let place = Rect::from_min_max(Pos2::new(rect.max.x - wide - 4.0, rect.min.y + 3.0), Pos2::new(rect.max.x - 4.0, rect.max.y - 3.0));
-        picture(ui, place, p);
-        rect.max.x = place.min.x - 4.0;
-    }
-    let painter = ui.painter_at(rect);
     let fits = e.no.is_none();
     let colour = if fits { knobs::BRIGHT } else { knobs::DIM };
     let s = super::text_scale(ui);

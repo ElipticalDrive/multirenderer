@@ -422,14 +422,8 @@ fn shipped(name: &str) -> Result<mr_parts::Written, String> {
 fn built(name: &str, settings: &Settings) -> Result<Assembled, String> {
     let of = shipped(name)?;
     let mut made = Builder::new(move |settings| of.assembled_with(settings)).build(settings, Some(&Chain::default()))?;
-    made.library.lend(mr_core::Host::of_paths(&files()?)?);
+    made.library.lend(mr_parts::host::lent_given()?);
     Ok(made)
-}
-
-/// The files given as `--file=INSTANCE.FILE=PATH`, by the names node instances ask for them by.
-fn files() -> Result<Vec<(String, std::path::PathBuf)>, String> {
-    let given = std::env::args().filter_map(|a| a.strip_prefix("--file=").map(str::to_string));
-    given.map(|a| a.split_once('=').map(|(name, path)| (name.to_string(), path.into())).ok_or(format!("`--file={a}` is not --file=INSTANCE.FILE=PATH"))).collect()
 }
 
 /// The pipeline of the shipped renderer named `name`, given the settings given, as compiled
@@ -919,7 +913,11 @@ fn run(args: &[String]) -> Result<(), String> {
         // or a pipeline handed with it (as the editor changed it), compiled with the library that
         // pipeline's code assembles and the options given.
         Some("worker") if args.len() <= 2 && worker::asked_to_serve() => {
-            let build = |name: &str, settings: &Settings| shipped(name.split_whitespace().next().unwrap_or_default())?.assembled_with(settings);
+            let build = |name: &str, settings: &Settings| {
+                let mut made = shipped(name.split_whitespace().next().unwrap_or_default())?.assembled_with(settings)?;
+                made.library.lend(mr_parts::host::lent_given()?);
+                Ok(made)
+            };
             let given = |a: &Assembled| -> Result<CompiledPipeline, Unmade> { Ok(CompiledPipeline::compile_with(&a.pipeline, &a.library, options()?)?) };
             worker::serve_given(|name| compile(name).map(|(_, compiled)| compiled), build, given)?;
         }

@@ -78,7 +78,8 @@ impl Build for Renderer {
             .field("h", 200)
             .field("lighting", 1)
             .field("media", 0);
-        let world = s.input("world").named("world");
+        let world = s.add(parts::WorldSource::TestWorld).named("world");
+        let day = s.add(parts::LightsOfDay::SunAtHour).named("day");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
         let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
@@ -87,14 +88,15 @@ impl Build for Renderer {
         let shade = s.add(Shading::FaceShade).named("shade");
         let outline = s.add(parts::Tone::EdgeOutline).named("outline");
         let curve = s.own_instance("own_curve", node).named("curve").knob("white", WHITE);
+        day.lights(world.lights);
         cam.view(view);
-        exposed.changes(world);
+        exposed.changes(world.cells);
         raster.camera(cam.camera);
         raster.faces(exposed.faces);
         shade.hits(raster.hits);
-        shade.materials(world);
-        shade.sky(world);
-        shade.lights(world);
+        shade.materials(world.colours);
+        shade.sky(world.sky);
+        shade.lights(day.lights);
         raster.view(view);
         raster.view_reach(view_reach.view_reach);
         shade.view(view);

@@ -27,7 +27,6 @@ copy, its first edit making your own).
 | `restart` |  | restart the shown pipeline's renderer |
 | `pause` |  | stop every renderer asking for frames and following edits |
 | `run` |  | let them ask again, each pipeline as it now stands |
-| `hold` | `on/off` | hold the worlds' values, or let them go on |
 | `show` | `PANE` | bring a pane in front, opening its dock |
 | `front` | `PANE` | bring a pane in front of its tabs |
 | `dock` | `PANE PLACE` | take a pane to left, right, right-lower, bottom, centre or window |
@@ -61,7 +60,7 @@ copy, its first edit making your own).
 | `copy-log` |  | copy the log's lines shown |
 | `clear-builds` |  | remove every build kept on disk |
 | `clear-data` |  | remove all data node instances keep on disk |
-| `ask` | `WHAT [filter WORDS]` | open a picker (node, input, unit, api, world, ...) |
+| `ask` | `WHAT [filter WORDS]` | open a picker (node, input, unit, api, ...) |
 | `choose` | `KEY` | pick an entry of the open picker by its key (`-`: none stated) |
 | `menu` | `WHERE` | open a menu: add, node instance, input, output, edge, out A.out, in B.in |
 | `dismiss` |  | close the open picker or menu |
@@ -114,8 +113,6 @@ copy, its first edit making your own).
 | `output-from` | `OUTPUT A.out` | what an output node shows |
 | `lock` | `INPUT FIELD [VALUE]` | make a field the value typed (the one it has, or the one given) |
 | `drive` | `INPUT FIELD` | what drives a field again (the pose flown, the size of the view) |
-| `world` | `WORLD` | the one world: it feeds every input of the pipeline it can feed |
-| `setting` | `WORLD NAME VALUE or -` | set one of a world's settings |
 | `view-pane` | `OUTPUT PLACE or -` | a value taken out of the view into a pane of its own there, its dock opened (`-`: back among the view's tiles) |
 | `goes` | `OUTPUT WHERE` | where an output goes, there alone: view, nowhere or file PATH |
 | `goes-also` | `OUTPUT WHERE` | a place an output goes to beside where it goes |
@@ -126,6 +123,7 @@ copy, its first edit making your own).
 | `show-port` | `A.out` | show what an output port hands on |
 | `save-picture` | `OUTPUT PATH` | save a tile as it is shown, and beside it the value's words |
 | `point` | `TILE X Y or -` | show the element at a pixel of a tile (from 0) as if pointed at |
+| `lend` | `FILE PATH or -` | the file on disk a node instance reads as its file INSTANCE.FILE (`-`: none lent) |
 | `write` | `OUTPUT on/off` | whether an output's file is written every frame |
 | `write-one` | `OUTPUT` | write the frame shown to the output's file |
 | `option` | `OPTION VALUE or -` | a compile option |

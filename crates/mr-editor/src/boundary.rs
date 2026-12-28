@@ -1,6 +1,6 @@
 //! The boundary of a pipeline: what feeds each input node, where each output goes, how the
 //! pipeline is run. What drives a field, what feeds a type and which features there are is found
-//! by type among what the library and the worlds declare.
+//! by type among what the library declares.
 //!
 //! [`Around`] is what the pipeline's code around a pipeline sets beside what its file holds,
 //! [`Change`] a change of it. [`input`], [`output`] and [`page`] are it as lines, drawn alike
@@ -9,10 +9,9 @@
 use std::{path::PathBuf, time::Instant};
 
 use mr_core::of_system::OF_SYSTEM;
-use mr_core::asking::{Answer, Request};
 use mr_core::{BuiltPipeline, InputValue, KnobDecl, Library, Options, Status, features::Supported, pipeline::InputSpec};
 use mr_parts::{
-    Asked, Dimensions, Feeder, Viewpoint,
+    Asked, Dimensions, Viewpoint,
     flown::{self, Given, Pose},
     sink::Sink,
 };
@@ -20,7 +19,7 @@ use mr_parts::{
 use crate::{
     choose::Choice,
     command::{self, Command, Which, given, number, on_off},
-    describe::{Described, FieldAbout, WorldAbout, feature},
+    describe::{Described, FieldAbout, feature},
     doc::{EdgeId, Item},
     docks::Place,
     gesture,
@@ -68,10 +67,6 @@ pub struct Around {
     /// The edges observed otherwise than the pipeline says: the edge, the name it is seen
     /// under (`None`: not observed).
     pub observed: Vec<(EdgeId, Option<String>)>,
-    /// The world chosen: it feeds every input of the pipeline it can.
-    pub world: Option<String>,
-    /// The worlds' settings: world, setting, value.
-    pub settings: Vec<(String, String, f64)>,
     /// Where outputs go, where that is said: an output is in it once per place it goes to.
     pub sinks: Vec<(String, Sink)>,
     /// How values are shown in the view, where that is chosen: output, how.
@@ -80,6 +75,8 @@ pub struct Around {
     pub maxima: Vec<(String, String, f64)>,
     /// The values taken out of the View, each in a pane of its own: output, where the pane is.
     pub panes: Vec<(String, Place)>,
+    /// The files on disk lent to node instances: node instance, its name for the file, where it is.
+    pub lent: Vec<(String, String, PathBuf)>,
     /// The outputs whose file is written every frame.
     pub write: Vec<String>,
     pub options: Options,
@@ -105,10 +102,6 @@ pub enum Change {
     Field { input: String, field: String, value: Option<f64> },
     /// An edge is observed under `name` (`None`: not observed).
     Observe { edge: EdgeId, name: Option<String> },
-    /// The one world: it feeds every input of the pipeline it can.
-    World(String),
-    /// `None`: its default.
-    Setting { world: String, setting: String, value: Option<f64> },
     /// An output goes there and nowhere else.
     Goes { output: String, to: Sink },
     /// An output goes there beside where it goes, or no longer (the last place taken out: nowhere).
@@ -120,6 +113,8 @@ pub enum Change {
     /// An output or observed edge is shown in a pane of its own there (`None`: among the tiles
     /// of the View).
     Pane { output: String, place: Option<Place> },
+    /// A node instance reads the file on disk there as its file of that name (`None`: none lent).
+    Lend { instance: String, file: String, path: Option<PathBuf> },
     Write { output: String, on: bool },
     /// `None`: its default.
     Option { name: String, value: Option<f64> },
@@ -169,8 +164,11 @@ impl Change {
             ["drive", input, field] => Change::Drive { input: s(input), field: s(field) },
             ["input-field", input, field, v] => Change::Field { input: s(input), field: s(field), value: number(v)? },
             ["observe", a, b, n] => Change::Observe { edge: command::edge(a, b)?, name: command::name(n) },
-            ["world", world] => Change::World(s(world)),
-            ["setting", world, setting, v] => Change::Setting { world: s(world), setting: s(setting), value: number(v)? },
+            // Lines kept from when a world was handed to a pipeline from outside.
+            [old @ ("world" | "setting"), ..] => {
+                let how = "a world is made by a node of the pipeline: `node ID NODE` chooses it, `knob ID NAME VALUE` sets it";
+                return Err(format!("`{old}`: {how}"));
+            }
             [how @ ("goes" | "goes-also" | "goes-not"), output, _, ..] => {
                 let (output, to) = (o(output), parse_sink(rest.split_once(char::is_whitespace).map_or("", |r| r.1))?);
                 match *how {
@@ -185,6 +183,11 @@ impl Change {
             ["view-pane", output, to] => {
                 let all = || Place::ALL.map(Place::name).join(", ");
                 Change::Pane { output: o(output), place: Some(Place::named(to).ok_or_else(|| format!("`{to}` is none of {}, -", all()))?) }
+            }
+            ["lend", name, _, ..] => {
+                let (instance, file) = name.rsplit_once('.').ok_or(format!("`{name}` is not INSTANCE.FILE"))?;
+                let path = rest.split_once(char::is_whitespace).map_or("", |r| r.1).trim();
+                Change::Lend { instance: instance.into(), file: file.into(), path: (path != "-").then(|| path.into()) }
             }
             ["write", output, w] => Change::Write { output: s(output), on: on_off(w)? },
             ["option", name, v] => Change::Option { name: s(name), value: number(v)? },
@@ -212,17 +215,6 @@ impl Change {
                 let driver = library.driver(&input(name)?.ty, field);
                 driver.map(drop).ok_or(format!("nothing drives field `{field}` of input node `{name}`"))
             }
-            Change::World(world) => {
-                let all = feeders(graph, library);
-                let these = || names(all.iter().map(|(w, _)| w.name).collect());
-                all.iter().find(|(w, _)| w.name == world).map(drop).ok_or_else(|| format!("no world `{world}` feeds an input of this pipeline (these do: {})", these()))
-            }
-            Change::Setting { world, setting, .. } => {
-                let all = || names(library.worlds.iter().map(|w| w.name).collect());
-                let w = library.worlds.iter().find(|w| w.name == world).ok_or_else(|| format!("no world `{world}` (there are: {})", all()))?;
-                let all = || names(w.settings.iter().map(|s| s.name).collect());
-                w.settings.iter().find(|s| s.name == setting).map(drop).ok_or_else(|| format!("world `{world}` has no setting `{setting}` (it has: {})", all()))
-            }
             Change::Observe { edge: id, name } => {
                 let e = graph.edges.iter().find(|e| EdgeId::of(e) == *id).ok_or(format!("no edge {id}"))?;
                 match name {
@@ -235,6 +227,13 @@ impl Change {
                 Some(m) if !(m.is_finite() && *m > 0.0) => Err(format!("a ramp goes from 0 to a number above it: {m}")),
                 _ => value(name),
             },
+            // What is lent no longer needs no reader: its node may be another since.
+            Change::Lend { path: None, .. } => Ok(()),
+            Change::Lend { instance: id, file, .. } => {
+                let files = lent_to(graph, library, id).ok_or(format!("no node instance `{id}`"))?;
+                let all = || if files.is_empty() { "none".into() } else { names(files.iter().map(|f| f.name).collect()) };
+                files.iter().any(|f| f.name == file).then_some(()).ok_or_else(|| format!("node instance `{id}` reads no file `{file}` (it reads: {})", all()))
+            }
             Change::Write { output: name, .. } => output(name).map(drop),
             Change::Option { name, value } => match value {
                 Some(v) => Options::default().with(name, *v).map(drop),
@@ -270,11 +269,6 @@ impl Around {
                 self.typed.retain(|t| (&t.0, &t.1) != (&input, &field));
                 self.fields.retain(|f| (&f.0, &f.1) != (&input, &field));
             }
-            Change::World(world) => self.world = Some(world),
-            Change::Setting { world, setting, value } => {
-                let to = value.map(|v| (world.clone(), setting.clone(), v));
-                put(&mut self.settings, |s| (&s.0, &s.1) == (&world, &setting), to);
-            }
             Change::Goes { output, to } if self.sinks.iter().filter(|s| s.0 == output).map(|s| &s.1).eq([&to]) => {}
             Change::Goes { output, to } => {
                 self.sinks.retain(|s| s.0 != output);
@@ -307,6 +301,10 @@ impl Around {
                 let to = place.map(|p| (output.clone(), p));
                 put(&mut self.panes, |p| p.0 == output, to);
             }
+            Change::Lend { instance, file, path } => {
+                let to = path.map(|p| (instance.clone(), file.clone(), p));
+                put(&mut self.lent, |l| (&l.0, &l.1) == (&instance, &file), to);
+            }
             Change::Write { output, on } => {
                 self.write.retain(|o| *o != output);
                 if on {
@@ -336,8 +334,6 @@ impl Around {
         let mut out: Vec<String> = self.typed.iter().map(|(i, f)| format!("lock {i} {f}")).collect();
         out.extend(self.fields.iter().map(|(i, f, v)| format!("input-field {i} {f} {v}")));
         out.extend(self.observed.iter().map(|(e, n)| format!("observe {} {} {}", e.from, e.to, n.as_deref().unwrap_or("-"))));
-        out.extend(self.world.iter().map(|w| format!("world {w}")));
-        out.extend(self.settings.iter().map(|(w, s, v)| format!("setting {w} {s} {v}")));
         out.extend(self.sinks.iter().enumerate().map(|(i, (o, to))| {
             let how = if self.sinks[..i].iter().any(|s| s.0 == *o) { "goes-also" } else { "goes" };
             format!("{how} {} {}", command::word(o), sink(to))
@@ -345,6 +341,7 @@ impl Around {
         out.extend(self.looks.iter().map(|(o, l)| format!("show-as {} {l}", command::word(o))));
         out.extend(self.maxima.iter().map(|(o, f, m)| format!("max {} {f} {m}", command::word(o))));
         out.extend(self.panes.iter().map(|(o, p)| format!("view-pane {} {}", command::word(o), p.name())));
+        out.extend(self.lent.iter().map(|(i, f, p)| format!("lend {i}.{f} {}", p.display())));
         for k in Options::KNOBS.iter().map(|o| &o.knob) {
             let v = self.options.get(k.name).expect("an option");
             if v != k.default_value() {
@@ -366,7 +363,12 @@ impl Around {
                 self.fields.extend(fields);
                 self.ends_renamed(a, b);
             }
-            (Item::NodeInstance(a), Item::NodeInstance(b)) => self.ends_renamed(a, b),
+            (Item::NodeInstance(a), Item::NodeInstance(b)) => {
+                let lent: Vec<_> = self.lent.iter().filter(|l| l.0 == *a).map(|l| (b.clone(), l.1.clone(), l.2.clone())).collect();
+                self.lent.retain(|l| l.0 != *b);
+                self.lent.extend(lent);
+                self.ends_renamed(a, b);
+            }
             (Item::Output(a), Item::Output(b)) => {
                 let sinks: Vec<_> = self.sinks.iter().filter(|s| s.0 == *a).map(|s| (b.clone(), s.1.clone())).collect();
                 self.sinks.retain(|s| s.0 != *b);
@@ -415,10 +417,9 @@ impl Around {
         }
     }
 
-    /// Whether running its pipeline otherwise than `other` says takes another pipeline's code: its
-    /// worlds start from a state of nothing.
+    /// Whether running its pipeline otherwise than `other` says takes another pipeline's code.
     pub fn anew(&self, other: &Around) -> bool {
-        (&self.options, &self.world, &self.settings) != (&other.options, &other.world, &other.settings)
+        self.options != other.options || self.lent != other.lent
     }
 
     /// Who sets `field` of input `i`.
@@ -429,18 +430,15 @@ impl Around {
         }
     }
 
-    /// The world feeding input `i`: the one chosen, else the one feeding its type; none where
-    /// several could and none is chosen (there is no default world).
-    pub fn world<'a>(&self, library: &'a Described, i: &InputSpec) -> Option<&'a WorldAbout> {
-        let feeding = library.feeding(&i.ty);
-        let chosen = feeding.iter().find(|w| self.world.as_deref() == Some(w.name));
-        chosen.copied().or_else(|| (feeding.len() == 1).then(|| feeding[0]))
-    }
-
     /// Every place `output` goes to: the view, where nothing is said.
     pub fn goes(&self, output: &str) -> Vec<Sink> {
         let said: Vec<Sink> = self.sinks.iter().filter(|s| s.0 == output).map(|s| s.1.clone()).collect();
         if said.is_empty() { vec![Sink::Window] } else { said }
+    }
+
+    /// The files lent, by the names node instances ask for them by.
+    pub fn lends(&self) -> Vec<(String, PathBuf)> {
+        self.lent.iter().map(|(i, f, p)| (format!("{i}.{f}"), p.clone())).collect()
     }
 
     /// Whether `output` goes to the view.
@@ -469,18 +467,21 @@ impl Around {
     }
 }
 
+/// The files the node of node instance `id` of `graph` reads; none: there is no such node instance.
+pub(crate) fn lent_to(graph: &BuiltPipeline, library: &Described, id: &str) -> Option<Vec<mr_core::FileDecl>> {
+    let of = graph.instances.iter().find(|n| n.id == id)?;
+    Some(library.lib().node(&of.node).map_or(vec![], |n| n.files))
+}
+
 /// What a line of the boundary is drawn from, beside the pipeline and the library.
 #[derive(Clone, Copy)]
 pub struct Outside<'a> {
     pub around: &'a Around,
     pub pose: Option<&'a Pose>,
     pub size: Option<[u32; 2]>,
-    /// Whether the worlds' values are held.
-    pub held: bool,
     /// The running pipeline's outputs' features.
     pub features: &'a [Supported],
-    /// What its views ask for as its worlds use it, where they say nothing; `None`: no world is
-    /// known.
+    /// What its views ask for as its worlds use it, where they say nothing; `None`: not known.
     pub asked: Option<&'a Asked>,
     /// What is laid over the pipeline in the one run.
     pub laid: Option<&'a Laid>,
@@ -491,7 +492,7 @@ pub struct Outside<'a> {
 impl<'a> Outside<'a> {
     /// Of a pipeline that does not run.
     pub fn of(around: &'a Around) -> Outside<'a> {
-        Outside { around, pose: None, size: None, held: false, features: &[], asked: None, laid: None, written: &[] }
+        Outside { around, pose: None, size: None, features: &[], asked: None, laid: None, written: &[] }
     }
 
     pub fn with(self, status: Option<&'a Status>) -> Outside<'a> {
@@ -499,7 +500,7 @@ impl<'a> Outside<'a> {
     }
 
     /// The fields of input node `i` ([`Described::fields`]), a feature it says nothing of asked for
-    /// where a world fed uses it.
+    /// where a world of the pipeline uses it.
     pub fn fields(&self, library: &Described, i: &InputSpec) -> Vec<FieldAbout> {
         let mut fields = library.fields(i);
         let stated = library.stated(&i.ty);
@@ -541,8 +542,6 @@ impl<'a> Outside<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Sets {
     Field { input: String, field: String, driven: bool },
-    Setting { world: &'static str, setting: &'static str },
-    Hold,
     Write(String),
     Option(&'static str),
 }
@@ -600,8 +599,6 @@ impl Row {
         match self.sets.clone() {
             Sets::Field { input, field, driven: true } => change(Change::Lock { input, field, value: Some(or_default) }),
             Sets::Field { input, field, .. } => change(Change::Field { input, field, value }),
-            Sets::Setting { world, setting } => change(Change::Setting { world: world.into(), setting: setting.into(), value }),
-            Sets::Hold => Command::Hold(on),
             Sets::Write(output) => change(Change::Write { output, on }),
             Sets::Option(name) => change(Change::Option { name: name.into(), value }),
         }
@@ -614,46 +611,11 @@ pub(crate) fn is_read(graph: &BuiltPipeline, name: &str) -> bool {
     ends.flat_map(|e| graph.sources(e)).any(|e| e.instance == name)
 }
 
-/// What feeds input node `i`, in words, and the choice of it; none where nothing can.
-pub fn fed(library: &Described, around: &Around, i: &InputSpec) -> Option<(String, Choice)> {
-    let now = around.world(library, i).map(|w| w.name);
-    let any = now.is_some() || !library.feeding(&i.ty).is_empty();
-    any.then(|| (format!("world: {}", now.unwrap_or("none chosen")), Choice::Feeds { input: i.name.clone() }))
-}
-
-/// The choice of what feeds `graph`: that of its first input node something can feed, one it
-/// reads before one it does not.
-pub fn feeds(graph: &BuiltPipeline, library: &Described) -> Option<Choice> {
-    let can = || graph.inputs.iter().filter(|i| !library.feeding(&i.ty).is_empty());
-    can().find(|i| is_read(graph, &i.name)).or(can().next()).map(|i| Choice::Feeds { input: i.name.clone() })
-}
-
 /// The lines of input node `i`.
 pub fn input(graph: &BuiltPipeline, library: &Described, o: &Outside, i: &InputSpec) -> Vec<Line> {
     let mut out = vec![];
     if !is_read(graph, &i.name) {
         out.push(Line::Said("not read: dropped when compiled".into()));
-    }
-    out.extend(fed(library, o.around, i).map(|(text, choice)| Line::Pick { text, choice }));
-    if let Some(world) = o.around.world(library, i) {
-        let same: Vec<_> = graph.inputs.iter().filter(|j| o.around.world(library, j).is_some_and(|w| w.name == world.name)).collect();
-        let first = same.iter().find(|j| is_read(graph, &j.name)).or(same.first());
-        if first.is_some_and(|f| f.name != i.name) {
-            out.push(Line::Said("fed by the same world".into()));
-            return out;
-        }
-        for k in world.settings {
-            let set = o.around.settings.iter().find(|s| s.0 == world.name && s.1 == k.name);
-            let sets = Sets::Setting { world: world.name, setting: k.name };
-            out.push(Line::Row(Row::of(sets, set.map_or(k.default_value(), |s| s.2), *k)));
-        }
-        out.push(Line::Row(Row::tick(Sets::Hold, "paused", o.held, "the worlds' values are held as they are (P in the view)")));
-        return out;
-    }
-    if !library.feeding(&i.ty).is_empty() {
-        // Several worlds could feed it and none is chosen: there is no default world.
-        out.push(Line::Said("several worlds could feed it: choose one".into()));
-        return out;
     }
     let fields = o.fields(library, i);
     if fields.is_empty() {
@@ -747,16 +709,10 @@ pub fn summary(lines: &[Line]) -> String {
     let mut out: Vec<String> = vec![];
     let row = |l: &Line| if let Line::Row(r) = l { Some(r.clone()) } else { None };
     let rows: Vec<Row> = lines.iter().filter_map(row).collect();
-    let mut world = false;
     for l in lines {
         match l {
-            // The world says it.
-            Line::Said(_) if world => {}
             Line::Said(t) if !matches!(t.split_once(": "), Some((_, "not supported here" | "does not apply here"))) => out.push(t.clone()),
-            Line::Pick { text, choice } => {
-                world |= matches!(choice, Choice::Feeds { .. });
-                out.push(text.clone());
-            }
+            Line::Pick { text, .. } => out.push(text.clone()),
             _ => {}
         }
     }
@@ -803,35 +759,6 @@ pub fn place(lines: &mut [Line], reasons: Vec<String>) -> Vec<String> {
     rest
 }
 
-/// The worlds that feed an input of `graph`, in the library's order, each with the inputs of
-/// `graph` it feeds.
-pub fn feeders<'a>(graph: &BuiltPipeline, library: &'a Described) -> Vec<(&'a WorldAbout, Vec<String>)> {
-    let fed = |w: &WorldAbout| graph.inputs.iter().filter(|i| library.feeding(&i.ty).iter().any(|f| f.name == w.name)).map(|i| i.name.clone()).collect::<Vec<_>>();
-    library.worlds.iter().map(|w| (w, fed(w))).filter(|(_, inputs)| !inputs.is_empty()).collect()
-}
-
-/// The feeder of the worlds `around` says for those of `inputs` (name, type) `graph` reads.
-fn feeder(graph: &BuiltPipeline, inputs: Vec<(String, String)>, around: &Around) -> Result<Feeder, String> {
-    // What is told with an input's values goes with that input.
-    let of = |i: &'_ (String, String)| mr_core::asking::told_of(&i.0).unwrap_or(&i.0).to_string();
-    let inputs: Vec<_> = inputs.into_iter().filter(|i| graph.inputs.iter().any(|g| mr_parts::feed::is(&of(i), &g.name) && is_read(graph, &g.name))).collect();
-    // The world chosen is named for every input: where it feeds none, the input's own is taken.
-    let chosen: Vec<_> = around.world.iter().flat_map(|w| graph.inputs.iter().map(|i| (i.name.clone(), w.clone()))).collect();
-    let mut feeder = Feeder::choosing(&inputs, &chosen)?;
-    for (world, setting, value) in &around.settings {
-        let Some((input, _)) = inputs.iter().find(|i| feeder.world(&i.0) == Some(world)) else { continue };
-        feeder.set(input, setting, *value)?;
-    }
-    Ok(feeder)
-}
-
-/// `graph`, of `lib`, as it is run: its views asking for what the worlds `around` says use, where
-/// they say nothing ([`Feeder::asked`]); as it stands where no world can be told to feed it (none
-/// is chosen).
-pub fn asked(graph: &BuiltPipeline, lib: &Library, around: &Around) -> Asked {
-    feeder(graph, mr_parts::inputs_asking(graph, lib), around).map_or_else(|_| Asked::bare(graph), |f| f.asked(graph, lib))
-}
-
 /// The feeds of one pipeline's input nodes.
 pub(crate) struct Boundary {
     /// Its input nodes' values, each holding every part of its type: whatever its pipeline's nodes
@@ -839,14 +766,11 @@ pub(crate) struct Boundary {
     given: Given,
     steered: Vec<(String, Viewpoint)>,
     sizes: Vec<(String, Dimensions)>,
-    feeder: Feeder,
     /// The fields typed though something drives them.
     typed: Vec<(String, String)>,
     /// The values of fields the editor set ([`Around::fields`]): an input given each frame is
     /// given them, where nothing drives them.
     fields: Vec<(String, String, f64)>,
-    /// How many values the worlds gave.
-    fed: u64,
     /// The number of the frame last given values (the first 1).
     frames: u32,
     /// When it was made: the clock its views' motion is told by.
@@ -864,8 +788,6 @@ impl Boundary {
     /// Of the input nodes of `graph`; why its inputs cannot be given values, if they cannot
     /// (its compilation then gives the reasons too).
     pub fn of(graph: &BuiltPipeline, lib: &Library, around: &Around) -> Result<Boundary, String> {
-        // A member only a feature switched on later reads is fed from the start.
-        let feeder = feeder(graph, mr_parts::inputs_switched(graph, lib), around)?;
         // What each value holds is traced from its readers: the pipeline's edges kept.
         let read = BuiltPipeline { inputs: graph.inputs.iter().filter(|i| is_read(graph, &i.name)).cloned().collect(), ..graph.clone() };
         let graph = BuiltPipeline { inputs: read.inputs.clone(), ..BuiltPipeline::default() };
@@ -873,10 +795,8 @@ impl Boundary {
             given: Given::whole(&read, lib)?,
             steered: flown::steered(&graph, lib),
             sizes: mr_parts::dimensioned(&mr_parts::inputs_of(&graph)),
-            feeder,
             typed: around.typed.clone(),
             fields: around.fields.clone(),
-            fed: 0,
             frames: 0,
             began: Instant::now(),
         })
@@ -892,32 +812,6 @@ impl Boundary {
     /// pipeline's from now on: what the values given each frame start from.
     pub fn set(&mut self, knobs: &[(String, String, f64)]) {
         knobs.iter().for_each(|(input, field, value)| self.given.set(input, field, *value));
-    }
-
-    /// The readers of each of `inputs` hold nothing any more, as the pipeline named them
-    /// ([`mr_core::CompiledPipeline::restarted`]): what feeds one gives it next what holds now.
-    pub fn anew(&mut self, inputs: &[String]) {
-        self.feeder.anew(inputs);
-    }
-
-    /// What its worlds give and what the pipeline's readers ask of them crosses by `cross`
-    /// ([`mr_parts::Feeder::carry`]), the worlds a tick on first unless `held` (once they began):
-    /// held, they still give what is asked of them as they stand, and readers that hold nothing any
-    /// more what holds now (the whole world, its edits so far included). Whether there is more to
-    /// show for it than the last frame did: something crossed to the pipeline, or is on its way.
-    pub fn carry(
-        &mut self,
-        held: bool,
-        mut cross: impl FnMut(Vec<(String, Answer)>) -> Option<Vec<(String, Request)>>,
-    ) -> Result<bool, String> {
-        let goes_on = !held || self.fed == 0;
-        self.fed += u64::from(goes_on);
-        let mut gave = false;
-        let settled = self.feeder.carry(goes_on, |answers| {
-            gave |= !answers.is_empty();
-            cross(answers)
-        })?;
-        Ok(gave || !settled)
     }
 
     /// The values of its next frame: steered by `pose`, of `size`, told the motion that led there

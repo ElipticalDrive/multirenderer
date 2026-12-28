@@ -9,7 +9,7 @@
 //! ```text
 //! say Words shown, `{doc NODE}` the first sentence of its documentation,
 //! say `{knob NODE.KNOB}` a knob's (`{knob TYPE.KNOB}` an input node's), `{type NODE.PORT}` the
-//! type a port carries with say its sentence, `{world WORLD}` the first sentence of a world's,
+//! type a port carries with say its sentence,
 //! `{menu KEY}` the label of say the button over the text that adds (`add`) and of its menu's
 //! entries (`instance`, `input`, say `output`).
 //! do a line of the script (several: done in turn)
@@ -17,7 +17,6 @@
 //! done input TYPE
 //! done edge FROM TO
 //! done output NODE.PORT
-//! done world TYPE
 //! done knob NODE.KNOB (or TYPE.KNOB)
 //! done runs
 //! done picture
@@ -25,7 +24,7 @@
 //!
 //! `instance`: a node instance of the node is there; `input`: an input node of the type; `edge`: an
 //! edge joins the ends, each `NODE.PORT` or a bare type (an input node's); `output`: an
-//! output node shows the port; `world`: a world feeds the input of the type; `knob`: a node
+//! output node shows the port; `knob`: a node
 //! instance of the node, or an input node of the type, has the knob away from its default; `runs`:
 //! the pipeline's code runs as the pipeline is; `picture`: an output gave a picture.
 use mr_core::pipeline::{End, BuiltPipeline};
@@ -54,7 +53,6 @@ pub enum Done {
     Input(String),
     Edge(Side, Side),
     Output { node: String, port: String },
-    World(String),
     /// Of a node's instance, or of an input node of a type.
     Knob { of: String, knob: String },
     Runs,
@@ -111,7 +109,6 @@ impl Done {
             ["input", t @ ..] if !t.is_empty() => Done::Input(t.join(" ")),
             ["edge", a @ .., b] if !a.is_empty() => Done::Edge(side(&a.join(" "))?, side(b)?),
             ["output", p] => dotted(p).map(|(node, port)| Done::Output { node, port })?,
-            ["world", t @ ..] if !t.is_empty() => Done::World(t.join(" ")),
             ["knob", k @ ..] if !k.is_empty() => dotted(&k.join(" ")).map(|(of, knob)| Done::Knob { of, knob })?,
             ["runs"] => Done::Runs,
             ["picture"] => Done::Picture,
@@ -133,7 +130,6 @@ impl Done {
             Done::Input(t) => g.inputs.iter().any(|i| i.ty == *t),
             Done::Edge(a, b) => g.edges.iter().any(|e| at(a, &e.from) && at(b, &e.to)),
             Done::Output { node, port } => g.outputs.iter().any(|(_, e)| e.port == *port && of(node, e)),
-            Done::World(t) => g.inputs.iter().any(|i| i.ty == *t && open.doc.around().world(library, i).is_some()),
             Done::Knob { of, knob } => {
                 // With what the editor sets of its input nodes beside the pipeline's source.
                 let mut g = g.clone();
@@ -165,7 +161,7 @@ impl Done {
         };
         match self {
             Done::NodeInstance(c) => node(c),
-            Done::Input(t) | Done::World(t) => ty(t),
+            Done::Input(t) => ty(t),
             Done::Edge(a, b) => [end(a, true), end(b, false)].concat(),
             Done::Output { node, port: p } => port(node, p, true),
             Done::Knob { of, knob } => match library.knob(of, knob) {
@@ -219,7 +215,7 @@ fn sentence(text: &str) -> String {
 }
 
 /// A step's words with what it names of the library put in: `{doc C}`, `{knob C.K}`,
-/// `{type C.P}`, `{world W}`, and the menu's labels, `{menu KEY}`; what neither has is left as
+/// `{type C.P}`, and the menu's labels, `{menu KEY}`; what neither has is left as
 /// written.
 pub fn words(say: &str, library: &Described) -> String {
     let mut out = String::new();
@@ -250,7 +246,6 @@ fn put(inner: &str, library: &Described) -> Option<String> {
             let ty = port.ty.clone()?;
             Some(port.ty_doc.as_ref().map_or(ty.clone(), |d| format!("{ty} ({})", d.trim_end_matches('.'))))
         }
-        "world" => library.worlds.iter().find(|w| w.name == name).map(|w| sentence(w.doc)),
         "menu" => crate::ui::menu::ENTRIES.iter().find(|e| e.0 == name).map(|e| e.1.to_string()),
         _ => None,
     }

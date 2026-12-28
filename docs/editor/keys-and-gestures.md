@@ -32,7 +32,6 @@ Knobs, Inputs and Log panes with nothing to list say what they would list and ho
 | Ctrl+Z | undo | `undo` |
 | Ctrl+Shift+Z, Ctrl+Y | redo | `redo` |
 | F5 | restart the shown pipeline's renderer | `restart` |
-| Ctrl+E | pick the world feeding the pipeline whose tile has the keyboard, else the shown one | `world` |
 | Ctrl+P | pause every renderer (no frames, edits wait), or run it again | `pause`, `run` |
 | F11 | the active pane (pressed in last) fullscreen, or not | `fullscreen` |
 | Ctrl+Plus, Ctrl+Equals | a larger interface | `scale` |
@@ -85,7 +84,6 @@ Knobs, Inputs and Log panes with nothing to list say what they would list and ho
 | Tab | the next tile large | `large` |
 | Z | one frame pixel per screen pixel, or scaled to fit | `exact` |
 | O | the tiles' texts, or not | `overlays` |
-| P | hold the worlds' values, or let them go on | `hold` |
 | R | restart the tile's renderer | `restart` |
 | Escape | leave fullscreen, the large tile, then give the keyboard back | `dismiss` |
 

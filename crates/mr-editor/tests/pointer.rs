@@ -33,12 +33,12 @@ fn instance(name: &str) -> Item {
 
 /// A node of the plain pipeline, found by the pipeline's shape.
 fn spine(find: for<'a> fn(&'a mr_core::BuiltPipeline) -> &'a mr_core::pipeline::InstanceSpec) -> mr_core::pipeline::InstanceSpec {
-    find(&mr_testing::pipeline_fed("plain")).clone()
+    find(&mr_testing::pipeline("plain")).clone()
 }
 
 /// How many node instances the plain pipeline has.
 fn plain() -> usize {
-    mr_testing::pipeline_fed("plain").instances.len()
+    mr_testing::pipeline("plain").instances.len()
 }
 
 /// The plain pipeline's rays, walk, camera and storage.
@@ -106,10 +106,10 @@ fn a_name_is_typed_anew_where_it_stands() {
     h.click(EMPTY);
     assert!(has(&h, &format!("{er}s")), "{}", h.text());
     h.settle();
-    rename(&mut h, Item::Input("world".into()));
+    rename(&mut h, Item::Input("view".into()));
     h.write("s");
     h.key(Key::Enter);
-    assert!(h.graph().inputs.iter().any(|i| i.name == "worlds"));
+    assert!(h.graph().inputs.iter().any(|i| i.name == "views"));
 }
 
 #[test]
@@ -450,7 +450,7 @@ fn a_tile_is_flown_by_every_key() {
     h.wheel(tile, 80.0);
     assert!(h.app.editor.speed > speed);
     // The others.
-    let view = |h: &Hand| (h.app.editor.view.large, h.app.editor.view.exact, h.app.editor.view.overlays, h.app.editor.held);
+    let view = |h: &Hand| (h.app.editor.view.large, h.app.editor.view.exact, h.app.editor.view.overlays);
     h.key(Key::Num1);
     assert_eq!(view(&h).0, Some(0));
     h.key(Key::Num1);
@@ -461,10 +461,10 @@ fn a_tile_is_flown_by_every_key() {
     assert_eq!(view(&h).0, None);
     assert!(h.seen("flying at").is_some() || h.texts.iter().any(|t| t.0.starts_with("flying at")));
     let was = view(&h);
-    [Key::Z, Key::O, Key::P].iter().for_each(|k| h.key(*k));
+    [Key::Z, Key::O].iter().for_each(|k| h.key(*k));
     let now = view(&h);
-    assert_eq!((now.1, now.2, now.3), (!was.1, !was.2, !was.3));
-    [Key::Z, Key::O, Key::P].iter().for_each(|k| h.key(*k));
+    assert_eq!((now.1, now.2), (!was.1, !was.2));
+    [Key::Z, Key::O].iter().for_each(|k| h.key(*k));
     // Restarted in its place: its renderer says so, no other pipeline is started, frames come.
     let restarted = |h: &Hand| h.app.editor.log.iter().filter(|l| l.kind == Kind::Restart && l.text == "restarted").count();
     let (was, (started, frames)) = (restarted(&h), h.app.editor.shown().unwrap().session.counts());
@@ -1260,7 +1260,6 @@ fn the_pipelines_are_a_window_of_their_own() {
     let other = shipped.iter().map(|p| (p.clone(), built(p))).find(|g| g.1 != mr_testing::unasked("spine")).expect("a pipeline not the spine's");
     let stem = other.0.file_stem().unwrap().to_string_lossy().into_owned();
     let mut h = Hand::new("spine", "");
-    // As this hand opened it: with the world handed in, so not word for word the shipped one.
     let opened = h.app.editor.shown().unwrap().doc.graph().clone();
     let open = |h: &mut Hand| {
         h.click(h.find("📂 Open").center());

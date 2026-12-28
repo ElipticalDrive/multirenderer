@@ -122,8 +122,14 @@ fn choices(o: &Offer, line: &str, arg: &Arg) -> Vec<(String, String)> {
         "ID" => o.graph.instances.iter().map(|n| (n.id.clone(), n.node.clone())).collect(),
         "INPUT" => o.graph.inputs.iter().map(|i| (i.name.clone(), i.ty.clone())).collect(),
         "OUTPUT" => named(&mut o.graph.outputs.iter().map(|p| p.0.clone()), "an output node"),
+        "FILE" => {
+            let of = |n: &mr_core::pipeline::InstanceSpec| {
+                let files = crate::boundary::lent_to(o.graph, o.library, &n.id).unwrap_or_default();
+                files.into_iter().map(|f| (format!("{}.{}", n.id, f.name), f.doc.to_string())).collect::<Vec<_>>()
+            };
+            o.graph.instances.iter().flat_map(of).collect()
+        }
         "NODE" => o.library.nodes().into_iter().map(|(n, a)| (n.to_string(), a.doc.to_string())).collect(),
-        "WORLD" => o.library.worlds.iter().map(|w| (w.name.to_string(), w.doc.to_string())).collect(),
         "PIPELINE" => {
             let file = |o: &crate::editor::Open| o.doc.path.as_ref().map_or("no file".into(), |p| p.display().to_string());
             o.open.iter().map(|g| (g.name(o.open), file(g))).collect()
@@ -163,12 +169,8 @@ fn choices(o: &Offer, line: &str, arg: &Arg) -> Vec<(String, String)> {
             let outputs = o.graph.outputs.iter().map(|p| (format!("output {}", p.0), String::new()));
             instances.chain(inputs).chain(outputs).collect()
         }
-        // A name after a node's id is one of its knobs; after a world, one of its settings.
+        // A name after a node's id is one of its knobs.
         "NAME" if given(line, "ID").is_some() => knobs(o, instance(given(line, "ID"))).iter().map(|k| (k.name.to_string(), k.doc.to_string())).collect(),
-        "NAME" if given(line, "WORLD").is_some() => {
-            let world = o.library.worlds.iter().find(|w| Some(w.name) == given(line, "WORLD"));
-            world.map_or(vec![], |w| w.settings.iter().map(|s| (s.name.to_string(), s.doc.to_string())).collect())
-        }
         // A value of a node's knob: the knob's modes by name.
         "VALUE" if given(line, "ID").is_some() => {
             let knob = knobs(o, instance(given(line, "ID"))).into_iter().find(|k| Some(k.name) == given(line, "NAME"));

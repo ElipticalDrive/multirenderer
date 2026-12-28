@@ -103,7 +103,7 @@ pub(crate) static PANES: &[About] = &[
         pane: Pane::Of("library"),
         icon: "📚",
         title: "Library",
-        doc: "what there is: nodes, edge types, APIs, worlds",
+        doc: "what there is: nodes, edge types, APIs",
         home: Place::Group(Group::Left),
         bare: false,
         window: [640.0, 860.0],
@@ -120,7 +120,7 @@ pub(crate) static PANES: &[About] = &[
         draw: |_, e, ui, _| super::log::draw(e, ui),
     },
     About { pane: Pane::Of("cost"), icon: "🔥", title: "Cost", doc: "what the shown pipeline's frame costs, row by row: functions, the rest, unaccounted", home: Place::Group(Group::RightLower), bare: false, window: [640.0, 760.0], draw: |_, e, ui, _| super::cost::pane(e, ui) },
-    About { pane: Pane::Of("inputs"), icon: "📥", title: "Inputs", doc: "every input node of the shown pipeline, its fields, world and settings, with a filter", home: Place::Group(Group::RightLower), bare: false, window: [520.0, 760.0], draw: |u, e, ui, _| u.inputs.draw(e, ui) },
+    About { pane: Pane::Of("inputs"), icon: "📥", title: "Inputs", doc: "every input node of the shown pipeline, its fields, with a filter", home: Place::Group(Group::RightLower), bare: false, window: [520.0, 760.0], draw: |u, e, ui, _| u.inputs.draw(e, ui) },
     About { pane: Pane::Of("explain"), icon: "💡", title: "Explain", doc: "what the pointer is over, else what is selected, in sentences; with neither, what each mark beside a pipeline's lines means", home: Place::Group(Group::RightLower), bare: false, window: [560.0, 760.0], draw: |_, e, ui, _| super::explain::pane(e, ui) },
 ];
 

@@ -623,6 +623,28 @@ pub fn options_given() -> Result<Options, String> {
     std::env::args().filter_map(|a| a.strip_prefix(OPTION).map(str::to_string)).try_fold(Options::default(), |o, a| o.with_word(&a))
 }
 
+/// Before a file lent, `INSTANCE.FILE=PATH`, on a command line.
+const FILE: &str = "--file=";
+
+/// The command-line arguments lending `files`: each the name a node instance asks for it by and
+/// where it is on disk.
+pub fn file_args(files: &[(String, PathBuf)]) -> Vec<std::ffi::OsString> {
+    let arg = |(name, path): &(String, PathBuf)| {
+        let mut arg = std::ffi::OsString::from(format!("{FILE}{name}="));
+        arg.push(path);
+        arg
+    };
+    files.iter().map(arg).collect()
+}
+
+/// What this process's command line lends ([`file_args`]), each file opened now; refused where one
+/// does not open.
+pub fn lent_given() -> Result<mr_core::Host, String> {
+    let given = std::env::args().filter_map(|a| a.strip_prefix(FILE).map(str::to_string));
+    let read = |a: String| a.split_once('=').map(|(name, path)| (name.to_string(), path.into())).ok_or(format!("`{FILE}{a}` is not {FILE}INSTANCE.FILE=PATH"));
+    mr_core::Host::of_paths(&given.map(read).collect::<Result<Vec<_>, String>>()?)
+}
+
 /// The command running the program of `host`, compiling with `options`.
 pub fn command(host: &Host, options: &Options) -> Command {
     let mut command = host.started();
@@ -676,11 +698,16 @@ pub fn made<R: Build>(own: &Own, settings: &Settings) -> Result<Assembled, Strin
 /// Serves the renderer `R` as a worker ([`worker::serve_built`]): its pipeline, as an instance
 /// of it builds it, given the settings its command line gives ([`crate::assembled_with`]), compiled with
 /// this library and the nodes it defines (running `own`), and the options its command
-/// line gives ([`options_given`]).
+/// line gives ([`options_given`]), lent the files it names ([`lent_given`]).
 pub fn serve<R: Build>(own: Own) -> Result<(), String> {
     let (options, settings) = (options_given()?, Settings::given()?);
     let compile = move |a: &Assembled| CompiledPipeline::compile_with(&a.pipeline, &a.library, options);
-    worker::serve_built(settings, move |settings| made::<R>(&own, settings), compile)
+    let build = move |settings: &Settings| {
+        let mut made = made::<R>(&own, settings)?;
+        made.library.lend(lent_given()?);
+        Ok(made)
+    };
+    worker::serve_built(settings, build, compile)
 }
 
 /// The argument asking a host's program to serve as a far machine ([`main`]).

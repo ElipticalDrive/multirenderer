@@ -13,11 +13,11 @@ place: the centre, a group of tabs, or a window of its own.
 | Post effects | the right dock, lower | the chain of post effects inserted in the pipelines, with their knobs: the editor's setting |
 | Status | the right dock, lower | how every open pipeline runs: speed, placement, builds |
 | Keys | the right dock, lower | every key and mouse gesture |
-| Library | the left dock | what there is: nodes, edge types, APIs, worlds |
+| Library | the left dock | what there is: nodes, edge types, APIs |
 | Log | the bottom dock | what happened, with its time and pipeline |
 | Cost | the right dock, lower | what the shown pipeline's frame costs, row by row: functions, the rest, unaccounted |
 | Explain | the right dock, lower | what the pointer is over, else what is selected, in sentences; with neither, what each mark beside a pipeline's lines means |
-| Inputs | the right dock, lower | every input node of the shown pipeline, its fields, world and settings, with a filter |
+| Inputs | the right dock, lower | every input node of the shown pipeline, its fields, with a filter |
 
 A value the View shows can be taken out into [a pane of its own](the-view.md), beside these.
 
@@ -46,7 +46,7 @@ command of the script's table (below), each with its arguments, what it does and
 make it; the words typed narrow it as in the Open picker, and Enter or a click picks one. A
 command with arguments then lists the choices for each in turn: the panes, the places and sides
 of the docks, groups of tabs, the words it takes (`on`/`off` and the like), the shown pipeline's
-node instances, inputs and outputs, a node instance's knobs, the library's nodes and worlds, `-` where it
+node instances, inputs and outputs, a node instance's knobs, the library's nodes, the files node instances read, `-` where it
 takes a value out, `without it` where the rest may be left out, and what is typed (any other
 argument, a number or a path, is typed). Whole, the command is made as its script line is;
 Escape leaves. A command that cannot be made now is dim and says why: nothing to undo or redo,

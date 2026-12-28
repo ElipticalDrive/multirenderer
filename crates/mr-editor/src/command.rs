@@ -86,8 +86,6 @@ pub enum Command {
     WriteOne(Which, String),
     /// No frames are asked for, or they are again.
     Pause(bool),
-    /// The worlds' values are held, or go on.
-    Hold(bool),
     /// Brings a pane in front, its dock opened.
     Show(Pane),
     /// Brings a pane's tab in front, its dock as it is.
@@ -402,7 +400,6 @@ pub const ASKS: &[(&str, &str, &str)] = &[
     ("file", "", "a pipeline to open"),
     ("file-beside", "", "a pipeline to open beside the shown one"),
     ("copy", "", "a pipeline to copy into the shown one"),
-    ("feeds", "INPUT", "what feeds an input node"),
     ("goes", "OUTPUT", "where an output goes"),
 ];
 
@@ -442,7 +439,6 @@ fn ask(words: &[&str]) -> Result<Ask, String> {
         ["file"] => Choice::File { beside: false },
         ["file-beside"] => Choice::File { beside: true },
         ["copy"] => Choice::Copy,
-        ["feeds", n] => Choice::Feeds { input: s(n) },
         ["goes", n] => Choice::Goes { output: named(n) },
         w => return Err(format!("nothing to choose: `{}` (one of {} with its arguments)", w.join(" "), firsts(ASKS))),
     };
@@ -495,7 +491,6 @@ impl Command {
             ["write-one", o] => Command::WriteOne(Which::Shown, named(o)),
             ["pause"] => Command::Pause(true),
             ["run"] => Command::Pause(false),
-            ["hold", w] => Command::Hold(on_off(w)?),
             ["show", p] => Command::Show(pane(p)?),
             ["front", p] => Command::Front(pane(p)?),
             ["dock", p, to] => {

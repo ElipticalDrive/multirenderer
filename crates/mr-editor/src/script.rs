@@ -17,7 +17,6 @@
 //! restart
 //! pause
 //! run
-//! hold on
 //! show text
 //! front keys
 //! dock text right-lower
@@ -74,7 +73,6 @@
 //! ask file filter some
 //! ask file-beside
 //! ask copy
-//! ask feeds i
 //! ask goes o
 //! choose some_node
 //! menu add
@@ -136,9 +134,6 @@
 //! lock i x
 //! lock i x 3.5
 //! drive i x
-//! world some_world
-//! setting some_world size 64
-//! setting some_world size -
 //! goes o view
 //! show-as o image
 //! show-as o by t
@@ -157,6 +152,8 @@
 //! goes o nowhere
 //! goes-also o view
 //! goes-not o view
+//! lend n.f /some where/cells
+//! lend n.f -
 //! write o on
 //! write-one o
 //! option fuse 0
@@ -175,7 +172,7 @@
 //! `open` shows the pipeline if it is open already, `open-beside` opens it another time,
 //! `open-copy` opens it as a copy: a pipeline of no file, which `save` refuses and `save-as` never
 //! writes over the file read.
-//! `hold` holds the worlds' values; `fly AHEAD RIGHT UP YAW PITCH` moves and turns the pose
+//! `fly AHEAD RIGHT UP YAW PITCH` moves and turns the pose
 //! flown (lengths, radians). `bind A.out B.in` adds an edge (a bare name is an input node);
 //! `rebind` takes the edge between the first two ends to the last two; a timing is `in-frame`,
 //! `late`, `async` or `iterated`; a fusion mark `rules` (none), `fuse` or `apart`; gates are
@@ -200,7 +197,7 @@
 //! node instance, bound from an output or into an input; of another node of a
 //! node instance; of a new input node's type or one's there; of what a new output node or one there
 //! shows; of a node instance's unit, API or devices; of a unit's devices, or the first of a new
-//! unit; of a pipeline; of what feeds an input node; of where an output goes. `choose` picks one of
+//! unit; of a pipeline; of where an output goes. `choose` picks one of
 //! its entries by its key (its name; `-`: none stated; `New`: an empty graph), `menu` opens a menu,
 //! `dismiss` closes either. `connect` binds an output to an input, what is bound there giving way;
 //! `rewire` takes an edge to other ends likewise.
@@ -209,7 +206,7 @@
 //!
 //! `lock` makes a field of an input node the value typed (the one it has, or the one given), kept
 //! in the pipeline, `drive` what drives it again (the pose flown, the size of the view);
-//! `world` says the one world, feeding every input it can, `setting` sets one of a world's settings. `goes` says
+//! `goes` says
 //! where an output goes, `goes-also` and `goes-not` add a place to those and take one out, `write` whether its files are written every frame, `write-one` writes the
 //! frame shown. `show-as` says how an output or observed edge is shown in the view (`-`: as its
 //! type is), `max` the largest value of a field's ramp (`-`: the 99th percentile of each frame's
@@ -217,7 +214,9 @@
 //! back among the tiles of the view (`-`). `show-edge` observes an edge and shows it in the view, `show-port` what an
 //! output port hands on; `save-picture` saves a tile as it is shown and beside it the value's
 //! words, `point` shows the element at a pixel of a tile (counted from 0) as if pointed at. A
-//! space in the name of a value is written `\s`. `option` says how the pipeline is compiled.
+//! space in the name of a value is written `\s`. `option` says how the pipeline is compiled,
+//! `lend` which file on disk a node instance reads as the one it asks for by its name
+//! (`INSTANCE.FILE`, as the command's `--file` does).
 //!
 //! `wait N` waits N of the window's frames; `wait compiled` until every open pipeline gave a frame
 //! of its newest pipeline, does not compile or failed; `wait SECONDS s` that long. `window W H`
@@ -249,7 +248,6 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("restart", "", "restart the shown pipeline's renderer"),
     ("pause", "", "stop every renderer asking for frames and following edits"),
     ("run", "", "let them ask again, each pipeline as it now stands"),
-    ("hold", "on/off", "hold the worlds' values, or let them go on"),
     ("show", "PANE", "bring a pane in front, opening its dock"),
     ("front", "PANE", "bring a pane in front of its tabs"),
     ("dock", "PANE PLACE", "take a pane to left, right, right-lower, bottom, centre or window"),
@@ -283,7 +281,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("copy-log", "", "copy the log's lines shown"),
     ("clear-builds", "", "remove every build kept on disk"),
     ("clear-data", "", "remove all data node instances keep on disk"),
-    ("ask", "WHAT [filter WORDS]", "open a picker (node, input, unit, api, world, ...)"),
+    ("ask", "WHAT [filter WORDS]", "open a picker (node, input, unit, api, ...)"),
     ("choose", "KEY", "pick an entry of the open picker by its key (`-`: none stated)"),
     ("menu", "WHERE", "open a menu: add, node instance, input, output, edge, out A.out, in B.in"),
     ("dismiss", "", "close the open picker or menu"),
@@ -336,8 +334,6 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("output-from", "OUTPUT A.out", "what an output node shows"),
     ("lock", "INPUT FIELD [VALUE]", "make a field the value typed (the one it has, or the one given)"),
     ("drive", "INPUT FIELD", "what drives a field again (the pose flown, the size of the view)"),
-    ("world", "WORLD", "the one world: it feeds every input of the pipeline it can feed"),
-    ("setting", "WORLD NAME VALUE or -", "set one of a world's settings"),
     ("goes", "OUTPUT WHERE", "where an output goes, there alone: view, nowhere or file PATH"),
     ("goes-also", "OUTPUT WHERE", "a place an output goes to beside where it goes"),
     ("goes-not", "OUTPUT WHERE", "a place an output goes to no longer, the others kept (the last: nowhere)"),
@@ -348,6 +344,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("show-port", "A.out", "show what an output port hands on"),
     ("save-picture", "OUTPUT PATH", "save a tile as it is shown, and beside it the value's words"),
     ("point", "TILE X Y or -", "show the element at a pixel of a tile (from 0) as if pointed at"),
+    ("lend", "FILE PATH or -", "the file on disk a node instance reads as its file INSTANCE.FILE (`-`: none lent)"),
     ("write", "OUTPUT on/off", "whether an output's file is written every frame"),
     ("write-one", "OUTPUT", "write the frame shown to the output's file"),
     ("option", "OPTION VALUE or -", "a compile option"),

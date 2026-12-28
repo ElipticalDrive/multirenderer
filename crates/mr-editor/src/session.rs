@@ -8,8 +8,8 @@
 //! shown, [`Worker::start_built`], in place of its own); the pipeline running until
 //! then goes on, and is shown, until the new one gave its first frame (it is then dropped) or
 //! failed to compile (it then stays, and the reasons are kept). What is run is the pipeline
-//! followed, its views asking for what the worlds fed use where they say nothing
-//! ([`boundary::asked`]); a feature asked for or no longer is compiled anew at once, but for one
+//! followed, its views asking for what its worlds use where they say nothing
+//! ([`mr_parts::asked`]); a feature asked for or no longer is compiled anew at once, but for one
 //! stated switchable. A knob the pipeline's code refuses
 //! makes the pipeline compile anew, which tells the reasons where they belong. The pipeline
 //! followed is the document's; what [`crate::switched`] says is laid over it. A pipeline's code
@@ -34,7 +34,7 @@
 //! document's or the session's own. Another chain is
 //! another pipeline the running pipeline's code takes over ([`Isolated::take_pipeline`]), what runs
 //! going on; one it cannot take is compiled by a pipeline of its own. Its knobs are set as any
-//! node's. A frame whose world is another than the last's starts its nodes over; whether the view goes on
+//! node's. A frame run otherwise than the last ([`Around`]) starts its nodes over; whether the view goes on
 //! from the last they tell from the motion it is given with ([`mr_parts::motion`]); what a feature switched makes otherwise starts over in the pipeline by itself.
 //!
 //! What its pipeline is fed is [`Boundary`]'s; when it is asked for frames, [`Live`]'s, on a
@@ -64,7 +64,7 @@ use mr_parts::{
 use crate::{
     cost::Heat,
     doc::EdgeId,
-    boundary::{self, Around, Boundary, Values},
+    boundary::{Around, Boundary, Values},
     describe,
     said::{Kind, Said},
     switched::{self, Laid},
@@ -108,6 +108,20 @@ impl Default for Launch {
     }
 }
 
+/// `command`, which starts a worker, told the files `around` lends.
+fn lending(mut command: Command, around: &Around) -> Command {
+    command.args(host::file_args(&around.lends()));
+    command
+}
+
+/// The command running the program of `host` as a worker, its pipeline given `settings`, compiled
+/// and lent files as `around` says.
+fn hosting(host: &Host, around: &Around, settings: &Settings) -> Command {
+    let mut command = lending(host::command(host, &around.options), around);
+    command.args(settings.words());
+    command
+}
+
 /// How every session is driven this frame.
 #[derive(Clone, Copy, Default)]
 pub struct Drive<'a> {
@@ -115,8 +129,6 @@ pub struct Drive<'a> {
     pub pose: Option<&'a Pose>,
     /// No frame is asked for (but the first of a new pipeline, and one after a knob or a jump).
     pub paused: bool,
-    /// The worlds' values are held.
-    pub held: bool,
     /// The frame cap and the rate wanted.
     pub cap: Option<f64>,
     pub want: Option<f64>,
@@ -182,7 +194,6 @@ pub struct Cost {
 struct Shares {
     pose: Option<Pose>,
     paused: bool,
-    held: bool,
     size: Option<[u32; 2]>,
     around: Arc<Around>,
     /// The outputs shown or used, beside those written every frame (`None`: all).
@@ -206,8 +217,8 @@ struct Shares {
     chain: Vec<String>,
     /// The view of this frame was set where it is, not moved there: it is given with no motion.
     jumped: bool,
-    /// The world of this frame is another than the last's: the chain's nodes start over with it.
-    other_world: bool,
+    /// This frame is run otherwise than the last ([`Around`]): the chain's nodes start over.
+    otherwise: bool,
     restarts: Restarts,
     pace: Live,
     stop: bool,
@@ -279,7 +290,7 @@ enum Restarts {
 
 /// What a driver does next.
 enum Next {
-    Frame { pose: Option<Pose>, jumped: bool, size: Option<[u32; 2]>, held: bool, around: Arc<Around>, wanted: Option<Vec<String>>, shared: Vec<String>, set: Box<Set> },
+    Frame { pose: Option<Pose>, jumped: bool, size: Option<[u32; 2]>, paused: bool, around: Arc<Around>, wanted: Option<Vec<String>>, shared: Vec<String>, set: Box<Set> },
     /// Its renderer restarts.
     Restart,
     Status,
@@ -298,10 +309,11 @@ struct Set {
 }
 
 /// Waits for what there is to do; while a pipeline handed is waited for, frames are made though
-/// paused (a pipeline's code takes one over between two runs), the worlds held; so they are, at the
-/// session's pace, while the worlds held have more to show (`loading`); `first`: a frame is made at
+/// paused (a pipeline's code takes one over between two runs); so they are, at the session's pace,
+/// while the last was not made of all its pipeline's nodes give (`loading`), and until one is
+/// (`whole`) the chain's nodes start over; `first`: a frame is made at
 /// once, as the first is; `told`: when the status was last asked for.
-fn next(shared: &Shared, first: bool, loading: bool, told: Option<Instant>) -> Next {
+fn next(shared: &Shared, first: bool, (loading, whole): (bool, bool), told: Option<Instant>) -> Next {
     let mut s = shared.lock();
     loop {
         if s.stop {
@@ -315,10 +327,10 @@ fn next(shared: &Shared, first: bool, loading: bool, told: Option<Instant>) -> N
             s = shared.wake.wait(s).unwrap_or_else(PoisonError::into_inner);
             continue;
         }
-        if first || s.take.is_some() || s.build.is_some() || !s.knobs.is_empty() || s.jumped || s.other_world || s.again || (loading || s.goes_on()) && s.pace.due() {
+        if first || s.take.is_some() || s.build.is_some() || !s.knobs.is_empty() || s.jumped || s.otherwise || s.again || (s.paused && loading || s.goes_on()) && s.pace.due() {
             s.asking = true;
             let knobs = std::mem::take(&mut s.knobs);
-            let held = s.held || s.paused && (loading || s.takes() || s.again || s.build.is_some());
+            let paused = s.paused;
             s.again = false;
             let (at, take) = s.take.take().map(|(at, pipeline, lib)| (at, (pipeline, lib))).unzip();
             let build = s.build.take();
@@ -326,9 +338,9 @@ fn next(shared: &Shared, first: bool, loading: bool, told: Option<Instant>) -> N
             s.got.awaited |= s.asks_more();
             let (around, wanted, shared) = (s.around.clone(), s.wanted(), s.shares());
             s.asked.clone_from(&wanted);
-            let over = if std::mem::take(&mut s.other_world) { s.chain.clone() } else { vec![] };
+            let over = if std::mem::take(&mut s.otherwise) || !whole { s.chain.clone() } else { vec![] };
             let jumped = std::mem::take(&mut s.jumped);
-            return Next::Frame { pose: s.pose, jumped, size: s.size, held, around, wanted, shared, set: Box::new(Set { build, take, knobs, over }) };
+            return Next::Frame { pose: s.pose, jumped, size: s.size, paused, around, wanted, shared, set: Box::new(Set { build, take, knobs, over }) };
         }
         let stale = told.map_or(Duration::ZERO, |t| TOLD.saturating_sub(t.elapsed()));
         if stale.is_zero() {
@@ -344,6 +356,8 @@ struct Done {
     knobs_refused: Vec<(String, String)>,
     /// Whether the pipeline handed last took over, or why not, where that was told.
     took: Option<Result<(), String>>,
+    /// A feature was switched by a knob set ([`Shot::switched`]).
+    switched: bool,
 }
 
 /// Does as `set` says, before the frame's values are made: they are made for what runs then.
@@ -366,13 +380,14 @@ fn ready(
     if let Some((pipeline, _)) = &set.take {
         took = renderer.take_pipeline(pipeline).wait()?.err().map(Err);
     }
-    let mut knobs_refused = vec![];
+    let (mut knobs_refused, mut switched) = (vec![], false);
     for knob in set.knobs {
         let instance = knob.0.clone();
         let shot = renderer.shoot(vec![knob], false).wait()?;
         knobs_refused.extend(shot.refused.into_iter().map(|why| (instance.clone(), why)));
         knobs_refused.extend(shot.unbuilt);
         restarted.extend(shot.restarted);
+        switched |= shot.switched;
         took = took.or(shot.took);
     }
     for instance in set.over {
@@ -391,9 +406,10 @@ fn ready(
         let shot = renderer.shoot(vec![], false).wait()?;
         restarted.extend(shot.restarted);
         knobs_refused.extend(shot.unbuilt);
+        switched |= shot.switched;
         took = took.or(shot.took);
     }
-    Ok(Done { knobs_refused, took })
+    Ok(Done { knobs_refused, took, switched })
 }
 
 /// A frame of inputs `values`, `knobs_refused` before it; `restarted`: the inputs it leaves to the
@@ -453,8 +469,12 @@ fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, li
     let mut shared_so = vec![];
     // The inputs the frame before left to be given anew: the next is made at once.
     let mut restarted = vec![];
-    // The worlds, held, have more to show than the last frame did.
+    // Paused, the last frame lacked what its pipeline's nodes were still making.
     let mut loading = false;
+    // A frame since the start, or the last switch of a feature, was made of all they give: a world
+    // made inside comes some runs later. The chain's nodes start over in each frame until then, as
+    // for another world, so that no effect keeps a picture without it.
+    let mut whole = false;
     loop {
         let mut given = None;
         let mut over = None;
@@ -462,7 +482,7 @@ fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, li
         let (mut asks, mut withheld) = (false, false);
         // The driver's turn giving a frame, and each part of it the driver ran itself.
         let (mut turn, mut parts) = (None, vec![]);
-        match next(shared, first || !restarted.is_empty(), loading, told) {
+        match next(shared, first || !restarted.is_empty(), (loading, first || whole), told) {
             Next::Stop => return,
             Next::Status => {}
             Next::Restart => {
@@ -471,9 +491,9 @@ fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, li
                     restarted = std::mem::take(&mut how.restarted);
                 }
                 // Its next run is its first; it is told of with its status, asked for below.
-                (over, first, told) = (Some(how), true, None);
+                (over, first, whole, told) = (Some(how), true, false, None);
             }
-            Next::Frame { pose, jumped, size, held, around, wanted, shared: shares, mut set } => {
+            Next::Frame { pose, jumped, size, paused, around, wanted, shared: shares, mut set } => {
                 if let Some(settings) = set.build.take() {
                     let built = renderer.build(&settings).wait();
                     shared.lock().got.built = Some(built.unwrap_or_else(|f| Err(f.to_string())));
@@ -498,6 +518,7 @@ fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, li
                 let mut done = ready(&*renderer, *set, wants, shares, taking, &mut restarted);
                 parts.push(("set changed knobs", fed.elapsed()));
                 let mut s = shared.lock();
+                whole &= !matches!(&done, Ok(d) if d.switched);
                 s.got.unset = done.as_ref().map_or(true, |d| !d.knobs_refused.is_empty());
                 if let Ok(done) = &mut done
                     && let Some(how) = done.took.take()
@@ -519,10 +540,7 @@ fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, li
                     Ok(b) => {
                         b.follow(&around);
                         b.set(&knobs);
-                        // The worlds, and what its readers ask of them, cross first.
-                        b.anew(&restarted);
-                        let crossed = b.carry(held, |answers| renderer.carry(answers).wait().ok());
-                        crossed.and_then(|_| b.values(pose.as_ref(), size, jumped))
+                        b.values(pose.as_ref(), size, jumped)
                     }
                     // Its compilation says why, where it belongs.
                     Err(_) => Ok(Values::default()),
@@ -531,13 +549,11 @@ fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, li
                     shared.lock().got.said.push(e);
                     Values::default()
                 });
-                parts.push(("inputs: the worlds' and the driven values", made.elapsed()));
+                parts.push(("inputs: the driven values", made.elapsed()));
                 given = Some(done.and_then(|done| shot(&*renderer, values, done.knobs_refused, &mut restarted)));
-                // Held, the worlds still give what that frame's readers ask: the next shows it.
-                loading = match &mut boundary {
-                    Ok(b) if held => b.carry(true, |answers| renderer.carry(answers).wait().ok()).unwrap_or(false),
-                    _ => false,
-                };
+                whole &= !matches!(&given, Some(Ok(g)) if g.shot.switched);
+                loading = (paused || !whole) && renderer.status().wait().is_ok_and(|s| !s.holds_all);
+                whole |= !loading;
                 shared.lock().pace.given();
                 frame = Some((around, size));
             }
@@ -751,7 +767,6 @@ impl Run {
             taking: None,
             pose: drive.pose.copied(),
             paused: drive.paused,
-            held: drive.held,
             size,
             around: around.clone(),
             shown: shown.clone(),
@@ -760,7 +775,7 @@ impl Run {
             asked: None,
             knobs,
             jumped: false,
-            other_world: false,
+            otherwise: false,
             restarts: Restarts::No,
             chain: instances,
             pace: Live::new(&name, size, drive.cap, drive.want).expect("rates accepted before"),
@@ -1173,6 +1188,9 @@ struct Hosted {
     pending: Option<(Pending, String, Settings)>,
     /// The source's text the pipeline shown was built from; `None`: none runs.
     runs: Option<String>,
+    /// The text its pipeline was built from last, where that was refused: what runs is of an older
+    /// build, and the next one compiled is of this.
+    refused: Option<String>,
 }
 
 /// A host built anew, its worker, and the pipeline that worker is to report.
@@ -1404,10 +1422,10 @@ impl Session {
         s
     }
 
-    /// `graph` as it is run: its views asking for what the worlds fed use where they say nothing,
+    /// `graph` as it is run: its views asking for what its worlds use where they say nothing,
     /// what is laid over it over that.
     fn run_as(&self, graph: &BuiltPipeline) -> BuiltPipeline {
-        self.laid.over(&boundary::asked(graph, &self.lib, &self.around).pipeline)
+        self.laid.over(&mr_parts::asked::asked(graph, &self.lib).pipeline)
     }
 
     /// Starts the pipeline `source` builds, what `around` sets over it, running in its host's
@@ -1425,8 +1443,8 @@ impl Session {
         let runs = source.host.is_some().then(|| source.text.clone());
         s.reasons = std::mem::take(&mut source.reasons);
         (s.settings, s.built) = (source.settings.clone(), source.settings.clone());
-        s.hosted = Some(Hosted { file: source.file, host: source.host, settings: source.settings, base: base.clone(), watch, pending: None, runs });
-        let own = around.options == Options::default() && features_of(&s.runs, &s.lib) == features_of(&base, &s.lib) && observed(&s.runs) == observed(&base);
+        s.hosted = Some(Hosted { file: source.file, host: source.host, settings: source.settings, base: base.clone(), watch, pending: None, runs, refused: None });
+        let own = !around.anew(&Around::default()) && features_of(&s.runs, &s.lib) == features_of(&base, &s.lib) && observed(&s.runs) == observed(&base);
         // The fields set over it are set on what the worker compiled, but for its features: they are
         // the same, said or not.
         match source.started.take().filter(|_| own).zip(knobs_between(&base, &s.graph, &s.lib)) {
@@ -1444,7 +1462,7 @@ impl Session {
     fn new(name: &str, graph: &BuiltPipeline, lib: Library, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
         Session {
             name: name.into(),
-            runs: boundary::asked(graph, &lib, around).pipeline,
+            runs: mr_parts::asked::asked(graph, &lib).pipeline,
             lib,
             graph: graph.clone(),
             laid: Laid::default(),
@@ -1595,9 +1613,7 @@ impl Session {
                 // place of the one built: no build. One it cannot be handed (what only the
                 // system sets), its own, the knobs of its nodes set on it.
                 let command = || {
-                    let mut command = host::command(host, &options);
-                    command.args(settings.words());
-                    command
+                    hosting(host, &self.around, settings)
                 };
                 let handed = Worker::start_built(name, command(), "", graph);
                 self.unhanded = handed.is_err();
@@ -1611,10 +1627,13 @@ impl Session {
                 }
             }
             (None, Launch::TestThread) => {
-                let (graph, lib) = (graph.clone(), self.lib.clone());
-                (Box::new(RendererThread::start(name, move || CompiledPipeline::compile_with(&graph, &lib, options))), vec![])
+                let (graph, mut lib) = (graph.clone(), self.lib.clone());
+                let lent = mr_core::Host::of_paths(&self.around.lends()).map(|h| lib.lend(h));
+                let lent = lent.map_err(|why| vec![Invalid::new(Why::MissingInput, "", why)]);
+                let made = move || lent.clone().and_then(|()| CompiledPipeline::compile_with(&graph, &lib, options));
+                (Box::new(RendererThread::start(name, made)), vec![])
             }
-            (None, Launch::Process(command)) => match (command(&options), &self.shipped) {
+            (None, Launch::Process(command)) => match (command(&options).map(|c| lending(c, &self.around)), &self.shipped) {
                 // The pipeline shown, as opened with its settings and set live since, compiled
                 // with the library the pipeline's code of that name assembles. A shipped pipeline
                 // holds nothing only the system sets.
@@ -1684,13 +1703,11 @@ impl Session {
         self.around.over(&mut set);
         // Its own pipeline is what its worker compiles: asked for other features, or to switch
         // others, or another edge observed, another is handed the whole.
-        let asked = self.laid.over(&boundary::asked(&set, &lib, &self.around).pipeline);
+        let asked = self.laid.over(&mr_parts::asked::asked(&set, &lib).pipeline);
         let own = &reported.pipeline;
         let other = features_of(&asked, &lib) != features_of(own, &lib) || switched::stated(&asked) != switched::stated(own) || observed(&asked) != observed(own);
         let handed = other.then(|| {
-            let mut command = host::command(&host, &self.around.options);
-            command.args(h.settings.words());
-            Worker::start_built(&self.name, command, "", &asked)
+            Worker::start_built(&self.name, hosting(&host, &self.around, &h.settings), "", &asked)
         });
         let (worker, knobs) = match handed {
             Some(Ok(handed)) => {
@@ -1714,7 +1731,7 @@ impl Session {
     /// pipeline.
     fn start_host(&mut self, host: Host, text: String) {
         let Some(h) = &mut self.hosted else { return };
-        let worker = host::start_with(&host, &self.around.options, &h.settings);
+        let worker = Worker::start(&host.renderer(), hosting(&host, &self.around, &h.settings), "");
         let reply = worker.pipeline();
         if let Some(((_, old, _), ..)) = h.pending.replace(((host, worker, reply), text, h.settings.clone())) {
             self.leaving.leave(old);
@@ -1799,7 +1816,7 @@ impl Session {
         let lib = host::library(&reported);
         let (graph, mut set, _) = set_again(&reported.pipeline, &lib, live.unwrap_or_default(), say);
         self.around.over(&mut set);
-        let runs = self.laid.over(&boundary::asked(&set, &lib, &self.around).pipeline);
+        let runs = self.laid.over(&mr_parts::asked::asked(&set, &lib).pipeline);
         let chained = self.chained(&runs, &lib);
         let taken = match self.next.as_mut().or(self.current.as_mut()) {
             Some(run) if run.failure.is_none() => {
@@ -1827,7 +1844,7 @@ impl Session {
     /// Follows `r`, which its pipeline built: the document's from now on ([`Session::rebuilt`]).
     fn become_rebuilt(&mut self, r: Rebuilt) {
         if let Some(h) = &mut self.hosted {
-            (h.host, h.base, h.runs) = (r.host.clone(), r.reported.pipeline.clone(), r.text.clone());
+            (h.host, h.base, h.runs, h.refused) = (r.host.clone(), r.reported.pipeline.clone(), r.text.clone(), None);
         }
         (self.graph, self.runs, self.lib) = (r.graph.clone(), r.runs.clone(), r.lib.clone());
         self.around.over(&mut self.graph);
@@ -1887,8 +1904,8 @@ impl Session {
         match (knobs, self.next.as_mut().or(self.current.as_mut())) {
             // Set on a failed pipeline, a knob would be refused: it is in the pipeline, for the
             // restart.
-            // A source's reasons are its build's: its pipeline runs.
-            (Some(knobs), Some(run)) if self.reasons.is_empty() || self.hosted.is_some() => match self.unhanded {
+            // A source's reasons are its build's: its pipeline runs, but where that was refused.
+            (Some(knobs), Some(run)) if self.reasons.is_empty() || self.hosted.as_ref().is_some_and(|h| h.refused.is_none()) => match self.unhanded {
                 true => {
                     run.of = self.runs.clone();
                     run.tell(|s| set_later(&mut s.knobs, knobs));
@@ -1928,7 +1945,7 @@ impl Session {
         match self.next.as_mut().or(self.current.as_mut()) {
             Some(run) if !anew => run.tell(|s| {
                 s.around = self.around.clone();
-                s.other_world = true;
+                s.otherwise = true;
             }),
             _ => self.compile(drive),
         }
@@ -1967,7 +1984,7 @@ impl Session {
     /// its place: its state starts over, nothing compiled where that can. The pipeline is compiled
     /// anew where what runs is not of it, was never made, is restarted already or does not answer.
     /// It is made at the next [`Session::tick`], once its driver is told all that is so then (the
-    /// pose, the knobs, the worlds): its first run is of that, not of what the last one failed by.
+    /// pose, the knobs): its first run is of that, not of what the last one failed by.
     pub fn restart(&mut self) {
         self.to_restart = true;
     }
@@ -2006,7 +2023,7 @@ impl Session {
         }
     }
 
-    /// Asks for a frame though paused, the worlds held: the last gave something its reader could
+    /// Asks for a frame though paused: the last gave something its reader could
     /// not open.
     pub fn again(&mut self) {
         self.current.iter().for_each(|run| run.tell(|s| s.again = true));
@@ -2050,7 +2067,7 @@ impl Session {
         self.rates = (drive.cap, drive.want);
         for run in self.current.iter_mut().chain(&mut self.next) {
             run.tell(|s| {
-                (s.pose, s.paused, s.held) = (drive.pose.copied(), drive.paused, drive.held);
+                (s.pose, s.paused) = (drive.pose.copied(), drive.paused);
                 if let Some((cap, want)) = rates {
                     s.pace.set(cap, want);
                 }
@@ -2078,6 +2095,15 @@ impl Session {
                     let invalid = run.status.as_ref().map_or(vec![], |s| s.invalid.clone());
                     self.reasons = if invalid.is_empty() { vec![Invalid::new(Why::Failed, &f.at, &f.reason)] } else { invalid };
                     say.extend(self.reasons.iter().map(|r| Said::new(Kind::Reason, r.at.clone(), format!("does not compile: {r}"))));
+                    // It is what the source builds all the same: what is changed next (a feature
+                    // it cannot give no longer asked for) is compiled of it.
+                    if let Some(rebuilt) = run.rebuilt.take() {
+                        let ran = self.hosted.as_mut().and_then(|h| h.runs.take());
+                        self.become_rebuilt(*rebuilt);
+                        if let Some(h) = &mut self.hosted {
+                            h.refused = std::mem::replace(&mut h.runs, ran);
+                        }
+                    }
                     self.leaving.leave(run);
                     if let Some(run) = &self.current {
                         run.tell(|s| s.around = self.around.clone());
@@ -2088,6 +2114,11 @@ impl Session {
                     if let Some(rebuilt) = run.rebuilt.clone() {
                         self.become_rebuilt(*rebuilt);
                         run.rebuilt = None;
+                    }
+                    if let Some(h) = &mut self.hosted
+                        && let Some(text) = h.refused.take()
+                    {
+                        h.runs = Some(text);
                     }
                     match failure {
                         Some(f) => say.push(failed(f)),

@@ -44,8 +44,6 @@ pub enum Choice {
     File { beside: bool },
     /// A pipeline to open as a copy (no file of its own).
     Copy,
-    /// What feeds an input node of the shown pipeline: it feeds every other it can too.
-    Feeds { input: String },
     /// Where an output goes.
     Goes { output: String },
     /// The palette: a command of the script's table, `line` its words chosen so far, `args` the
@@ -78,12 +76,10 @@ pub struct Entry {
     pub tail: bool,
     /// A pipeline's facts: each facet with a value it has.
     pub facts: Vec<(String, String)>,
-    /// A pipeline's leading comment; a world's doc and settings.
+    /// A pipeline's leading comment.
     pub description: String,
     /// A pipeline's kind at each of [`RANKS`], as [`kinds`] derives it.
     pub kinds: Vec<String>,
-    /// A world's picture.
-    pub picture: Option<crate::describe::Picture>,
     /// A pipeline's number of nodes, and when it last changed: what the list is sorted by.
     pub instances: Option<usize>,
     pub changed: Option<std::time::SystemTime>,
@@ -154,19 +150,18 @@ pub fn sorted(groups: &[Group], sort: Sort) -> Vec<Group> {
         .collect()
 }
 
-/// What hovering an entry shows: its whole description, its facts by facet, a world's picture.
+/// What hovering an entry shows: its whole description, its facts by facet.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub description: String,
     /// Each facet with its values, in the order the file's facts give them.
     pub facets: Vec<(String, Vec<String>)>,
-    pub picture: Option<crate::describe::Picture>,
 }
 
 impl Card {
-    /// The card of `e`, if it is a pipeline read or a world.
+    /// The card of `e`, if it is a pipeline read.
     pub fn of(e: &Entry) -> Option<Card> {
-        if e.facts.is_empty() && e.picture.is_none() && e.description.is_empty() {
+        if e.facts.is_empty() && e.description.is_empty() {
             return None;
         }
         let mut facets: Vec<(String, Vec<String>)> = vec![];
@@ -176,19 +171,9 @@ impl Card {
                 None => facets.push((facet.clone(), vec![value.clone()])),
             }
         }
-        Some(Card { description: e.description.clone(), facets, picture: e.picture.clone() })
+        Some(Card { description: e.description.clone(), facets })
     }
 
-}
-
-/// The entry of world `w` feeding `inputs`: its doc, its picture, the inputs it feeds as facts,
-/// its settings with their defaults in its card.
-fn world(w: &crate::describe::WorldAbout, inputs: &[String], now: bool) -> Entry {
-    let settings = w.settings.iter().map(|s| format!("{} = {}: {}", s.name, s.default_value(), s.doc));
-    let description = std::iter::once(w.doc.to_string()).chain(settings).collect::<Vec<_>>().join("\n");
-    let facts = inputs.iter().map(|i| ("feeds".to_string(), i.clone())).collect();
-    let doc = w.doc.into();
-    Entry { key: w.name.into(), text: w.name.into(), doc, now, facts, description, picture: w.picture(), ..Entry::default() }
 }
 
 /// `text` cut to `room` as `wide` measures it: whole if it fits, else as much of its end
@@ -224,7 +209,7 @@ pub struct Offer<'a> {
     pub graph: &'a BuiltPipeline,
     pub recent: &'a [PathBuf],
     pub around: &'a Around,
-    /// What the pipeline's views ask for as its worlds use it; `None`: no world is known.
+    /// What the pipeline's views ask for as its worlds use it; `None`: not known.
     pub asked: Option<&'a mr_parts::Asked>,
     /// What is typed in the picker (a file may be named by its path).
     pub typed: &'a str,
@@ -742,13 +727,6 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
             out
         }
         Choice::Copy => files(o, false),
-        Choice::Feeds { input } => {
-            let now = o.graph.inputs.iter().find(|i| i.name == *input).and_then(|i| o.around.world(o.library, i));
-            let entry = |(w, inputs): &(&crate::describe::WorldAbout, Vec<String>)| world(w, inputs, now.is_some_and(|n| n.name == w.name));
-            let feeders = boundary::feeders(o.graph, o.library);
-            let these = feeders.iter().filter(|(_, inputs)| inputs.contains(input));
-            one("worlds", "each feeds every input of the pipeline it can", these.map(entry).collect())
-        }
         Choice::Goes { output } => {
             let Some((_, end)) = o.graph.outputs.iter().find(|p| p.0 == *output) else { return vec![] };
             let ty = o.library.carried(o.graph, end, true);
@@ -949,7 +927,6 @@ pub fn pick(o: &Offer, choice: &Choice, key: &str) -> Result<Picked, String> {
         Choice::File { .. } if key.starts_with(COPY) => vec![Command::OpenCopy(key[COPY.len()..].into())],
         Choice::File { beside } => vec![Command::Open { path: key.into(), beside: *beside }],
         Choice::Copy => vec![Command::OpenCopy(key.into())],
-        Choice::Feeds { .. } => vec![around(Change::World(key.into()))],
         // Put in beside where it goes, or taken out.
         Choice::Goes { output } => {
             let to = boundary::parse_sink(key)?;

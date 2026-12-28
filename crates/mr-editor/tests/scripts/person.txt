@@ -12,10 +12,10 @@ input-field view w 320
 input-field view h 200
 ask instance from view
 choose pinhole_camera
-ask input
-choose world changes
-rename-input changes world
-ask instance from world
+ask instance
+choose forest
+rename-instance for world
+ask instance from world.cells
 choose dense_grid
 ask instance from grid.volume
 choose dda
@@ -30,21 +30,15 @@ choose farthest_seen
 ask instance from prim.hits
 choose face_shade
 connect view shade.view
-ask input
-choose materials
-rename-input materials colours
-connect colours shade.materials
+connect world.colours shade.materials
 save
 wait compiled
 wait 1 s
 shot target/editor/q-3-unfinished.png
-ask input
-choose lights
-rename-input lights lighting
-connect lighting shade.sky
-ask input
-choose light list
-connect list shade.lights
+connect world.sky shade.sky
+ask instance from world.lights
+choose sun_at_hour
+connect hour.lights shade.lights
 ask instance into shade.faintest
 choose least_light
 ask output

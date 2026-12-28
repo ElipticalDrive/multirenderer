@@ -1,4 +1,4 @@
-//! The library browsed: nodes by node type, edge types, APIs, worlds.
+//! The library browsed: nodes by node type, edge types, APIs.
 use crate::ui::tip::Tip;
 use egui::{CollapsingHeader, RichText, ScrollArea, TextEdit, Ui};
 
@@ -128,20 +128,7 @@ fn api(editor: &Editor, ui: &mut Ui, name: &str) {
     }
 }
 
-fn world(editor: &Editor, ui: &mut Ui, name: &str) {
-    let Some(w) = editor.library.worlds.iter().find(|w| w.name == name) else { return };
-    wrapped(ui, w.doc);
-    ui.horizontal_wrapped(|ui| {
-        ui.weak("feeds");
-        w.feeds.iter().for_each(|f| drop(ui.label(RichText::new(f).color(type_colour(Some(f))))));
-    });
-    if !w.settings.is_empty() {
-        head(ui, "settings");
-    }
-    w.settings.iter().for_each(|k| knob(ui, k));
-}
-
-/// A knob as declared, a node's or a world's: its default, its modes, what it is.
+/// A knob as declared, its default, its modes, what it is.
 fn knob(ui: &mut Ui, k: &mr_core::KnobDecl) {
     ui.horizontal_wrapped(|ui| {
         ui.label(k.name);
@@ -160,7 +147,7 @@ fn entry(editor: &Editor, ui: &mut Ui, of: &str, e: &Entry, pushed: &mut Vec<Com
         NODES => "node",
         TYPES => "edge type",
         APIS => "API",
-        _ => "world",
+        other => other,
     };
     let marks = if e.marks.is_empty() { String::new() } else { format!("   {}", e.marks.join(", ")) };
     let mut title = RichText::new(format!("{}{marks}", e.text));
@@ -170,8 +157,7 @@ fn entry(editor: &Editor, ui: &mut Ui, of: &str, e: &Entry, pushed: &mut Vec<Com
     let r = section(editor, ui, format!("{what} {}", e.key), title, false, pushed, |ui, _| match of {
         NODES => node(editor, ui, &e.key),
         TYPES => edge_type(editor, ui, &e.key),
-        APIS => api(editor, ui, &e.key),
-        _ => world(editor, ui, &e.key),
+        _ => api(editor, ui, &e.key),
     });
     if of == NODES {
         r.tip(&e.doc);

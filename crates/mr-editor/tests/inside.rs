@@ -116,7 +116,7 @@ fn every_value_of_the_shipped_pipelines_is_shown() {
         }
     }
     let (mut seen, mut fields) = (0, 0);
-    for (name, mut g) in mr_testing::shipped_fed() {
+    for (name, mut g) in mr_testing::shipped() {
         // Its outputs and its edges, those of open functions apart.
         for k in 0..g.edges.len() {
             if gesture::handed_out(&library, &g, &g.edges[k].from).is_ok() {
@@ -245,7 +245,6 @@ fn every_edge_of_the_spine_is_seen() {
     for l in shipped_lines("plain") {
         assert!(make(&mut e, &l).is_empty(), "{l}");
     }
-    make(&mut e, "hold on");
     until_shown(&mut e, SIZE, "a frame", |e| e.compiled() && named(e, "image").is_some_and(|o| o.extent == Some(SIZE)));
     let n = e.shown().unwrap().session.counts().1;
     until_shown(&mut e, SIZE, "more", |e| e.shown().unwrap().session.counts().1 > n + 1);
@@ -298,14 +297,9 @@ fn every_edge_of_the_spine_is_seen() {
 fn the_pictures_edge_of_the_textured_pipeline_is_its_sheet() {
     let mut e = Editor::launched(Launch::TestThread);
     assert!(make(&mut e, &format!("open {}", common::source("textured"))).is_empty());
-    // The world of known pictures, chosen for them, feeds every input it can.
-    let feeding = mr_testing::pictured_by_side();
-    assert!(e.library.feeding("pictures").iter().any(|w| w.name == feeding), "{feeding}");
-    assert!(make(&mut e, &format!("world {feeding}")).is_empty());
-    assert!(make(&mut e, "show-edge world shade.pictures").is_empty());
+    assert!(make(&mut e, "show-edge world.pictures shade.pictures").is_empty());
     let name = e.shown().unwrap().doc.graph().edges.iter().find_map(|x| x.observe.clone()).expect("observed");
-    // The world's edge is observed as each member held: the pictures among them.
-    let pictures = |e: &Editor| observed(e, &name).into_iter().find(|o| o.name.ends_with("pictures")).cloned();
+    let pictures = |e: &Editor| observed(e, &name).into_iter().next().cloned();
     until_shown(&mut e, SIZE, "the pictures", |e| e.compiled() && pictures(e).is_some_and(|o| !o.words.is_empty()));
     let v = pictures(&e).unwrap();
     let s = e.library.value(&v).unwrap();

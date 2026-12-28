@@ -19,7 +19,6 @@ use mr_editor::{
 use std::time::Duration;
 
 use mr_core::BuiltPipeline;
-use mr_editor::boundary::Around;
 
 pub const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 pub const LEFT: PointerButton = PointerButton::Primary;
@@ -112,29 +111,26 @@ impl Hand {
     /// With the source of a shipped pipeline open (shared: [`source`]), after `script`'s
     /// commands.
     pub fn new(graph: &str, script: &str) -> Hand {
-        Hand::of(source(graph).into(), graph, script)
+        Hand::of(source(graph).into(), script)
     }
 
     /// [`Hand::new`], the source changed first (shared too: [`shared`]).
     pub fn changed(graph: &str, change: impl Fn(String) -> String, script: &str) -> Hand {
         let file = shared(&format!("{graph}-changed-"), &change(pipeline_text(graph).into()));
-        Hand::of(file.into(), graph, script)
+        Hand::of(file.into(), script)
     }
 
     /// [`Hand::changed`], in a file of the test's own ([`own_dir`]).
     pub fn own_changed(graph: &str, change: impl Fn(String) -> String, script: &str) -> Hand {
         let file = own_dir().file(&format!("{graph}.rs"));
         fs::write(&file, change(pipeline_text(graph).into())).unwrap();
-        let mut h = Hand::of(file.to_path_buf(), graph, script);
+        let mut h = Hand::of(file.to_path_buf(), script);
         h.own = Some(file);
         h
     }
 
-    fn of(file: PathBuf, graph: &str, script: &str) -> Hand {
-        // One every shipped pipeline gives all it uses of: its view says nothing beyond its own.
-        let fed = !world_lines(&mr_testing::pipeline_fed(graph)).is_empty();
-        let worlds = if fed { "world forest\n" } else { "" };
-        let steps = script::parse(&format!("{worlds}{script}")).unwrap();
+    fn of(file: PathBuf, script: &str) -> Hand {
+        let steps = script::parse(script).unwrap();
         let app = App::new(&[file.to_string_lossy().into_owned()], Some(Script::new(steps)), Launch::TestThread);
         let mut h = Hand { app, ctx: egui::Context::default(), time: 0.0, start: Instant::now(), mods: Modifiers::NONE, texts: vec![], clipped: vec![], shapes: vec![], pictures: vec![], size: vec2(1200.0, 800.0), cursor: egui::CursorIcon::Default, file, own: None };
         h.frames(4);
@@ -414,27 +410,16 @@ impl Replaced for str {
 
 /// Whether the devices the shipped pipeline `name` asks for open here; said where they do not.
 pub fn opens(name: &str) -> bool {
-    let made = mr_testing::compiled(&mr_testing::pipeline_fed(name), &mr_parts::library(), mr_core::Options::default());
+    let made = mr_testing::compiled(&mr_testing::pipeline(name), &mr_parts::library(), mr_core::Options::default());
     if made.is_none() {
         eprintln!("SKIPPED: {name}: its devices cannot be opened here");
     }
     made.is_some()
 }
 
-/// The text of the pipeline `name`, its world handed in from outside ([`mr_testing::handed`]) as the
-/// editor chooses one at an input, written as every shipped pipeline is.
+/// The text of the pipeline `name`, a shipped one's or the tests' own.
 pub fn pipeline_text(name: &str) -> &'static str {
-    static MADE: std::sync::Mutex<Vec<(String, &'static str)>> = std::sync::Mutex::new(vec![]);
-    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, text)) = made.iter().find(|m| m.0 == name) {
-        return text;
-    }
-    let shipped = mr_testing::pipeline_code(name);
-    let (built, library) = (shipped.built().unwrap(), mr_parts::library());
-    let fed = mr_testing::handed(built.clone());
-    let text = if fed == built { shipped.text } else { mr_core::pipeline::written(&fed, &shipped.description(), |n| mr_parts::typed(&library, n)).unwrap().leak() };
-    made.push((name.into(), text));
-    text
+    mr_testing::pipeline_code(name).text
 }
 
 /// [`source_of`], in a file of the test's own ([`own_dir`]): one it may save into.
@@ -493,25 +478,14 @@ pub fn shipped() -> Vec<PathBuf> {
 }
 
 
-/// What the pipeline around `g` says: the tests' world feeds its inputs.
-pub fn chosen(g: &BuiltPipeline) -> Around {
-    Around { world: mr_testing::worlds_chosen(g).first().map(|c| c.1.clone()), ..Around::default() }
-}
-
-
-/// The editor's lines choosing the tests' world for the inputs of pipeline `g`.
-pub fn world_lines(g: &mr_core::BuiltPipeline) -> Vec<String> {
-    mr_testing::worlds_chosen(g).iter().take(1).map(|(_, w)| format!("world {w}")).collect()
-}
-
-/// The editor's lines for the shipped pipeline `name`: the tests' world chosen for its inputs, what
-/// that world uses and the pipeline lacks said not to be asked for first.
+/// The editor's lines for the shipped pipeline `name`: what the tests' world uses and the pipeline
+/// lacks said not to be asked for.
 pub fn shipped_lines(name: &str) -> Vec<String> {
-    let g = mr_testing::pipeline_fed(name);
+    let g = mr_testing::pipeline(name);
     let uses = mr_testing::world_uses();
     let off = g.inputs.iter().flat_map(|i| i.fields.iter().map(move |f| (&i.name, f)));
     let off = off.filter(|(_, f)| f.1 == 0.0 && uses.contains(f.0.as_str())).map(|(i, f)| format!("input-field {i} {} 0", f.0));
-    off.chain(world_lines(&g)).collect()
+    off.collect()
 }
 
 /// Makes the commands; none is refused.
@@ -584,6 +558,61 @@ pub fn until_shown(e: &mut mr_editor::editor::Editor, size: [u32; 2], what: &str
     }
 }
 
+/// Whether `s`, which gave `before` frames when what was asked of it had reached it, gave one asked
+/// for since: paused, whether it asks for none any more.
+fn went_on(s: &Session, before: u64, paused: bool) -> bool {
+    if paused { !s.busy() } else { s.counts().1 >= before + 2 }
+}
+
+/// What `s` was told last of what runs, told apart from any other.
+fn told(s: &Session) -> Option<*const mr_core::Status> {
+    s.status().map(std::ptr::from_ref)
+}
+
+/// Whether `s` was told since `before` that what it runs is made of all it was given and has nothing
+/// more to show ([`mr_core::Status`]). A world made inside a pipeline comes some runs after the
+/// first, so a frame not waited for may be one without it.
+fn rests(s: &Session, before: Option<*const mr_core::Status>) -> bool {
+    told(s) != before && s.status().is_some_and(|s| s.settled && s.holds_all)
+}
+
+/// `words`, a picture of `size` come to rest; one of one colour, as one without its world is, is
+/// refused.
+#[track_caller]
+fn picture(words: std::sync::Arc<[u32]>, size: [u32; 2]) -> std::sync::Arc<[u32]> {
+    let pixels = (size[0] * size[1]) as usize;
+    let of_one = words.chunks((words.len() / pixels).max(1)).all(|p| p == &words[..p.len()]);
+    assert!(!of_one, "a picture of one colour: {:?}", words.first().copied().map(f32::from_bits));
+    words
+}
+
+/// The picture `e`, its pipeline's first output shown at `size`, comes to rest at: of the newest
+/// pipeline, told of ([`rests`]) after a frame asked for from now on, so that the picture is of no
+/// run before the one that was told of.
+#[track_caller]
+pub fn settled(e: &mut mr_editor::editor::Editor, size: [u32; 2]) -> std::sync::Arc<[u32]> {
+    let shown = |e: &mr_editor::editor::Editor, is: &dyn Fn(&Session) -> bool| e.shown().is_some_and(|o| is(&o.session));
+    until_shown(e, size, "compiled", |e| e.compiled() && shown(e, &|s| !s.outputs().is_empty()));
+    let n = e.shown().unwrap().session.counts().1;
+    until_shown(e, size, "a frame asked for since", |e| shown(e, &|s| went_on(s, n, e.paused)));
+    let before = told(&e.shown().unwrap().session);
+    until_shown(e, size, "all shown", |e| shown(e, &|s| rests(s, before)));
+    picture(e.shown().unwrap().session.outputs()[0].words.clone(), size)
+}
+
+/// [`settled`] of a session by itself, its first output of `size`; with it, what it said meanwhile.
+#[track_caller]
+pub fn rested(s: &mut Session, drive: &Drive, size: [u32; 2]) -> (std::sync::Arc<[u32]>, Vec<Said>) {
+    let mut said = until(s, drive, "a frame", |s| !s.outputs().is_empty());
+    let n = s.counts().1;
+    said.extend(until(s, drive, "a frame asked for since", |s| went_on(s, n, drive.paused)));
+    let before = told(s);
+    said.extend(until(s, drive, "all shown", |s| rests(s, before)));
+    // Paused, the frame told of may be under way here still.
+    said.extend(until(s, drive, "its frame", |s| !drive.paused || !s.busy()));
+    (picture(s.outputs()[0].words.clone(), size), said)
+}
+
 /// The library, its pinhole camera refusing an eye farther along x than its knob `reach` says.
 pub fn near_only() -> mr_core::Library {
     let mut lib = mr_parts::library();
@@ -649,5 +678,5 @@ pub fn far_off(pose: mr_parts::flown::Pose) -> mr_parts::flown::Pose {
 pub fn two_storages(text: String) -> String {
     text
         .replaced("        let walk = ", "        let other = s.add(ChangesVolume::DenseGrid).named(\"other\");\n        let walk = ")
-        .replaced("        disc.volume(store.volume);\n", "        other.changes(world);\n        disc.volume(other.volume);\n")
+        .replaced("        disc.volume(store.volume);\n", "        other.changes(world.cells);\n        disc.volume(other.volume);\n")
 }

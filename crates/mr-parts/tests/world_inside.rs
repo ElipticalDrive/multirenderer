@@ -139,6 +139,36 @@ fn a_knob_of_a_world_inside_set_while_it_runs_shows_that_world() {
     assert!(picture(&mut running) == before, "its storage begun over");
 }
 
+/// The storage of a world inside remade by a knob set while the pipeline runs holds the world again:
+/// of the runs made since, those that say they are made of everything given show it whole, and some
+/// do.
+#[test]
+fn a_storage_remade_by_a_knob_says_it_holds_the_world_once_it_does() {
+    let lib = mr_parts::library();
+    let g = pipeline("spine");
+    let store = mr_testing::storage(&g).clone();
+    let mut p = compiled(&g, &lib).unwrap();
+    let want = picture(&mut p);
+    is_a_picture(&want);
+    for k in lib.node(&store.node).unwrap().knobs {
+        for value in mr_testing::other_values(&k).into_iter().chain([k.default_value()]) {
+            p.set_knob(&store.id, k.name, value).unwrap();
+            p.finish_builds();
+            let began = std::time::Instant::now();
+            for whole in 0..3 {
+                let shown = loop {
+                    let shown = p.next_values().unwrap_or_else(|f| panic!("{f}")).remove(0).words;
+                    assert!(began.elapsed().as_secs() < 20, "`{}` at {value}: never whole", k.name);
+                    if p.holds_all() {
+                        break shown;
+                    }
+                };
+                assert!(shown[..] == want[..], "`{}` at {value}: whole run {whole} after {:?} lacks the world", k.name, began.elapsed());
+            }
+        }
+    }
+}
+
 /// Runs `p` until it shows `want`, and then a while, in which it goes on showing it.
 fn comes_to(p: &mut CompiledPipeline, want: &[u32], what: &str) {
     let began = std::time::Instant::now();

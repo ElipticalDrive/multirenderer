@@ -8,7 +8,7 @@ is then made in it, not saved, and the log and a notice at the top say so once. 
 be made of the pipeline is refused and makes no copy; where the copy does not build here, it is
 opened beside, the shipped pipeline goes on, and the edit is not made. All edits of a pipeline are on one undo stack (Ctrl+Z, Ctrl+Shift+Z or
 Ctrl+Y), and with them, in the order made, every change of what stands around it: fields typed or
-driven, edges observed, the world and its settings, where outputs go and how they are shown, the
+driven, edges observed, files lent, where outputs go and how they are shown, the
 options. Not undone, as they change nothing of the pipeline: where a value's pane is, writing files
 every frame, and measuring times. The user's own copy goes on with the history of the shipped pipeline. Any edit other than a knob compiles the pipeline anew on the renderer's thread (the window
 does not stall); the new pipeline replaces the old one when it gave its first frame.
@@ -87,7 +87,7 @@ What stands [beside the lines](beside-the-lines.md) is edited there; the full li
 gestures is under [Keys and gestures](keys-and-gestures.md):
 
 - *Pickers.* One widget for every list of choices (nodes, stored types, outputs, units,
-  APIs, devices, pipelines, worlds, where an output goes): a filter field
+  APIs, devices, pipelines, where an output goes): a filter field
   with the keyboard in it (words, each anywhere in an entry, any case), entries grouped (nodes
   by node type), an entry's documentation in its tip, ✔ at what is chosen now. What cannot fit comes
   last, dim, with the reason in words, and so does a node whose description the library
@@ -135,7 +135,7 @@ gestures is under [Keys and gestures](keys-and-gestures.md):
   The filter on top keeps the headings and knob names that have each of its words.
 - *The Inputs pane.* Every input node of the shown pipeline without searching its lines: a
   heading per input (its name, type and what feeds it), its lines under it as the inspector draws
-  them ([The boundary](the-boundary.md)): each field with its mark, the
-  world, the world's settings, paused, `empty value`, `not read`. A change there is the same
+  them ([The boundary](the-boundary.md)): each field with its mark,
+  `empty value`, `not read`. A change there is the same
   command as beside the input's line, undone alike. The filter on top keeps the headings and the
   lines that have each of its words. `show inputs` brings it in front.

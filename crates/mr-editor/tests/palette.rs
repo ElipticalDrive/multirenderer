@@ -79,7 +79,7 @@ fn the_palette_offers_the_shown_pipelines_nodes_and_a_nodes_knobs() {
     let mut app = App::new(&[common::source("spine")], None, Launch::TestThread);
     let e = &mut app.editor;
     let graph = e.shown().unwrap().doc.graph().clone();
-    let instance = graph.instances.iter().find(|n| e.library.node(&n.node).is_some_and(|a| !a.knobs.is_empty())).unwrap();
+    let instance = graph.instances.iter().find(|n| e.library.node(&n.node).is_some_and(|a| a.knobs.iter().any(|k| k.name == "time_limit"))).unwrap();
     let knobs: Vec<String> = e.library.node(&instance.node).unwrap().knobs.iter().map(|k| k.name.to_string()).collect();
     assert!(knobs.iter().any(|k| k == "time_limit"), "the system's knob of a node instance: {knobs:?}");
     make(e, &["palette knob"]);
@@ -104,8 +104,9 @@ const TYPED: &[&str] = &["PATH", "N", "SHARE", "X", "Y", "ZOOM", "WORDS", "FPS",
 /// the fields of an output's value are known only once the pipeline has given one; an edge's knobs
 /// are its timing's, and the edge the first ports offered name is none or has no knobs; the
 /// settings of `open` name nodes of a pipeline the pipeline's code makes only once it is built
-/// (what the file or the renderer's name stands for is known only then), so none are known before.
-const NOT_OFFERED: &[(&str, &str)] = &[("max", "FIELD"), ("edge-knob", "KNOB"), ("open", "SETTING...")];
+/// (what the file or the renderer's name stands for is known only then), so none are known before;
+/// no node instance of the pipeline opened reads a file to lend.
+const NOT_OFFERED: &[(&str, &str)] = &[("max", "FIELD"), ("edge-knob", "KNOB"), ("open", "SETTING..."), ("lend", "FILE")];
 
 #[test]
 fn every_argument_of_a_kind_the_editor_knows_is_offered_choices_in_a_loaded_pipeline() {

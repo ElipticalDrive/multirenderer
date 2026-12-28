@@ -345,7 +345,6 @@ impl Ui {
         let overlays = editor.view.overlays;
         let exact = editor.view.exact;
         let speed = editor.speed;
-        let held = editor.held;
         let Some(open) = editor.graphs.iter().find(|o| o.id == tile.graph) else { return };
         let session = &open.session;
         let painter = ui.painter_at(rect);
@@ -495,8 +494,7 @@ impl Ui {
             said.push(("gives no value".into(), Color32::GRAY));
         }
         if r.has_focus() {
-            let held = if held { " · worlds held (P)" } else { "" };
-            said.push((format!("flying at {speed:.1}/s · Esc gives the keyboard back{held}"), Color32::LIGHT_GRAY));
+            said.push((format!("flying at {speed:.1}/s · Esc gives the keyboard back"), Color32::LIGHT_GRAY));
         }
         // A failure is said whatever is hidden.
         let failed = matches!(state, State::Failed(_));

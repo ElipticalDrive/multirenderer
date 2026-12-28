@@ -5,7 +5,7 @@ wait 1 s
 pick instance store
 wait 10
 shot target/editor/c-spine-instance.png
-pick edge world.value store.changes
+pick edge world.cells store.changes
 wait 10
 shot target/editor/c-spine-edge.png
 quit

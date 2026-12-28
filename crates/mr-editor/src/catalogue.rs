@@ -14,24 +14,18 @@ pub(crate) type Section = (&'static str, Vec<Group>);
 pub const NODES: &str = "nodes";
 pub const TYPES: &str = "edge types";
 pub(crate) const APIS: &str = "APIs";
-pub const WORLDS: &str = "worlds";
 
-/// Every node by node type, every edge type, API and world, those with each word of
+/// Every node by node type, every edge type and API, those with each word of
 /// `filter`.
 pub fn sections(library: &Described, filter: &str) -> Vec<Section> {
     let one = |name: &str, entries: Vec<Entry>| vec![Group { name: name.into(), entries, ..Group::default() }];
     let entry = |name: &str, doc: String| Entry { key: name.into(), text: name.into(), doc, ..Entry::default() };
     let types = library.edge_types.iter().map(|t| entry(&t.name, t.said()));
     let apis = library.api_facts.iter().map(|a| entry(a.name, a.facts.join("; ")));
-    let worlds = library.worlds.iter().map(|w| {
-        let settings = w.settings.iter().map(|s| format!(" {}", s.name));
-        entry(w.name, w.doc.to_string() + &settings.collect::<String>())
-    });
     let all = [
         (NODES, choose::nodes(library, None, &|_| None)),
         (TYPES, one(TYPES, types.collect())),
         (APIS, one(APIS, apis.collect())),
-        (WORLDS, one(WORLDS, worlds.collect())),
     ];
     all.into_iter().map(|(name, groups)| (name, choose::filtered(&groups, filter))).collect()
 }

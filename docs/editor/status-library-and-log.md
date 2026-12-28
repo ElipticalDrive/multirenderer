@@ -21,7 +21,7 @@ with their form, ports, knobs (default, modes, documentation), APIs they have co
 recorded scores (`records/node-scores`, taken from beside the executable, else from the source tree it was
 built from); the node types (what each takes and gives, optional functions, parts given
 on demand, the fields it states); edge types; APIs (with the device slots reached here and, for
-each, the device's name); worlds (what they feed, their settings).
+each, the device's name).
 
 **Log.** Every event with its time in seconds, pipeline, kind and text, newest at the bottom.
 The kinds are `compiled`, `reasons`, `refused`, `failures`, `restarts`, `builds`,

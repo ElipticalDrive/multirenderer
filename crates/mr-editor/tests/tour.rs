@@ -27,11 +27,6 @@ fn every_step_of_the_shipped_tour_parses_and_names_what_the_library_has() {
         assert!(unknown.is_empty(), "step {}: {unknown:?}", n + 1);
         let words = tour::words(&s.say, &e.library);
         assert!(!words.contains('{'), "step {}: {words}", n + 1);
-        for line in &s.lines {
-            if let Some(w) = line.strip_prefix("world ") {
-                assert!(e.library.worlds.iter().any(|x| x.name == w), "step {}: {line}", n + 1);
-            }
-        }
     }
     // A menu's entry named by its key reads as the menu's own label.
     assert_eq!(tour::words("choose \"{menu input}\"", &e.library), "choose \"add an input node\"");

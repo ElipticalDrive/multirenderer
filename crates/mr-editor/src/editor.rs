@@ -49,25 +49,25 @@ pub struct Open {
     followed: u64,
 }
 
-/// What a document's views ask for as its worlds use it, kept until the document, its worlds or
-/// their settings change.
+/// What a document's views ask for as its worlds use it, kept until the document
+/// changes.
 struct Asks {
-    /// The document's change, the world and the settings it was found of.
-    of: (u64, Option<String>, Vec<(String, String, f64)>),
+    /// The document's change it was found of.
+    of: u64,
     asked: mr_parts::Asked,
     /// Counts what was found: another for each change.
     change: u64,
 }
 
 impl Asks {
-    fn of(doc: &Document, lib: &mr_core::Library, around: &Around) -> Asks {
-        Asks { of: (doc.version(), around.world.clone(), around.settings.clone()), asked: boundary::asked(doc.graph(), lib, around), change: 0 }
+    fn of(doc: &Document, lib: &mr_core::Library) -> Asks {
+        Asks { of: doc.version(), asked: mr_parts::asked::asked(doc.graph(), lib), change: 0 }
     }
 
     /// Finds it anew where what it was found of changed.
-    fn look(&mut self, doc: &Document, lib: &mr_core::Library, around: &Around) {
-        if (self.of.0, &self.of.1, &self.of.2) != (doc.version(), &around.world, &around.settings) {
-            *self = Asks { change: self.change + 1, ..Asks::of(doc, lib, around) };
+    fn look(&mut self, doc: &Document, lib: &mr_core::Library) {
+        if self.of != doc.version() {
+            *self = Asks { change: self.change + 1, ..Asks::of(doc, lib) };
         }
     }
 }
@@ -76,7 +76,7 @@ impl Open {
     /// Looks at the features the values `read` use, and those written every frame
     /// ([`Switched::look`]).
     fn look(&mut self, read: Option<&[String]>) -> bool {
-        self.asks.look(&self.doc, self.session.library(), self.doc.around());
+        self.asks.look(&self.doc, self.session.library());
         let read = read.map(|r| r.iter().chain(&self.doc.around().write).cloned().collect::<BTreeSet<_>>());
         let ends = read.as_ref().map(|names| names.iter().filter_map(|n| self.given_by(n).cloned()).collect::<Vec<End>>());
         let computes = self.session.status().and_then(|s| s.asking.computes.as_ref());
@@ -237,7 +237,6 @@ pub struct Editor {
     /// Lengths flown per second.
     pub speed: f64,
     pub paused: bool,
-    pub held: bool,
     pub cap: Option<f64>,
     pub want: Option<f64>,
     /// The pipelines listed, not shown as a tree of their kinds.
@@ -347,7 +346,6 @@ impl Default for Editor {
             pose: None,
             speed: 10.0,
             paused: false,
-            held: false,
             cap: None,
             picker_list: false,
             picker_sort: Default::default(),
@@ -396,7 +394,7 @@ impl Default for Editor {
             leaving,
             outlived: false,
         };
-        editor.warn(mr_parts::warned(&library, &mr_parts::worlds()));
+        editor.warn(mr_parts::warned(&library, &[]));
         editor
     }
 }
@@ -635,7 +633,7 @@ impl Editor {
             self.read_heads(&typed);
         }
         self.measure_for_cost();
-        let drive = Drive { pose: self.pose.as_ref(), paused: self.paused, held: self.held, cap: self.cap, want: self.want, launch: self.launch, chain: &self.chain };
+        let drive = Drive { pose: self.pose.as_ref(), paused: self.paused, cap: self.cap, want: self.want, launch: self.launch, chain: &self.chain };
         let (mut said, mut warned) = (vec![], vec![]);
         for i in 0..self.graphs.len() {
             let name = self.graphs[i].name(&self.graphs);
@@ -903,7 +901,7 @@ impl Editor {
     /// What the boundary of `open` is drawn from.
     pub fn outside<'a>(&'a self, open: &'a Open) -> Outside<'a> {
         let s = &open.session;
-        let of = Outside { pose: self.pose.as_ref(), size: s.size(), held: self.held, written: s.written(), asked: Some(&open.asks.asked), laid: Some(s.laid()), ..Outside::of(open.doc.around()) };
+        let of = Outside { pose: self.pose.as_ref(), size: s.size(), written: s.written(), asked: Some(&open.asks.asked), laid: Some(s.laid()), ..Outside::of(open.doc.around()) };
         of.with(s.status())
     }
 
@@ -973,10 +971,10 @@ impl Editor {
         if self.pose.is_none() {
             self.pose = boundary::pose(doc.graph(), &lib);
         }
-        let drive = Drive { pose: self.pose.as_ref(), paused: self.paused, held: self.held, cap: self.cap, want: self.want, launch: self.launch, chain: &self.chain };
+        let drive = Drive { pose: self.pose.as_ref(), paused: self.paused, cap: self.cap, want: self.want, launch: self.launch, chain: &self.chain };
         // A source's worker runs its own pipeline: what is laid over it is followed.
         let mut switched = Switched::default();
-        let asks = Asks::of(&doc, &lib, &around);
+        let asks = Asks::of(&doc, &lib);
         if source.is_none() {
             switched.look((asks.change, &asks.asked.pipeline), (doc.library(), &lib, around.options), None, false);
         }
@@ -1191,7 +1189,6 @@ impl Editor {
                 });
             }
             Command::Pause(p) => self.paused = p,
-            Command::Hold(h) => self.held = h,
             Command::Show(p) => {
                 self.docks.show(p);
                 self.to_focus = Some(p);

@@ -20,11 +20,10 @@ what to see. The [editor's reference](../editor/README.md) describes every pane 
 
 ## 1. Open the renderer
 
-Beside the line of `world`, click `world: none chosen` (or press Ctrl+E) and pick `forest`.
-
 The source stands on the left and the forest on the right. Beside each line stands
 [what it makes](../editor/beside-the-lines.md): a node instance with its node, its knobs, what it reads
-and who reads it. A click on a name opens all of it.
+and who reads it. A click on a name opens all of it. The forest is made by the node instance
+`world`: its node is the world, its knobs that world's settings.
 
 ## 2. Fly
 

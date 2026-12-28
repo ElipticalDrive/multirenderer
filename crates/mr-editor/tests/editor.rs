@@ -5,7 +5,7 @@
 //! menus' commands, pickers, nodes changed, copying;
 //! panes moved, by commands and by the pointer; what is kept, drafts, the table of keys.
 use mr_testing::Scratch;
-use mr_testing::{unfed, edge_between, pipeline_fed, rays, shown};
+use mr_testing::{unfed, edge_between, pipeline, rays, shown};
 use std::{
     collections::BTreeMap,
     fs,
@@ -127,7 +127,7 @@ fn edits(g: &BuiltPipeline) -> Vec<Vec<Edit>> {
 #[test]
 fn every_edit_changes_every_shipped_pipeline() {
     for name in shipped() {
-        let content = Content { header: String::new(), graph: pipeline_fed(name.to_str().unwrap()) };
+        let content = Content { header: String::new(), graph: pipeline(name.to_str().unwrap()) };
         for group in edits(&content.graph) {
             let mut c = content.clone();
             for e in &group {
@@ -265,9 +265,9 @@ fn edited(g: &BuiltPipeline, e: &str) -> BuiltPipeline {
 fn a_session_follows_its_pipeline() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     // The rays into the open have a knob, and the picture shows it.
-    let g = pipeline_fed("spine view.occlusion=1");
+    let g = pipeline("spine view.occlusion=1");
     let (prim, _, camera_edge, hits) = spine_ids();
-    let mut s = Session::start("spine", &g, &chosen(&g), &drive, Leaving::default());
+    let mut s = Session::start("spine", &g, &Around::default(), &drive, Leaving::default());
     s.shown_at([64, 40]);
     assert_eq!(s.state(), State::Compiling { runs: false });
     until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());
@@ -327,9 +327,9 @@ fn a_session_follows_its_pipeline() {
 fn an_output_not_shown_keeps_its_last_value() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     let (prim, ..) = spine_ids();
-    let mut g = pipeline_fed("plain prim=jittered_rays");
+    let mut g = pipeline("plain prim=jittered_rays");
     mr_testing::show(&mut g, "hits", &format!("{prim}.hits"));
-    let mut s = Session::start("two", &g, &chosen(&g), &drive, Leaving::default());
+    let mut s = Session::start("two", &g, &Around::default(), &drive, Leaving::default());
     s.shown_at([64, 40]);
     let value = |s: &Session, name: &str| s.outputs().iter().find(|o| o.name == name).map(|o| o.words.clone());
     until(&mut s, &drive, "both outputs", |s| value(s, "image").is_some() && value(s, "hits").is_some());
@@ -361,7 +361,7 @@ fn an_output_not_shown_keeps_its_last_value() {
 #[test]
 fn the_chain_refines_the_shown_output_reading_the_frame_number() {
     let lib = mr_testing::numbered::library();
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let shown = &g.outputs[0].0;
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
     let numbers = mr_parts::view_numbers();
@@ -381,11 +381,12 @@ fn the_chain_refines_the_shown_output_reading_the_frame_number() {
     }
     let chain = mr_editor::chain::Chain { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
     let drive = Drive { chain: &chain, launch: Launch::TestThread, ..Drive::default() };
-    let mut s = Session::with_library("chained", &g, lib.clone(), &chosen(&g), &drive, Leaving::default());
+    let mut s = Session::with_library("chained", &g, lib.clone(), &Around::default(), &drive, Leaving::default());
     s.shown_at([64, 40]);
     let bare = format!("{shown} bare");
     let value = |s: &Session, name: &str| s.outputs().iter().find(|o| o.name == name).map(|o| o.words.clone());
-    let said = until(&mut s, &drive, "the chain's output", |s| value(s, &bare).is_some());
+    let mut said = until(&mut s, &drive, "the chain's output", |s| value(s, &bare).is_some());
+    said.extend(rested(&mut s, &drive, [64, 40]).1);
     let refused: Vec<_> = said.iter().map(|w| w.text.clone()).filter(|w| w.contains("the chain of post effects")).collect();
     assert!(refused.is_empty(), "{effect}: {refused:?}");
     let (first, first_bare) = (value(&s, shown).unwrap(), value(&s, &bare).unwrap());
@@ -416,22 +417,24 @@ fn with_a_history(lib: &mr_core::Library, ty: &String) -> &'static str {
 #[test]
 fn setting_the_camera_restarts_the_chains_histories() {
     let lib = mr_parts::library();
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
     let effect = with_a_history(&lib, &ty);
     let chain = mr_editor::chain::Chain { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
     let level = mr_editor::boundary::pose(&g, &lib).unwrap();
-    let drive = Drive { pose: Some(&level), chain: &chain, held: true, launch: Launch::TestThread, ..Drive::default() };
-    // Started paused: the frame looked at is the first made, however late the look.
+    let drive = Drive { pose: Some(&level), chain: &chain, launch: Launch::TestThread, ..Drive::default() };
+    // Started paused: the frame looked at is the first made of all its world, however late the look.
     let paused = Drive { paused: true, ..drive };
-    let mut s = Session::start("chained", &g, &chosen(&g), &paused, Leaving::default());
+    let mut s = Session::start("chained", &g, &Around::default(), &paused, Leaving::default());
     s.shown_at([64, 40]);
     let shown = &g.outputs[0].0;
     let bare = format!("{shown} bare");
     let value = |s: &Session, name: &str| s.outputs().iter().find(|o| o.name == name).map(|o| o.words.clone());
-    until(&mut s, &paused, "the first frame, at rest", |s| value(s, shown).is_some() && !s.busy());
-    assert_eq!(s.counts().1, 1, "paused, more than the first frame");
-    assert!(value(&s, shown) == value(&s, &bare), "{effect}: the first frame is not the present picture");
+    rested(&mut s, &paused, [64, 40]);
+    let made = s.counts().1;
+    assert!(value(&s, shown) == value(&s, &bare), "{effect}: the first whole frame is not the present picture");
+    rested(&mut s, &paused, [64, 40]);
+    assert_eq!(s.counts().1, made, "paused, more than its world takes to come");
     // Flown elsewhere, the last picture is blended with this one.
     let turned = Pose { yaw: level.yaw + 0.3, ..level };
     let first = value(&s, &bare);
@@ -457,20 +460,20 @@ fn setting_the_camera_restarts_the_chains_histories() {
 #[test]
 fn switching_a_feature_restarts_the_chains_histories() {
     let lib = mr_parts::library();
-    let mut g = pipeline_fed("spine");
+    let mut g = pipeline("spine");
     let view = g.inputs.iter_mut().find(|i| i.name == "view").unwrap();
     view.fields.push((format!("{}lighting", mr_core::compile::SWITCHABLE), 1.0));
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
     let effect = with_a_history(&lib, &ty);
     let chain = mr_editor::chain::Chain { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
-    let drive = Drive { chain: &chain, held: true, launch: Launch::TestThread, ..Drive::default() };
-    let mut s = Session::start("chained", &g, &chosen(&g), &drive, Leaving::default());
+    let drive = Drive { chain: &chain, launch: Launch::TestThread, ..Drive::default() };
+    let mut s = Session::start("chained", &g, &Around::default(), &drive, Leaving::default());
     s.shown_at([64, 40]);
     let shown = &g.outputs[0].0;
     let value = |s: &Session, name: &str| s.outputs().iter().find(|o| o.name == name).map(|o| o.words.clone());
     let bare = format!("{shown} bare");
     until(&mut s, &drive, "the chain's output", |s| value(s, &bare).is_some());
-    another(&mut s, &drive);
+    rested(&mut s, &drive, [64, 40]);
     for lighting in [0, 1] {
         let before = value(&s, &bare).unwrap();
         let mut g = g.clone();
@@ -478,23 +481,24 @@ fn switching_a_feature_restarts_the_chains_histories() {
         view.fields.iter_mut().filter(|f| f.0 == "lighting").for_each(|f| f.1 = f64::from(lighting));
         s.follow(&g, &drive);
         until(&mut s, &drive, "the lighting switched", |s| value(s, &bare).is_some_and(|b| b != before));
+        rested(&mut s, &drive, [64, 40]);
         assert!(value(&s, shown) == value(&s, &bare), "{effect}: lighting {lighting}, the last picture is left in the history");
     }
 }
 
 /// The outputs of a session, each with its words, once the world it holds rests.
 fn at_rest(s: &mut Session, drive: &Drive) -> BTreeMap<String, Vec<u32>> {
-    another(s, drive);
+    rested(s, drive, [64, 40]);
     s.outputs().iter().map(|o| (o.name.clone(), o.words.to_vec())).collect()
 }
 
 /// The spine, its edges carrying the world observed where `seen`, its lighting as said, in the
 /// switchable set.
 fn lit_spine(lighting: f64, seen: bool) -> BuiltPipeline {
-    let mut g = pipeline_fed("spine");
+    let mut g = pipeline("spine");
     mr_testing::set_field(&mut g, "view", "lighting", Some(lighting));
     mr_testing::set_field(&mut g, "view", &format!("{}lighting", mr_core::compile::SWITCHABLE), Some(1.0));
-    let world = mr_testing::world(&g).to_string();
+    let world = "world";
     let of_world = g.edges.iter_mut().filter(|e| e.from.instance == world).take(usize::from(seen));
     of_world.for_each(|e| e.observe = Some("seen".into()));
     g
@@ -505,9 +509,9 @@ fn lit_spine(lighting: f64, seen: bool) -> BuiltPipeline {
 /// the same.
 #[test]
 fn a_member_first_held_while_a_session_runs_is_fed() {
-    let drive = Drive { held: true, launch: Launch::TestThread, ..Drive::default() };
+    let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     let begun = |g: &BuiltPipeline| {
-        let mut s = Session::start("spine", g, &chosen(g), &drive, Leaving::default());
+        let mut s = Session::start("spine", g, &Around::default(), &drive, Leaving::default());
         s.shown_at([64, 40]);
         until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());
         s
@@ -539,10 +543,9 @@ fn a_paused_session_shows_what_a_moving_view_comes_to_want() {
     let at = |x: f64| Pose { eye: [x, 0.0, 0.0], yaw: 0.0, pitch: 0.0 };
     let (near, far) = (at(0.0), at(8.0));
     fn paused(pose: &Pose) -> Drive<'_> {
-        Drive { pose: Some(pose), held: true, paused: true, cap: Some(20.0), launch: Launch::TestThread, ..Drive::default() }
+        Drive { pose: Some(pose), paused: true, cap: Some(20.0), launch: Launch::TestThread, ..Drive::default() }
     }
-    let around = Around { world: Some("test_world".into()), ..chosen(&g) };
-    let mut s = Session::with_library("looks", &g, lib, &around, &paused(&near), Leaving::default());
+    let mut s = Session::with_library("looks", &g, lib, &Around::default(), &paused(&near), Leaving::default());
     s.shown_at([64, 40]);
     let shows = |s: &Session| s.outputs().first().map(|o| o.words.to_vec());
     // Within a deadline of its own: what never comes is what this test is to find.
@@ -574,7 +577,7 @@ fn a_paused_session_shows_what_a_moving_view_comes_to_want() {
 /// The plain pipeline with its picture gone into a history `trail`, shown as `image`, the picture
 /// itself as `present`.
 fn trailing_spine() -> BuiltPipeline {
-    let mut g = pipeline_fed("plain prim=jittered_rays");
+    let mut g = pipeline("plain prim=jittered_rays");
     let picture = g.outputs[0].1.clone();
     let mut trail = mr_testing::instance_of("trail", "temporal_accumulate");
     trail.knobs.push(("weight".into(), 0.01));
@@ -600,11 +603,10 @@ fn an_effect_added_keeps_what_the_renderer_holds() {
     let g = trailing_spine();
     let value = |s: &Session, name: &str| s.outputs().iter().find(|o| o.name == name).map(|o| o.words.clone());
     let none = mr_editor::chain::Chain::default();
-    let paused = Drive { chain: &none, held: true, paused: true, launch: Launch::TestThread, ..Drive::default() };
-    let mut s = Session::start("trailing", &g, &chosen(&g), &paused, Leaving::default());
+    let paused = Drive { chain: &none, paused: true, launch: Launch::TestThread, ..Drive::default() };
+    let mut s = Session::start("trailing", &g, &Around::default(), &paused, Leaving::default());
     s.shown_at([64, 40]);
-    until(&mut s, &paused, "the first frame, at rest", |s| value(s, "image").is_some() && !s.busy());
-    assert!(value(&s, "image") == value(&s, "present"), "the first frame is not the present picture");
+    rested(&mut s, &paused, [64, 40]);
     let (prim, ..) = spine_ids();
     let near = edited(&g, &format!("knob {prim} grid 1"));
     s.follow(&near, &paused);
@@ -652,7 +654,7 @@ fn an_effect_added_keeps_what_the_renderer_holds() {
 /// does not give, the pipeline is shown without the chain, saying why once, and runs on.
 #[test]
 fn an_effect_runs_on_the_unit_given_or_the_chain_is_not_shown() {
-    let mut g = pipeline_fed("spine");
+    let mut g = pipeline("spine");
     g.topology.units.push(mr_core::UnitSpec::on("cores", &["cpu"]));
     let on = |unit: &str| {
         let mut chain = chain_of("temporal_accumulate", &[]);
@@ -661,7 +663,7 @@ fn an_effect_runs_on_the_unit_given_or_the_chain_is_not_shown() {
     };
     let (there, nowhere) = (on("cores"), on("nowhere"));
     let drive = Drive { chain: &there, launch: Launch::TestThread, ..Drive::default() };
-    let mut s = Session::start("placed", &g, &chosen(&g), &drive, Leaving::default());
+    let mut s = Session::start("placed", &g, &Around::default(), &drive, Leaving::default());
     s.shown_at([64, 40]);
     let bare = |s: &Session| s.outputs().iter().any(|o| o.name == "image bare");
     until(&mut s, &drive, "the effect", bare);
@@ -680,10 +682,10 @@ fn an_effect_runs_on_the_unit_given_or_the_chain_is_not_shown() {
 /// in the chain, and still where the chain's effects are refused.
 #[test]
 fn a_picture_of_another_size_is_shown_at_the_views() {
-    let (lib, g) = mr_testing::scaled::scaled(&pipeline_fed("spine"), 0.5);
+    let (lib, g) = mr_testing::scaled::scaled(&pipeline("spine"), 0.5);
     let none = mr_editor::chain::Chain::default();
     let drive = Drive { chain: &none, launch: Launch::TestThread, ..Drive::default() };
-    let mut s = Session::with_library("halved", &g, lib, &chosen(&g), &drive, Leaving::default());
+    let mut s = Session::with_library("halved", &g, lib, &Around::default(), &drive, Leaving::default());
     s.shown_at([64, 40]);
     let extent = |s: &Session, name: &str| s.outputs().iter().find(|o| o.name == name).and_then(|o| o.extent);
     let whole = |s: &Session| extent(s, "image") == Some([64, 40]) && extent(s, "image bare") == Some([32, 20]);
@@ -701,11 +703,11 @@ fn a_picture_of_another_size_is_shown_at_the_views() {
 /// bringing a dark colour to white gives colours above full white from then on.
 #[test]
 fn the_headroom_set_live_is_the_chains() {
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let curve = mr_editor::chain::Effect::new("tone_curve", &[("white", 0.1)]);
     let chain = mr_editor::chain::Chain { effects: vec![curve], ..Default::default() };
-    let drive = Drive { chain: &chain, held: true, launch: Launch::TestThread, ..Drive::default() };
-    let mut s = Session::start("brightened", &g, &chosen(&g), &drive, Leaving::default());
+    let drive = Drive { chain: &chain, launch: Launch::TestThread, ..Drive::default() };
+    let mut s = Session::start("brightened", &g, &Around::default(), &drive, Leaving::default());
     s.shown_at([64, 40]);
     let shown = &g.outputs[0].0;
     let top = |s: &Session| {
@@ -723,10 +725,10 @@ fn the_headroom_set_live_is_the_chains() {
 
 #[test]
 fn a_failure_is_kept_until_restart() {
-    let g = pipeline_fed("plain");
+    let g = pipeline("plain");
     let near = mr_editor::boundary::pose(&g, &mr_parts::library()).unwrap();
     let drive = Drive { pose: Some(&near), launch: Launch::TestThread, ..Drive::default() };
-    let mut s = Session::with_library("plain", &g, common::near_only(), &chosen(&g), &drive, Leaving::default());
+    let mut s = Session::with_library("plain", &g, common::near_only(), &Around::default(), &drive, Leaving::default());
     s.shown_at([64, 40]);
     until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());
     // The camera refuses an eye too far off.
@@ -955,7 +957,7 @@ fn world_lines(name: &str) -> String {
 }
 
 fn spine_ids() -> (String, String, String, String) {
-    let g = pipeline_fed("plain");
+    let g = mr_testing::pipeline_fed("plain");
     let prim = rays(&g);
     let wire = edge_between(&g, &unfed(&g).id, &prim.id);
     let hits = edge_between(&g, &prim.id, &shown(&g).id);
@@ -1055,7 +1057,7 @@ fn what_is_selected_is_renamed_and_removed() {
     };
     let lines = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
     let (id, _, wire, _) = spine_ids();
-    let walk = mr_testing::walk(&pipeline_fed("plain")).id.clone();
+    let walk = mr_testing::walk(&mr_testing::pipeline_fed("plain")).id.clone();
     assert!(run(&mut app, &lines(&[&format!("pick instance {id}"), &format!("pick-also edge {wire}"), &format!("pick-also instance {walk}"), &format!("pick-also instance {walk}")])).is_empty());
     let open = |app: &App| app.editor.shown().unwrap().selected.clone();
     assert_eq!(open(&app).len(), 2);
@@ -1201,13 +1203,13 @@ fn built(g: &BuiltPipeline) -> BuiltPipeline {
 
 #[test]
 fn pipelines_are_built_anew_from_nothing() {
-    let mut gated = pipeline_fed("discover");
+    let mut gated = pipeline("discover");
     let edge = gated.edges.iter().position(|e| Timing::of(e) == Timing::InFrame).unwrap();
     gated.edges[edge].gates.push(mr_core::pipeline::GateSpec { knobs: vec![("latency".into(), 20.0)], ..Default::default() });
     assert!(gated.edges.iter().any(|e| Timing::of(e) == Timing::Iterated));
-    let gpu = pipeline_fed("spine walk.place=gpu prim.place=gpu shade.place=gpu");
+    let gpu = pipeline("spine walk.place=gpu prim.place=gpu shade.place=gpu");
     assert!(!gpu.topology.units.is_empty());
-    for g in [pipeline_fed("spine"), gpu, gated] {
+    for g in [pipeline("spine"), gpu, gated] {
         assert_eq!(sorted(&built(&g)).to_string(), sorted(&g).to_string());
     }
 }
@@ -1215,7 +1217,7 @@ fn pipelines_are_built_anew_from_nothing() {
 #[test]
 fn the_picker_filters_and_lists_what_fits_first() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let offer = Offer { library: &library, graph: &g, recent: &[], around: &Around::default(), asked: None, typed: "", heads: &Default::default(), open: &[], doc: None };
     let entries = |choice: &Choice| choose::groups(&offer, choice).into_iter().flat_map(|g| g.entries).collect::<Vec<_>>();
     // Every node once, under its node type.
@@ -1348,7 +1350,7 @@ fn a_node_changed_keeps_what_both_have() {
 
 #[test]
 fn edges_give_way_or_become_the_start() {
-    let g = pipeline_fed("discover");
+    let g = pipeline("discover");
     let iterated = g.edges.iter().find(|e| Timing::of(e) == Timing::Iterated).unwrap();
     let first = g.edges.iter().find(|e| e.to.instance == iterated.to.instance && e.to.port == "first").unwrap();
     let library = Described::new(&mr_parts::library());
@@ -1567,8 +1569,8 @@ fn what_is_kept_survives_and_what_does_not_read_is_ignored() {
     // The forms read back.
     let mut around = Around::default();
     let changes = [
-        "lock i x", "world some_world", "setting some_world size 0.1", "goes o file /some where/o.ppm", "goes-also o view", "goes-also o file /some where/o", "goes p nowhere", "goes q view",
-        "option fuse 0", "option kept_paths 3",
+        "lock i x", "goes o file /some where/o.ppm", "goes-also o view", "goes-also o file /some where/o", "goes p nowhere", "goes q view",
+        "lend n.cells /some where/a file", "option fuse 0", "option kept_paths 3",
     ];
     for c in changes {
         let Command::Around(_, c) = Command::parse(c).unwrap() else { panic!("{c}") };
@@ -1582,8 +1584,13 @@ fn what_is_kept_survives_and_what_does_not_read_is_ignored() {
         shown: true,
         around: around.clone(),
         text: Some("# A.\n\ntext\nnode n = c\n".into()),
+        refused: vec![],
     };
     assert_eq!(Was::parse_draft(&was.draft()).as_ref(), Ok(&was));
+    // Lines kept from when a world was handed in from outside: left out by name, all else read.
+    let old = Was::parse_draft(&was.draft().replacen("\ntext\n", "\nworld forest\nsetting forest extent 64\ntext\n", 1)).unwrap();
+    assert!(old.refused.len() == 2 && old.refused[0].starts_with("world forest: ") && old.refused[1].starts_with("setting forest extent 64: "), "{:?}", old.refused);
+    assert_eq!(Was { refused: vec![], ..old }, was);
     let kept = Kept { graphs: vec![Was { text: None, ..was }], pose: Some(Pose { eye: [0.1, 1e30, -5.0], yaw: 1.0 / 3.0, pitch: 0.0 }), speed: Some(2.5), cap: None, want: Some(1.0), list: true, sort: mr_editor::choose::Sort { by: mr_editor::choose::By::Nodes, down: true }, hints_off: true, chain: mr_editor::chain::Chain { effects: vec![mr_editor::chain::Effect::new("some", &[("k", 0.5), ("j", -2.0)]), mr_editor::chain::Effect::new("other", &[])], refines: Some("lit".into()), ..Default::default() } };
     assert_eq!(Kept::parse(&kept.text()).as_ref(), Ok(&kept));
     // The directory is where the variable says.
@@ -1851,7 +1858,7 @@ fn the_document_names_every_pane_key_and_command() {
 /// command; one that is none of its modes is refused naming them.
 #[test]
 fn a_knob_takes_the_name_of_a_mode_as_well_as_its_number() {
-    let g = mr_testing::pipeline_fed("faces.rs");
+    let g = mr_testing::pipeline("faces.rs");
     let by_number = edited(&g, "knob exposed update 0");
     assert_eq!(edited(&g, "knob exposed update rebuild"), by_number);
     let pipeline_code = by_number.to_string();
@@ -1959,27 +1966,27 @@ fn a_pipeline_of_typed_nodes_edited_builds_what_was_shown() {
     let file = dir.join("typed.rs");
     fs::write(&file, common::pipeline_text("plain")).unwrap();
     let mut doc = Document::open(&file).unwrap();
-    assert_eq!(doc.graph(), &mr_testing::handed(mr_testing::unasked("plain")));
+    assert_eq!(doc.graph(), &mr_testing::unasked("plain"));
     let edge = |from: End, to: End| EdgeId { from, to };
-    let world = |port: &str| edge(end("world", mr_core::pipeline::INPUT_PORT), end("more", port));
+    let world = |given: &str, port: &str| edge(end("world", given), end("more", port));
     let hits = edge(end("prim", "hits"), end("more", "hits"));
     let view = |instance: &str| edge(end("view", mr_core::pipeline::INPUT_PORT), end(instance, "view"));
     for e in [
         Edit::AddInstance { id: "more".into(), node: "primary".into() },
         Edit::SetNode { id: "more".into(), node: "face_shade".into() },
         Edit::Bind(hits.clone()),
-        Edit::Bind(world("materials")),
-        Edit::Bind(world("lights")),
-        Edit::Bind(world("sky")),
+        Edit::Bind(world("colours", "materials")),
+        Edit::Bind(edge(end("day", "lights"), end("more", "lights"))),
+        Edit::Bind(world("sky", "sky")),
         Edit::Bind(view("more")),
         Edit::SetTiming { edge: hits, timing: Timing::Late },
         Edit::Unbind(view("shade")),
-        Edit::Unbind(edge(end("world", mr_core::pipeline::INPUT_PORT), end("shade", "materials"))),
+        Edit::Unbind(edge(end("world", "colours"), end("shade", "materials"))),
     ] {
         doc.edit(&e).unwrap_or_else(|why| panic!("{e:?}: {why}"));
     }
     let text = doc.text();
-    for line in ["let more = s.add(mr_parts::parts::Shading::FaceShade).named(\"more\");", "more.hits(prim.hits.late());", "shade.hits(prim.hits);", "shade.sky(world);"] {
+    for line in ["let more = s.add(mr_parts::parts::Shading::FaceShade).named(\"more\");", "more.hits(prim.hits.late());", "shade.hits(prim.hits);", "shade.sky(world.sky);"] {
         assert!(text.contains(line), "{line}\n{text}");
     }
     assert!(!text.contains("shade.materials("), "{text}");
@@ -2273,7 +2280,7 @@ fn the_scores_recorded_are_read_from_another_directory() {
 fn a_node_the_library_refuses_says_why_in_the_chooser_and_at_its_node_instance() {
     // Another node of the node type of the spine's walk, its metadata fitting no form; not the
     // walk's reference, without which the walk is refused too.
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let walk = mr_testing::walk(&g).clone();
     let mut lib = mr_parts::library();
     let of = |c: &str| mr_core::meta::type_of(&lib, &lib.node(c).unwrap()).map(|t| t.0);
@@ -2603,7 +2610,7 @@ fn the_open_picker_says_what_each_pipeline_is_made_of() {
     let bare = PathBuf::from(common::shared("bare-", &body));
     let bare_name = bare.file_name().unwrap().to_string_lossy().into_owned();
     let recent = [bare.clone()];
-    let g = pipeline_fed("spine");
+    let g = mr_testing::unasked("spine");
     let none = Default::default();
     let unread = Offer { library: &library, graph: &g, recent: &recent, around: &Around::default(), asked: None, typed: "", heads: &none, open: &[], doc: None };
     let listed = choose::listed(&unread, &Choice::File { beside: false });
@@ -2658,7 +2665,7 @@ fn open_picker(library: &Described, g: &BuiltPipeline) -> (choose::Heads, Vec<ch
 #[test]
 fn the_open_pickers_chips_are_the_facts_values_counted_and_filter() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let (heads, groups) = open_picker(&library, &g);
     let read: Vec<&choose::Head> = heads.values().filter_map(|h| h.as_ref().ok()).collect();
     let chips = choose::chips(&groups, &groups);
@@ -2704,7 +2711,7 @@ fn the_open_pickers_chips_are_the_facts_values_counted_and_filter() {
 #[test]
 fn hovering_a_pipeline_shows_a_card_of_its_description_and_facts() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let (heads, groups) = open_picker(&library, &g);
     let mut described = 0;
     for e in groups.iter().flat_map(|g| &g.entries) {
@@ -2760,7 +2767,7 @@ fn the_open_picker_keeps_what_it_read_and_reads_again_only_a_changed_file() {
 #[test]
 fn the_open_pickers_chips_put_the_telling_facets_first_and_fold_a_long_one() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let (_, groups) = open_picker(&library, &g);
     let chips = choose::chips(&groups, &groups);
     let n = groups.iter().flat_map(|g| &g.entries).filter(|e| !e.facts.is_empty()).count();
@@ -2827,115 +2834,58 @@ fn the_open_pickers_card_follows_the_keys_once_they_move_else_the_pointer() {
     assert_eq!(choose::carded(None, 2, true), Some(2));
 }
 
+/// Of two renderers running, each has the world its own pipeline makes: picked beside the line of
+/// the world of one, the other keeps its own and gives the frame it gave. The toolbar names no world.
 #[test]
-fn the_world_picker_lists_each_world_with_its_doc_and_card_and_picking_one_feeds_its_inputs() {
-    let mut app = App::new(&[source("spine")], None, Launch::TestThread);
-    app.editor.frame();
-    step(&mut app, "ask feeds world");
-    let feeds = Choice::Feeds { input: "world".into() };
-    assert!(matches!(&app.editor.asked, Some((_, Ask { asked: Asked::Pick(c), .. })) if *c == feeds));
-    let groups = choose::groups(&app.editor.offer(""), &feeds);
-    let graph = app.editor.shown().unwrap().doc.graph().clone();
-    let feeders = mr_editor::boundary::feeders(&graph, &app.editor.library);
-    let entries: Vec<&choose::Entry> = groups.iter().flat_map(|g| &g.entries).collect();
-    assert_eq!(entries.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), feeders.iter().map(|f| f.0.name).collect::<Vec<_>>());
-    assert!(entries.len() > 2);
-    for (e, (w, inputs)) in entries.iter().zip(&feeders) {
-        assert_eq!(e.doc, w.doc);
-        // Pictured where a type it feeds is one an edge type shows.
-        assert_eq!(e.picture.is_some(), w.feeds.iter().any(|t| app.editor.library.shows(t)), "{}", w.name);
-        let card = choose::Card::of(e).unwrap();
-        assert_eq!(card.facets, vec![("feeds".to_string(), inputs.clone())]);
-        for k in w.settings {
-            assert!(card.description.contains(&format!("{} = {}", k.name, k.default_value())), "{}: {}", w.name, k.name);
-        }
-    }
-    // Typing narrows it.
-    let (w, inputs) = feeders.iter().rev().find(|(w, _)| w.name != mr_testing::tests_world()).unwrap();
-    let (w, inputs) = (w.name, inputs.clone());
-    let left = choose::filtered(&groups, w);
-    assert!(left.iter().flat_map(|g| &g.entries).any(|e| e.key == w));
-    assert!(left.iter().map(|g| g.entries.len()).sum::<usize>() < entries.len());
-    // Enter feeds every input that world offers.
-    app.editor.push(Command::Choose(w.into()));
-    app.editor.frame();
-    assert!(app.editor.asked.is_none());
-    let open = app.editor.shown().unwrap();
-    assert_eq!(open.doc.around().world.as_deref(), Some(w));
-    for i in &inputs {
-        let spec = open.doc.graph().inputs.iter().find(|s| s.name == *i).unwrap();
-        assert_eq!(open.doc.around().world(&app.editor.library, spec).map(|f| f.name), Some(w), "{i}");
-    }
-}
-
-/// Of two renderers running, each has the world chosen at its own input: picked beside the line of
-/// one, by the pointer, or by the key at the tile that has the keyboard, the other keeps its own
-/// and gives the frame it gave. The toolbar names no world.
-#[test]
-fn a_world_is_chosen_at_the_input_of_one_renderer_and_the_other_keeps_its_own() {
+fn a_world_is_chosen_at_the_node_of_one_renderer_and_the_other_keeps_its_own() {
     // It does without what the worlds chosen have beyond its shading.
     let without = |text: String| text.replaced(".field(\"h\", 200)", ".field(\"h\", 200).field(\"textures\", 0).field(\"transparency\", 0)");
     let mut h = Hand::changed("plain", without, "");
-    h.run(&format!("open-beside {}", h.file.display()));
+    // A file of the second's own: its world is saved into it.
+    let own = common::own_dir().file("second.rs");
+    fs::write(&own, without(common::pipeline_text("plain").into())).unwrap();
+    h.run(&format!("open-beside {}", own.display()));
     h.settle();
     let ids: Vec<u64> = h.app.editor.graphs.iter().map(|o| o.id).collect();
     assert_eq!(ids.len(), 2);
-    let worlds = |h: &Hand| h.app.editor.graphs.iter().map(|o| o.doc.around().world.clone()).collect::<Vec<_>>();
-    // Its frame of its tile's size, which follows the tile a moment after it was resized.
+    let worlds = |h: &Hand| h.app.editor.graphs.iter().map(|o| o.doc.graph().instances.iter().find(|n| n.id == "world").unwrap().node.clone()).collect::<Vec<_>>();
+    // Its frame of its tile's size, which follows the tile a moment after it was resized, made of
+    // all its world.
     let image = |h: &mut Hand, k: usize| loop {
         let session = &h.app.editor.graphs[k].session;
         let pixels = session.size().map_or(0, |[x, y]| (x * y) as usize);
-        match session.outputs().first().filter(|o| pixels > 0 && o.words.len() == 3 * pixels) {
+        let whole = session.status().is_some_and(|s| s.settled && s.holds_all);
+        match session.outputs().first().filter(|o| whole && pixels > 0 && o.words.len() == 3 * pixels) {
             Some(o) => break o.words.clone(),
             None => h.frames(1),
         }
     };
-    let feeds = Asked::Pick(Choice::Feeds { input: "world".into() });
-    let forest = Some("forest".to_string());
-    assert_eq!(worlds(&h), [forest.clone(), None]);
+    assert_eq!(worlds(&h), ["forest", "forest"]);
     assert!(!h.texts.iter().any(|t| t.0.contains('🌍')), "{:?}", h.texts);
     let first = image(&mut h, 0);
-    // The second, shown: its input's row says that none is chosen, and a click lists them.
-    let line = h.app.editor.shown().unwrap().doc.line_of(&Made::Item(Item::Input("world".into()))).unwrap();
-    let at = h.beside(line, "world: none chosen ⏷").center();
+    // The second, shown: a click on the world's node lists what it may be exchanged for.
+    let line = h.app.editor.shown().unwrap().doc.line_of(&Made::Item(Item::NodeInstance("world".into()))).unwrap();
+    let at = h.beside(line, "forest ⏷").center();
     h.click(at);
-    assert_eq!(h.asked(), Some(&feeds));
+    assert_eq!(h.asked(), Some(&Asked::Pick(Choice::Node { id: "world".into() })));
     h.write("glass_shell");
     h.frames(2);
     h.click(h.top("glass_shell"));
+    h.run("save");
+    let text = h.app.editor.graphs[1].doc.text();
+    while h.app.editor.graphs[1].session.runs() != Some(text.as_str()) {
+        h.frames(1);
+    }
     h.settle();
-    assert_eq!(worlds(&h), [forest.clone(), Some("glass_shell".into())]);
-    h.beside(line, "world: glass_shell ⏷");
+    assert_eq!(worlds(&h), ["forest", "glass_shell"]);
     assert_eq!(image(&mut h, 0), first);
-    let second = image(&mut h, 1);
-    assert_ne!(second, first);
-    // The first's tile has the keyboard, the second is shown: the key asks of the first.
-    let name = h.app.editor.graphs[0].name(&h.app.editor.graphs);
-    let tile = h.texts.iter().find(|t| t.0.starts_with(&format!("{name} · "))).expect("its tile").1;
-    h.click(tile.center() + egui::vec2(0.0, 60.0));
-    assert_eq!(h.app.editor.shown().unwrap().id, ids[1]);
-    h.ctrl(egui::Key::E);
-    h.frames(2);
-    assert_eq!((h.app.editor.shown().unwrap().id, h.asked()), (ids[0], Some(&feeds)));
-    h.write("textured");
-    h.frames(2);
-    h.click(h.top("textured"));
-    h.settle();
-    assert_eq!(worlds(&h), [Some("textured".into()), Some("glass_shell".into())]);
-    assert_eq!(image(&mut h, 1), second);
-    assert_ne!(image(&mut h, 0), first);
-    // No tile has it: the key asks of the pipeline shown.
-    h.run(&format!("select {}", h.app.editor.graphs[1].name(&h.app.editor.graphs)));
-    h.frames(2);
-    h.ctrl(egui::Key::E);
-    h.frames(2);
-    assert_eq!((h.app.editor.shown().unwrap().id, h.asked()), (ids[1], Some(&feeds)));
+    assert_ne!(image(&mut h, 1), first);
 }
 
 #[test]
 fn the_pipelines_shipped_classify_into_a_tree_of_kinds_no_branch_holding_all_and_search_narrows_it() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let (_, groups) = open_picker(&library, &g);
     let files: Vec<&choose::Entry> = groups.iter().flat_map(|g| &g.entries).filter(|e| e.key != "New").collect();
     assert_eq!(files.len(), shipped().len() + mr_editor::graphs::set().graphs().len());
@@ -3007,7 +2957,7 @@ fn the_inputs_pane_lists_the_inputs_and_sets_a_field_as_the_inspector_does() {
     let ctx = egui::Context::default();
     // A world the pipeline lacks nothing of, and a window as tall as every line needs, however many
     // features a view may be asked for.
-    let steps = script::parse("world forest\ndock inputs centre\nwait compiled").unwrap();
+    let steps = script::parse("dock inputs centre\nwait compiled").unwrap();
     let mut app = App::new(&[source("spine")], Some(Script::new(steps)), Launch::TestThread);
     let mut frame = frames_of(egui::vec2(1200.0, 2000.0), &ctx);
     let find = |texts: &[(String, egui::Rect)], text: &str| texts.iter().find(|t| t.0 == text).map(|t| t.1);
@@ -3025,12 +2975,11 @@ fn the_inputs_pane_lists_the_inputs_and_sets_a_field_as_the_inspector_does() {
 
     };
     // A heading per input, in the pane (left of the docks, under its filter).
-    let top = find(&texts, "filter: input, type, world or field").unwrap();
+    let top = find(&texts, "filter: input, type or field").unwrap();
     let docks = find(&texts, "👁 View").unwrap().min.x;
     let pane: Vec<&str> = texts.iter().filter(|t| t.1.min.x < docks && t.1.min.y > top.max.y).map(|t| t.0.as_str()).collect();
-    // (`world` twice: the input and its type; `lighting` once: the view's knob requesting the
-    // feature, the world's lighting a part of the one world input.)
-    for (name, rows) in [("view", 1), ("world", 2), ("colours", 0), ("lighting", 1)] {
+    // (`lighting` once: the view's knob requesting the feature; a world is no input.)
+    for (name, rows) in [("view", 1), ("world", 0), ("colours", 0), ("lighting", 1)] {
         assert_eq!(pane.iter().filter(|t| **t == name).count(), rows, "{name}: {pane:?}");
     }
     let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
@@ -3128,7 +3077,7 @@ fn the_open_pickers_list_is_ordered_by_name_change_or_nodes_up_or_down() {
 #[test]
 fn a_pipeline_holding_a_gate_is_filed_under_the_variant_gated() {
     let library = Described::new(&mr_parts::library());
-    let spine = Content { header: String::new(), graph: pipeline_fed("spine") };
+    let spine = Content { header: String::new(), graph: pipeline("spine") };
     let variant = |c: &Content| choose::kinds(&library, &c.graph).pop().unwrap();
     assert!(!variant(&spine).contains("gated"), "{}", variant(&spine));
     let edge = EdgeId::of(spine.graph.edges.iter().find(|e| e.gates.is_empty() && e.observe.is_none()).unwrap());
@@ -3168,7 +3117,7 @@ fn every_tip_goes_through_one_place() {
 #[test]
 fn the_view_input_lists_its_knobs_with_their_hints() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline_fed("plain");
+    let g = pipeline("plain");
     let view = g.inputs.iter().find(|i| i.name == "view").unwrap();
     let fields = library.fields(view);
     let headroom = fields.iter().find(|f| f.name == "headroom").expect("the knob `headroom`");
@@ -3207,7 +3156,7 @@ fn a_knob_stating_no_default_is_warned_of_in_the_log_once() {
 #[test]
 fn the_world_input_lists_the_day_as_its_knobs_with_their_hints() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline_fed("spine-lit-medium");
+    let g = mr_testing::pipeline_fed("spine-lit-medium");
     let world = g.inputs.iter().find(|i| i.ty == "world").unwrap();
     let fields = library.fields(world);
     let port = mr_core::Port { name: "world", ..(mr_parts::worlds()[0].1.port)(mr_core::PortRole::UNNAMED) };
@@ -3353,8 +3302,8 @@ fn a_unit_added_is_written_before_what_uses_it() {
 #[test]
 fn a_feature_no_view_requests_is_said_in_the_log() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
-    let g = pipeline_fed("spine");
-    let mut s = Session::start("unrequested", &g, &chosen(&g), &drive, Leaving::default());
+    let g = pipeline("spine");
+    let mut s = Session::start("unrequested", &g, &Around::default(), &drive, Leaving::default());
     s.shown_at([32, 20]);
     let said = until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());
     let texts: Vec<&str> = said.iter().map(|w| w.text.as_str()).collect();

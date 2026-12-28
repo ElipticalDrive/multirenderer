@@ -1,4 +1,4 @@
-# A guided first pipeline: a camera and a world, one voxel storage, a walk, primary rays and
+# A guided first pipeline: a camera, a world, one voxel storage, a walk, primary rays and
 # shading by face direction, ending with a picture in the view. The words in braces are the
 # library's own.
 
@@ -19,17 +19,17 @@ say asks for the two ends. The port "view" carries {type pinhole_camera.view}.
 do connect data cam.view
 done edge camera data pinhole_camera.view
 
-say Add an input of the type world, the world: its volume, meshes, materials and
-say lighting, each read where a node asks for it. Add it as you added the view.
-do ask input
-do choose world
-done input world
+say A world is made by a node as well: "{menu add}", then "{menu instance}", and pick forest.
+say {doc forest} Another node of its node type is another world; its settings are the node's knobs.
+do ask instance
+do choose forest
+done instance forest
 
-say Add a node of dense_grid, and bind the world to its port "changes" as you bound the camera.
-say {doc dense_grid}
-do ask instance from world
+say From the world's port "cells", choose a new node taking it and pick dense_grid, which stores
+say them. {doc dense_grid}
+do ask instance from for.cells
 do choose dense_grid
-done edge world dense_grid.changes
+done edge forest.cells dense_grid.changes
 
 say Click the storage's name beside its line: its ports stand under it. Click the port "volume",
 say choose a new node taking it and pick dda. {doc dda}
@@ -63,14 +63,20 @@ do ask instance from prim.hits
 do choose face_shade
 done edge primary.hits face_shade.hits
 
-say The shading reads the world's materials and lighting: connect the world input to the
-say shading's port "materials", and again to its ports "sky" and "lights".
-do connect world shade.materials
-do connect world shade.sky
-do connect world shade.lights
-done edge world face_shade.materials
-done edge world face_shade.sky
-done edge world face_shade.lights
+say The world's lights are shown at an hour of the day: from its port "lights", choose a new node
+say taking it and pick sun_at_hour. {doc sun_at_hour}
+do ask instance from for.lights
+do choose sun_at_hour
+done edge forest.lights sun_at_hour.lights
+
+say The shading reads the world's materials, its sky and those lights: connect the world's port
+say "colours" to the shading's "materials", its "sky" to "sky", and the sun's "lights" to "lights".
+do connect for.colours shade.materials
+do connect for.sky shade.sky
+do connect hour.lights shade.lights
+done edge forest.colours face_shade.materials
+done edge forest.sky face_shade.sky
+done edge sun_at_hour.lights face_shade.lights
 
 say How faint a light still counts it asks as well: from its port "faintest", choose a new node
 say giving it and pick least_light. {doc least_light}
@@ -81,11 +87,6 @@ done edge least_light.faintest face_shade.faintest
 say And the view input to the shading's port "view".
 do connect data shade.view
 done edge camera data face_shade.view
-
-say Choose the world that feeds the input: click "world: none chosen" in the world input's row
-say beside its line, and pick forest. {world forest}
-do world forest
-done world world
 
 say "{menu add}", then "{menu output}", and pick what it shows: the shading's port "colour".
 do ask output

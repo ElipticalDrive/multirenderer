@@ -48,7 +48,6 @@ filter
 section library/edge type voxel volumes on
 wait 1 s
 section library/API wgsl on
-section library/world random on
 wait 2 s
 shot target/editor/k-library-others.png
 knob prim nothing 1

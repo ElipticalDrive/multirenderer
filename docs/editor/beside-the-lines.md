@@ -4,8 +4,8 @@ Right of the code, scrolling with it, stands what each line makes, by the
 place the pipeline recorded (which moves with the text as it is typed): a node instance, input, output or
 unit in a row at its line, those of several calls in one line under each other, each led to from
 its line; what one call makes several times (a loop) side by side.
-The row has its name, its node `⏷` (an input its type and [the world feeding
-it](the-boundary.md), an output what it shows, a unit its
+The row has its name, its node `⏷` (an input its type and [what
+drives its fields](the-boundary.md), an output what it shows, a unit its
 devices), `⚠` with the reason where one names it, its time (`🔥 cost` above measures it), whether
 it is being built and how often the last frame ran it, `⬅` what it reads and `➡` who reads it, the
 unit, API and devices it states, and its knobs, bright where not at their default. A row longer
@@ -74,7 +74,7 @@ part of the frame outside the functions, each measured: in the pipeline, `set kn
 `feed the producers`, `carry values over`, `give to the producers`, `read the outputs back` (an output whose writer did not run
 since it was last read is handed the words read then, not read again; an output nobody shows,
 saves or writes every frame is not read back, its last value kept); in the driver, `inputs:
-the worlds' and the driven values`, `set changed knobs`, `write outputs to files`, `ask the renderer's
+the driven values`, `set changed knobs`, `write outputs to files`, `ask the renderer's
 status`, `hand the frame to the renderer and back` (the renderer's frame less its own measured
 shot); and `unaccounted`, the frame's time no row holds (scheduling, waits for devices), never
 hidden. The rows sum to the frame. A function run on a device says `not measured`; its wait is

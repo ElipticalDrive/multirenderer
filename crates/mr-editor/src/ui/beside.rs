@@ -587,11 +587,6 @@ impl Beside {
                     let ty = g.inputs.iter().find(|i| i.name == *name).map(|i| i.ty.as_str());
                     let words = seen.words(format!("{} {OPEN}", ty.unwrap_or_default())).color(type_colour(ty));
                     seen.pick(ui, words, Choice::InputType { name: name.clone() }, by_hand, did);
-                    // In full it stands under the row, with what else is set there.
-                    let input = g.inputs.iter().find(|i| i.name == *name).filter(|_| !full);
-                    if let Some((fed, choice)) = input.and_then(|i| boundary::fed(seen.open.doc.library(), doc.around(), i)) {
-                        seen.pick(ui, seen.words(format!("{fed} {OPEN}")), choice, None, did);
-                    }
                 }
                 Made::Item(Item::Output(name)) => {
                     let from = g.outputs.iter().find(|o| o.0 == *name).map(|o| o.1.to_string());

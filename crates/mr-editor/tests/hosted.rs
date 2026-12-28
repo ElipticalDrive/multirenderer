@@ -114,7 +114,7 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     assert_eq!(doc.hosted(), Some(file.canonicalize().unwrap().as_path()));
     let here = mr_parts::assembled(|s| own::Renderer.build(s)).unwrap();
     assert_eq!(*doc.graph(), here.pipeline);
-    let around = Around { world: mr_testing::worlds_chosen(&here.pipeline).first().map(|c| c.1.clone()), ..Around::default() };
+    let around = Around::default();
 
     // A structural edit the source cannot take plainly is refused at its line; a knob is taken.
     let text = fs::read_to_string(&file).unwrap();
@@ -134,7 +134,7 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     // Run in its host's worker, it shows what the same pipeline shows run here.
     // Paused, each gives the first frame of its pipeline's code and one asked for, of the size
     // shown, alone: the same frames.
-    let drive = Drive { launch: Launch::TestThread, held: true, ..Drive::default() };
+    let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     let paused = Drive { paused: true, ..drive };
     let leaving = Leaving::default();
     let source = doc.take_source().expect("run by its host");
@@ -204,9 +204,8 @@ fn a_source_opened_with_settings_keeps_them_in_every_worker_started_for_it() {
     let (path, settings) = mr_editor::doc::opened(&format!("{} curve.white=6", file.display())).unwrap();
     let mut doc = Document::open_with(&path, &settings).unwrap();
     assert_eq!(knob(doc.graph(), "curve", "white"), Some(6.0));
-    let here = mr_parts::assembled(|s| own::Renderer.build(s)).unwrap();
-    let around = Around { world: mr_testing::worlds_chosen(&here.pipeline).first().map(|c| c.1.clone()), ..Around::default() };
-    let drive = Drive { launch: Launch::TestThread, held: true, ..Drive::default() };
+    let around = Around::default();
+    let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     let leaving = Leaving::default();
     let mut s = Session::hosted("settled", doc.take_source().expect("run by its host"), &around, &drive, leaving.clone());
     s.shown_at(SIZE);
@@ -245,7 +244,8 @@ fn a_source_is_asked_for_what_its_world_uses() {
         let named = format!("`{feature}`");
         of(a, &file).session.reasons().iter().any(|r| r.at.split(", ").any(|p| p == "view") && r.reason.contains(&named))
     };
-    say(&mut app, "world glass_shell");
+    say(&mut app, "node world glass_shell");
+    say(&mut app, "save");
     settle(&mut app, &ctx, "refused", |a| refused(a, "transparency") && refused(a, "textures"));
     say(&mut app, "input-field view textures 0");
     say(&mut app, "input-field view transparency 0");
@@ -461,9 +461,7 @@ fn the_first_edit_of_a_shipped_pipeline_makes_the_users_own_copy() {
     assert_eq!((files(), app.editor.shown().unwrap().doc.shipped()), (1, Some("spine")));
 
     let instance = app.editor.shown().unwrap().doc.graph().instances[0].id.clone();
-    for line in ["world forest", "goes image nowhere"] {
-        app.editor.push(parse(line));
-    }
+    app.editor.push(parse("goes image nowhere"));
     let around = {
         frame(&mut app, &ctx);
         app.editor.shown().unwrap().doc.around().clone()
@@ -477,7 +475,7 @@ fn the_first_edit_of_a_shipped_pipeline_makes_the_users_own_copy() {
     assert_eq!((open.id, app.editor.graphs.len(), files()), (id, 1, 2));
     assert_eq!(open.doc.path.as_deref(), Some(own.as_path()));
     assert!(open.doc.graph().instances.iter().any(|n| n.id == "mine") && open.doc.dirty());
-    assert_eq!(open.doc.around().world, around.world);
+    assert!(!around.sinks.is_empty() && around.sinks.iter().all(|s| open.doc.around().sinks.contains(s)));
     assert_eq!(app.editor.refused, None);
     let code = open.doc.code().unwrap();
     assert!(code.text.contains(".named(\"mine\")") && code.text.contains(".named(\"picture\")"), "{}", code.text);
@@ -633,11 +631,11 @@ fn an_edit_of_the_pipeline_is_an_edit_of_the_source() {
     assert_eq!(of(&app, &file).running(), Some(Running::Unsaved));
     let end = |instance: &str, port: &str| mr_core::pipeline::End { instance: instance.into(), port: port.into() };
     let input = |name: &str| end(name, mr_core::pipeline::INPUT_PORT);
-    let into = [(end("raster", "hits"), "hits"), (input("world"), "materials"), (input("world"), "lights"), (input("world"), "sky"), (input("view"), "view"), (end("faintest", "faintest"), "faintest")];
+    let into = [(end("raster", "hits"), "hits"), (end("world", "colours"), "materials"), (end("day", "lights"), "lights"), (end("world", "sky"), "sky"), (input("view"), "view"), (end("faintest", "faintest"), "faintest")];
     for (from, port) in &into {
         edit(&mut app, Edit::Bind(EdgeId { from: from.clone(), to: end("more", port) }));
     }
-    let reads = ["more.hits(raster.hits);", "more.materials(world);", "more.lights(world);", "more.sky(world);", "more.view(view);", "more.faintest(faintest.faintest);"];
+    let reads = ["more.hits(raster.hits);", "more.materials(world.colours);", "more.lights(day.lights);", "more.sky(world.sky);", "more.view(view);", "more.faintest(faintest.faintest);"];
     let bound = reads.iter().fold(added.clone(), |t, r| last(&t, r));
     assert_eq!(text(&app), bound, "{:?}", app.editor.refused);
     edit(&mut app, Edit::RenameInstance { id: "cam".into(), to: "eye".into() });
@@ -813,12 +811,12 @@ fn a_sources_pipeline_shows_the_chain_or_says_it_does_not() {
     let file = scratch("chained");
     let effect = mr_editor::chain::Effect::new("temporal_accumulate", &[]);
     let chain = mr_editor::chain::Chain { effects: vec![effect], refines: Some("image".into()), ..Default::default() };
-    let drive = Drive { chain: &chain, launch: Launch::TestThread, held: true, ..Drive::default() };
+    let drive = Drive { chain: &chain, launch: Launch::TestThread, ..Drive::default() };
     for handed in [true, false] {
         let mut doc = Document::open(&file).unwrap();
         let mut source = doc.take_source().expect("run by its host");
         source.reported.pipeline.checked = !handed;
-        let around = Around { world: mr_testing::worlds_chosen(doc.graph()).first().map(|c| c.1.clone()), ..Around::default() };
+        let around = Around::default();
         let mut s = Session::hosted("chained", source, &around, &drive, Leaving::default());
         s.shown_at(SIZE);
         let said = until(&mut s, &drive, "a frame, at rest", |s| !s.outputs().is_empty() && matches!(s.state(), State::Runs { .. } | State::Building));
@@ -852,7 +850,7 @@ fn beside_each_line_stands_what_it_makes() {
     let instances = h.graph().instances;
     let more = ["one", "two", "far"];
     let plain: Vec<_> = instances.iter().filter(|n| !more.contains(&n.id.as_str())).collect();
-    let own = mr_testing::pipeline_fed("plain").instances.len();
+    let own = mr_testing::pipeline("plain").instances.len();
     assert_eq!((plain.len(), instances.len()), (own, own + more.len()));
     for n in &plain {
         let at = lines(&format!(".named(\"{}\")", n.id));
@@ -947,7 +945,7 @@ fn beside_each_line_stands_what_it_makes() {
 /// the node, marked beside it, and goes with the line as text is typed over it.
 #[test]
 fn a_fault_stands_at_the_line_of_what_it_names() {
-    let mut h = Hand::changed("spine", |text| text.replaced("        store.changes(world);\n", ""), "collapse left on");
+    let mut h = Hand::changed("spine", |text| text.replaced("        store.changes(world.cells);\n", ""), "collapse left on");
     h.settle();
     let open = h.app.editor.shown().unwrap();
     let store = Made::Item(Item::NodeInstance("store".into()));

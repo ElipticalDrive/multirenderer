@@ -221,43 +221,6 @@ pub struct FieldAbout {
     pub decl: Option<KnobDecl>,
 }
 
-/// A world the pipeline may feed input nodes with.
-#[derive(Clone)]
-pub struct WorldAbout {
-    pub name: &'static str,
-    pub doc: &'static str,
-    /// Its settings.
-    pub settings: &'static [KnobDecl],
-    /// The types it feeds.
-    types: Vec<TypeId>,
-    /// Their names.
-    pub feeds: Vec<String>,
-    /// Its members' feeds, each made from its settings' values.
-    made: Vec<(TypeId, mr_parts::NewFeed)>,
-    /// Its picture, made at the first asking.
-    picture: std::sync::Arc<std::sync::OnceLock<Option<Picture>>>,
-}
-
-/// A picture of a world: its first value, of the first type it feeds an edge type shows, as that
-/// edge type's observer shows it.
-pub type Picture = std::sync::Arc<mr_parts::image::Image>;
-
-impl WorldAbout {
-    /// Its picture at its settings' defaults, made at the first asking and kept; `None` when no
-    /// type it feeds is shown.
-    pub fn picture(&self) -> Option<Picture> {
-        let make = || {
-            let defaults: Vec<f64> = self.settings.iter().map(|s| s.default_value()).collect();
-            let observers = mr_parts::observers();
-            self.made.iter().find_map(|(ty, feed)| {
-                let o = observers.iter().find(|o| o.ty == *ty)?;
-                (o.seen)(&feed(&defaults)(), [0, 0]).map(|s| std::sync::Arc::new(s.image()))
-            })
-        };
-        self.picture.get_or_init(make).clone()
-    }
-}
-
 /// Where a reason or a failure belongs.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Place {
@@ -309,7 +272,6 @@ pub struct Shared {
     types: Vec<(String, Port)>,
     pub apis: Vec<&'static str>,
     pub devices: Vec<Device>,
-    pub worlds: Vec<WorldAbout>,
     pub node_types: Vec<NodeTypeAbout>,
     pub edge_types: Vec<EdgeTypeAbout>,
     pub api_facts: Vec<ApiAbout>,
@@ -485,13 +447,6 @@ impl Shared {
         let mut names: HashMap<TypeId, String> = types.iter().map(|(n, p)| (p.ty, n.clone())).collect();
         let made = lib.made();
         let nodes = made.parts.iter().map(|p| (p.name, about(lib, &mut names, p.name, p.node.clone()))).collect();
-        let named = |ty: TypeId, else_: &str| names.get(&ty).cloned().unwrap_or_else(|| else_.into());
-        let world = |(name, w): (_, mr_parts::World)| {
-            let made: Vec<(TypeId, mr_parts::NewFeed)> = w.members().into_iter().map(|m| (m.1.ty, m.2)).collect();
-            let types: Vec<TypeId> = made.iter().map(|f| f.0).collect();
-            let feeds = types.iter().map(|t| named(*t, "a type no port carries")).collect();
-            WorldAbout { name, doc: w.doc, settings: w.settings, feeds, types, made, picture: Default::default() }
-        };
         let node_type = |(name, t): &(&'static str, NodeType)| {
             let own = |role: &str, e: &mr_core::EdgeOf| format!("{} (`{role}`) where a node has it", made.edge_named(e));
             let takes = t.inputs.iter().map(|i| made.edge_named(&i.edge)).chain(t.input_roles.iter().map(|i| own(i.name, &i.edge))).collect();
@@ -508,7 +463,6 @@ impl Shared {
             types,
             apis: lib.apis().iter().map(|a| a.0).collect(),
             devices: devices(lib),
-            worlds: mr_parts::worlds().into_iter().map(world).collect(),
             features: mr_core::features::declared(lib),
             viewpoints: mr_parts::viewpoints(),
             dimensions: mr_parts::dimensions(),
@@ -588,21 +542,6 @@ impl Described {
     /// Whether an observer shows values of type `ty`.
     pub fn shows(&self, ty: &str) -> bool {
         self.shown.contains(ty)
-    }
-
-    /// The worlds feeding inputs of type `ty`: of a type of members, those feeding one of its
-    /// members, to any depth ([`mr_core::members`]).
-    pub fn feeding(&self, ty: &str) -> Vec<&WorldAbout> {
-        let Some(port) = self.types.iter().find(|t| t.0 == ty).map(|t| &t.1) else { return vec![] };
-        let mut types = vec![];
-        let mut todo = vec![port.clone()];
-        while let Some(p) = todo.pop() {
-            types.push(p.ty);
-            if let Some(parts) = p.parts.as_ref().filter(|q| q.members) {
-                todo.extend((0..parts.parts.len()).map(|k| p.member(k)));
-            }
-        }
-        self.worlds.iter().filter(|w| types.iter().any(|t| w.types.contains(t))).collect()
     }
 
     /// The viewpoint steering values of type `ty`.

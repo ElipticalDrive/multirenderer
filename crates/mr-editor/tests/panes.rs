@@ -12,7 +12,7 @@ use std::{
 
 use mr_editor::{
     App,
-    catalogue::{self, NODES, Scores, WORLDS},
+    catalogue::{self, NODES, Scores},
     command::Command,
     doc::Item,
     editor::{Editor, Open},
@@ -234,8 +234,6 @@ fn the_library_lists_everything_once() {
     for g in of("", NODES) {
         assert!(e.library.node_types.iter().any(|t| t.name == g.name), "{}", g.name);
     }
-    let worlds: Vec<String> = of("", WORLDS).iter().flat_map(|g| g.entries.iter().map(|e| e.key.clone())).collect();
-    assert_eq!(worlds, mr_parts::worlds().iter().map(|w| w.0.to_string()).collect::<Vec<_>>());
     assert_eq!(e.library.api_facts.len(), lib.apis().len());
     // Every port's type is listed with the port.
     for (name, make) in lib.nodes() {
@@ -364,7 +362,7 @@ fn the_lines_are_marked_with_what_the_last_frame_ran() {
     until_shown(&mut e, SIZE, "the first frame as opened", ran_some);
     make(&mut e, &common::shipped_lines("spine").iter().map(String::as_str).collect::<Vec<_>>());
     let (instances, ran) = listed(&e).unwrap();
-    let of_features = ["arriving", "openness", "share"];
+    let of_features = ["arriving", "openness"];
     assert!(!ran.is_empty() && instances.iter().all(|n| !of_features.contains(&n.0.as_str())), "{instances:?}");
     // Running, it follows what was chosen; made anew while paused, it stays at its first frame.
     make(&mut e, &["run"]);
@@ -486,7 +484,7 @@ fn the_cost_pane_accounts_for_the_whole_frame_while_shown() {
         let row = rows.iter().find(|r| r.what == *f).unwrap_or_else(|| panic!("{f}: {rows:?}"));
         assert_eq!(row.runs, Some(c.status.ran.iter().filter(|r| *r == f).count()), "{f}");
     }
-    let parts = ["set knobs and inputs", "inputs: the worlds' and the driven values", "ask the renderer's status"];
+    let parts = ["set knobs and inputs", "inputs: the driven values", "ask the renderer's status"];
     assert!(parts.iter().all(|p| rows.iter().any(|r| r.what == *p)), "{rows:?}");
     assert!(rows.iter().any(|r| r.what == cost::UNACCOUNTED), "never hidden");
     let sum: Duration = rows.iter().filter_map(|r| r.took).sum();

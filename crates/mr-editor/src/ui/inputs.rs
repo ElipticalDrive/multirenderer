@@ -14,7 +14,7 @@ pub struct Inputs {
 
 impl Inputs {
     pub fn draw(&mut self, editor: &mut Editor, ui: &mut Ui) {
-        let hint = "filter: input, type, world or field";
+        let hint = "filter: input, type or field";
         ui.add(TextEdit::singleline(&mut self.filter).hint_text(hint).desired_width(f32::INFINITY));
         let Some(open) = editor.shown() else {
             ui.label("No pipeline is open.");

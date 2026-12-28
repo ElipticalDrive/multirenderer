@@ -132,6 +132,8 @@ pub struct Was {
     pub around: Around,
     /// Its text where that is not its file's.
     pub text: Option<String>,
+    /// The lines kept of it that say nothing any more, each with why: said as it is opened again.
+    pub refused: Vec<String>,
 }
 
 impl Was {
@@ -141,7 +143,7 @@ impl Was {
         let path = o.doc.path.as_ref().or(from).map(|p| kept_as(p));
         let settings = o.doc.settings().clone();
         let copy = o.doc.path.is_none() && from.is_some();
-        Was { path, copy, settings, shown, around: Around { write: vec![], ..o.doc.around().clone() }, text: o.doc.dirty().then(|| o.doc.draft_text()) }
+        Was { path, copy, settings, shown, around: Around { write: vec![], ..o.doc.around().clone() }, text: o.doc.dirty().then(|| o.doc.draft_text()), refused: vec![] }
     }
 
     /// Its lines, without its text.
@@ -174,8 +176,10 @@ impl Was {
             ["at" | "folded" | "opened", ..] => {}
             _ => {
                 let rest = line.split_once(char::is_whitespace).map_or("", |(_, r)| r.trim());
-                let change = Change::parse(&words, rest)?.ok_or(format!("`{line}` says nothing of a pipeline"))?;
-                self.around.take(&change);
+                match Change::parse(&words, rest) {
+                    Ok(change) => self.around.take(&change.ok_or(format!("`{line}` says nothing of a pipeline"))?),
+                    Err(why) => self.refused.push(format!("{line}: {why}")),
+                }
             }
         }
         Ok(())
@@ -423,6 +427,10 @@ impl Store {
         let mut recovered = vec![];
         let mut shown = None;
         for (was, file) in graphs.iter().zip(&files) {
+            for why in &was.refused {
+                let of = was.path.as_ref().map_or("a pipeline of no file".into(), |p| p.display().to_string());
+                editor.note("", Said::new(Kind::File, "", format!("kept of {of}: {why}; left out")));
+            }
             match editor.reopen(was) {
                 Ok(id) => {
                     if was.shown && shown.is_none() {

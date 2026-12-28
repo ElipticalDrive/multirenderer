@@ -16,24 +16,22 @@ A click on the mark switches between what drives the field and 🔒; the field t
 value it had. A field's value (and a view's feature, a knob of its input) is the pipeline's
 until one is typed: the value typed goes over it, set live on the running pipeline as a node's
 knob is (no save, no build), and `-` takes it back to the pipeline's. A feature the pipeline says
-nothing of is asked for where the world chosen uses it: that is its row's default. One the pipeline
+nothing of is asked for where a world of the pipeline uses it: that is its row's default. One the pipeline
 cannot give is refused at that row, where setting it to 0 goes without it, which the view then
 says (`without transparency, which glass_shell uses`). A value the pipeline
 refuses is said as a refused knob is. At a first open, viewpoint fields are flown and size fields follow the view.
-An input that a world can feed shows `world: NAME ⏷` (`world: none chosen ⏷`) in its row beside its
-line, and with its fields; a click opens the picker of its worlds. Under it stand the
-world's settings as rows and `paused` (P in the View holds every world's values); one world feeds every input of the types it offers, and the others say `fed by the same world`. An input
-nothing feeds, with no fields, says `empty value`; one the pipeline does not read says `not read:
-dropped when compiled` and is dim.
-Ctrl+E opens the same picker for the pipeline whose tile has the keyboard (which is then the one
-shown), else for the pipeline shown. It lists each world that can feed the input, ✔ beside the
-one chosen, with its description and, at its right, a picture of it where a type it
-feeds is one an edge type shows (its first value at its settings' defaults, made at the first
-asking and kept; no type a world feeds is shown yet, so no world has one). Chips of the inputs each feeds, typing, the arrows and Enter as in the
-Open picker; hovering a world shows its card: its description, the inputs it feeds, each setting
-with its default and what it is, its picture larger. Picking one makes it feed every input it
-can: one world for the whole pipeline, and for that pipeline alone: of several running, each has its
-own.
+An input nothing feeds, with no fields, says `empty value`; one the pipeline does not read says
+`not read: dropped when compiled` and is dim.
+
+**A world** is made by a node of the pipeline (of the node type `world_source`), so nothing of it
+is set here: another world is another node of its node instance, chosen as any node is (a click
+on the node's name beside its line, or `node world forest`) and shown once the source is saved and
+built; its settings are that node's knobs, set live. A node instance that reads a file (the cells
+of a world kept in one: `kept_cells`) is lent it by name, as the command's
+`--file=INSTANCE.FILE=PATH` does: `lend INSTANCE.FILE PATH` says which file on disk that is, `-`
+that there is none, and the palette lists the files the pipeline's node instances read. It is kept
+with the pipeline's session, never in its source, and starts the pipeline anew. A file nobody lends
+refuses the pipeline by that name, at the node instance; one that does not open is said with its path.
 
 **An output node** shows its name, its type, where it goes (`to view`, `to file PATH`, `to
 nowhere`, or several, `to view and file PATH`: a picker marking each place it goes to, a pick
