@@ -389,11 +389,11 @@ fn the_chain_refines_the_shown_output_reading_the_frame_number() {
     said.extend(rested(&mut s, &drive, [64, 40]).1);
     let refused: Vec<_> = said.iter().map(|w| w.text.clone()).filter(|w| w.contains("the chain of post effects")).collect();
     assert!(refused.is_empty(), "{effect}: {refused:?}");
+    // Every few frames it leaves the picture as it is.
+    until(&mut s, &drive, "a frame it changes", |s| value(s, shown) != value(s, &bare));
     let (first, first_bare) = (value(&s, shown).unwrap(), value(&s, &bare).unwrap());
     assert_eq!(first.len(), first_bare.len());
-    assert_ne!(first, first_bare, "{effect} changes no pixel shown");
-    another(&mut s, &drive);
-    assert_ne!(value(&s, shown).unwrap(), first, "{effect}: the next frame's number changes nothing");
+    until(&mut s, &drive, "a frame its number changes otherwise", |s| value(s, shown).unwrap() != first);
     assert_eq!(value(&s, &bare).unwrap(), first_bare, "the pipeline's own output changed");
 }
 
