@@ -563,7 +563,8 @@ pub struct CompiledPipeline {
     /// What the caller's section gives the producers reading it, and the slots of the outputs it
     /// gives.
     gives: Option<(asynchronous::Gives, Vec<(String, usize)>)>,
-    /// Per node instance of it giving them something, what the value given last was made by
+    /// Per node instance of it giving others something, or per source of a producer's section, what
+    /// the value given last was made by
     /// ([`CompiledPipeline::made_by_counts`]), the switches it was made since and its labels.
     gave: HashMap<String, (Vec<u64>, Since, asynchronous::OfPorts)>,
     /// What its node instances say back over their edges ([`crate::asking`]): per end hearing it,

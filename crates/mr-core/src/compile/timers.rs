@@ -7,7 +7,7 @@
 //! pipeline compiled anew too, and is gone where the state begins again.
 //!
 //! Of node instances on a far machine, whose section's run here is their run there, each shot tells
-//! what they ask for.
+//! what they ask for, and whether all of them wait for that.
 //!
 //! Deterministic, no time is measured: what was asked for is due in the next run there may be, one
 //! each time the caller asks.
@@ -109,9 +109,11 @@ impl CompiledPipeline {
         !self.timers.is_empty()
     }
 
-    /// Whether each of its node instances that may ask for calls waits for one.
+    /// Whether each of its node instances that may ask for calls waits for one, those of far
+    /// machines' runs too.
     pub(crate) fn awaits_calls(&self) -> bool {
-        self.timers.any_here() && self.timers.own.values().all(|t| t.due().is_some())
+        let far = || self.timers.far.iter().all(|&n| self.far_run(n).is_some_and(Running::awaits_calls));
+        !self.timers.is_empty() && self.timers.own.values().all(|t| t.due().is_some()) && far()
     }
 
     /// When a node instance of the caller's section asked to be called next ([`crate::Timer`]):

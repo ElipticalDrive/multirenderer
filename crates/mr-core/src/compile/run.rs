@@ -414,12 +414,7 @@ impl CompiledPipeline {
         let mut beside = vec![];
         for (of, gifts) in gives.sources() {
             let (labels, but) = (self.gift_labels(of, gifts, &given), self.none_for(of));
-            let now = self.made_by_counts(gifts, &given).map(|counts| (counts, self.known.since(of), labels.clone()));
-            let kept = now.is_some() && self.gave.get(of) == now.as_ref() || self.gave_already(gifts, &given);
-            match now {
-                Some(now) => _ = self.gave.insert(of.clone(), now),
-                None => _ = self.gave.remove(of),
-            }
+            let kept = self.kept_since(of, (of, gifts), &given, &labels) || self.gave_already(gifts, &given);
             beside.push((labels, but, kept));
         }
         let known = std::mem::take(&mut self.known);
@@ -437,6 +432,27 @@ impl CompiledPipeline {
         });
         self.known = known;
         self.gives = Some((gives, given));
+    }
+
+    /// Whether `gifts`, given of node instance `of` with `labels` beside them (`given`: the slots of
+    /// those stored), are what was given last as `source`; from now on they are that.
+    fn kept_since(&mut self, source: &str, (of, gifts): (&str, &[asynchronous::Gift]), given: &[(String, usize)], labels: &asynchronous::OfPorts) -> bool {
+        let now = self.made_by_counts(gifts, given).map(|counts| (counts, self.known.since(of), labels.clone()));
+        let kept = now.is_some() && self.gave.get(source) == now.as_ref();
+        match now {
+            Some(now) => _ = self.gave.insert(source.into(), now),
+            None => _ = self.gave.remove(source),
+        }
+        kept
+    }
+
+    /// As a producer's section, after a run: whether `gifts`, which its source `source` hands on of
+    /// node instance `of`, are the value it handed on last, kept.
+    pub(crate) fn keeps_gifts(&mut self, source: &str, of: &str, gifts: &[asynchronous::Gift], labels: &asynchronous::OfPorts) -> bool {
+        let outputs = std::mem::take(&mut self.outputs);
+        let kept = self.kept_since(source, (of, gifts), &outputs, labels);
+        self.outputs = outputs;
+        kept
     }
 
     /// Per source node instance of an asynchronous edge, or node instance making an output in a

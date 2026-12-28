@@ -52,10 +52,14 @@ impl<'a> Whole<'a> {
         }
     }
 
-    /// Whether node instance `n` may ask for calls ([`Node::takes_timer`]). Of a far machine's run
-    /// only the first time asked for is known here, not whether all there wait for one: no.
+    /// Whether node instance `n` may ask for calls ([`Node::takes_timer`]); a far machine's run,
+    /// whether all there that keep something may.
     pub(super) fn takes_timer(&self, n: usize) -> bool {
-        self.node(&self.pipeline.instances[n]).is_some_and(|c| c.takes_timer())
+        let instance = &self.pipeline.instances[n];
+        match self.gates.iter().find(|g| g.instance == instance.id).and_then(Gate::far) {
+            Some(run) => run.is_timed(),
+            None => self.node(instance).is_some_and(|c| c.takes_timer()),
+        }
     }
 
     /// Whether an ordinary edge from `a` to `b` makes them one section's. An input node joins no

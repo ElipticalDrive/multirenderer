@@ -571,8 +571,9 @@ fn failed(e: &io::Error) -> String {
 }
 
 /// What a far side gives in a shot: its outputs, and what stands wrong in what its node instances
-/// were given ([`CompiledPipeline::warned`]).
-type Shown = (Vec<crate::compile::Output>, Vec<(String, String)>, Option<Duration>);
+/// were given ([`CompiledPipeline::warned`]); how long from now one of them asked to be called, and
+/// whether all that may ask wait for that.
+type Shown = (Vec<crate::compile::Output>, Vec<(String, String)>, (Option<Duration>, bool));
 
 /// How a value given a far side's input node is news to it.
 #[derive(Clone, Copy)]
@@ -811,7 +812,7 @@ impl Session {
         let failed = |f: Failure| Fault::Refused(format!("{at}: {}: {}", f.at, f.reason));
         let shot = shot.and_then(|shot| {
             let refused = (!shot.refused.is_empty()).then(|| Failure::new("what it is given", shot.refused.join("; ")));
-            Ok(((shot.outputs?, shot.warned, shot.due), shot.restarted, refused))
+            Ok(((shot.outputs?, shot.warned, (shot.due, shot.awaits)), shot.restarted, refused))
         });
         // A value refused is no failure of the pipeline there.
         state.failed |= shot.is_err();

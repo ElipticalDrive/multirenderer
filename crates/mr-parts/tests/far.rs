@@ -131,8 +131,9 @@ impl DynInstance for Counter {
     }
 }
 
-/// [`Counter`], which asks in its first call to be called again and again.
-struct Timely(Counter);
+/// [`Counter`], which asks in its first call to be called again and again, so many milliseconds
+/// between.
+struct Timely(Counter, u64);
 
 #[mr_macros::functions]
 impl Timely {
@@ -140,7 +141,7 @@ impl Timely {
     pub fn count(&mut self, timer: &mr_core::Timer) -> Numbers {
         self.0.0 += 1;
         if self.0.0 == 1 {
-            timer.every(std::time::Duration::from_millis(4));
+            timer.every(std::time::Duration::from_millis(self.1));
         }
         Arc::new(vec![self.0.0])
     }
@@ -774,7 +775,8 @@ fn library() -> Library {
     };
     let timely = Node {
         functions: vec![],
-        new: mr_core::instance_maker(|_| Box::new(Timely(Counter::default()))),
+        knobs: vec![mr_core::KnobDecl { name: "wait", default: Some(4.0), ..Default::default() }],
+        new: mr_core::instance_maker(|k| Box::new(Timely(Counter::default(), k.get("wait") as u64))),
         doc: "A count, risen by a timer.",
         ..counter.clone()
     };
@@ -1742,6 +1744,13 @@ fn crossing(case: &str, far: bool) -> mr_core::pipeline::Assembled {
             more.read(In::numbers, s.add(Planted::Timely).named("timely").within(a).out(Out::numbers)).asynchronous();
             s.output(more.out(Out::more)).named("o");
         }
+        // The same, its time an hour off.
+        "timed_far_off" => {
+            let more = plus("more");
+            let timely = s.add(Planted::Timely).named("timely").within(a).knob("wait", 3_600_000.0);
+            more.read(In::numbers, timely.out(Out::numbers)).asynchronous();
+            s.output(more.out(Out::more)).named("o");
+        }
         // Read there and here by nodes that cannot go on with a broken number, or that do.
         "broken" | "borne" => {
             let of = || s.add(if case == "broken" { Planted::Plus } else { Planted::Going });
@@ -2681,6 +2690,33 @@ fn a_far_node_is_called_when_it_asked_to_be() {
         assert!(start.elapsed() < std::time::Duration::from_secs(60), "it was not called: {:?}", p.replaced());
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
+    drop(p);
+    drop(side);
+}
+
+/// Its time an hour off, all there wait for it: the machine is asked for no more than the first
+/// value, however quick its reader here, and again only once the node there started over.
+#[test]
+fn a_far_machine_all_of_which_waits_is_not_asked_for_a_reader_with_room() {
+    let side = start_built("far-timed_far_off-a", "k", "crossing timed_far_off");
+    far::reach("far-timed_far_off-a", side.1, key("k"));
+    let mut p = compile(&crossing("timed_far_off", true)).unwrap();
+    let mut asked = || {
+        for _ in 0..30 {
+            values(&mut p).unwrap();
+            let start = std::time::Instant::now();
+            while !p.settled() {
+                assert!(start.elapsed() < std::time::Duration::from_secs(60), "it never rested");
+                std::thread::yield_now();
+            }
+        }
+        let taken = p.arrived();
+        p.start_over("timely").unwrap();
+        (taken, values(&mut p).unwrap())
+    };
+    let timely = |n: u64| vec![("timely".to_string(), n)];
+    assert_eq!(asked(), (timely(1), vec![1001]));
+    assert_eq!(asked(), (timely(2), vec![1001]));
     drop(p);
     drop(side);
 }

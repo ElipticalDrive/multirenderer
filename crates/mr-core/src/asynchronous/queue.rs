@@ -313,6 +313,9 @@ pub(crate) struct Mark {
     /// first and the last of them where several values of changes are one, else twice the same.
     /// 0: none given yet.
     pub(crate) number: (u64, u64),
+    /// It is the value given before it, kept, its number that one's: it waits and is taken as any,
+    /// so its reader's pace is its maker's as ever, and is nothing new to who holds that one.
+    pub(crate) kept: bool,
 }
 
 /// Node instances of a pipeline, by id, in whatever section.
@@ -582,7 +585,11 @@ impl Queue {
     /// they were after the last such joining, and at least twice [`crate::PILE_FLOOR`]: what
     /// waits stays within twice the joined size (a join keeping each cell's last change: the
     /// cells changed), and joining costs a constant times the words that arrived.
-    pub(super) fn put(&mut self, value: Vec<Words>, mark: Mark) {
+    ///
+    /// A value kept ([`Mark::kept`]) takes no other's place, and the next new one takes its.
+    pub(super) fn put(&mut self, value: Vec<Words>, mut mark: Mark) {
+        // Who is owed it holds it no more.
+        mark.kept &= self.owed.is_none();
         self.serve(&mark.but);
         let alike = self.values.back().is_some_and(|p| p.mark.alike(&mark));
         if !self.has_room() && (alike || !self.of_changes()) {
@@ -604,8 +611,13 @@ impl Queue {
                 }
                 return;
             }
-            self.values.pop_front();
-            self.replaced += u64::from(!self.unread);
+            if mark.kept && self.values.back().is_some_and(|p| p.mark.number == mark.number) {
+                return;
+            }
+            if self.values.pop_back_if(|p| p.mark.kept).is_none() {
+                self.values.pop_front();
+                self.replaced += u64::from(!self.unread);
+            }
         }
         self.values.push_back(Place { values: vec![value], mark, pile: None, piled: 0 });
     }
@@ -677,9 +689,11 @@ impl Queue {
             self.replaced += stale.count();
         }
         let first = self.values.pop_front()?;
+        let holds = self.owed.is_none() && self.took.is_some() && self.number == first.mark.number;
         self.serve(&first.mark.but);
         self.taken += first.count();
         let mut mark = first.mark;
+        mark.kept &= holds;
         let mut all = first.values;
         while self.of_changes()
             && let Some(next) = self.values.pop_front_if(|p| p.mark.alike(&mark))

@@ -690,6 +690,8 @@ pub(crate) struct Run {
     keeps_nothing: bool,
     /// Whether one of them asks for calls ([`Node::takes_timer`]).
     takes_timer: bool,
+    /// Whether each of them asks for calls or keeps nothing, no such edge between them.
+    timed: bool,
     inputs: Vec<Entering>,
     outputs: Vec<Leaving>,
     told: Told,
@@ -757,6 +759,7 @@ impl Run {
         let same = |n| pipeline.declared(lib, n).is_some_and(|c| c.keeps_nothing());
         Run {
             keeps_nothing: !late && instances.clone().all(same),
+            timed: !late && instances.clone().all(|n| same(n) || pipeline.declared(lib, n).is_some_and(|c| c.takes_timer())),
             takes_timer: instances.clone().any(|n| pipeline.declared(lib, n).is_some_and(|c| c.takes_timer())),
             instances: instances.map(|n| (n.id.clone(), pipeline.without(&n.id))).collect(),
             machine: machine.clone(),
@@ -817,6 +820,11 @@ impl Run {
     /// Whether what its node instances give follows from what enters alone.
     pub(crate) fn keeps_nothing(&self) -> bool {
         self.keeps_nothing
+    }
+
+    /// Whether all its node instances that keep something may ask for calls ([`crate::Timer`]).
+    pub(crate) fn is_timed(&self) -> bool {
+        self.timed
     }
 
     /// Whether no node instance stands there: it is asked nothing.
@@ -1087,7 +1095,7 @@ impl Run {
     pub(crate) fn running(&self, requests: &Arc<Requests>) -> Box<dyn DynInstance> {
         let session = self.session.clone().expect("connected to before any code is made");
         let (run, requests) = (self.clone(), requests.clone());
-        Box::new(Running { run, session, requests, extents: vec![], entering: vec![], left: vec![], due: None })
+        Box::new(Running { run, session, requests, extents: vec![], entering: vec![], left: vec![], due: None, awaits: false })
     }
 }
 
@@ -1105,6 +1113,8 @@ pub(crate) struct Running {
     left: Vec<Vec<u32>>,
     /// When a node instance there asked to be called next.
     due: Option<Instant>,
+    /// Whether all there that may ask wait for a call, as the last shot told.
+    awaits: bool,
 }
 
 impl Running {
@@ -1121,6 +1131,11 @@ impl Running {
     /// When one there asked to be called next, as the last shot told.
     pub(crate) fn due(&self) -> Option<Instant> {
         self.due
+    }
+
+    /// Whether all there that may ask for calls wait for one, as the last shot told.
+    pub(crate) fn awaits_calls(&self) -> bool {
+        self.awaits
     }
 
     /// Whether its machine names a fallback.
@@ -1264,11 +1279,12 @@ impl DynInstance for Running {
         };
         let knobs = self.run.views.iter().flat_map(asks).collect();
         let shown = waiting(|| self.session.run(&self.run.told, given, knobs));
-        let (shown, warned, due) = shown.unwrap_or_else(|fault| match self.run.named(fault) {
+        let (shown, warned, (due, awaits)) = shown.unwrap_or_else(|fault| match self.run.named(fault) {
             Fault::Lost(lost) => std::panic::resume_unwind(Box::new(lost)),
             Fault::Refused(why) => panic!("{why}"),
         });
         self.due = due.and_then(|wait| Instant::now().checked_add(wait));
+        self.awaits = awaits && self.due.is_some();
         self.arrived(&shown, warned);
         self.extents.clear();
         self.left.clear();
@@ -1290,7 +1306,7 @@ impl DynInstance for Running {
 
     /// The far side starts over too ([`Session::begin_anew`]).
     fn begin_anew(&mut self) -> Result<(), String> {
-        (self.extents, self.entering, self.left, self.due) = (vec![], vec![], vec![], None);
+        (self.extents, self.entering, self.left, self.due, self.awaits) = (vec![], vec![], vec![], None, false);
         self.run.arrivals().begin_anew();
         self.session.begin_anew()
     }

@@ -422,7 +422,11 @@ impl SectionPipeline {
         for s in self.sources.iter().filter(|s| s.is_made()) {
             all.push((s.instance.clone(), s.each_made().map(|g| g.map_or_else(|| Ok(unmade()), &mut words)).collect::<Result<_, _>>()?));
         }
-        let beside = |s: &Given| Mark { since: self.compiled.known().since(&s.of), labels: self.compiled.gift_labels(&s.of, &s.gifts, &[]), but: self.compiled.none_for(&s.of), number: (0, 0) };
+        let beside = |s: &Given| {
+            let labels = self.compiled.gift_labels(&s.of, &s.gifts, &[]);
+            let kept = self.compiled.keeps_gifts(&s.instance, &s.of, &s.gifts, &labels);
+            Mark { since: self.compiled.known().since(&s.of), labels, but: self.compiled.none_for(&s.of), number: (0, 0), kept }
+        };
         let marks: Vec<Mark> = self.sources.iter().filter(|s| s.is_made()).map(beside).collect();
         Ok(all.into_iter().zip(marks).map(|((instance, words), mark)| (instance, words, mark)).collect())
     }
@@ -496,7 +500,7 @@ impl Gives {
                 }
             }
             let value = s.each_made().map(|g| g.map_or_else(unmade, &mut words)).collect();
-            Some((s.instance.clone(), value, Mark { since: known.since(&s.of), labels, but, number: (0, 0) }))
+            Some((s.instance.clone(), value, Mark { since: known.since(&s.of), labels, but, ..Mark::default() }))
         }).collect();
         self.shared.give(self.shared.lock(), &self.sources, &finished, (&kept, &renewed(&self.sources, news)));
     }
@@ -557,7 +561,9 @@ impl Feed {
                 news.arrived.extend(brought.map(|on| (key.0.clone(), on)));
                 queue.number = mark.number;
                 queue.took = Some(mark.since.clone());
-                anew.push(key.0.clone());
+                if !mark.kept {
+                    anew.push(key.0.clone());
+                }
                 taken.push((key.0.clone(), mark));
                 words
             });
@@ -1012,11 +1018,13 @@ impl Given {
     /// section nobody reads, one not made whole is none, and what waits is none any more: read
     /// again, that section starts with a value made from then on, what it makes of them starting
     /// over ([`super::demand`]). Given `again`, it joins what waits for those owed it; else, where
-    /// `new`, it is the first made of news ([`Line::begins`]).
+    /// `new`, it is the first made of news ([`Line::begins`]), but where it is one kept
+    /// ([`Mark::kept`]), made of none.
     fn join(&self, line: &mut Line, value: Option<(&Vec<Words>, &Mark)>, run: u64, (again, new): (bool, Option<u32>)) {
         let whole = !self.made.contains(&false);
-        let number = value.map(|_| line.number(&self.instance, again));
-        if let (Some(number), Some(on), false) = (number, new, again) {
+        let kept = again || value.is_some_and(|(_, mark)| mark.kept);
+        let number = value.map(|_| line.number(&self.instance, kept));
+        if let (Some(number), Some(on), false) = (number, new, kept) {
             line.begins(&self.instance, number, on);
         }
         for r in &self.readers {

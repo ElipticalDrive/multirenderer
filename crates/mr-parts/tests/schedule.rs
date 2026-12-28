@@ -743,6 +743,41 @@ fn a_node_waiting_for_its_time_is_called_for_what_is_new() {
     assert!(heard.windows(2).all(|w| w[1] == w[0] + 1), "each once, in order: {heard:?}");
 }
 
+/// Nor for one given again as it was: beside the clock it reads, in that one's section, a node runs
+/// each time, and what the clock gave stands. So with unchanged work done again too, and however
+/// many values may wait between them.
+#[test]
+fn a_node_waiting_for_its_time_is_not_called_for_a_value_kept() {
+    for (skips, most) in [(true, 1), (false, 1), (true, 3)] {
+        let told = Told::new(Asks::Every(HOUR));
+        let pipeline = built(|s| {
+            let clock = s.add(Planted::Clock).named("t");
+            let both = s.add(Planted::Two).named("both");
+            both.read(In::a, clock.out(Out::out));
+            both.read(In::b, s.add(Planted::Source).named("source").out(Out::out));
+            let hears = s.add(Planted::Hears).named("hears");
+            hears.read(In::r#in, clock.out(Out::out)).asynchronous().knob("waiting", most);
+            for (name, out) in [("r", both.out(Out::out)), ("heard", hears.out(Out::out))] {
+                let r = s.add(Planted::One).named(name);
+                r.read(In::r#in, out).asynchronous();
+                s.output(r.out(Out::out)).named(name);
+            }
+        });
+        let lib = clocked(&told);
+        let pipeline = if skips { pipeline } else { mr_testing::without(&pipeline, &lib, mr_core::compile::SKIP_UNCHANGED.name) };
+        let mut p = CompiledPipeline::compile_with(&pipeline, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+        for _ in 0..30 {
+            values(&mut p).unwrap();
+            rests(&p);
+        }
+        // It may have begun on nothing, before the first arrived.
+        let heard: Vec<u32> = told.heard.lock().unwrap().iter().copied().skip_while(|v| *v == 0).collect();
+        assert_eq!(heard, [1], "skips {skips}, {most} may wait");
+        // Nor did the one beside it stand.
+        assert!(values(&mut p).unwrap()[0] / 1000 % 1000 > 5, "skips {skips}, {most} may wait");
+    }
+}
+
 /// The changes a node gave are given once: while it waits, its reader in the same section, run for
 /// another node there, reads none.
 #[test]
