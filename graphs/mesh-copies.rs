@@ -4,8 +4,8 @@
 //! triangle, moved once). Nothing is lost but rounding.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesVolume, FaintestLights, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera,
-    ViewReaches, VolumeQuery,
+    ChangesVolume, FaintestLights, LightsOfDay, QueryHits, QueryPair, Shading, TrianglesQuery,
+    ViewCamera, ViewReaches, VolumeQuery, WorldSource,
 };
 
 /// The renderer.
@@ -38,7 +38,8 @@ impl Build for Renderer {
             .field("m03", 3)
             .field("m13", 2)
             .field("m23", -3);
-        let world = s.input("world").named("world");
+        let world = s.add(WorldSource::Forest).named("world");
+        let day = s.add(LightsOfDay::SunAtHour).named("day");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         let walk = s.add(VolumeQuery::Dda).named("walk");
@@ -49,7 +50,8 @@ impl Build for Renderer {
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
-        store.changes(world);
+        day.lights(world.lights);
+        store.changes(world.cells);
         walk.volume(store.volume);
         tris.triangles(mesh);
         tris.instances(copies);
@@ -60,9 +62,9 @@ impl Build for Renderer {
         prim.view(view);
         prim.view_reach(view_reach.view_reach);
         shade.hits(prim.hits);
-        shade.materials(world);
-        shade.sky(world);
-        shade.lights(world);
+        shade.materials(world.colours);
+        shade.sky(world.sky);
+        shade.lights(day.lights);
         shade.view(view);
         shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");

@@ -5,10 +5,8 @@
 //! (after the size on the command line), or else the only input whose type an edge type offers
 //! to steer as a viewpoint ([`mr_parts::Viewpoint`], found by type). It is set as the input's
 //! fields' value before each frame ([`mr_core::CompiledPipeline::set_input`]); nothing else about
-//! the pipeline is known. The worlds this program feeds its input nodes of world changes with
-//! ([`mr_parts::Feeder`]) are given each frame: the whole world first, then its edits, and the
-//! whole world again after a restart. The frame's size is given the same way to each input whose type an edge type offers
-//! to give as a width and height ([`mr_parts::Dimensions`]): the size on the command line,
+//! the pipeline is known. The frame's size is given the same way to each input whose type an edge
+//! type offers to give as a width and height ([`mr_parts::Dimensions`]): the size on the command line,
 //! then the window's size whenever it changes. Each pipeline runs in a renderer isolated by a
 //! worker process ([`Isolated`]), all flown
 //! together, each asked for its next frame as soon as it gave the last; one failing is shown
@@ -23,7 +21,7 @@ use std::{
 
 use mr_core::{Failure, BuiltPipeline, InputValue, Isolated, Library, Reply, Restarted, Shot, compile::Output};
 use mr_parts::{
-    Dimensions, Feeder, Viewpoint,
+    Dimensions, Viewpoint,
     display::WHITE_POINT,
     flown::{self, Flight, Given, Pose},
     paced::{Live, caps},
@@ -69,8 +67,6 @@ struct View {
     sizes: Vec<(String, Dimensions)>,
     /// Each input node's value in the pipeline, the fields set each frame set over it.
     given: Given,
-    /// The worlds fed to its input nodes, each frame.
-    feeder: Feeder,
     /// The number of the frame last given inputs (the first 1).
     frames: u32,
     /// When it was first flown: the clock its views' motion is told by.
@@ -106,9 +102,6 @@ impl View {
         if let Some((_, _, view)) = inputs.iter_mut().find(|(name, ..)| level && *name == self.input) {
             (self.steer.level)(view);
         }
-        // Of a renderer that failed, nothing crosses.
-        let renderer = &self.renderer;
-        self.feeder.carry(true, |answers| renderer.carry(answers).wait().ok())?;
         Ok(inputs)
     }
 
@@ -206,8 +199,7 @@ impl Viewer {
                 view.restarting = None;
                 fresh |= v == shown;
                 match answer {
-                    Ok(Restarted { refused, restarted, compiled }) => {
-                        view.feeder.anew(&restarted);
+                    Ok(Restarted { refused, compiled, .. }) => {
                         let how = compiled.map_or(String::new(), |why| format!(", compiled anew: {why}"));
                         eprintln!("{}: restarted{how}", view.renderer.name());
                         for r in &refused {
@@ -225,7 +217,6 @@ impl Viewer {
                     view.waits = shot.waits;
                     shot.unbuilt.iter().for_each(|u| eprintln!("{}: {}", view.renderer.name(), u.1));
                     view.error = shot.refused.last().or(shot.unbuilt.last().map(|u| &u.1)).cloned();
-                    view.feeder.anew(&shot.restarted);
                     shot.outputs
                 }) {
                     Ok(mut outputs) => {
@@ -429,7 +420,7 @@ impl ApplicationHandler for Viewer {
 /// pipeline's only steered input, showing of each pipeline the outputs `only` names for it
 /// (`None`: every output); returns when it is closed.
 pub fn fly(
-    flown: Vec<(BuiltPipeline, Box<dyn Isolated>, Feeder)>,
+    flown: Vec<(BuiltPipeline, Box<dyn Isolated>)>,
     size: Option<[u32; 2]>,
     fly: Option<&str>,
     only: Option<Vec<Vec<String>>>,
@@ -443,7 +434,7 @@ pub fn fly(
     let white = WHITE_POINT + crate::surface::white_offset(&std::env::args().collect::<Vec<_>>())?;
     let mut views = vec![];
     let mut pose = None;
-    for (pipeline, renderer, feeder) in flown {
+    for (pipeline, renderer) in flown {
         let (input, steer) =
             flown_input(&pipeline, &lib, fly).map_err(|e| format!("{}: {e}", renderer.name()))?;
         if pose.is_none() {
@@ -458,7 +449,6 @@ pub fn fly(
             steer,
             sizes,
             given,
-            feeder,
             frames: 0,
             began: Instant::now(),
             asked: None,

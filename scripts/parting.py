@@ -39,7 +39,7 @@ CORE_D = {"model", "math", "choice", "backend", "wire"}
 CORE_T = {"scoring", "sample", "fuzz", "known", "guard", "requested", "speed"}
 CORE_H = {"renderer", "worker"}
 SRC_T = {"probe", "same_bits"}
-SRC_H = {"display", "feed", "flown", "host", "libraries", "motion", "paced", "paint", "sink", "view_number"}
+SRC_H = {"asked", "display", "feed", "flown", "host", "libraries", "motion", "paced", "paint", "sink", "view_number"}
 SRC_B = {"boxed"}
 # How a pipeline's source places the library's nodes and wires them.
 SRC_P = {"parts", "placed"}

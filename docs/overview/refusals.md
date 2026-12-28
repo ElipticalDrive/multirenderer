@@ -12,14 +12,17 @@ cam.camera -> prim.query: mismatched types: cam.camera carries cameras, prim.que
 prim: needs input `query`, which is not connected
 ```
 
-**A technique put where it has no code.** `cell_map` runs on the CPU only.
+**A technique put where it has no code.** A world is made on the CPU only.
 
 ```console
-$ target/release/multirenderer run spine store=cell_map store.place=gpu image=none
+$ target/release/multirenderer run spine world.place=gpu image=none
 spine: world `forest` uses lighting
 spine: making the pipeline failed: spine is invalid:
-  store.update: runs on `gpu` and has no `wgsl` code
-  store.volume: invalid in scalar: this node instance's functions are asked to run in `scalar` on `cpu`, called natively by the node instance using them, but its state lives in `wgsl` on `gpu`, kept in a layout only its node knows, and the node has no code to rebuild that state here; so this connection is invalid
+  world.lights: runs on `gpu` and has no `wgsl` code
+  world.sky: runs on `gpu` and has no `wgsl` code
+  world.colours: runs on `gpu` and has no `wgsl` code
+  world.meshes: runs on `gpu` and has no `wgsl` code
+  world.cells: runs on `gpu` and has no `wgsl` code
 failed: spine
 ```
 
@@ -29,7 +32,7 @@ failed: spine
 $ target/release/multirenderer run spine view.textures=1 image=none
 spine: world `forest` uses lighting
 spine: making the pipeline failed: spine is invalid:
-  image, view: its view `view` requests `textures`, which this output does not support: support is lost at `prim.hits -> shade.hits`, `cam.camera -> shade.camera`, `share.share -> shade.share`, `openness.openness -> shade.openness`, `arriving.arriving -> shade.arriving`, `view.value -> shade.view`, a reader neither supporting it nor carrying it on (its reader, of the output's type, asks for it: the type carries a kind of information the feature concerns)
+  image, view: its view `view` requests `textures`, which this output does not support: support is lost at `view.value -> surface.view`, a reader neither supporting it nor carrying it on (its reader, of the output's type, asks for it: the type carries a kind of information the feature concerns)
 failed: spine
 ```
 
@@ -37,7 +40,7 @@ failed: spine
 
 ```console
 $ target/release/multirenderer time spine 64x40 5 walk=primary
-spine: `walk=primary`: `primary` is of node type `query_hits`, the node instance of node type `volume_query`: a node of another type is another pipeline (those of its type: brute_walk, dda)
+spine: `walk=primary`: `primary` is of node type `query_hits`, the node instance of node type `volume_query`: a node of another type is another pipeline (those of its type: brute_walk, dda, dda_query)
 ```
 
 **A knob that is not there.**
@@ -45,7 +48,6 @@ spine: `walk=primary`: `primary` is of node type `query_hits`, the node instance
 ```console
 $ target/release/multirenderer run spine walk.sied=1 image=none
 spine: `walk.sied=1`: `dda` has no knob `sied` (its knobs: side)
-failed: spine
 ```
 
 In the editor the reason stands [at the node it concerns](editor-tour.md#7-make-a-mistake), and the

@@ -824,9 +824,11 @@ fn moving_on() -> (Vec<World>, Vec<World>) {
 }
 
 /// Whether node `c`, `name`, keeps state changes reach: a function of it writes its state,
-/// and it reads changes itself or, through open functions, what does ([`still_pipeline`]).
+/// and it reads changes of a world itself or, through open functions, what does
+/// ([`still_pipeline`]).
 fn keeps_changes(lib: &Library, name: &str, c: &Node) -> bool {
-    let reads = |c: &Node| c.inputs.iter().any(|i| stood(i).changes.is_some());
+    // A wish for a part of a world is of changes too, and holds no cell.
+    let reads = |c: &Node| c.inputs.iter().any(|i| changes::said_as(&stood(i)).is_some());
     c.functions.iter().any(FnDecl::writes_state) && {
         let g = still_pipeline(lib, name, true).unwrap_or_else(|why| panic!("{name}: {why}"));
         g.instances.iter().any(|n| reads(&lib.node(&n.node).expect("a node of the library")))

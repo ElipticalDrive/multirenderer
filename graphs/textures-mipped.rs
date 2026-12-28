@@ -4,8 +4,8 @@
 //! for.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesVolume, FaintestLights, PicturesLevels, QueryHits, Shading, ViewCamera, ViewReaches,
-    VolumeQuery,
+    ChangesVolume, FaintestLights, LightsOfDay, PicturesLevels, QueryHits, Shading, ViewCamera,
+    ViewReaches, VolumeQuery, WorldSource,
 };
 
 /// The renderer.
@@ -23,7 +23,8 @@ impl Build for Renderer {
             .field("textures", 1)
             .field("mip_levels", 1)
             .field("footprint", 1);
-        let world = s.input("world").named("world");
+        let world = s.add(WorldSource::Forest).named("world");
+        let day = s.add(LightsOfDay::SunAtHour).named("day");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         let walk = s.add(VolumeQuery::Dda).named("walk");
@@ -33,20 +34,21 @@ impl Build for Renderer {
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
-        store.changes(world);
+        day.lights(world.lights);
+        store.changes(world.cells);
         walk.volume(store.volume);
         prim.camera(cam.camera);
         prim.query(walk.query);
         prim.view(view);
         prim.view_reach(view_reach.view_reach);
-        levels.pictures(world);
+        levels.pictures(world.pictures);
         shade.hits(prim.hits);
-        shade.materials(world);
-        shade.sky(world);
-        shade.lights(world);
+        shade.materials(world.colours);
+        shade.sky(world.sky);
+        shade.lights(day.lights);
         shade.view(view);
         shade.faintest(faintest.faintest);
-        shade.pictures(world);
+        shade.pictures(world.pictures);
         shade.levels(levels.levels);
         s.output(shade.colour).named("image");
     }

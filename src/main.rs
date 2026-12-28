@@ -16,7 +16,7 @@ use mr_core::{
     pipeline::{Assembled, Builder, Settings, chain::Chain}, worker,
 };
 use mr_parts::{
-    Asked, Fed, Feeder,
+    asked::asked,
     sink::{self, Sink},
 };
 
@@ -154,12 +154,10 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
                                                number (an unknown name is refused naming the
                                                modes);
                                                INPUT.FIELD=VALUE sets a field of an input node's
-                                               value; INPUT.SETTING=VALUE a setting of the world
-                                               this program feeds an input node of world changes
-                                               with (the test world: size, edits per frame, seed;
-                                               e.g. world.size=48 world.edits=24)
-  --world=NAME                                 the world fed to every input node of a type it
-                                               feeds; needed where several worlds could feed one
+                                               value; the world a renderer shows is made by the
+                                               node of its instance `world`, chosen and set as any
+                                               is (world=forest world.extent=64; world.edits=24
+                                               world.every=0.1 changes it as it runs)
   --file=INSTANCE.FILE=PATH                    the file on disk a node instance reads as its file
                                                FILE; one it is given none for is refused
   WxH                                          the frame's size, given to each input node of a
@@ -202,7 +200,6 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
 const OPTIONS: &[(&str, &[&str])] = &[
     ("--option=NAME=VALUE", &["run", "show", "fly", "time", "readback", "worker"]),
     ("--file=INSTANCE.FILE=PATH", &["run", "show", "fly", "time", "readback", "worker"]),
-    ("--world=NAME", &["run", "show", "fly", "time", "readback", "worker"]),
     ("--cap=FPS", &["fly", "time", "worker"]),
     ("--want=FPS", &["fly", "time", "worker"]),
     ("--stretch=SECONDS", &["fly", "worker"]),
@@ -368,7 +365,7 @@ fn settings() -> Result<Settings, String> {
     Settings::given()
 }
 
-/// The `NAME.KEY=VALUE` settings given (node, key, value): those a world feeding an input reads.
+/// The `NAME.KEY=VALUE` settings given (node, key, value), which a yardstick reads.
 fn knobs() -> Result<Vec<(String, String, String)>, String> {
     Ok(settings()?.0.into_iter().filter_map(|s| Some((s.name, s.key?, s.value))).collect())
 }
@@ -439,13 +436,7 @@ fn files() -> Result<Vec<(String, std::path::PathBuf)>, String> {
 /// ([`asked`]).
 fn pipeline(name: &str) -> Result<BuiltPipeline, String> {
     let made = built(name, &settings()?)?;
-    Ok(asked(&made.pipeline, &made.library)?.pipeline)
-}
-
-/// `pipeline`, of `library`, its views asking for what the worlds the arguments choose use where
-/// they say nothing ([`Feeder::asked`]): what is compiled, and what its inputs are fed by.
-fn asked(pipeline: &BuiltPipeline, library: &Library) -> Result<Asked, String> {
-    Ok(feeder(&mr_parts::inputs_asking(pipeline, library))?.asked(pipeline, library))
+    Ok(asked(&made.pipeline, &made.library).pipeline)
 }
 
 /// The pipeline of the renderer named `name` compiled with the options and knobs given, with the
@@ -463,7 +454,7 @@ fn compile_timed(name: &str, timed: bool) -> Result<(BuiltPipeline, CompiledPipe
     let at = words.next().unwrap_or_default();
     given.0.extend(Settings::parse(words)?.0);
     let made = built(at, &given)?;
-    let asked = asked(&made.pipeline, &made.library)?;
+    let asked = asked(&made.pipeline, &made.library);
     asked.said().iter().for_each(|l| eprintln!("{name}: {l}"));
     made.unchained.iter().for_each(|why| eprintln!("{name}: the chain of post effects is not shown: {why}"));
     let compiled = compile_in(name, &asked.pipeline, &made.library, timed).map_err(|u| {
@@ -485,33 +476,7 @@ fn compile_in(path: &str, pipeline: &BuiltPipeline, library: &Library, timed: bo
         let lines: Vec<String> = errs.iter().map(|e| format!("  {e}")).collect();
         Unmade::new(format!("{path} is invalid:\n{}", lines.join("\n")), errs)
     })?;
-    // Its inputs fed as asked: a world chosen where several could feed one, settings it has.
-    feeder(&compiled.inputs())?;
     Ok(compiled)
-}
-
-/// The worlds fed to the input nodes `inputs` (name, type), with the settings given
-/// (`INPUT.SETTING=VALUE`).
-/// The world is the one `--world=NAME` names; without it, an input several worlds could feed is
-/// refused (there is no default world).
-fn feeder(inputs: &[(String, String)]) -> Result<Feeder, String> {
-    let named = std::env::args().find_map(|a| a.strip_prefix("--world=").map(str::to_string));
-    let mut fed = match named {
-        Some(w) => {
-            let all: Vec<&str> = mr_parts::worlds().iter().map(|w| w.0).collect();
-            if !all.contains(&w.as_str()) {
-                return Err(format!("no world `{w}` (there are: {})", all.join(", ")));
-            }
-            Feeder::of_world(inputs, &w)?
-        }
-        None => Feeder::new(inputs).map_err(|e| format!("{e}: choose one with --world=NAME"))?,
-    };
-    for (instance, setting, v) in knobs()? {
-        if fed.feeds(&instance) {
-            fed.set(&instance, &setting, number(&instance, &setting, &v)?)?;
-        }
-    }
-    Ok(fed)
 }
 
 /// How an edge came out, as `show` says it.
@@ -531,21 +496,14 @@ fn how(h: &EdgeHow) -> String {
     }
 }
 
-/// The frame `shot` of `renderer`, taken again, no time moving, until one is made of everything its
-/// worlds `fed` give for what it asks of them ([`mr_core::Status::holds_all`]). One that failed is
-/// itself. A pipeline whose every frame asks for something else, or whose worlds go on giving,
+/// The frame `shot` of `renderer`, taken again until one is made of everything given in it
+/// ([`mr_core::Status::holds_all`]). One that failed is
+/// itself. A pipeline whose every frame asks for something else, or whose world goes on changing,
 /// never comes to that: after `most` the last frame is kept and said to be none.
-fn settled(renderer: &dyn Isolated, mut fed: Option<&mut Feeder>, mut shot: mr_core::renderer::Shot, most: std::time::Duration) -> Result<(mr_core::renderer::Shot, bool), mr_core::Failure> {
+fn settled(renderer: &dyn Isolated, mut shot: mr_core::renderer::Shot, most: std::time::Duration) -> Result<(mr_core::renderer::Shot, bool), mr_core::Failure> {
     let began = std::time::Instant::now();
     while shot.outputs.is_ok() {
-        let given = match &mut fed {
-            Some(fed) => {
-                let crossed = fed.carry(false, |answers| renderer.carry(answers).wait().ok());
-                crossed.map_err(|crashed| mr_core::Failure::new("the pipeline's inputs", crashed))?
-            }
-            None => true,
-        };
-        if given && renderer.status().wait()?.holds_all {
+        if renderer.status().wait()?.holds_all {
             break;
         }
         if began.elapsed() > most {
@@ -566,18 +524,17 @@ fn sized(path: &str, size: Option<[u32; 2]>) -> Vec<mr_core::InputValue> {
     mr_parts::sized(&pipeline, [w, h]).unwrap_or_default()
 }
 
-/// Compiles the renderer named `path`, gives its size inputs `size`, and feeds its world inputs.
-fn compile_sized(path: &str, size: Option<[u32; 2]>) -> Result<Fed, String> {
+/// Compiles the renderer named `path` and gives its size inputs `size`.
+fn compile_sized(path: &str, size: Option<[u32; 2]>) -> Result<CompiledPipeline, String> {
     sized_pipeline(compile(path).map_err(|u| u.text)?.1, size)
 }
 
-/// `compiled`, its size inputs given `size`, with what feeds its world inputs.
-fn sized_pipeline(mut compiled: CompiledPipeline, size: Option<[u32; 2]>) -> Result<Fed, String> {
+/// `compiled`, its size inputs given `size`.
+fn sized_pipeline(mut compiled: CompiledPipeline, size: Option<[u32; 2]>) -> Result<CompiledPipeline, String> {
     if let Some(size) = size {
         mr_parts::set_size(&mut compiled, size)?;
     }
-    let feeder = feeder(&compiled.inputs())?;
-    Ok(Fed::of(compiled, feeder))
+    Ok(compiled)
 }
 
 /// Tells what there is to tell of the pipeline for information.
@@ -921,26 +878,16 @@ fn run(args: &[String]) -> Result<(), String> {
                 .iter()
                 .map(|p| isolated(p))
                 .collect::<Result<Vec<_>, String>>()?;
-            // The worlds of each, a tick on, cross to it (one that is no pipeline has none: its
-            // renderer fails for the same reason), and every frame is asked for before any is
-            // waited for.
-            let (mut worlds, mut replies) = (vec![], vec![]);
-            for (p, r) in paths.iter().zip(&renderers) {
-                let mut fed = pipeline(p).ok().map(|g| feeder(&mr_parts::inputs_switched(&g, &mr_parts::library()))).transpose()?;
-                if let Some(fed) = &mut fed {
-                    fed.carry(true, |answers| r.carry(answers).wait().ok())?;
-                }
-                worlds.push(fed);
-                replies.push(r.shoot_with(vec![], sized(p, s), true));
-            }
+            // Every frame is asked for before any is waited for.
+            let replies: Vec<_> = paths.iter().zip(&renderers).map(|(p, r)| r.shoot_with(vec![], sized(p, s), true)).collect();
             let mut failed = vec![];
             let mut windowed = vec![];
             let one = paths.len() == 1;
-            for ((((r, reply), stem), path), mut fed) in renderers.into_iter().zip(replies).zip(stems(paths)).zip(paths).zip(worlds) {
-                let kept = reply.wait().and_then(|shot| settled(&*r, fed.as_mut(), shot, CompiledPipeline::MOST));
+            for (((r, reply), stem), path) in renderers.into_iter().zip(replies).zip(stems(paths)).zip(paths) {
+                let kept = reply.wait().and_then(|shot| settled(&*r, shot, CompiledPipeline::MOST));
                 if let Ok((_, false)) = kept {
                     let waited = CompiledPipeline::MOST.as_secs();
-                    eprintln!("{}: not settled: in {waited} s no frame was made of everything its worlds gave, which goes on changing; the last is kept", r.name());
+                    eprintln!("{}: not settled: in {waited} s no frame was made of everything its world gave, which goes on changing; the last is kept", r.name());
                 }
                 match kept.and_then(|(shot, _)| shot.outputs) {
                     Ok(outputs) => {
@@ -949,10 +896,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         let status = r.status().wait().map_err(|f| f.to_string())?;
                         notices(&status.features, &status.apart, &status.unread);
                         if !shown.is_empty() {
-                            // The window's worlds begin anew, as its first frame is given them.
-                            let pipeline = pipeline(path)?;
-                            let fed = feeder(&mr_parts::inputs_switched(&pipeline, &mr_parts::library()))?;
-                            windowed.push(((pipeline, r, fed), shown));
+                            windowed.push(((pipeline(path)?, r), shown));
                         }
                     }
                     Err(f) => {
@@ -1060,9 +1004,7 @@ fn run(args: &[String]) -> Result<(), String> {
             let (paths, rest) = renderers(&args[1..]);
             let mut flown = vec![];
             for path in paths {
-                let pipeline = pipeline(path)?;
-                let fed = feeder(&mr_parts::inputs_switched(&pipeline, &mr_parts::library()))?;
-                flown.push((pipeline, isolated(path)?, fed));
+                flown.push((pipeline(path)?, isolated(path)?));
             }
             eprintln!("{}", window::KEYS);
             window::fly(flown, size(rest.first())?, rest.get(1).map(String::as_str), None)?;
@@ -1071,7 +1013,7 @@ fn run(args: &[String]) -> Result<(), String> {
         Some("time") if args.len() >= 2 && std::env::args().any(|a| a == "--box") => {
             let (name, size) = (args[1].as_str(), size(args.get(2))?);
             let made = built(name, &settings()?)?;
-            let asked = asked(&made.pipeline, &made.library)?;
+            let asked = asked(&made.pipeline, &made.library);
             let ports = mr_parts::boxed::ports(&asked.pipeline, &made.library)?;
             let compiled = compile_in(name, &asked.pipeline, &made.library, false).map_err(|u| u.text)?;
             let moved = boxed::Moved::of(&asked.pipeline, &made.library, size)?;
@@ -1080,9 +1022,11 @@ fn run(args: &[String]) -> Result<(), String> {
         Some("time") if args.len() >= 2 => {
             let mut compiled = compile_sized(&args[1], size(args.get(2))?)?;
             told(&compiled);
-            let mut waits = 0;
+            let (mut waits, mut runs) = (0, 0u32);
             let (times, circumstance) = paced::time(&args[1], size(args.get(2))?, frames(args.get(3))?, || {
-                compiled.run_once().map_err(|f| format!("{}: {f}", args[1]))?;
+                runs = runs.wrapping_add(1);
+                mr_parts::view_number::number(&mut compiled, runs)?;
+                compiled.next_values().map_err(|f| format!("{}: {f}", args[1]))?;
                 waits = compiled.waits();
                 Ok(())
             })?;
@@ -1224,12 +1168,12 @@ mod tests {
     /// with one storage nothing is told.
     #[test]
     fn a_node_given_two_storages_is_told_of_for_information() {
-        let one = mr_testing::pipeline_fed("discover");
+        let one = mr_testing::pipeline("discover");
         let mut two = one.clone();
         let mut other = mr_testing::instance_mut(&mut two, "store").clone();
         other.id = "other".into();
         two.instances.push(other);
-        two.edges.push(mr_testing::link("world", "other.changes"));
+        two.edges.push(mr_testing::link("world.cells", "other.changes"));
         mr_testing::edge_mut(&mut two, "store.volume", "disc.volume").from = mr_testing::end("other.volume");
         let told = |g| {
             let p = CompiledPipeline::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
@@ -1238,7 +1182,7 @@ mod tests {
         assert_eq!(told(&one), Vec::<String>::new());
         let lines = told(&two);
         let [line] = &lines[..] else { panic!("one node instance: {lines:?}") };
-        for named in ["information: ", "`disc`", "`query` is of `store`", "`volume` of `other`", "part at `world.volume`"] {
+        for named in ["information: ", "`disc`", "`query` is of `store`", "`volume` of `other`", "part at `world.cells`"] {
             assert!(line.contains(named), "{named}: {line}");
         }
     }
@@ -1247,20 +1191,18 @@ mod tests {
     /// the frame asked for first, and was done before anybody looked whether all was settled.
     #[test]
     fn the_settled_picture_is_one_taken_after_the_world_was_made() {
-        let mut spine = mr_testing::pipeline_fed("spine");
+        let mut spine = mr_testing::pipeline("spine");
         spine.edges.iter_mut().filter(|e| e.from.instance == "store").for_each(|e| e.timing = mr_core::pipeline::Timing::Asynchronous { knobs: vec![] });
-        let mut fed = Feeder::of_world(&mr_parts::inputs_of(&spine), mr_testing::tests_world()).unwrap();
         let given = mr_parts::sized(&spine, [64, 40]).unwrap();
         let options = mr_core::Options { merge: mr_core::Merge::Off, ..Default::default() };
         let r = mr_core::RendererThread::start("spine", move || CompiledPipeline::compile_with(&spine, &mr_parts::library(), options));
-        fed.carry(true, |answers| r.carry(answers).wait().ok()).unwrap();
         let first = r.shoot_with(vec![], given, true).wait().unwrap();
         // The section done, its value waits: that is settled, and the frame taken before is old.
         while !r.status().wait().unwrap().settled {
             std::thread::yield_now();
         }
         let image = |shot: mr_core::renderer::Shot| shot.outputs.unwrap().into_iter().find(|o| o.name == "image").expect("an image").words;
-        let (kept, all) = settled(&r, Some(&mut fed), first, CompiledPipeline::MOST).unwrap();
+        let (kept, all) = settled(&r, first, CompiledPipeline::MOST).unwrap();
         assert!(all, "made of everything given");
         let kept = image(kept);
         assert!(kept.chunks(3).any(|c| c != &kept[..3]), "one colour: no world");
@@ -1272,12 +1214,11 @@ mod tests {
     /// stays beside it, of its own size, going nowhere unless connected.
     #[test]
     fn a_picture_of_half_the_size_is_written_at_the_views() {
-        let (library, half) = mr_testing::scaled::scaled(&mr_testing::pipeline_fed("spine"), 0.5);
-        let feeder = Feeder::of_world(&mr_parts::inputs_asking(&half, &library), mr_testing::tests_world()).unwrap();
+        let (library, half) = mr_testing::scaled::scaled(&mr_testing::pipeline("spine"), 0.5);
         let built = |g: &BuiltPipeline, lib: &Library| Builder::of(g.clone(), lib.clone()).build(&Settings::default(), Some(&Chain::default())).unwrap();
         let made = built(&half, &library);
         assert_eq!(made.unchained, None);
-        let asked = feeder.asked(&made.pipeline, &library);
+        let asked = asked(&made.pipeline, &library);
         let size = [64, 40];
         let mut compiled = mr_testing::made(&asked.pipeline, &library, Options::default()).expect("the CPU alone");
         let outputs = mr_testing::outputs_at(&mut compiled, size).unwrap();
@@ -1298,7 +1239,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
 
         // At the view's size there is nothing to bring, and no node.
-        let whole = mr_testing::pipeline_fed("spine");
+        let whole = mr_testing::pipeline("spine");
         assert_eq!(built(&whole, &mr_parts::library()).pipeline, whole);
     }
 }

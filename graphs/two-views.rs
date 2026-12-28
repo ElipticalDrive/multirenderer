@@ -3,7 +3,8 @@
 //! view input. Nothing is lost.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesVolume, FaintestLights, QueryHits, Shading, ViewCamera, ViewReaches, VolumeQuery,
+    ChangesVolume, FaintestLights, LightsOfDay, QueryHits, Shading, ViewCamera, ViewReaches,
+    VolumeQuery, WorldSource,
 };
 
 /// The renderer.
@@ -14,7 +15,8 @@ impl Build for Renderer {
     /// Builds it in `s`.
     fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
-        let world = s.input("world").named("world");
+        let world = s.add(WorldSource::Forest).named("world");
+        let day = s.add(LightsOfDay::SunAtHour).named("day");
         let above = s
             .input("camera data")
             .named("above")
@@ -38,7 +40,8 @@ impl Build for Renderer {
         let shade = s.add(Shading::FaceShade).named("shade");
         let drawn = s.add(Shading::FaceShade).named("drawn");
         cam.view(view);
-        store.changes(world);
+        day.lights(world.lights);
+        store.changes(world.cells);
         walk.volume(store.volume);
         prim.camera(cam.camera);
         prim.query(walk.query);
@@ -50,15 +53,15 @@ impl Build for Renderer {
         down.view(above);
         down.view_reach(view_reach.view_reach);
         shade.hits(prim.hits);
-        shade.materials(world);
-        shade.sky(world);
-        shade.lights(world);
+        shade.materials(world.colours);
+        shade.sky(world.sky);
+        shade.lights(day.lights);
         shade.view(view);
         shade.faintest(faintest.faintest);
         drawn.hits(down.hits);
-        drawn.materials(world);
-        drawn.sky(world);
-        drawn.lights(world);
+        drawn.materials(world.colours);
+        drawn.sky(world.sky);
+        drawn.lights(day.lights);
         drawn.view(above);
         drawn.faintest(faintest.faintest);
         s.output(shade.colour).named("image");

@@ -511,6 +511,7 @@ pub fn images(outputs: &[mr_core::compile::Output], extent: Option<[u32; 2]>) ->
 }
 
 pub(crate) mod bands;
+pub mod asked;
 pub mod box_tree;
 pub mod boxed;
 pub mod boxes;
@@ -563,7 +564,8 @@ pub(crate) mod sides;
 pub mod sink;
 pub mod through;
 
-pub use feed::{Asked, Clock, Fed, Feeder};
+pub use asked::Asked;
+pub use feed::{Clock, Fed, Feeder};
 
 /// A way a stored type says which features a value of it uses, given in its stored form (a
 /// list of media holding one: media); edge types offer them ([`EdgeType::uses`]),

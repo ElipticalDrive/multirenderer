@@ -71,7 +71,7 @@ fn measure(path: &str, size: [u32; 2], frames: usize) -> Result<(), String> {
         }
         Err(u) => return Err(u.text),
     };
-    let mut fed = super::sized_pipeline(compiled, Some(size))?;
+    let mut compiled = super::sized_pipeline(compiled, Some(size))?;
     let shown = pipeline.outputs.first().map(|o| o.0.clone()).ok_or(format!("{path} has no output"))?;
     let lib = mr_parts::library();
     let mut poses: Vec<_> = steered(&pipeline, &lib)
@@ -85,7 +85,7 @@ fn measure(path: &str, size: [u32; 2], frames: usize) -> Result<(), String> {
     for asked in [None, Some(vec![shown.clone()])] {
         let names: Option<Vec<&str>> =
             asked.as_ref().map(|n| n.iter().map(String::as_str).collect());
-        fed.compiled.want_outputs(names.as_deref())?;
+        compiled.want_outputs(names.as_deref())?;
         let asked = asked.map_or("all".to_string(), |n| n.join(","));
         for moving in [false, true] {
             if moving && poses.is_empty() {
@@ -106,10 +106,10 @@ fn measure(path: &str, size: [u32; 2], frames: usize) -> Result<(), String> {
                 }
                 let mut views = given.words(fields)?;
                 given.moved(&mut views, began.elapsed(), false);
-                let shot = fed.shot(views);
+                let shot = mr_core::renderer::shoot(&mut compiled, vec![], views, true);
                 shot.outputs.map_err(|f| format!("{said}: {f}"))?;
                 if i >= WARM {
-                    taken.push(of(&fed.compiled));
+                    taken.push(of(&compiled));
                 }
             }
             let camera = if moving { "moving" } else { "still" };

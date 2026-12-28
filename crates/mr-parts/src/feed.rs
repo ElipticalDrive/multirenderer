@@ -13,14 +13,13 @@
 //! ([`Feeder::supplying`]). The pipeline around ticks the one [`Clock`] they share, once a run
 //! while its worlds go on. Where the readers of a world's changes say what they want of them, a
 //! world gives that alone, part by part ([`Parting`]); where all is wanted, all at once.
-use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use mr_core::asking::{Answer, Answers, Request, Source, Sourced, Sources};
 use mr_core::{BuiltPipeline, ChangesJoin, Failure, InputElement, InputValue, Library, CompiledPipeline, compile::{Output, StoredOutput}, renderer::{Shot, shoot}};
 
-use crate::World;
+use crate::{World, asked::Asked};
 
 /// Whether the input `fed` is `input` or a member of it (`INPUT.PART`, to any depth): an input
 /// of a type of members stands as its members held ([`mr_core::members`]), each fed by the
@@ -379,52 +378,6 @@ impl Given {
     }
 }
 
-/// A pipeline whose views ask for what the worlds fed to it and made in it use ([`Feeder::asked`]).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Asked {
-    /// The pipeline, each feature a view says nothing of asked for (1) where a world uses it,
-    /// else not (0); what a view says stays.
-    pub pipeline: BuiltPipeline,
-    /// Each world fed or made inside, by name, with the features it uses at its settings.
-    pub uses: Vec<(&'static str, BTreeSet<&'static str>)>,
-    /// What is asked for that no view said: input node, feature.
-    pub requested: Vec<(String, &'static str)>,
-    /// What a world uses and a view says it does without: input node, feature.
-    pub left_out: Vec<(String, &'static str)>,
-}
-
-impl Asked {
-    /// `pipeline` as it stands, no world fed to it.
-    pub fn bare(pipeline: &BuiltPipeline) -> Asked {
-        Asked { pipeline: pipeline.clone(), ..Asked::default() }
-    }
-
-    /// Whether one of the worlds uses `feature`.
-    pub fn used(&self, feature: &str) -> bool {
-        self.uses.iter().any(|u| u.1.contains(feature))
-    }
-
-    /// The worlds using `feature`, by name.
-    pub fn using(&self, feature: &str) -> String {
-        self.uses.iter().filter(|u| u.1.contains(feature)).map(|u| u.0).collect::<Vec<_>>().join(", ")
-    }
-
-    /// What each world uses and what of it is left out, a line each.
-    pub fn said(&self) -> Vec<String> {
-        let list = |all: &BTreeSet<&str>| if all.is_empty() { "no feature".into() } else { all.iter().copied().collect::<Vec<_>>().join(", ") };
-        let uses = self.uses.iter().map(|(world, all)| format!("world `{world}` uses {}", list(all)));
-        let without = self.left_out.iter().map(|(view, f)| format!("left out: {f}, which `{view}` says it does without"));
-        uses.chain(without).collect()
-    }
-
-    /// Of the refusals `reasons`, how to go without what no view said and they name; `None`: they
-    /// name none.
-    pub fn without(&self, reasons: &[mr_core::Invalid]) -> Option<String> {
-        let named = |f: &str| reasons.iter().any(|r| r.reason.contains(&format!("`{f}`")));
-        let off: Vec<String> = self.requested.iter().filter(|r| named(r.1)).map(|(view, f)| format!("{view}.{f}=0")).collect();
-        (!off.is_empty()).then(|| format!("asked for as the world uses it; to go without: {}", off.join(" ")))
-    }
-}
 /// What feeds a pipeline's input nodes: worlds, each with its settings, and the pipeline's own
 /// sources, all on one clock.
 pub struct Feeder {
@@ -561,24 +514,7 @@ impl Feeder {
     pub fn asked(&self, pipeline: &BuiltPipeline, lib: &Library) -> Asked {
         let set = self.clock.time().worlds.clone();
         let fed = self.worlds.iter().zip(&set).map(|((name, world), set)| (*name, world.features_at(&set.values)));
-        let uses = fed.chain(mr_core::features::used_inside(pipeline, lib)).collect();
-        let mut asked = Asked { uses, ..Asked::bare(pipeline) };
-        let mut inputs = std::mem::take(&mut asked.pipeline.inputs);
-        for i in &mut inputs {
-            let parts = mr_core::input::stored_type(lib, &i.ty).ok().and_then(|p| p.parts);
-            for &f in parts.map_or(&[][..], |p| p.stated) {
-                let used = asked.used(f);
-                match i.fields.iter().rev().find(|g| g.0 == f).map(|g| g.1) {
-                    None => {
-                        i.fields.push((f.into(), f64::from(u8::from(used))));
-                        asked.requested.extend(used.then(|| (i.name.clone(), f)));
-                    }
-                    Some(said) => asked.left_out.extend((used && said == 0.0).then(|| (i.name.clone(), f))),
-                }
-            }
-        }
-        asked.pipeline.inputs = inputs;
-        asked
+        Asked::of(pipeline, lib, fed.collect())
     }
 
     /// Whether input `input` is fed.

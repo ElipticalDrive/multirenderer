@@ -6,7 +6,6 @@ use mr_box::{HOST, Port, Side};
 use mr_core::{BuiltPipeline, CompiledPipeline, Library};
 use mr_parts::{
     Viewpoint, boxed,
-    feed::Fed,
     flown::{Given, Pose, steered},
 };
 
@@ -64,12 +63,11 @@ impl Moved {
     }
 }
 
-/// Times `fed`, the renderer `name` whose box has `ports`, over `turns` turns of each way: with its
+/// Times `compiled`, the renderer `name` whose box has `ports`, over `turns` turns of each way: with its
 /// views `moved` before each run, and as it stands, when a run finds nothing to do. Prints what a
 /// box adds to a run.
-pub fn time(name: &str, fed: Fed, mut moved: Moved, ports: Vec<Port>, turns: usize) -> Result<(), String> {
+pub fn time(name: &str, compiled: CompiledPipeline, mut moved: Moved, ports: Vec<Port>, turns: usize) -> Result<(), String> {
     let outputs: Vec<u32> = (0..).zip(&ports).filter(|(_, p)| p.side == Side::Out).map(|(k, _)| k).collect();
-    let Fed { compiled, mut feeder, .. } = fed;
     let running = boxed::around(compiled, ports)?;
     let direct = || {
         boxed::inside(&running, |p| {
@@ -93,7 +91,7 @@ pub fn time(name: &str, fed: Fed, mut moved: Moved, ports: Vec<Port>, turns: usi
             // Each way is the first of a turn as often as the other, so sees from either place as often.
             for way in [turn % 2, 1 - turn % 2] {
                 if moves {
-                    boxed::inside(&running, |p| feeder.feed(p).and_then(|()| moved.next(p)))??;
+                    boxed::inside(&running, |p| moved.next(p))??;
                 }
                 took[way] = if way == 0 { direct()? } else { through()? };
             }

@@ -479,7 +479,7 @@ fn a_setting_chooses_a_node_of_the_node_instance_s_type_a_knob_and_a_field() {
 fn a_setting_naming_nothing_there_is_refused_by_name_with_what_there_is() {
     let refused = |words: &[&str]| given("plain", words).unwrap_err();
     let cases = [
-        (&["shadd=face_shade"][..], "no node instance or input node `shadd` (there are: cam, store, walk, view_reach, prim, faintest, shade, view, world)"),
+        (&["shadd=face_shade"][..], "no node instance or input node `shadd` (there are: world, day, cam, store, walk, view_reach, prim, faintest, shade, view)"),
         (&["shade=no_such_shade"], "no node `no_such_shade` (there are: "),
         (&["shade=lit_shade"], "`lit_shade` is of node type `lit_shading`, the node instance of node type `shading`"),
         (&["walk.place=nowhere"], "no unit `nowhere` (units: none; device slots: "),

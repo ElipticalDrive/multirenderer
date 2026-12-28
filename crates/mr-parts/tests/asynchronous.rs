@@ -1391,7 +1391,7 @@ fn a_knob_an_edge_does_not_have_is_refused() {
 #[test]
 fn an_input_node_streams_to_its_reader() {
     let lib = mr_parts::library();
-    let parse = mr_testing::pipeline;
+    let parse = mr_testing::pipeline_fed;
     let mut plain = fed(&parse("plain"), &lib).unwrap().unwrap();
     let plain: Vec<Image> = (0..2 * VALUES).map(|_| fed_image(&mut plain)).collect();
     let mut g = parse("plain");

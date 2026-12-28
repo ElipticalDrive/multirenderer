@@ -70,7 +70,7 @@ fn bare(args: &[&str]) -> (bool, String, String) {
 fn an_unknown_option_is_refused_naming_the_options_the_command_has() {
     for (args, has) in [
         (&["show", "spine", "--bogus"][..], "--option=NAME=VALUE"),
-        (&["run", "spine", "--bogus=3"], "--world=NAME"),
+        (&["run", "spine", "--world=forest"], "--file=INSTANCE.FILE=PATH"),
         (&["fuzz", "--histogram", "--bogus"], "--seconds=N"),
         (&["time", "spine", "--seconds=3"], "--judge"),
         (&["time", "spine", "--stretch=3"], "--judge"),
@@ -175,8 +175,6 @@ fn a_renderer_is_given_by_its_name_alone() {
 fn a_shipped_pipeline_needs_no_world_chosen() {
     let (ok, _, why) = bare(&["show", "spine"]);
     assert!(ok && why.contains("world `forest` uses lighting"), "{why}");
-    let (ok, _, why) = bare(&["show", "spine", "--world=none_such"]);
-    assert!(!ok && why.contains("no world `none_such`"), "{why}");
     let (ok, _, why) = bare(&["show", "spine", "world=none_such"]);
     assert!(!ok && why.contains("no node `none_such`"), "{why}");
 }
