@@ -22,8 +22,8 @@
 //! all at once ([`plainly`]: values skipped, words written, rounds joined and code folded, parts
 //! merged), and a node split over a work group of two ([`split`], the first that can be). As
 //! far as its components are exact: the nodes a structure draws on a device brought to the host
-//! ([`home`]), an output equal where no node brought that is not [`exact`] stands before it, else
-//! measured, a difference of a kind not counted in steps a finding (how roundings add up along a
+//! ([`home`]), and with them the open functions they call: an output equal where nothing brought
+//! that is not [`exact`] stands before it, else measured, a difference of a kind not counted in steps a finding (how roundings add up along a
 //! structure no component states). One of a type stating no measure says nothing there of how far it
 //! is off, so that change does not judge it; how many it did not is counted and said. A fault
 //! planted for each change is caught.
@@ -46,7 +46,7 @@ use mr_core::check::Compared;
 use mr_core::feed::Generated;
 use mr_core::guard::Records;
 use mr_core::sample::{Feeds, NODES, draws, sample, sample_from, sizes};
-use mr_core::structure::{NodeSpec, Structure, by_name, written};
+use mr_core::structure::{EdgeSpec, NodeSpec, Structure, by_name, written};
 use mr_core::{
     Access, Component, Domain, DynNode, EdgeHow, EdgeOf, FnDecl, BuiltStructure,
     InputElement, InputRole, Io, Library, Meaning, Merge, MetaField, MetaValue, NodeType, Options,
@@ -380,6 +380,26 @@ const REPLAY: &[Held] = &[
             s.output(n2.state).named("n2_state");
         },
     },
+    Held {
+        found: "brought to the host, a probe differs by 1 step in the weights of the open query it calls, which states a rounding and stands on the default unit",
+        seed: 1,
+        sizes: "i0 24x30, i2 6x26; i0 9x11, i2 9x11; i0 11x9, i2 6x12",
+        program: |s| {
+            let k_gpu = s.unit(&["gpu"]).named("k_gpu");
+            let i0 = s.input("camera data").named("i0");
+            let i1 = s.input("triangles").named("i1");
+            let i2 = s.input("camera data").named("i2");
+            let n0 = s.add(MappedQuery::MappedByWeights).named("n0").api("scalar");
+            let n1 = s.add(TrianglesQuery::TriangleQuery).named("n1");
+            let n2 = s.add(QuerySamples::QueryProbe).named("n2").within(k_gpu).api("wgsl").knob("seed", 35310);
+            n0.inner(n1.query);
+            n0.view(i0);
+            n1.triangles(i1.late());
+            n2.query(n1.query.late());
+            n2.view(i2);
+            s.output(n2.hits).named("n2_hits");
+        },
+    },
 ];
 
 /// The seed of the structure [`REPLAY`] holds that runs on the host alone: the planted finding's.
@@ -593,11 +613,17 @@ fn exact(name: &str, c: &Component) -> bool {
 
 /// `g` with each node on a unit of a device beside the host, whose functions `lib` has code of the
 /// host's for, on the default unit (`None`: there is none), and the outputs of `g` made, by whatever
-/// edges, of what one of those not [`exact`] gives: the others are made of equal values.
+/// edges, of what one of those not [`exact`] gives: the others are made of equal values. Open
+/// functions run where their caller does, so those a node brought calls, and those these call, came
+/// with it, wherever their own nodes stand.
 fn home(g: &BuiltStructure, lib: &Library) -> Option<(BuiltStructure, Vec<String>)> {
     const HOST: &str = "cpu";
     let native: Vec<&str> = lib.native_apis();
-    let (mut home, mut moved, mut rounded) = (g.clone(), false, vec![]);
+    let of = |id: &str| {
+        let name = &g.nodes.iter().find(|n| n.id == id)?.component;
+        lib.component(name).map(|c| (name, c))
+    };
+    let (mut home, mut came) = (g.clone(), vec![]);
     for n in &mut home.nodes {
         let Some(unit) = n.unit.as_ref().and_then(|u| g.topology.unit(u)) else { continue };
         if unit.devices.iter().all(|d| d == HOST) {
@@ -606,12 +632,26 @@ fn home(g: &BuiltStructure, lib: &Library) -> Option<(BuiltStructure, Vec<String
         let c = lib.component(&n.component).expect("listed");
         if native.iter().any(|api| c.functions.iter().all(|f| f.apis.contains(api))) {
             (n.unit, n.api, n.on) = (None, None, vec![]);
-            moved = true;
-            if !exact(&n.component, &c) {
-                rounded.push(n.id.clone());
-            }
+            came.push(n.id.clone());
         }
     }
+    if came.is_empty() {
+        return None;
+    }
+    let open = |e: &EdgeSpec| of(&e.from.node).is_some_and(|(_, c)| {
+        c.functions.iter().flat_map(|f| &f.writes).any(|w| {
+            matches!(w, Write::Output { port, how: mr_core::Out::Callable } if c.outputs[*port].name == e.from.port)
+        })
+    });
+    let mut at = 0;
+    while at < came.len() {
+        let called = g.edges.iter().filter(|e| e.to.node == came[at] && open(e)).map(|e| e.from.node.clone());
+        let more: Vec<String> = called.filter(|n| !came.contains(n)).collect();
+        came.extend(more);
+        at += 1;
+    }
+    let mut rounded = came;
+    rounded.retain(|id| of(id).is_some_and(|(name, c)| !exact(name, &c)));
     let mut at = 0;
     while at < rounded.len() {
         let read = g.edges.iter().filter(|e| e.from.node == rounded[at]).map(|e| e.to.node.clone());
@@ -620,7 +660,7 @@ fn home(g: &BuiltStructure, lib: &Library) -> Option<(BuiltStructure, Vec<String
         at += 1;
     }
     let behind = g.outputs.iter().filter(|o| rounded.contains(&o.1.node)).map(|o| o.0.clone()).collect();
-    moved.then_some((home, behind))
+    Some((home, behind))
 }
 
 /// `g` with its node `k` on a work group of two units of the host's: the input `port` it reads
