@@ -588,7 +588,7 @@ fn shared_places_in(dir: &Path) -> Vec<String> {
     files(dir, false, &mut all);
     let mut out = vec![];
     for file in all.iter().filter(|f| f.extension().is_some_and(|e| e == "rs")) {
-        let name = file.strip_prefix(root()).unwrap_or(file).display().to_string();
+        let name = file.strip_prefix(root()).unwrap_or(file).display().to_string().replace('\\', "/");
         // The helper itself, and where it is handed on.
         if name.starts_with("crates/mr-seeded/") {
             continue;
