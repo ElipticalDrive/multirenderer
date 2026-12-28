@@ -1119,10 +1119,11 @@ mod tests {
     }
 
     /// A task asking for a time is stepped once for each it asked, with nothing rousing it, by the
-    /// one thread there is; of tasks asking for none, no wait ends by the clock.
+    /// one thread there is, that of the one core (of more, a free one may start another); of tasks
+    /// asking for none, no wait ends by the clock.
     #[test]
     fn a_task_is_stepped_when_it_asked_to_be() {
-        let scheduler = on(4);
+        let scheduler = on(1);
         let plain = counted(5, || ());
         scheduler.rouse(plain.clone());
         settle(&scheduler, &[plain as Arc<dyn Work>]);
