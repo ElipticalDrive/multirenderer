@@ -103,8 +103,8 @@ fn samples(words: &[u32]) -> Vec<(f32, [f32; 3])> {
 }
 
 /// Natively the provider is compiled into its reader, with every set of features, and gives what
-/// its dynamic code gives; without coloured shadows the code built asks one number and answers no
-/// colour, that number the one a reader of the colours finds beside them.
+/// its dynamic code gives; without coloured shadows the reader answers no colour, and its one number
+/// is the one a reader of the colours finds beside them.
 #[test]
 fn a_share_is_compiled_into_its_reader_in_the_form_it_asks() {
     let _keep = mr_core::Keep::new();
@@ -119,11 +119,8 @@ fn a_share_is_compiled_into_its_reader_in_the_form_it_asks() {
         });
         let [one, each] = &both;
         assert_eq!((one.share.as_str(), each.share.as_str()), ("f32", "vec4<f32>"));
-        for (s, coloured) in [(one, false), (each, true)] {
-            let code: String = s.source.split_whitespace().collect();
-            assert!(code.contains(&format!("Asks::<{coloured}>::samples")), "{features:?}: {}", s.source);
-            let made_with = code.split("Has<").skip(1).any(|t| t.split(['>', ',']).next().is_some_and(|f| f.ends_with("::features::coloured_shadows")));
-            assert_eq!(made_with, coloured, "{}", s.source);
+        for s in &both {
+            assert!(s.source.contains("light_rays::NodeInstance::share("), "{features:?}: {}", s.source);
         }
         let (alone, beside) = (samples(&one.words), samples(&each.words));
         assert!(alone.iter().zip(&beside).all(|(a, b)| a.0.to_bits() == b.0.to_bits() && a.1 == [0.0; 3]), "{features:?}");

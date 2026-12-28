@@ -228,9 +228,9 @@ fn the_sky_is_open_through_water() {
             assert_eq!(off(&half.0, want), 0, "{technique:?}, gpu {gpu}: under water letting half through");
             let (opaque, source) = asked(technique, at, bed::<3>, false, gpu).expect("opened");
             assert_eq!(opaque, nowhere, "{technique:?}, gpu {gpu}: water stopping light");
-            let going_on = |s: &str| s.contains("let_through") || s.contains("Has<::mr_parts::") && s.contains("features::transparency");
+            let going_on = |s: &str| s.contains("let_through") || s.split("::openness(").nth(1).and_then(|t| t.split(");").next()).is_some_and(|given| !given.ends_with(",None"));
             let [without, with] = [&source, &half.1].map(|s| going_on(&s.split_whitespace().collect::<String>()));
-            assert!(!without && with, "{technique:?}, gpu {gpu}: {source}");
+            assert!(!without && with, "{technique:?}, gpu {gpu}, {without} {with}: {source}\n{}", half.1);
         }
     }
 }

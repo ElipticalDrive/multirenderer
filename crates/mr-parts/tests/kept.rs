@@ -405,7 +405,10 @@ fn still_pipeline(lib: &Library, name: &str, changing: bool) -> Result<BuiltPipe
 
 /// The functions [`builds`] finds that need the state they replace, and so run in every run:
 /// `NODE.FUNCTION` and why.
-const NEED_THEIR_STATE: &[(&str, &str)] = &[];
+const NEED_THEIR_STATE: &[(&str, &str)] = &[
+    ("history_reference.follow", "whether the view jumped is said against the view read before, so a view that stands goes on from itself"),
+    ("temporal_accumulate.follow", "whether the view jumped is said against the view read before, so a view that stands goes on from itself"),
+];
 
 /// Every node of the library making its state of a value given whole makes it once: with
 /// the same inputs in three runs, the first makes it and the third does not, unless it is

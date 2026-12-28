@@ -6,7 +6,7 @@ use mr_parts::{
 };
 
 pub fn answers() -> Vec<Known> {
-    let view = |w| View { eye: [0.0; 3], target: [0.0, 0.0, 1.0], w, h: 1, fov: 60.0, shift: 0.0, height: 32.0, number: 0 };
+    let view = |w| View { eye: [0.0; 3], target: [0.0, 0.0, 1.0], w, h: 1, fov: 60.0, shift: 0.0, height: 32.0, number: 0, motion: Default::default() };
     let case = |name, w, colours: Vec<[f32; 3]>, halves: Vec<[f32; 3]>| field::map::case::<Rgb, Rgb, _>(name, view(w), colours, halves);
     vec![
         case("two pixels, a negative channel", 2, vec![[0.0, 1.0, 2.0], [3.0, -1.0, 0.5]], vec![[0.0, 0.5, 1.0], [1.5, -0.5, 0.25]]),
