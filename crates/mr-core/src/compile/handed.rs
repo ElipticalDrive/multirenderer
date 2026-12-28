@@ -59,10 +59,10 @@ pub(super) struct Compiling {
 }
 
 /// The pipeline of `pipeline` compiled beside one running, with the switchable set it states; its
-/// members checked too. The node instances of `outer` refused where they are generators.
-fn beside(pipeline: &BuiltPipeline, lib: &Library, options: super::Options, running: Running, outer: Option<&BuiltPipeline>) -> Made {
+/// members checked too.
+fn beside(pipeline: &BuiltPipeline, lib: &Library, options: super::Options, running: Running) -> Made {
     let (set, mut refused) = super::switch::stated(pipeline, lib);
-    let made = CompiledPipeline::compiled_beside(pipeline, lib, options, running, outer);
+    let made = CompiledPipeline::compiled_beside(pipeline, lib, options, running);
     match made {
         Ok(made) if refused.is_empty() => {
             refused = super::switch::unswitchable(pipeline, lib, options, &set);
@@ -198,19 +198,17 @@ impl CompiledPipeline {
         if let Some(m) = machines.find(|m| there(present, &self.lib, m) != there(&pipeline, lib, m)) {
             return Err(format!("it runs something else on far machine `{m}`, whose state stays with its pipeline there"));
         }
-        self.compile_aside(pipeline, lib, with, Running { computes: self.asked(), ..self.running() }, true)
+        self.compile_aside(pipeline, lib, with, Running { computes: self.asked(), ..self.running() })
     }
 
     /// Compiles `pipeline` of `lib`, its features requested as switched, in the background with
-    /// `running`;
-    /// `own`: a pipeline of the caller's, whose node instances are refused where they are
-    /// generators.
-    pub(super) fn compile_aside(&self, pipeline: BuiltPipeline, lib: &Library, with: With, running: Running, own: bool) -> Result<Compiling, String> {
+    /// `running`.
+    pub(super) fn compile_aside(&self, pipeline: BuiltPipeline, lib: &Library, with: With, running: Running) -> Result<Compiling, String> {
         let (lib, options) = (lib.clone(), self.options);
         let (send, arrive) = channel();
         let given = pipeline.clone();
         let aside = Aside::begin("a pipeline handed compiled", move || {
-            let _ = send.send(beside(&given, &lib, options, running, own.then_some(&given)));
+            let _ = send.send(beside(&given, &lib, options, running));
         });
         let aside = aside.map_err(|e| format!("no thread to compile it on: {e}"))?;
         Ok(Compiling { with, pipeline, arrive, _aside: aside })
@@ -222,7 +220,7 @@ impl CompiledPipeline {
         self.follow_lost(None, true);
         let pipeline = self.as_switched(pipeline);
         let running = Running { computes: self.asked(), ..self.running() };
-        let (new, set) = beside(&pipeline, &self.lib, self.options, running, None).map_err(|e| super::said(&e))?;
+        let (new, set) = beside(&pipeline, &self.lib, self.options, running).map_err(|e| super::said(&e))?;
         self.become_handed(new, set, &pipeline)
     }
 

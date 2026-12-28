@@ -1528,44 +1528,12 @@ fn a_finding_pasted_holds_its_pipeline_and_runs() {
 }
 
 /// The node instances of `g` whose node is a generator ([`Meaning::Generator`], as its declaration
-/// says): a generator feeds a pipeline from outside, through its inputs, and is never its node
-/// instance.
+/// says).
 fn generator_instances(g: &BuiltPipeline) -> Vec<String> {
     let lib = mr_parts::library();
     let made = lib.made();
     let generator = |name: &str| made.parts.iter().any(|p| p.name == name && p.meaning == Some(Meaning::Generator));
     g.instances.iter().filter(|n| generator(&n.node)).map(|n| format!("{} = {}", n.id, n.node)).collect()
-}
-
-/// No shipped pipeline, no pipeline held here and no pipeline of the seeds sampled by default has
-/// a generator node; a pipeline with one is told by [`generator_instances`] and refused by the
-/// compiler (so no check builds one: `nodes/against_reference.rs` judges the refusals of every check).
-#[test]
-fn no_shipped_held_or_sampled_pipeline_has_a_generator_node() {
-    let lib = mr_parts::library();
-    let mut pipelines = mr_testing::shipped();
-    assert!(pipelines.len() > 1);
-    for h in REPLAY.iter().chain(LEFT_OUT) {
-        pipelines.push((format!("held pipeline of seed {} ({})", h.seed, h.found), h.read().0));
-    }
-    pipelines.extend((0..SEEDS).map(|seed| (format!("seed {seed}"), sample(&lib, seed))));
-    let with: Vec<String> = pipelines
-        .iter()
-        .filter_map(|(name, g)| Some(generator_instances(g)).filter(|n| !n.is_empty()).map(|n| format!("{name}: {}", n.join(", "))))
-        .collect();
-    assert!(with.is_empty(), "pipelines with a generator node instance:\n{}", with.join("\n"));
-    // Planted: a pipeline of a generator of the library is told.
-    let made = lib.made();
-    let p = made.parts.iter().find(|p| p.meaning == Some(Meaning::Generator)).expect("a generator");
-    let out = p.node.outputs[0].role();
-    let planted = built(|s| {
-            let n0 = s.add(lib.listing(p.name).unwrap()).named("n0");
-            s.output(n0.out(out)).named("o");
-        });
-    assert_eq!(generator_instances(&planted), [format!("n0 = {}", p.name)]);
-    // Compiled, it is refused, the refusal naming the node and saying where it belongs.
-    let refused = mr_core::CompiledPipeline::compile(&planted, &lib).err().expect("refused");
-    assert!(refused.iter().any(|e| *e == (Why::Generator, "n0")), "{refused:?}");
 }
 
 /// A pipeline a generator feeds holds an input node where the generator was: each generator of the

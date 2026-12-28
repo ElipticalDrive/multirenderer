@@ -10,8 +10,7 @@ declared in a few lines through `crate::list` or `grid_of`.
    one sentence), its port, `edge_type()`; for a stored type its words, fields and, per API, its
    declaration. `edges/tiles` is a small one to read.
 2. A node that gives it, of [a node type](add-node-type.md) with its reference, unless an input
-   node gives it: a generator stands in no pipeline, so without a giver no pipeline can hold the
-   type's readers. Then one that reads it, alike.
+   node gives it: a generator only makes values to check by. Then one that reads it, alike.
 3. A generator, [a node](add-node.md) in `generators/` of the node type that gives it
    (`nodes/TYPE/generators/GENERATOR.rs`, its JSON beside it); list it by name in the element's
    `GENERATORS` (or `Port::generators`). The first

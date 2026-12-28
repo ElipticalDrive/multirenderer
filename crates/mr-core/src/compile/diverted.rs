@@ -187,7 +187,7 @@ impl CompiledPipeline {
         producers.iter_mut().map(|p| &mut p.0).chain(asking).for_each(|instances| *instances = standing(instances, &instead));
         let diverted = self.diverted.iter().chain(lost).cloned().collect();
         let running = Running { producers, lines: lines.standing(&instead), computes: self.asked(), diverted, asks, ..self.running() };
-        self.compile_aside(self.as_switched(source), &self.lib, self.compiled_with(), running, false)
+        self.compile_aside(self.as_switched(source), &self.lib, self.compiled_with(), running)
     }
 
     /// The pipeline fails by the loss of `lost`: what runs without them is refused for `why`.

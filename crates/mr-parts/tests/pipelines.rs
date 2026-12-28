@@ -402,6 +402,65 @@ fn the_spine_placed_on_the_gpu_by_settings_is_the_spine_with_those_nodes_in_a_gp
     }
 }
 
+/// Generators stand in a pipeline as any node does: a tone curve over colours one of them makes
+/// from a view gives, run by run, the words with the view made in the pipeline too (which then has
+/// no input) that it gives handed that view's values at an input, natively and with the node
+/// instances on a GPU.
+#[test]
+fn a_view_made_in_a_pipeline_gives_what_it_gives_handed_from_outside() {
+    const SEED: u64 = 3;
+    let lib = mr_parts::library();
+    let node = lib.node("tone_curve").expect("listed");
+    let input = |name: &str| node.inputs.iter().find(|i| i.name == name).expect("its input");
+    let generators = |name: &str| input(name).generators.iter().map(|g| (*g, lib.node(g).expect("listed")));
+    // The colours of a scene, seen through the view.
+    let (colours, _) = generators("colour").find(|(_, c)| c.outputs.iter().any(|o| o.truth_of.is_some())).expect("a generator of a scene's colours");
+    let (view, viewed) = generators("view").find(|(_, c)| c.inputs.is_empty()).expect("a generator of views reading nothing");
+    for name in [colours, view] {
+        assert_eq!(lib.made().part(name).expect("listed").meaning, Some(mr_core::Meaning::Generator));
+    }
+    for on_gpu in [false, true] {
+        let pipeline = |inside: bool| {
+            let from = if inside { format!("view.{}", viewed.outputs[0].name) } else { "view".to_string() };
+            let edges = [(from.as_str(), "made.view"), (from.as_str(), "n.view"), ("made.colour", "n.colour")];
+            let mut p = mr_testing::wired(&[("made", colours), ("n", "tone_curve")], &edges, |p| p.outputs.push(("o".into(), end("n.colour"))));
+            if inside {
+                let seeded = viewed.knobs.iter().any(|k| k.name == "seed");
+                let knobs = if seeded { vec![("seed".to_string(), SEED as f64)] } else { vec![] };
+                p.instances.push(InstanceSpec { knobs, ..instance_of("view", view) });
+            } else {
+                p.inputs.push(input_instance("view", &input("view").category_name(), &[]));
+            }
+            if on_gpu {
+                mr_testing::all_on_gpu(&mut p);
+                assert!(p.instances.iter().any(|n| n.id == "n" && n.unit.is_some()), "the tone curve on the GPU");
+            }
+            p
+        };
+        let runs = |p: &BuiltPipeline| -> Option<Vec<Vec<u32>>> {
+            let mut c = match mr_core::CompiledPipeline::compile(p, &lib) {
+                Err(e) if mr_testing::unopened(&e) => return None,
+                c => c.unwrap_or_else(|e| panic!("{p}{e:?}")),
+            };
+            let mut feeds = mr_core::sample::Feeds::new(&lib, &c, SEED).unwrap();
+            let mut run = || {
+                feeds.feed(&mut c).unwrap();
+                c.next_stored().unwrap_or_else(|f| panic!("{f}")).remove(0).1.to_vec()
+            };
+            Some((0..8).map(|_| run()).collect())
+        };
+        let made = pipeline(true);
+        assert!(made.inputs.is_empty());
+        let Some(inside) = runs(&made) else {
+            eprintln!("SKIPPED: the GPU cannot be opened");
+            continue;
+        };
+        let outside = runs(&pipeline(false)).expect("opened above");
+        assert!(inside.iter().any(|w| !w.is_empty() && *w != inside[0]), "values, changing by the run: {:?}", inside.iter().map(Vec::len).collect::<Vec<_>>());
+        assert!(inside == outside, "on the GPU: {on_gpu}");
+    }
+}
+
 #[test]
 fn a_setting_chooses_a_node_of_the_node_instance_s_type_a_knob_and_a_field() {
     let g = given("plain", &["shade=material_shade", "walk=brute_walk", "view.w=64", "view.w=32"]).unwrap();

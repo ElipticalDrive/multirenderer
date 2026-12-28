@@ -64,22 +64,6 @@ fn made_again(m: &mut Making, given: Given, late: &mut Late, errors: &mut Vec<In
     MadeAgain { arriving, over_gates, shadow }
 }
 
-/// A generator ([`crate::Meaning::Generator`]) is no node instance of a pipeline: it feeds an input
-/// node from outside ([`crate::feed::Generated`]). Each node instance of one in `pipeline` refused.
-fn no_generator(pipeline: &BuiltPipeline, lib: &Library) -> Result<(), Vec<Invalid>> {
-    let made = lib.made();
-    let refused: Vec<Invalid> = pipeline
-        .instances
-        .iter()
-        .filter(|n| made.part(&n.node).is_some_and(|p| p.meaning == Some(crate::Meaning::Generator)))
-        .map(|n| {
-            let why = format!("`{}` is a generator: it belongs outside the pipeline, feeding an input node", n.node);
-            Invalid::new(Why::Generator, &n.id, why)
-        })
-        .collect();
-    if refused.is_empty() { Ok(()) } else { Err(refused) }
-}
-
 /// What the compiler makes of a pipeline before its inputs are expanded ([`stages`]): the library
 /// with the generic parts made for the types bound to them; the pipeline with its features traced
 /// ([`crate::features`]: what each output supports, per edge the edge given it is kept of); that
@@ -304,46 +288,35 @@ impl CompiledPipeline {
         lib: &Library,
         options: Options,
     ) -> Result<CompiledPipeline, Vec<Invalid>> {
-        CompiledPipeline::with_set(pipeline, lib, options, Some(pipeline))
+        CompiledPipeline::with_set(pipeline, lib, options)
     }
 
     /// Every refusal of `pipeline` as [`CompiledPipeline::compile_with`] gathers them before any
     /// code of it is made; none if it is made. No code is made.
     pub fn refused(pipeline: &BuiltPipeline, lib: &Library, options: Options) -> Vec<Invalid> {
-        CompiledPipeline::refused_in(pipeline, lib, options, Some(pipeline))
+        compiling(pipeline, || CompiledPipeline::gathered(pipeline, lib, options, None, To::Judge)).err().unwrap_or_default()
     }
 
-    /// [`CompiledPipeline::refused`], the node instances of `outer` refused where they are
-    /// generators.
-    fn refused_in(pipeline: &BuiltPipeline, lib: &Library, options: Options, outer: Option<&BuiltPipeline>) -> Vec<Invalid> {
-        compiling(pipeline, || CompiledPipeline::gathered(pipeline, lib, options, None, outer, To::Judge)).err().unwrap_or_default()
-    }
-
-    /// A pipeline fed from outside ([`crate::feed::Generated`]): it and the generators feeding its
-    /// input nodes compiled as one, so they may run together on any device.
+    /// A pipeline with the generators feeding its input nodes ([`crate::feed::Generated`]), compiled
+    /// as the one pipeline they are.
     pub fn compile_fed(fed: &crate::feed::Generated, lib: &Library, options: Options) -> Result<CompiledPipeline, Vec<Invalid>> {
-        CompiledPipeline::with_set(&fed.joined(), lib, options, Some(&fed.pipeline))
+        CompiledPipeline::with_set(&fed.joined(), lib, options)
     }
 
     /// `pipeline` gathered and made ([`CompiledPipeline::gathered`]), with the switchable set it
     /// states ([`super::switch`]): its refusals among the pipeline's, its members checked once the
     /// pipeline is not refused, and the combinations one switch away compiled in the background.
-    fn with_set(
-        pipeline: &BuiltPipeline,
-        lib: &Library,
-        options: Options,
-        outer: Option<&BuiltPipeline>,
-    ) -> Result<CompiledPipeline, Vec<Invalid>> {
+    fn with_set(pipeline: &BuiltPipeline, lib: &Library, options: Options) -> Result<CompiledPipeline, Vec<Invalid>> {
         let (set, mut refused) = super::switch::stated(pipeline, lib);
         let made = || {
-            compiling(pipeline, || CompiledPipeline::gathered(pipeline, lib, options, None, outer, To::Make)?.expect("made").starts())
+            compiling(pipeline, || CompiledPipeline::gathered(pipeline, lib, options, None, To::Make)?.expect("made").starts())
         };
         if set.is_empty() && refused.is_empty() {
             return made();
         }
         // The pipeline's refusals and the set's together, before any code is made; then the
         // members'.
-        let mut errors = CompiledPipeline::refused_in(pipeline, lib, options, outer);
+        let mut errors = CompiledPipeline::refused(pipeline, lib, options);
         errors.append(&mut refused);
         if errors.is_empty() {
             errors = super::switch::unswitchable(pipeline, lib, options, &set);
@@ -358,38 +331,33 @@ impl CompiledPipeline {
 
     /// [`CompiledPipeline::compile_with`] of `pipeline`, beside a running pipeline (`running`), to
     /// take over from it later ([`super::switch`], [`super::asked`]): no switchable set of its own.
-    /// The node instances of `outer` refused where they are generators.
     pub(super) fn compiled_beside(
         pipeline: &BuiltPipeline,
         lib: &Library,
         options: Options,
         running: Running,
-        outer: Option<&BuiltPipeline>,
     ) -> Result<Beside, Vec<Invalid>> {
-        let made = || CompiledPipeline::gathered(pipeline, lib, options, Some(running), outer, To::Make);
+        let made = || CompiledPipeline::gathered(pipeline, lib, options, Some(running), To::Make);
         compiling(pipeline, made).map(|p| p.expect("made"))
     }
 
     /// Every refusal of `pipeline` gathered ([`Refusals`]), directly before any code of it is
     /// made, those of each fallback its machines name among them
     /// ([`CompiledPipeline::on_fallbacks`]); with none, its pipeline made if `to` make it (nothing
-    /// made else): compiled anew from the pipeline `running` where one is given. The node instances
-    /// of
-    /// `outer` refused where they are generators. What stands on the machines that one runs without
-    /// stands on the fallbacks they name, and so does what stands on one that does not answer now,
-    /// gathered again so: at most once a machine.
+    /// made else): compiled anew from the pipeline `running` where one is given. What stands on the
+    /// machines that one runs without stands on the fallbacks they name, and so does what stands on
+    /// one that does not answer now, gathered again so: at most once a machine.
     fn gathered(
         pipeline: &BuiltPipeline,
         lib: &Library,
         options: Options,
         mut running: Option<Running>,
-        outer: Option<&BuiltPipeline>,
         to: To,
     ) -> Result<Option<Beside>, Vec<Invalid>> {
         loop {
             let lost: Vec<String> = running.iter().flat_map(|r| &r.diverted).map(|l| l.machine.clone()).collect();
             let on = (!lost.is_empty()).then(|| crate::far::diverted(pipeline, lost.iter().map(String::as_str)));
-            running = match CompiledPipeline::gathered_on(on.as_ref().unwrap_or(pipeline), lib, options, running, outer, to)? {
+            running = match CompiledPipeline::gathered_on(on.as_ref().unwrap_or(pipeline), lib, options, running, to)? {
                 Gathered::Judged => return Ok(None),
                 Gathered::Made(made) => return Ok(Some(*made)),
                 Gathered::Without(without) => Some(*without),
@@ -404,12 +372,10 @@ impl CompiledPipeline {
         lib: &Library,
         options: Options,
         running: Option<Running>,
-        outer: Option<&BuiltPipeline>,
         to: To,
     ) -> Result<Gathered, Vec<Invalid>> {
         super::aside::goes_on()?;
         let mut refused = Refusals::default();
-        refused.add(outer.map(|g| no_generator(g, lib)).and_then(Result::err).into_iter().flatten());
         let (asked_of_system, wrong) = Requests::of(pipeline, lib);
         let asked_at = asked_of_system.instances();
         // Compiled anew, the pipeline goes on with the running one's producers' lines.
@@ -470,7 +436,7 @@ impl CompiledPipeline {
         let make_callers = callers.map_err(|e| refused.add(e));
         if to != To::JudgeDiverted {
             let own = refused.found().to_vec();
-            refused.add(CompiledPipeline::on_fallbacks(given_pipeline, given_lib, options, outer, &own));
+            refused.add(CompiledPipeline::on_fallbacks(given_pipeline, given_lib, options, &own));
         }
         // Directly before any code is made: every refusal of the pipeline, or none.
         refused.done()?;
@@ -529,7 +495,7 @@ impl CompiledPipeline {
     /// node instance's place depends on its own unit alone), its node instances on that
     /// ([`crate::far::diverted`]): each saying so, but for those it has anyway (`own`). Whether a
     /// machine answers changes none.
-    fn on_fallbacks(pipeline: &BuiltPipeline, lib: &Library, options: Options, outer: Option<&BuiltPipeline>, own: &[Invalid]) -> Vec<Invalid> {
+    fn on_fallbacks(pipeline: &BuiltPipeline, lib: &Library, options: Options, own: &[Invalid]) -> Vec<Invalid> {
         let mut refused = vec![];
         for machine in pipeline.topology.far_machines() {
             let Some(unit) = pipeline.topology.fallback(machine) else { continue };
@@ -538,7 +504,7 @@ impl CompiledPipeline {
                 continue;
             }
             let on = crate::far::diverted(pipeline, [machine]);
-            let wrong = CompiledPipeline::gathered(&on, lib, options, None, outer, To::JudgeDiverted).err().unwrap_or_default();
+            let wrong = CompiledPipeline::gathered(&on, lib, options, None, To::JudgeDiverted).err().unwrap_or_default();
             refused.extend(wrong.into_iter().filter(|e| !own.contains(e)).map(|mut e| {
                 e.reason = format!("with machine `{machine}` lost, on its fallback unit `{}`: {}", unit.name, e.reason);
                 e

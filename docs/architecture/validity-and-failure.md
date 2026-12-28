@@ -25,9 +25,6 @@
   (`Cycle`), a statement of a function that its place in the pipeline cannot keep
   ([Nodes](nodes.md)); the core states every kind in one place (`Why`). Each refusal names the
   place and the reason. A node cannot refuse a named partner, a pairing, a position or a count.
-- A pipeline naming a generator as one of its nodes is invalid, by the generator's meaning alone
-  (`Generator`): the refusal names the node and says it belongs outside the pipeline, feeding an
-  input node (owner, 2026-12-08).
 - **◇** A group made only of input nodes, read asynchronously, is refused by name; to be built when
   a pipeline needs it.
 

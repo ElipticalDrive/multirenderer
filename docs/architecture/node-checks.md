@@ -2,10 +2,9 @@
 
 ### Q11 What feeds a check, and what it measures
 
-- **◇** Generators make the values of the type's edge types for the input nodes of a pipeline
-  holding both node instances. A generator is no node instance of any pipeline: it feeds an input node from outside,
-  reading only other generators' values, though it may be compiled and run together with the
-  pipeline it feeds, on any device (owner, 2026-12-08 and 2026-12-09). The outputs are compared:
+- **◇** Generators make the values of the type's edge types in a pipeline holding both node
+  instances. A generator is a node like any other: it may stand in any pipeline, on any device,
+  and a check's pipeline holds those feeding it (the architect, 2026-12-27). The outputs are compared:
   stored values element by element, closures by calling both with generated arguments. A node
   that is lossy by design scores lower against its type's reference instead of failing someone
   else's.

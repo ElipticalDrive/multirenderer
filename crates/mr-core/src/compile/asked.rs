@@ -222,7 +222,7 @@ impl CompiledPipeline {
         let (send, of) = (self.asking.send.clone(), asked.clone());
         let compiling = Aside::begin("outputs asked for compiled", move || {
             let begun = Instant::now();
-            let made = CompiledPipeline::compiled_beside(&pipeline, &lib, options, running, Some(&pipeline));
+            let made = CompiledPipeline::compiled_beside(&pipeline, &lib, options, running);
             let _ = send.send((of, generation, begun.elapsed(), made));
         });
         match compiling {

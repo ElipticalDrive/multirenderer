@@ -24,9 +24,6 @@ pub enum Why {
     /// Late edges whose open functions call each other in a cycle: each call around it asks for a
     /// value further back, without end.
     SelfReference,
-    /// A generator stands as a node instance: it belongs outside the pipeline, feeding an input
-    /// node.
-    Generator,
     /// A knob, a field or a setting is given a value it does not take.
     Value,
     /// Two statements that cannot both hold, or a mark or a statement standing where it can do
@@ -59,9 +56,9 @@ pub enum Why {
 
 impl Why {
     /// Every kind, in the order of their declaration.
-    const ALL: [Why; 18] = [
+    const ALL: [Why; 17] = [
         Why::TypeMismatch, Why::MissingInput, Why::Unknown, Why::Twice, Why::Cycle, Why::SelfReference,
-        Why::Generator, Why::Value, Why::Conflict, Why::Placement, Why::Part, Why::Unsupported, Why::Unfit,
+        Why::Value, Why::Conflict, Why::Placement, Why::Part, Why::Unsupported, Why::Unfit,
         Why::PartsNotGiven, Why::Unreachable, Why::NotBuilt, Why::Build, Why::Failed,
     ];
 

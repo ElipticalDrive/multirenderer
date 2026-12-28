@@ -10,11 +10,11 @@ use mr_core::{
     Access, ApiDecl, ApiFacts, Case, CheckedBy, Combine, Node, Covers, Departs, Domain,
     DynInstance, EdgeOf, Feature, FnDecl, InputOf, InputRole, Io, Keeps, KnobDecl, Library, Loss,
     MakeNodeType, Meaning, MetaField, MetaValue, Mode, Need, NodeType, Options, OutputOf,
-    OutputRole, OwnFacts, Parts, Port, CompiledPipeline, Rank, Read, Region, Shape, Stored, Takes, TypePart, Value,
+    OutputRole, OwnFacts, Parts, Port, Rank, Read, Region, Shape, Stored, Takes, TypePart, Value,
     Write, node_maker, guard, known_maker, meta, instance_maker, variant,
 };
 use mr_parts::World;
-use mr_testing::{gated, wired};
+use mr_testing::gated;
 use mr_testing::kinds::{By::*, Held::*, ThingKind, Seen, Thing, When::*, astray, blind, broken, homeless, rule, says};
 
 mr_core::roles! { in { a, b } out { out } }
@@ -574,14 +574,6 @@ const GENERATOR: ThingKind = ThingKind {
             planted: || passing(|c| c.unlisted = Some("planted")),
         }),
         rule("Q11", Author, Test("references::the_first_generator_of_each_type_gives_picked_cases_alone")),
-        rule("L4", Pipeline, Refusal {
-            when: Compiled, by: "mr_core::compile::compiled::no_generator", ask: uncompiled, said: "belongs outside the pipeline",
-            planted: || {
-                let mut seen = library(vec![Node { meta: &[("is", "generator")], ..passer() }], passes, vec![]);
-                seen.pipelines = vec![("planted".into(), wired(&[("n", "one")], &[], |_| {}))];
-                seen
-            },
-        }),
         says("what it gives in its stored form is the same on a GPU", Author, Procedure("nodes/generator")),
     ],
 };
@@ -977,11 +969,6 @@ fn unfed(seen: &Seen) -> Vec<String> {
 
 fn refused_worlds(seen: &Seen) -> Vec<String> {
     mr_parts::refused_worlds(&seen.worlds)
-}
-
-fn uncompiled(seen: &Seen) -> Vec<String> {
-    let refused = seen.pipelines.iter().flat_map(|(_, g)| CompiledPipeline::refused(g, &seen.library, Options::default()));
-    refused.map(|i| i.reason).collect()
 }
 
 fn untrusted(seen: &Seen) -> Vec<String> {

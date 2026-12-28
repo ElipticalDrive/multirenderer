@@ -255,7 +255,7 @@ impl Switches {
         let running = Running { computes: self.outputs.clone(), ..compiled.running() };
         let (send, of) = (self.send.clone(), c.clone());
         let begun = Aside::begin("a switch prepared", move || {
-            let made = CompiledPipeline::compiled_beside(&pipeline, &lib, options, running, Some(&pipeline));
+            let made = CompiledPipeline::compiled_beside(&pipeline, &lib, options, running);
             let _ = send.send((of, generation, made));
         });
         match begun {
