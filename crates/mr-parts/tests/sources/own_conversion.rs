@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use mr_core::pipeline::{Build, Conversion, Pipeline};
 use mr_parts::{
-    edges::{camera_data::View, field::{Field, Value}, the_world::World},
+    edges::{camera_data::View, field::{Field, Value}},
     image::Rgb,
-    parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera, ViewReaches},
+    parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera, ViewReaches, WorldSource},
 };
 
 mr_core::conversion! {
@@ -43,19 +43,19 @@ impl Build for Renderer {
     /// Builds it in `s`.
     fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1).holding::<View>();
-        let world = s.input("world").named("world").holding::<World>();
+        let world = s.add(WorldSource::Forest).named("world");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
         let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
         let raster = s.add(FaceHits::FaceRaster).named("raster");
         cam.view(view);
-        exposed.changes(world);
+        exposed.changes(world.cells);
         raster.camera(cam.camera);
         raster.faces(exposed.faces);
         raster.view(view);
         raster.view_reach(view_reach.view_reach);
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
-        let shade = s.add(Shading::FaceShade).named("shade").view(view).materials(world).lights(world).sky(world);
+        let shade = s.add(Shading::FaceShade).named("shade").view(view).materials(world.colours).lights(world.lights).sky(world.sky);
         shade.hits(raster.hits).faintest(faintest.faintest);
         let dim = s.add(Brighten { by: 0.5 }).colour(shade.colour).view(view);
         let bright = s.add(Brighten { by: 2.0 }).colour(shade.colour).view(view);

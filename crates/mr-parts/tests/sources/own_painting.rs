@@ -1,10 +1,10 @@
 //! A renderer with a conversion of its own among the library parts: it takes the materials of
-//! the world handed to it and the view, and a node of the library reads the colours it gives.
+//! the world and the view, and a node of the library reads the colours it gives.
 use mr_core::pipeline::{Build, Conversion, Pipeline};
 use mr_parts::{
-    edges::{camera_data::View, field::{Value, collect}, the_world::{World, materials}},
+    edges::{camera_data::View, field::{Value, collect}, the_world::materials},
     image::Rgb,
-    parts::Tone,
+    parts::{Tone, WorldSource},
 };
 
 mr_core::conversion! {
@@ -34,9 +34,10 @@ pub struct Renderer;
 impl Build for Renderer {
     /// Builds it in `s`.
     fn build(&self, s: &Pipeline) {
-        let view = s.input("camera data").named("view").holding::<View>();
-        let world = s.input("world").named("world").holding::<World>();
-        let paint = s.add(Paint).materials(world).view(view);
+        // The world uses light, which nothing here reads.
+        let view = s.input("camera data").named("view").field("lighting", 0).holding::<View>();
+        let world = s.add(WorldSource::Forest).named("world");
+        let paint = s.add(Paint).materials(world.colours).view(view);
         s.output(paint.colour).named("painted");
         s.output(s.add(Tone::Vignette).colour(paint.colour).view(view).colour).named("shown");
     }

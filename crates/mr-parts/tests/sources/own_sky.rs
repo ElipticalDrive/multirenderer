@@ -11,7 +11,7 @@ use mr_parts::{
     edges::the_world::{self, lighting::sky::Lights},
     nodes::lights_source,
 };
-use mr_parts::parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera, ViewReaches};
+use mr_parts::parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera, ViewReaches, WorldSource};
 
 mr_core::roles! { in { colour, view } out { sky, colour } }
 
@@ -56,7 +56,7 @@ impl Build for Renderer {
     /// Builds it in `s`.
     fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1);
-        let world = s.input("world").named("world");
+        let world = s.add(WorldSource::Forest).named("world");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
         let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
@@ -66,12 +66,12 @@ impl Build for Renderer {
         let sky = s.own_instance("own_sky", sky).named("sky");
         let curve = s.own_instance("own_curve", own::node).named("curve").knob("white", own::WHITE);
         cam.view(view);
-        exposed.changes(world);
+        exposed.changes(world.cells);
         raster.camera(cam.camera);
         raster.faces(exposed.faces);
         shade.hits(raster.hits);
-        shade.materials(world);
-        shade.lights(world);
+        shade.materials(world.colours);
+        shade.lights(world.lights);
         shade.sky(sky.out(Out::sky));
         raster.view(view);
         raster.view_reach(view_reach.view_reach);

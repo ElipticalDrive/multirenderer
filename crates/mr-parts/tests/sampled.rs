@@ -1493,8 +1493,11 @@ fn a_pipeline_drawn_asks_for_the_light_and_the_media_it_holds() {
     let drawn = bare("spine-lit-medium");
     let (made, fields) = of(&drawn);
     assert_eq!(fields, [lit.clone(), media]);
+    // A view saying nothing requests what the world's node uses, so the one compared with says no.
+    let mut without = made.clone();
+    without.inputs.iter_mut().flat_map(|i| &mut i.fields).filter(|(f, _)| ASKED.contains(&f.as_str())).for_each(|(_, v)| *v = 0.0);
     for instance in ["share", "shafts"] {
-        assert!(finds(&made, instance) && !finds(&drawn, instance), "{instance}: {:?}, drawn {:?}", calls(&made), calls(&drawn));
+        assert!(finds(&made, instance) && !finds(&without, instance), "{instance}: {:?}, without {:?}", calls(&made), calls(&without));
     }
     assert_eq!(of(&bare("spine")).1, std::slice::from_ref(&lit));
     let mut refused = drawn;

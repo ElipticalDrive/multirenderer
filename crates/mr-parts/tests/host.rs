@@ -132,6 +132,18 @@ fn a_node_type_s_wrong_name_or_type_is_a_diagnostic_on_its_line() {
     assert_eq!(errors, want, "{said:?}");
 }
 
+/// What `pipeline` gives in `worker` once its world is in it: made inside, it arrives some runs
+/// after the first, and the worker says when all is in.
+fn settled_in(worker: &mr_core::Worker, pipeline: &BuiltPipeline) -> Vec<Output> {
+    let mut shot = worker.shoot_with(vec![], sized(pipeline, SIZE), true).wait().unwrap();
+    let began = Instant::now();
+    while !worker.status().wait().unwrap().holds_all {
+        assert!(began.elapsed() < CompiledPipeline::MOST, "no run was made of everything given");
+        shot = worker.shoot(vec![], true).wait().unwrap();
+    }
+    shot.outputs.unwrap()
+}
+
 /// The words of output `name` of `outputs`.
 fn words<'a>(outputs: &'a [Output], name: &str) -> &'a [u32] {
     &outputs.iter().find(|o| o.name == name).unwrap_or_else(|| panic!("no output `{name}`")).words
@@ -168,14 +180,7 @@ fn a_node_of_the_pipeline_runs_among_the_library_s_here_and_through_its_host() {
     let mine = own::node();
     let ports = |c: &Node| c.inputs.iter().chain(&c.outputs).map(|p| (p.name, p.ty)).collect::<Vec<_>>();
     assert_eq!((ports(&held), held.knobs, held.meta, held.tested), (ports(&mine), mine.knobs, mine.meta, mine.tested));
-    // Its world, made inside, arrives some runs after the first: the worker says when all is in.
-    let mut shot = worker.shoot_with(vec![], sized(&here.pipeline, SIZE), true).wait().unwrap();
-    let began = Instant::now();
-    while !worker.status().wait().unwrap().holds_all {
-        assert!(began.elapsed() < CompiledPipeline::MOST, "no run was made of everything given");
-        shot = worker.shoot(vec![], true).wait().unwrap();
-    }
-    let there = shot.outputs.unwrap();
+    let there = settled_in(&worker, &here.pipeline);
     toned_by_its_code(&there);
     assert_eq!(words(&there, "toned"), words(&outputs, "toned"));
 }
@@ -289,10 +294,9 @@ fn a_pipeline_with_a_source_of_the_pipeline_s_own_runs_in_its_host_as_here() {
     let reported = worker.pipeline().wait().unwrap().unwrap();
     let here = mr_parts::assembled(|s| own_sky::Renderer.build(s)).unwrap();
     assert_eq!(here.pipeline, reported.pipeline);
-    let shot = worker.shoot_with(vec![], sized(&here.pipeline, SIZE), true).wait().unwrap();
-    let there = shot.outputs.unwrap();
+    let there = settled_in(&worker, &here.pipeline);
     let mut compiled = CompiledPipeline::compile_with(&here.pipeline, &here.library, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
-    let ours = outputs_at(&mut compiled, SIZE).unwrap();
+    let ours = settled_at(&mut compiled, SIZE).unwrap();
     for name in ["image", "toned"] {
         assert_eq!(words(&there, name), words(&ours, name), "{name}");
     }
@@ -309,15 +313,14 @@ fn a_conversion_placed_twice_gives_what_each_value_computes_here_and_in_its_host
     assert_eq!(here.library.types().len(), mr_parts::library().types().len() + 1);
     assert_eq!(mr_core::scoring::unchecked(&here.library), here.own);
     let mut compiled = CompiledPipeline::compile_with(&here.pipeline, &here.library, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
-    let ours = outputs_at(&mut compiled, SIZE).unwrap();
+    let ours = settled_at(&mut compiled, SIZE).unwrap();
     let host = mr_parts::host::build(&source("own_conversion.rs")).unwrap_or_else(|d| panic!("{d:?}"));
     let worker = mr_parts::host::start(&host, &Options::default());
     let reported = worker.pipeline().wait().unwrap().unwrap();
     assert_eq!(reported.pipeline, here.pipeline);
     let types: Vec<_> = reported.own.iter().map(|d| (d.name, d.node_type)).collect();
     assert_eq!(types, [("brighten", Some("Brightened")), ("brighten2", Some("Brightened"))]);
-    let shot = worker.shoot_with(vec![], sized(&here.pipeline, SIZE), true).wait().unwrap();
-    let there = shot.outputs.unwrap();
+    let there = settled_in(&worker, &here.pipeline);
     let image: Vec<f32> = words(&ours, "image").iter().map(|w| f32::from_bits(*w)).collect();
     let [w, h] = SIZE.map(|n| n as usize);
     for (name, by) in [("dim", 0.5), ("bright", 2.0)] {
@@ -355,7 +358,7 @@ fn a_conversion_s_ports_swapped_do_not_compile() {
 fn a_conversion_stands_between_the_library_s_nodes() {
     let a = mr_parts::assembled(|s| own_painting::Renderer.build(s)).unwrap();
     let mut compiled = CompiledPipeline::compile_with(&a.pipeline, &a.library, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
-    let outputs = outputs_at(&mut compiled, SIZE).unwrap();
+    let outputs = settled_at(&mut compiled, SIZE).unwrap();
     assert!(words(&outputs, "painted").iter().all(|w| *w == 0.5f32.to_bits()));
     assert_eq!(words(&outputs, "shown").len(), words(&outputs, "painted").len());
     assert_ne!(words(&outputs, "shown"), words(&outputs, "painted"));
