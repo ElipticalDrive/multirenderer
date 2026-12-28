@@ -18,7 +18,7 @@ use mr_core::{ApiType, Category, DataCheck, Difference, Element, Field, Number, 
 
 use crate::double::{self, Double};
 use crate::list;
-use super::sky::seen_through::share;
+use super::seen_through::share;
 
 pub use crate::featured::MEDIA;
 
@@ -170,7 +170,7 @@ impl Medium {
 
 /// [`Medium::depth`] in WGSL, statement for statement: `$self.media_depth(me: Medium, r: Ray,
 /// t0: f32, s: f32) -> vec3<f32>`, `$self.media_thickness` and the double-f32 functions of
-/// `crate::double`; reads `lights_share` (`sky::seen_through::WGSL`, declared by [`reading`]).
+/// `crate::double`; reads `lights_share` (`super::seen_through::WGSL`, declared by [`reading`]).
 macro_rules! depth_wgsl {
     () => {
         concat!(
@@ -288,9 +288,9 @@ pub(crate) fn uses() -> crate::Uses {
     crate::Uses { ty: port(mr_core::PortRole::UNNAMED).ty, features: |words| (!words.is_empty()).then_some(MEDIA.name).into_iter().collect() }
 }
 
-/// A port reading the world's media (`lighting.media`), declaring the WGSL [`depth_wgsl!`] reads.
+/// A port reading the world's media (`materials.media`), declaring the WGSL [`depth_wgsl!`] reads.
 pub fn reading(role: impl Role) -> Port {
-    crate::edges::the_world::port(role).reads("lighting.media").code("wgsl", super::sky::seen_through::WGSL)
+    crate::edges::the_world::port(role).reads("materials.media").code("wgsl", super::seen_through::WGSL)
 }
 
 /// The media a world stating `W` of its own describes ([`crate::edges::the_world::Own::MEDIA`]),

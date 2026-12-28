@@ -8,7 +8,8 @@
 //! share), all summed by `crate::mean::Exact`. A light's s is its in-scattered share: the stretch
 //! cut in `steps` equal parts, part i (from the eye) from t_i = a + S i / steps on, its share
 //! e_i q_i of 1 - exp(-tau(a, S)), e_i = exp(-tau(a, S (i / steps))) and q_i =
-//! `sky::seen_through::share`(tau(t_i, S / steps)), what the part takes away, without cancellation;
+//! `materials::seen_through::share`(tau(t_i, S / steps)), what the part takes away, without
+//! cancellation;
 //! s the sum (`crate::mean::Exact`) over the parts, each times the share of the light seen from its
 //! middle, the ray at a + S ((i + 1/2) / steps) (`sky::direct::at`): asked of the node giving the
 //! shares (one number, or per colour with the feature `coloured_shadows`), so any technique for
@@ -30,8 +31,8 @@ use std::sync::Arc;
 use crate::edges::{
     light_share::{self, Coloured, Shares},
     medium_stretch::{self, Seen, Stretches},
-    the_world::lighting::{lights, media, sky::Lighted},
-    the_world::materials::pictures,
+    the_world::lighting::{lights, sky::Lighted},
+    the_world::materials::{media, pictures},
 };
 use crate::nodes::medium_stretches::{self, In, Out, lit};
 use mr_core::{Node, DynInstance, Io, Members, Ray};

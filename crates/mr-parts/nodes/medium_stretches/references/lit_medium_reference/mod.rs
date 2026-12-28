@@ -24,8 +24,8 @@ use std::sync::Arc;
 use crate::edges::{
     light_share::{self, Coloured, Shares},
     medium_stretch::{self, Seen, Stretches},
-    the_world::lighting::{lights, media::{self, Medium}, sky::Lighted},
-    the_world::materials::pictures,
+    the_world::lighting::{lights, sky::Lighted},
+    the_world::materials::{media::{self, Medium}, pictures},
 };
 use crate::nodes::medium_stretches::{self, In, Out, lit};
 use mr_core::{Node, DynInstance, Io, Members, Ray};

@@ -57,25 +57,27 @@ to 1. It is no part of the light arriving from other surfaces.
 
 ### G21 Media
 
-Media are a job of their own (owner, 2026-12-10): the lighting part also describes the world's
-media, as data of the world beside its lights: each a participating medium fully described, what it
-takes away of the light per unit of distance and which share of that it scatters (each per colour
-channel), the light it gives of its own, its phase's anisotropy, the height over which it halves and
-the height that is stated at, and its index of refraction (owner, 2026-12-11: widened to all a
-medium may later need), each field with a value meaning nothing; whether the picture shows media is
-a feature requested with the view, a knob of the view input as lighting and textures are. So media
-combine with any surface technique, and no surface technique has a medium variant of its own.
+Media are a job of their own (owner, 2026-12-10): the materials part describes the world's media
+beside its blocks and meshes (the architect, 2026-12-27): each a participating medium fully
+described, what it takes away of the light per unit of distance and which share of that it scatters
+(each per colour channel), the light it gives of its own, its phase's anisotropy, the height over
+which it halves and the height that is stated at, and its index of refraction (owner, 2026-12-11:
+widened to all a medium may later need), each field with a value meaning nothing; whether the
+picture shows media is a feature requested with the view, a knob of the view input as lighting and
+textures are. So media combine with any surface technique, and no surface technique has a medium
+variant of its own.
 
-Where a medium lies is said by the world's cells, by material. **◇** The media are a list by
-material: the first is the one around the cells, filling the space no cell fills, and the one at
-number m fills the cells of material m; past the end of the list there is none. Two touching cells
-that let light through and are of one material have no border: they are one continuous body, whose
-inner faces dim, colour and count as nothing. Of different materials they have a border and no
-surface: no face of its own dims or colours the light there, but what changes from one medium to the
-next acts, so refraction at the border stays possible. Towards empty space each has its surface
-(owner, 2026-12-25). **◇** Whether a cell lets light through is said by its material's number, not
-by a texture on a face, as such a border has no face. It is decided in one place, for the eye's rays
-and those towards a light alike, which tells whoever asks where along the ray the medium changes.
+A medium has no shape of its own: where it lies is said by the world's cells, by material (the
+architect, 2026-12-27). **◇** The media are a list by material: the first is the one around the
+cells, filling the space no cell fills, and the one at number m fills the cells of material m; past
+the end of the list there is none. Two touching cells that let light through and are of one material
+have no border: they are one continuous body, whose inner faces dim, colour and count as nothing. Of
+different materials they have a border and no surface: no face of its own dims or colours the light
+there, but what changes from one medium to the next acts, so refraction at the border stays
+possible. Towards empty space each has its surface (owner, 2026-12-25). **◇** Whether a cell lets
+light through is said by its material's number, not by a texture on a face, as such a border has no
+face. It is decided in one place, for the eye's rays and those towards a light alike, which tells
+whoever asks where along the ray the medium changes.
 
 **◇** The media are met along a ray in the order of their distance, each over the stretch of the ray
 inside it: the space before the first cell, a body of touching cells of one material as one stretch,
@@ -150,13 +152,14 @@ no surface between them ([G21]). A ray towards a light is reduced by what each s
 through, as the eye's is; whether the light's share keeps that per colour is the feature of coloured
 shadows ([G20]).
 
-Every mesh states coordinates into the same map for each corner of its triangles. Textures on meshes
-are a feature of their own (owner, 2026-12-07): the coordinates are a part of the triangles type
-held only where that feature is requested ([G8]); the meshes made from blocks take them from the
-block type's face mapping. So with it a hit, on a block or on a mesh, has a place in the texture
-map. A corner's coordinates are in its texture's own units, beside the number of the texture; the
-view asks for the feature, and a node between a query over a mesh and what reads it gives its hits
-their place.
+A mesh states coordinates into the same map for each corner of its triangles, or none: it then has
+no texture and shows its material's plain colour, a warning naming it where textures on meshes are
+requested (the architect, 2026-12-27). Textures on meshes are a feature of their own (owner,
+2026-12-07): the coordinates are a part of the triangles type held only where that feature is
+requested ([G8]); the meshes made from blocks take them from the block type's face mapping. So with
+it a hit, on a block or on a mesh, has a place in the texture map. A corner's coordinates are in its
+texture's own units, beside the number of the texture; the view asks for the feature, and a node
+between a query over a mesh and what reads it gives its hits their place.
 
 Textures requested are met wherever the pipeline can do them (owner, 2026-12-08). Where the world
 given states none, what reads it decides whether that is a warning or an error ([G9]). Only a

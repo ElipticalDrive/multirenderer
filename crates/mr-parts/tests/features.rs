@@ -203,7 +203,7 @@ fn names_a_light(s: &str) -> bool {
 fn an_unlit_medium_takes_light_away_and_adds_none() {
     const EXTINCTION: [f32; 3] = [0.25, 0.09375, 0.0625];
     fn feed(path: &str) -> Option<mr_parts::NewFeed> {
-        if path == "lighting.media" {
+        if path == "materials.media" {
             return Some(|_| {
                 let numbers = EXTINCTION.into_iter().chain([1.0; 3]).chain([0.0; 6]).chain([1.0]);
                 let words: Vec<u32> = numbers.map(f32::to_bits).collect();
@@ -255,7 +255,7 @@ fn an_unlit_medium_takes_light_away_and_adds_none() {
         for done in done(&p) {
             assert!(!done.iter().any(lights), "{at}: {done:?}");
         }
-        assert!(p.inputs().iter().any(|(n, _)| n == "world.lighting.media"), "{at}: {:?}", p.inputs());
+        assert!(p.inputs().iter().any(|(n, _)| n == "world.materials.media"), "{at}: {:?}", p.inputs());
         assert!(!sources.is_empty() && !sources.iter().any(|s| names_a_light(s)), "{at}: {sources:?}");
     }
 }

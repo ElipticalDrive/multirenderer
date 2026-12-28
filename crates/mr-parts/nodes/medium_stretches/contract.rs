@@ -18,7 +18,7 @@ use crate::edges::{
     camera, camera_data,
     light_share::{self, COLOUR},
     medium_stretch::{self, Seen},
-    the_world::{self, lighting::{lights, media::{self, Medium}, sky::{self, direct}}},
+    the_world::{self, lighting::{lights, sky::{self, direct}}, materials::{media::{self, Medium}, seen_through}},
 };
 #[cfg(test)]
 use crate::edges::ray_query::{RayQuery, Reach, Set};
@@ -167,7 +167,7 @@ pub fn through<'a>(
             if seen != [0.0; 3] {
                 let before = m.depth(ray, from, length * (i as f32 / n));
                 let part = m.depth(ray, from + length * (i as f32 / n), length / n);
-                (0..3).for_each(|k| parts[k].add((-before[k]).exp() * sky::seen_through::share(part[k]) * seen[k], 1));
+                (0..3).for_each(|k| parts[k].add((-before[k]).exp() * seen_through::share(part[k]) * seen[k], 1));
             }
         }
         parts.map(|e| e.sum())

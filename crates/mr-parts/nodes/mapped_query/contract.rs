@@ -37,7 +37,8 @@ pub(crate) fn own() -> OwnFacts {
 pub(crate) fn ports() -> Vec<Port> {
     vec![
         ray_query::port(In::inner).reads_with(ray_query::WEIGHTS, MESH_TEXTURES),
-        triangles::port(In::triangles).reads_with(triangles::COORDINATES, MESH_TEXTURES).only_with(MESH_TEXTURES).optional(),
+        triangles::port(In::triangles).reads_with(triangles::COORDINATES, MESH_TEXTURES).only_with(MESH_TEXTURES).optional()
+            .goes_on(triangles::CORNERED, "its material's plain colour"),
         instances::port(In::instances).only_with(MESH_TEXTURES).spare(),
         camera_data::port(In::view),
     ]

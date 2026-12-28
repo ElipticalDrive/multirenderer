@@ -50,7 +50,7 @@ fn feed<const BESIDE: bool>(path: &str) -> Option<mr_parts::NewFeed> {
         "materials.transmission" => Some(|_| Box::new(|| vec![1.0f32.to_bits()])),
         // Taking away 1/8 of the light per unit of distance around the cells, nothing in them; it
         // scatters none; no light, phase, height or refraction.
-        "lighting.media" => Some(|_| Box::new(|| {
+        "materials.media" => Some(|_| Box::new(|| {
             [0.125, 0.125, 0.125, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0f32].map(f32::to_bits).to_vec()
         })),
         _ => {

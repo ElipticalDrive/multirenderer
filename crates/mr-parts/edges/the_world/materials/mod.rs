@@ -4,8 +4,10 @@
 //! colour is red, green and blue, 0 to 1 for what a white light shows as white.
 pub(crate) mod patterned;
 pub mod levels;
+pub mod media;
 pub mod pictures;
 mod seen;
+pub(crate) mod seen_through;
 pub use seen::{Kept, Seen};
 pub(crate) use seen::{
     Features, kept_code, kept_featured, level_texel_wgsl, pictures_port, stated_level_texel_wgsl, seen_code, seen_holdings, seen_ports, seen_reads, seen_wgsl, unread_wgsl,
@@ -21,11 +23,12 @@ use crate::list;
 pub struct Materials;
 
 super::of_members! {
-    Materials: "world materials", "The materials' colours, their pictures and the light they let through.";
+    Materials: "world materials", "The materials' colours, their pictures, the light they let through and the media inside them.";
     "colours": "the colour of each material" = || port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, feed::<W>);
     "pictures": "the texture map and each block face's texture in it" = || pictures::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, W::PICTURES.unwrap_or(patterned::feed::<W>));
     "transmission": "the share of light each material lets through, times its texture's where it maps one, per colour" = || transmission::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, transmission::feed::<W>);
-    gives Value, pictures::Value, transmission::Value
+    "media": "the medium around the cells, then the one inside those of each material: matter taking light away, scattering it and giving its own" = || media::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, media::feed::<W>);
+    gives Value, pictures::Value, transmission::Value, media::Value
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

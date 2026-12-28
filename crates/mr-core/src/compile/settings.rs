@@ -255,12 +255,14 @@ impl CompiledPipeline {
     /// named as one to give whole ([`CompiledPipeline::restarted`]), which replaces them. A value
     /// the input holds already, or changes holding none, is nothing new to who reads it, over
     /// whatever edge, but to a reader owed it. Unlike a knob it remakes no node instance and builds
-    /// nothing. A value holding parts besides those its readers read is taken without them
-    /// ([`crate::input::narrowed`]). Refused, with nothing changed, when there is no such input
-    /// (one nothing reads is dropped), when it holds another element than `element` (but for such
-    /// parts besides, [`CompiledPipeline::input_element`]), when the words are not whole elements,
-    /// or when the pipeline has failed. An input node only another combination of the switchable
-    /// set has keeps the value for when a switch brings it ([`super::switch`]).
+    /// nothing. A value holding parts besides those its readers read is taken without them, and one
+    /// lacking a part its type lets it lack as having none of it ([`crate::input::narrowed`]).
+    /// Refused, with nothing changed, when there is no such input
+    /// (one nothing reads is dropped), when it holds another element than `element` (but for
+    /// such parts, [`CompiledPipeline::input_element`]),
+    /// when the words are not whole elements, or when the pipeline has failed. An input node
+    /// only another combination of the switchable set has keeps the value for when a switch
+    /// brings it ([`super::switch`]).
     ///
     /// What is said of a value of an input node by whatever gives it ([`crate::asking::told`]) is set
     /// before that value, and given with it: every part reading both takes them in one run.

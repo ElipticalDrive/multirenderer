@@ -7,7 +7,6 @@
 pub mod direct;
 pub mod knobs;
 pub mod lit;
-pub mod seen_through;
 
 use mr_core::{ApiType, Category, Difference, ElementPart, Field, Number, Port, Role, Stored, TypePart, Value, Vec3, math::rounding_steps};
 

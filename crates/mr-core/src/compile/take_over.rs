@@ -591,11 +591,11 @@ impl CompiledPipeline {
     /// the words node instances made again were given, producers, what the caller set and asked
     /// for, what was counted, failure. A node instance or slot `old` has not starts as compiled; so
     /// does a slot whose value holds other parts than before, and an input node whose value was set
-    /// whole of fewer parts than it now holds: no value of those parts is there; one set of all of
-    /// them, or of more, stays set. A value set at an input node this has not is kept for a
-    /// pipeline that has it, and set at one
-    /// `old` had not. What is made otherwise is made since `switch` ([`super::since`]). `held`:
-    /// what each input node of `old` held, in any section.
+    /// whole of fewer parts than it now holds: no value of those parts is there, unless its type
+    /// lets it lack them; one set of all of them, or of more, stays set. A value set at an input
+    /// node this has not is kept for a pipeline that has it, and set at one `old` had not.
+    /// What is made otherwise is made since `switch` ([`super::since`]). `held`: what each input
+    /// node of `old` held, in any section.
     pub(super) fn take_over(&mut self, old: &mut CompiledPipeline, map: &Mapping, brought: &Brought, held: &[(String, InputElement)], switch: u64) {
         self.takes(old, map, switch);
         self.producers = std::mem::take(&mut old.producers);

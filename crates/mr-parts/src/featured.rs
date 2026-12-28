@@ -130,7 +130,7 @@ viewed! {
         concerns: &[COLOUR, LIGHT_SEEN, SKY_SEEN, LIGHT_ARRIVING],
     };
 
-    /// Media: the world's media ([`crate::edges::the_world::lighting::media`]) between the eye and
+    /// Media: the world's media ([`crate::edges::the_world::materials::media`]) between the eye and
     /// what it sees, taking light away and scattering it in. Without it the view is seen as if
     /// through empty space.
     pub const MEDIA: Feature = Feature {

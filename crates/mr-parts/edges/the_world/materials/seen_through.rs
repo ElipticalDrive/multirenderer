@@ -1,7 +1,7 @@
 //! The share of the light a stretch of a medium takes away, 1 - exp(-x) of its optical depth x,
 //! without cancellation, written once for whatever sees through one, in Rust ([`share`]) and in WGSL
 //! ([`WGSL`], declared by a port reading the media). A medium's optical depth along a ray is the
-//! world's description's (`crate::edges::the_world::lighting::media::Medium::depth`).
+//! world's description's (`crate::edges::the_world::materials::media::Medium::depth`).
 
 /// The last term of [`share`]'s series: below 1/2 the terms past x^8 / 8! are below 2^-27 of
 /// the first.

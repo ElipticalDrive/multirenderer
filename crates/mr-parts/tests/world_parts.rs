@@ -1,7 +1,7 @@
 //! The world is one input node of a pipeline, its parts given where a node reads them: in a
 //! shipped pipeline, a part no node reads (lighting where the view requests none, pictures
 //! without textures) is no input of the pipeline's code, so it is neither fed, stored nor bound.
-use mr_core::{BuiltPipeline, Library, CompiledPipeline};
+use mr_core::{BuiltPipeline, InputElement, Library, CompiledPipeline};
 use mr_parts::{Fed, World, feed::Feeder};
 use mr_testing::{built, end, sized, pipeline, set_field};
 
@@ -28,6 +28,23 @@ fn a_pipeline_reading_no_lighting_is_fed_none() {
     assert!(lit.iter().any(|n| n == "world.lighting.sky"), "{lit:?}");
     assert!(unlit.iter().all(|n| !n.starts_with("world.lighting")), "{unlit:?}");
     assert!(unlit.iter().any(|n| n == "world.volume") && unlit.iter().any(|n| n == "world.materials.colours"), "{unlit:?}");
+}
+
+/// The world's media stand beside its materials: held where the view requests media, lit or not, and
+/// not held where it does not.
+#[test]
+fn media_are_held_with_the_materials_where_they_are_read() {
+    let of = |lighting: f64, media: f64| {
+        let mut g = pipeline("spine-lit-medium");
+        [("lighting", lighting), ("media", media)].iter().for_each(|(f, v)| set_field(&mut g, "view", f, Some(*v)));
+        inputs(&g)
+    };
+    let holds = |of: &[String], part: &str| of.iter().any(|n| n.starts_with(part));
+    for (lighting, media) in [(0.0, 1.0), (1.0, 1.0), (0.0, 0.0), (1.0, 0.0)] {
+        let of = of(lighting, media);
+        assert_eq!(holds(&of, "world.materials.media"), media == 1.0, "{of:?}");
+        assert_eq!(holds(&of, "world.lighting"), lighting == 1.0, "{of:?}");
+    }
 }
 
 #[test]
@@ -278,4 +295,49 @@ fn volume_and_meshes_are_each_held_by_itself_and_empty_where_a_world_has_none() 
         assert!(joined == one, "{}: joined with nothing it is another picture", world.0);
         assert!(one != other, "{}: nothing is seen of it", world.0);
     }
+}
+
+/// A mesh stating no texture coordinates has no texture: where textures on meshes are requested it
+/// is drawn in its material's plain colour, as where no texture is, and what would place them says so
+/// once, naming it. One stating them is drawn by them, and nothing is said.
+#[test]
+fn a_mesh_without_texture_coordinates_is_drawn_plain_and_said() {
+    let of = |asked: f64| {
+        let mut g = pipeline("mesh");
+        let world = mr_testing::world(&g).to_string();
+        [("textures", asked), ("mesh_textures", asked)].iter().for_each(|(f, v)| set_field(&mut g, "view", f, Some(*v)));
+        g.edges.iter_mut().filter(|e| e.from.instance == "mesh").for_each(|e| e.from.instance = world.clone());
+        g.inputs.retain(|i| i.name != "mesh");
+        if g.edges.iter().all(|e| e.to.to_string() != "shade.pictures") {
+            g.edges.push(mr_testing::link(&world, "shade.pictures"));
+        }
+        (g, format!("{world}.meshes.triangles"))
+    };
+    let lib = mr_parts::library();
+    let shown = |asked: f64, own: Option<&[u32]>| {
+        let (g, mesh) = of(asked);
+        let p = CompiledPipeline::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+        let feeder = Feeder::among(&[("mesh_alone", mesh_alone())], &p.inputs(), &[]).unwrap();
+        let mut fed = Fed::of(p, feeder);
+        mr_parts::set_size(&mut fed, [64, 40]).unwrap();
+        let mut run = fed.run_settled().unwrap_or_else(|e| panic!("{e}"))[0].words.to_vec();
+        if let Some(words) = own {
+            // In place of the world's.
+            fed.set_input(&mesh, &InputElement::of("triangles", &["coordinates"]), words.to_vec()).unwrap();
+            run = fed.compiled.settled_values().unwrap()[0].words.to_vec();
+        }
+        (run, fed.warned(), mesh)
+    };
+    let (plain, said, _) = shown(0.0, None);
+    assert_eq!(said, []);
+    let (run, said, mesh) = shown(1.0, None);
+    assert!(run == plain, "another picture than its material's colour");
+    assert!(said.len() == 1 && said[0].0 == "mapped", "{said:?}");
+    assert!(["plain colour", &mesh, "states no texture coordinates"].iter().all(|w| said[0].1.contains(w)), "{said:?}");
+    let corners = [6.0f32, 1.0, 6.0, 14.0, 9.0, 4.0, 4.0, 7.0, 14.0].map(f32::to_bits);
+    let at = [0.0f32, 0.0, 1.0, 0.0, 0.0, 1.0].map(f32::to_bits);
+    let own: Vec<u32> = corners.into_iter().chain([1, 1]).chain(at).collect();
+    let (run, said, _) = shown(1.0, Some(&own));
+    assert_eq!(said, []);
+    assert!(run != plain, "its texture is seen");
 }

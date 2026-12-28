@@ -1067,9 +1067,9 @@ fn marks<const BESIDE: bool>() -> Node {
 }
 
 /// A value set at an input node is refused when it is of another element than the input holds
-/// (another type, however its words divide; fewer parts than it holds), naming the input, what
-/// it holds and what was given; the pipeline runs on as it was, a change set and not yet received
-/// still to be. One a world feeds to it fails the run.
+/// (another type, however its words divide; fewer parts than it holds, but for those its type lets
+/// it lack), naming the input, what it holds and what was given; the pipeline runs on as it was, a
+/// change set and not yet received still to be. One a world feeds to it fails the run.
 #[test]
 fn a_value_of_another_element_than_its_input_holds_is_refused_naming_the_input() {
     let types = mr_core::input::stored_types(&mr_parts::library());
@@ -1106,6 +1106,9 @@ fn a_value_of_another_element_than_its_input_holds_is_refused_naming_the_input()
         others += 1;
         for k in 0..parts.len() {
             let some: Vec<&str> = parts.iter().copied().enumerate().filter(|(j, _)| *j != k).map(|(_, p)| p).collect();
+            if port.stored.unwrap().may_lack & port.parts.as_ref().unwrap().bits([parts[k]]) != 0 {
+                continue;
+            }
             refused(InputElement::of(name, &some), words(port));
             fewer += 1;
         }

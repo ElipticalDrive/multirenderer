@@ -2,9 +2,10 @@
 //! member of an edge type of its own, held as a value of its own ([`mr_core::Parts::members`]) and
 //! given only where a node reads it: `volume` (this run's changes to the cells, [`volume`]),
 //! `meshes` (a mesh and the placements of its copies, [`meshes`]), `materials` (the colours of the
-//! materials, their pictures where textures are read, and the light they let through where
-//! transparency is: [`materials`]) and `lighting` (the sky and its light, and its lights:
-//! [`lighting`]). A node reads a part as `PART`, a part of a part as `PART.SUB` ([`Port::reads`]).
+//! materials, their pictures where textures are read, the light they let through where transparency
+//! is and the media inside them where media are: [`materials`]) and `lighting` (the sky and its
+//! light, and its lights: [`lighting`]). A node reads a part as `PART`, a part of a part as
+//! `PART.SUB` ([`Port::reads`]).
 #[cfg(test)]
 mod back_tests;
 pub mod in_pieces;
@@ -74,10 +75,10 @@ of_members! {
     World: "world", "The world: its volume, its meshes, its materials and its lighting, each part given where it is read.";
     "volume": "this run's changes to the cells, what is held first" = || volume::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, W::VOLUME?);
     "meshes": "a mesh and the placements of its copies" = meshes::members, meshes::member::<W>;
-    "materials": "the materials' colours, their pictures and the light they let through" = materials::members, materials::member::<W>;
+    "materials": "the materials' colours, their pictures, the light they let through and the media inside them" = materials::members, materials::member::<W>;
     "lighting": "the sky and its light, and the lights" = lighting::members, lighting::member::<W>;
     gives volume::Value, meshes::triangles::Value, meshes::instances::Value, materials::Value, materials::pictures::Value,
-        materials::transmission::Value, lighting::sky::Lights, lighting::lights::Value, lighting::media::Value,
+        materials::transmission::Value, lighting::sky::Lights, lighting::lights::Value, materials::media::Value,
         meshes::Meshes, materials::Materials, lighting::Lighting
 }
 
@@ -142,8 +143,8 @@ pub trait Own: materials::Coloured + lighting::sky::Lighting + Sized + 'static {
     /// The share of light materials 1, 2, ... let through ([`materials::transmission`]): by
     /// default none, every material opaque.
     const TRANSMISSION: &'static [f32] = &[];
-    /// Its media ([`lighting::media`]): by default none.
-    const MEDIA: &'static [lighting::media::Medium] = &[];
+    /// Its media ([`materials::media`]): by default none.
+    const MEDIA: &'static [materials::media::Medium] = &[];
     /// Its settings for a test running it whole at a small size ([`crate::World::small`]): by
     /// default none, its defaults small already.
     const SMALL: &'static [(&'static str, f64)] = &[];
@@ -178,7 +179,7 @@ pub fn world<W: Own>(doc: &'static str, settings: &'static [mr_core::KnobDecl]) 
 /// ([`materials::sheet`]).
 pub fn edge_type() -> crate::EdgeType {
     crate::EdgeType {
-        uses: vec![lighting::sky::uses(), lighting::lights::uses(), materials::pictures::uses(), materials::transmission::uses(), lighting::media::uses()],
+        uses: vec![lighting::sky::uses(), lighting::lights::uses(), materials::pictures::uses(), materials::transmission::uses(), materials::media::uses()],
         between: vec![volume::between()],
         parting: vec![parted::parting()],
         observers: vec![materials::observer()],

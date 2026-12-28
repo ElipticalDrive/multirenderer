@@ -87,17 +87,18 @@ pub fn stored_type(lib: &Library, name: &str) -> Result<Port, String> {
 
 /// `words`, a value of `port`'s type holding the parts `given` holds, as the value `port` holds:
 /// the parts it holds besides dropped where the value enters, as an edge holds only what its
-/// readers read ([`crate::Stored::narrowed`]). Refused when `given` lacks a part `port`
-/// holds, or a stored form names no fields to take them by.
+/// readers read ([`crate::Stored::narrowed`]), and those it lacks held as none where a value may lack
+/// them ([`crate::Stored::may_lack`]). Refused when `given` lacks another part `port` holds, or a
+/// stored form names no fields to take them by.
 pub fn narrowed(port: &Port, given: &InputElement, words: &[u32]) -> Result<Vec<u32>, String> {
     if port.parts.is_none() {
         return Err(format!("`{}` has no parts to drop", given.ty));
     }
     let (held, wide) = (port.held, holding(port, given));
-    if wide.held & held != held {
+    let (Some(from), Some(to)) = (wide.stored, port.stored) else { return Err(format!("{given} is not stored")) };
+    if held & !wide.held & !to.may_lack != 0 {
         return Err(format!("{given} lacks parts the input holds"));
     }
-    let (Some(from), Some(to)) = (wide.stored, port.stored) else { return Err(format!("{given} is not stored")) };
     if !words.len().is_multiple_of(from.words) {
         return Err(format!("{} words are not whole elements of {} words", words.len(), from.words));
     }
@@ -235,11 +236,13 @@ impl InputElement {
         InputElement::of(ty, &crate::parts::names(port, held & !stated))
     }
 
-    /// Whether `given` is of its type and holds every part it holds and more: a value of it is
-    /// one of this with parts besides ([`narrowed`]).
-    pub(crate) fn within(&self, given: &InputElement) -> bool {
-        let more = given.parts.len() > self.parts.len();
-        self.ty == given.ty && more && self.parts.iter().all(|p| given.parts.contains(p))
+    /// Whether `given` is of its type and holds other parts, but every part it holds that a value
+    /// of `port`'s form may not lack: a value of it is taken as one of this ([`narrowed`]).
+    pub(crate) fn takes(&self, port: &Port, given: &InputElement) -> bool {
+        let lacked: Vec<&String> = self.parts.iter().filter(|p| !given.parts.contains(p)).collect();
+        let other = !lacked.is_empty() || given.parts.len() > self.parts.len();
+        let spared = crate::parts::names(port, port.stored.map_or(0, |s| s.may_lack));
+        self.ty == given.ty && other && lacked.iter().all(|p| spared.contains(&p.as_str()))
     }
 
     /// Why a value of `given` is none for input node `name`, which holds this.
@@ -378,13 +381,14 @@ pub(crate) fn set_field(sets: &mut Vec<InputSet>, name: &str, field: &str, value
 }
 
 /// `words`, a value of `given` set at input node `name`, as the node's `port` holding `held`
-/// takes it: without the parts besides those its readers read ([`narrowed`]); or why it is none.
+/// takes it: without the parts besides those its readers read, with none of those it may lack
+/// ([`narrowed`]); or why it is none.
 pub(crate) fn taken(port: &Port, held: &InputElement, name: &str, given: &InputElement, words: &Arc<[u32]>) -> Result<Arc<[u32]>, String> {
     // Open functions entering from another machine: the state words they are made over.
     if port.stored.is_none() {
         return Ok(words.clone());
     }
-    if held.within(given) {
+    if held.takes(port, given) {
         return Ok(narrowed(port, given, words)?.into());
     }
     if let Some(why) = held.refuses(name, given) {

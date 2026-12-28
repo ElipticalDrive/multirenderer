@@ -106,7 +106,7 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
     let u = NodeType { doc: "A type.", is: None, inputs: vec![], input_roles: vec![], same: vec![], of: vec![], before: vec![], outputs: vec![], output_roles: vec![], checked_by: vec![], cases: vec![], fields: &[MetaField::IS_COMPARED] };
     assert_eq!(format!("{t:?}"), format!("{u:?}"));
     let s = Stored { fields: &[], ..Stored::new(2, upload, download) };
-    let full = Stored { words: 2, types: &[], shared: None, upload, download, held: 0, measure: None, fields: &[], input_knobs: &[], form: None, combine: None, checks: None };
+    let full = Stored { words: 2, types: &[], shared: None, upload, download, held: 0, may_lack: 0, measure: None, fields: &[], input_knobs: &[], form: None, combine: None, checks: None };
     assert_eq!(format!("{s:?}"), format!("{full:?}"));
 }
 

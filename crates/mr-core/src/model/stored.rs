@@ -216,6 +216,9 @@ pub struct Stored {
     /// elements hold, handed to `download` and `measure`, so one stored form serves every set of
     /// them; 0 for any other type.
     pub held: crate::PartBits,
+    /// The bits of those parts a value given at an input node may lack where its elements are to hold
+    /// them: words of 0 say an element has none of such a part. 0: a value lacking one is refused.
+    pub may_lack: crate::PartBits,
     /// The type's own measure of difference between two elements; `None`: compared for
     /// equality only.
     pub measure: Option<Measure>,
@@ -337,15 +340,20 @@ impl Stored {
         upload: fn(&Value) -> Vec<u32>,
         download: fn(&[u32], Option<Value>, crate::PartBits) -> Value,
     ) -> Stored {
-        Stored { words, types: &[], shared: None, upload, download, held: 0, measure: None, fields: &[], input_knobs: &[], form: None, combine: None, checks: None }
+        Stored { words, types: &[], shared: None, upload, download, held: 0, may_lack: 0, measure: None, fields: &[], input_knobs: &[], form: None, combine: None, checks: None }
     }
-    /// `words`, whole elements of this form, in the form `to` of the same type holding fewer
+    /// `words`, whole elements of this form, in the form `to` of the same type holding other
     /// parts: each element's words those of the fields `to` names, taken from this form's of
-    /// those names; `None` where either names no field for a word of `to`.
+    /// those names, and 0 where this form lacks a part a value may lack ([`Stored::may_lack`]);
+    /// `None` where either names no field for a word of `to`.
     pub(crate) fn narrowed(&self, to: &Stored, words: &[u32]) -> Option<Vec<u32>> {
-        let word = |f: &Field| self.fields.iter().find(|g| g.name == f.name).map(|g| g.word);
-        let at: Vec<usize> = to.fields.iter().map(word).collect::<Option<_>>()?;
-        (at.len() == to.words).then(|| words.chunks(self.words).flat_map(|e| at.iter().map(|&w| e[w])).collect())
+        let lacks = to.held & !self.held & to.may_lack != 0;
+        let word = |f: &Field| match self.fields.iter().find(|g| g.name == f.name) {
+            Some(g) => Some(Some(g.word)),
+            None => lacks.then_some(None),
+        };
+        let at: Vec<Option<usize>> = to.fields.iter().map(word).collect::<Option<_>>()?;
+        (at.len() == to.words).then(|| words.chunks(self.words).flat_map(|e| at.iter().map(|w| w.map_or(0, |w| e[w]))).collect())
     }
     /// The value `v` of this form as one of the form `to` of the same type, whose elements may hold
     /// fewer parts; none where it holds the same.

@@ -7,7 +7,7 @@ use crate::edges::{
     camera_data::View,
     light_share::{self, Shares},
     medium_stretch,
-    the_world::lighting::{lights::{self, Light}, media::{self, Medium}, sky::Lights},
+    the_world::{lighting::{lights::{self, Light}, sky::Lights}, materials::media::{self, Medium}},
 };
 use mr_core::{Ray, Value};
 use mr_core::known::{Expect, KnownRun, Known, given};

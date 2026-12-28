@@ -11,7 +11,7 @@ const SIZE: [u32; 2] = [32, 32];
 const EXTINCTION: [f32; 3] = [84.0, 90.0, 100.0];
 
 fn feed(path: &str) -> Option<mr_parts::NewFeed> {
-    if path == "lighting.media" {
+    if path == "materials.media" {
         return Some(|_| {
             let numbers = EXTINCTION.into_iter().chain([1.0; 3]).chain([0.0; 6]).chain([1.0]);
             let words: Vec<u32> = numbers.map(f32::to_bits).collect();

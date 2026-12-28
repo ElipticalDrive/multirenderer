@@ -1,8 +1,8 @@
 use super::*;
 use crate::edges::ray_query::{self, Full, Hit, Orientation, Plain, RayQuery, Reach};
 use crate::edges::the_world::lighting::sky::{Lights, direct};
-use crate::edges::the_world::lighting::{lights::Light, media::Medium};
-use crate::edges::the_world::materials;
+use crate::edges::the_world::lighting::lights::Light;
+use crate::edges::the_world::materials::{self, media::Medium};
 use crate::image::Rgb;
 use crate::nodes::medium_stretches::MOST;
 

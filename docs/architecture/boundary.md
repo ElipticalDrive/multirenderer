@@ -44,7 +44,7 @@
   computed. Nothing is inserted to reconcile what is given with what is read.
 - An input tells what it holds: its type and the parts of it its readers read. A value is set with
   what it is made of; one of another type or other parts is refused, naming the input, what it holds
-  and what was given (owner, 2026-12-02).
+  and what was given (owner, 2026-12-02), but a mesh may lack texture coordinates ([F9]).
 - The camera data describes everything the renderer needs to know about what it is to render, given
   the world. The lens shift and every other property of the camera itself are part of it and arrive
   at its input node, never as a knob of a node inside the pipeline (owner, 2026-12-01).

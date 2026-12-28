@@ -5,7 +5,7 @@
 //! z >= 2 (a roof over pixel 0's ray), else all of it. And two lights, a share between nothing and
 //! all of each, told apart by the light, the colour and the point. The medium's closed forms in
 //! f64, each number within 1e-6.
-use crate::edges::the_world::lighting::{lights::Light, media::Medium, sky::Lights};
+use crate::edges::the_world::{lighting::{lights::Light, sky::Lights}, materials::media::Medium};
 use crate::nodes::medium_stretches::known::{Asked, case};
 use mr_core::known::Known;
 

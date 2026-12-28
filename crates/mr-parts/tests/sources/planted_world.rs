@@ -47,7 +47,8 @@ pub fn with_lamp() -> Library {
 struct MeshAlone;
 
 impl Coloured for MeshAlone {
-    const COLOURS: &'static [[f32; 3]] = &[[1.0, 0.0, 0.0]];
+    /// Of no channel at 0 or 1, so that the texture made of it is not flat.
+    const COLOURS: &'static [[f32; 3]] = &[[0.75, 0.25, 0.5]];
 }
 
 impl Lighting for MeshAlone {

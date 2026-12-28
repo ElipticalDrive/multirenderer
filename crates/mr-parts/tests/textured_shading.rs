@@ -464,7 +464,7 @@ fn half_a_pane(path: &str) -> Option<mr_parts::NewFeed> {
             words
         })),
         // What it takes away; what it scatters; no light, phase, height or refraction.
-        "lighting.media" => Some(|_| Box::new(|| {
+        "materials.media" => Some(|_| Box::new(|| {
             [0.125, 0.125, 0.125, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0f32].map(f32::to_bits).to_vec()
         })),
         _ => lit(path),

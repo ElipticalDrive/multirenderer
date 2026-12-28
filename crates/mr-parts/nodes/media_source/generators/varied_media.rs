@@ -8,7 +8,7 @@
 //! one medium more here, never a key more.
 use std::sync::Arc;
 
-use crate::edges::the_world::lighting::media::{self, Medium};
+use crate::edges::the_world::materials::media::{self, Medium};
 use crate::nodes::media_source::Out;
 use mr_core::{Node, Domain, DynInstance, FnDecl, Io, OutputRole};
 
@@ -32,7 +32,7 @@ impl DynInstance for NodeInstance {
 
 pub fn node() -> Node {
     Node {
-        outputs: vec![crate::edges::the_world::port(Out::media).gives("lighting.media")],
+        outputs: vec![crate::edges::the_world::port(Out::media).gives("materials.media")],
         functions: vec![FnDecl {
             writes: vec![Out::media.write(mr_core::Out::One)],
             apis: vec!["scalar"],

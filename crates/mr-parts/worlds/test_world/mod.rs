@@ -110,7 +110,7 @@ pub fn world() -> crate::World {
     )
 }
 
-use crate::edges::the_world::lighting::media::Medium;
+use crate::edges::the_world::materials::media::Medium;
 
 impl crate::edges::the_world::Own for Look {
     const SUN_SIZE: f64 = 0.0;

@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use crate::spot::Strides;
 use mr_core::{
-    Across, ApiType, Category, Chosen, Difference, Element, ElementPart, Field, Has, InputRole, Io,
-    Members, Nil, Not, Number, OutputRole, Parts, Port, Role, Set, Stored, TypePart,
+    Across, ApiType, Category, Chosen, DataCheck, Difference, Element, ElementPart, Field, Has,
+    InputRole, Io, Members, Nil, Not, Number, OutputRole, Parts, Port, Role, Set, Stored, TypePart,
     math::rounding_steps,
 };
 
@@ -99,7 +99,8 @@ pub(crate) const COORDINATES: &str = "coordinates";
 
 /// Texture coordinates, as a part of triangles ([`Cornered`]): the texture of the world's one map
 /// the triangle shows and where in it each corner lies. Held only with the feature
-/// [`MESH_TEXTURES`] (only a reader reading it with that feature asks for it); none: no picture.
+/// [`MESH_TEXTURES`] (only a reader reading it with that feature asks for it); none: no picture. A
+/// mesh may state none: given without them it holds none, which who reads them says ([`CORNERED`]).
 pub struct Coordinates;
 
 /// The value of [`Coordinates`].
@@ -140,6 +141,14 @@ impl ElementPart for Coordinates {
         (steps > 0).then_some(Difference { kind: COORDINATES, steps: Some(steps) })
     }
 }
+
+/// The check that some triangle of a mesh there is states texture coordinates: asked by a reader of
+/// them ([`mr_core::Port::goes_on`]), as a mesh may state none.
+pub(crate) const CORNERED: DataCheck = DataCheck::of::<Value>("mapped", |form, words| {
+    let tex = form.fields.iter().find(|f| f.name == <Coordinates as ElementPart>::FIELDS[0].0)?.word;
+    let none = !words.is_empty() && words.chunks_exact(form.words).all(|t| t[tex] == 0);
+    none.then(|| "the mesh states no texture coordinates".into())
+});
 
 /// The parts of triangles, in the order of their bits.
 pub(crate) const PARTS: &[TypePart] = &[<Coordinates as ElementPart>::PART];
@@ -822,7 +831,7 @@ fn variant(held: mr_core::PartBits) -> Port {
     Port::of::<Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).nothing_back()
         .code("wgsl", WGSL)
         .code("scalar", concat!(module_path!(), "::{narrow, to, at, len}"))
-        .stored(Stored { types: w.types, fields: w.fields, measure: Some(measure), held, checks: Some(&[mr_core::DataCheck::FINITE]), ..Stored::new(w.fields.len(), upload, download) })
+        .stored(Stored { types: w.types, fields: w.fields, measure: Some(measure), held, may_lack: Full::BITS, checks: Some(&[mr_core::DataCheck::FINITE]), ..Stored::new(w.fields.len(), upload, download) })
         // Each triangle holds its own corners, so it stands alone; the pieces join in the list's order.
         .splits_as_stored(Across::Anywhere)
         .category(Category::new(
