@@ -38,6 +38,7 @@ use crate::edges::{
 };
 use crate::featured::{BOUNCES, COLOURED_SHADOWS, LIGHTING, MEDIA, MEDIA_BETWEEN_SURFACES, MESH_TEXTURES, OCCLUSION, TRANSPARENCY};
 use crate::image::Rgb;
+use crate::list;
 use mr_core::{Access, Domain, FnDecl, InputRole, Io, Members, MetaField, OutputRole, OwnFacts, Port, Ray};
 
 mr_core::node_type! {
@@ -92,9 +93,9 @@ pub(crate) fn ports() -> Vec<Port> {
     let mine = [
         ray_query::seeing(hits),
         camera_data::port(In::view).reads(MEDIA.name),
-        the_world::port(In::materials).reads("materials.colours"),
+        the_world::port(In::materials).reads("materials.colours").goes_on(list::any::<materials::Material>(), "black surfaces"),
         sky::lit::port(In::sky).only_with(LIGHTING),
-        lights::reading(In::lights).only_with(LIGHTING),
+        lights::reading(In::lights).only_with(LIGHTING).goes_on(list::any::<lights::Light>(), "the sky's light alone"),
         lights::textures_port(In::light_textures).only_with(LIGHTING),
         camera::port(In::camera),
         light_share::port(In::share).reads_with(COLOUR, COLOURED_SHADOWS).only_with(LIGHTING),
@@ -103,7 +104,7 @@ pub(crate) fn ports() -> Vec<Port> {
         medium_stretch::port(In::stretch).only_with(MEDIA_BETWEEN_SURFACES).optional(),
         query.only_with(TRANSPARENCY).optional(),
     ];
-    mine.into_iter().chain(materials::seen_ports()).chain([transmission::reading(In::transmission)]).collect()
+    mine.into_iter().chain(materials::seen_ports()).chain([transmission::reading(In::transmission).goes_on(list::any::<transmission::Transmission>(), "every material opaque")]).collect()
 }
 
 /// The output of a component of this type: what its shares support (a light's extent, say), its

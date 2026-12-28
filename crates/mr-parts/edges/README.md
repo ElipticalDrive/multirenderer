@@ -15,6 +15,14 @@ A stored form may state the type's own measure of difference between two element
 cell, rounding steps of a float) by which checks score techniques against references. Without
 one, elements are compared for equality only.
 
+A stored form says what makes a value well formed (`Stored::checks`, for an element type
+`Element::CHECKS`, by default that every float of its fields is finite): each a
+`mr_core::DataCheck`, saying what is wrong and where, or none (`Some(&[])`) where any words are a
+value; a type not saying is refused. A value entering a structure is held to them once, as it is set.
+A reader states on its input what it goes on with where one finds something (`Port::goes_on`: a
+warning); where it says nothing, it cannot go on and the program fails, naming it. What a world may
+well lack (a list holding nothing) is a check the type offers and only a reader naming it asks.
+
 A stored form may name fields (`Stored::fields`): the numbers a one-element value is given by in
 text, as an input node's value in a program (`s.input("TYPE").field("x", 1)`) or on the command line. An
 edge type may also offer `viewpoints`: how a fly window steers

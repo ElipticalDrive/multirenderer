@@ -31,7 +31,7 @@
 //! spot light is a point light with a texture dark outside its cone ([`cone`]).
 pub mod day;
 
-use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Number, Port, Role, TypePart, Vec3};
+use mr_core::{ApiType, Category, DataCheck, Difference, Element, ElementPart, Field, Number, Port, Role, TypePart, Vec3};
 
 use super::super::materials::pictures::{self, Picture, Textures};
 use crate::list;
@@ -670,9 +670,33 @@ $end
 }
 pub(crate) use sum_wgsl;
 
+/// The check that each light is of a kind there is and has the directions it needs, and that an
+/// ambient one, which has none, names no texture.
+const KINDS: DataCheck = DataCheck::of::<Value>("kinds", |_, words| {
+    words.as_chunks::<{ Light::WORDS }>().0.iter().enumerate().find_map(|(k, w)| {
+        let l = Light::read(w);
+        let wrong = match w[0] {
+            4.. => format!("is of kind {}, which there is not", w[0]),
+            _ if l.kind == Kind::Direction && l.at == [0.0; 3] => "shines from a direction and states none".into(),
+            _ if l.kind == Kind::Ambient && l.texture != 0 => "is ambient and names a texture".into(),
+            _ if l.texture != 0 && l.facing == [0.0; 3] => "names a texture and no direction its middle shines along".into(),
+            _ => return None,
+        };
+        Some(format!("light {k} {wrong}"))
+    })
+});
+
+/// The check that a texture a light names is one of the world's map, of a node reading both.
+pub(crate) const TEXTURED: DataCheck = DataCheck::beside::<Value, pictures::Value>("cast", |words, pictures| {
+    let there = pictures::count(pictures);
+    let named = words.as_chunks::<{ Light::WORDS }>().0.iter().map(|w| Light::read(w).texture as usize);
+    named.enumerate().find(|(_, n)| *n > there).map(|(k, n)| format!("light {k} names texture {} of {there}", n - 1))
+});
+
 impl Element for Light {
     const CATEGORY: Category = Category::new("light list", "One light: its kind, place or direction, colour, intensity, extent and texture.");
     const WORDS: usize = 19;
+    const CHECKS: &'static [DataCheck] = &[DataCheck::FINITE, KINDS, TEXTURED];
     const TYPES: &'static [ApiType] = &[ApiType { api: "wgsl", name: "Light", decls: DECL }];
     #[inline]
     fn write(&self, out: &mut Vec<u32>) {
@@ -776,9 +800,10 @@ pub fn port(role: impl Role) -> Port {
 }
 
 /// A port of a shader reading the world's lights (`lighting.lights`) and drawing on the
-/// functions of a light in WGSL: declaring [`WGSL`].
+/// functions of a light in WGSL: declaring [`WGSL`]. A texture a light names and the map has not
+/// tints it nowhere ([`strength`]).
 pub fn reading(role: impl Role) -> Port {
-    crate::edges::the_world::port(role).reads("lighting.lights").code("wgsl", WGSL)
+    crate::edges::the_world::port(role).reads("lighting.lights").code("wgsl", WGSL).goes_on(TEXTURED, "that light alike every way")
 }
 
 /// [`reading`], of a shader casting rays across each light's extent only with [`EXTENT`]: the
@@ -790,7 +815,7 @@ pub fn across(role: impl Role) -> Port {
 /// The port of the world's texture map its lights shine through, of a node taking a light's
 /// strength ([`Lit::of`]): only with [`LIGHT_TEXTURES`].
 pub(crate) fn textures_port(role: impl Role) -> Port {
-    crate::edges::the_world::port(role).reads("materials.pictures").only_with(LIGHT_TEXTURES).optional()
+    crate::edges::the_world::port(role).reads("materials.pictures").only_with(LIGHT_TEXTURES).optional().goes_on(pictures::THERE, "no texture on that side")
 }
 
 #[cfg(test)]

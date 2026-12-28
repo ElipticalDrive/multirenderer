@@ -436,6 +436,11 @@ impl Input {
         self.opened.as_ref()
     }
 
+    /// The input node's name.
+    pub(crate) fn name(&self) -> &str {
+        &self.node
+    }
+
     /// Its type's port, holding the parts its readers read ([`crate::parts`]).
     pub(crate) fn port(&self) -> &Port {
         &self.port

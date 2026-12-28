@@ -3,7 +3,7 @@
 //! what every such type does alike is written here once, for any element.
 use std::sync::Arc;
 
-use mr_core::{Across, Element, Port, Role, Stored, measure_of};
+use mr_core::{Across, DataCheck, Element, Port, Role, Stored, measure_of};
 
 /// What an edge carrying a list of `T` carries.
 pub type Value<T> = Arc<Vec<T>>;
@@ -20,6 +20,12 @@ pub fn port<T: Element>(role: impl Role) -> Port {
         .generators(T::GENERATORS)
 }
 
+/// The check that a list of `T` holds an item. An empty one is well formed: a reader for whom it
+/// lacks something names the check itself ([`mr_core::Port::goes_on`]).
+pub const fn any<T: Element>() -> DataCheck {
+    DataCheck::of::<Value<T>>("any", |_, words| words.is_empty().then(|| "it holds nothing".into()))
+}
+
 /// What native code built together calls: it reads a list with [`at`] and [`len`] and writes it
 /// with [`collect`].
 pub const CODE: &str = concat!(module_path!(), "::{at, len, collect}");
@@ -31,6 +37,7 @@ pub fn stored<T: Element>() -> Stored {
         shared: T::SHARED,
         measure: measure_of::<T>(),
         fields: T::FIELDS,
+        checks: Some(T::CHECKS),
         ..Stored::new(T::WORDS, upload::<T>, download::<T>)
     }
 }

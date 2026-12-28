@@ -30,7 +30,7 @@ mr_core::roles! { in { pictures, levels } }
 /// The ports a shader reading pictures takes beside its own: `pictures` (only with textures),
 /// `levels` (only with mip levels).
 pub(crate) fn seen_ports() -> Vec<Port> {
-    vec![pictures_port(), levels::port(In::levels)]
+    vec![pictures_port().goes_on(pictures::SHOWN, "each material's colour"), levels::port(In::levels)]
 }
 
 /// The port of the pictures alone (only with textures), of a reader taking no levels; with the
@@ -41,6 +41,7 @@ pub(crate) fn pictures_port() -> Port {
         .reads_with("materials.pictures", pictures::FRACTIONAL_COORDINATES)
         .only_with(crate::featured::TEXTURES)
         .optional()
+        .goes_on(pictures::THERE, "no texture on that side")
 }
 
 /// The reads of [`seen_ports`] for a function, in that order.

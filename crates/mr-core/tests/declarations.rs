@@ -105,7 +105,7 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
     let u = NodeType { doc: "A type.", is: None, inputs: vec![], input_roles: vec![], same: vec![], of: vec![], before: vec![], outputs: vec![], output_roles: vec![], checked_by: vec![], cases: vec![], form: &[MetaField::IS_COMPARED] };
     assert_eq!(format!("{t:?}"), format!("{u:?}"));
     let s = Stored { fields: &[], ..Stored::new(2, upload, download) };
-    let full = Stored { words: 2, types: &[], shared: None, upload, download, held: 0, measure: None, fields: &[], input_knobs: &[], form: None, combine: None };
+    let full = Stored { words: 2, types: &[], shared: None, upload, download, held: 0, measure: None, fields: &[], input_knobs: &[], form: None, combine: None, checks: None };
     assert_eq!(format!("{s:?}"), format!("{full:?}"));
 }
 
@@ -698,7 +698,7 @@ fn a_component_states_what_is_so_of_its_own_roles() {
 fn an_edge_type_no_component_carries_is_walked() {
     fn lone(names: [&'static str; 2]) -> Library {
         let knob = |name| mr_core::InputKnob { knob: mr_core::KnobDecl { name, ..mr_core::KnobDecl::NONE }, apply: |_, _, _| {}, member: "", recompiles: false, widens: false };
-        let stored = Stored { input_knobs: names.map(knob).to_vec().leak(), ..Stored::new(1, upload, download) };
+        let stored = Stored { input_knobs: names.map(knob).to_vec().leak(), checks: Some(&[]), ..Stored::new(1, upload, download) };
         let category = mr_core::Category::new("lone numbers", "A number nobody carries.");
         let port = Port::of::<u32>("").category(category).stored(stored).generators(&["absent"]).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back();
         Library::new(vec![], vec![], vec![]).with_edges(vec![("lone", vec![port])])

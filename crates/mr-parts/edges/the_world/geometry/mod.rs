@@ -6,7 +6,7 @@
 //! run join into one, each cell's last change kept, so a cell appears at most once in the joined
 //! set too.
 use mr_core::{
-    Access, ApiType, Category, Domain, Element, Field, FnDecl, InputRole, Number, Out, OutputRole,
+    Access, ApiType, Category, DataCheck, Domain, Element, Field, FnDecl, InputRole, Number, Out, OutputRole,
     Port, Read, Region, Role, Takes, Write,
 };
 
@@ -157,6 +157,7 @@ impl Element for Change {
         "world changes",
         "This frame's changes to the world, each one cell set to a material.",
     );
+    const CHECKS: &'static [DataCheck] = &[CELLS];
     const WORDS: usize = 4;
     /// A change: the `cx cy cz` cell and the `material` it is set to.
     const FIELDS: &'static [Field] = &[
@@ -197,6 +198,17 @@ fn joined(values: &[&[u32]], into: &mut Vec<u32>) {
         }
     }
 }
+
+/// The check that every material is a number a cell can hold, and that no cell appears twice.
+const CELLS: DataCheck = DataCheck::of::<Value>("cells", |_, words| {
+    let changes = words.as_chunks::<4>().0;
+    if let Some(c) = changes.iter().find(|c| c[3] > u16::MAX as u32) {
+        return Some(format!("cell {:?} is set to material {}, past the last, {}", Change::read(c).cell, c[3], u16::MAX));
+    }
+    let mut seen = std::collections::HashSet::with_capacity(changes.len());
+    let twice = changes.iter().map(|c| Change::read(c).cell).find(|cell| !seen.insert(*cell))?;
+    Some(format!("cell {twice:?} is set twice"))
+});
 
 /// What lies between the cells two values make of an empty world: each cell whose material
 /// differs, set to the later's, 0 where that has none.

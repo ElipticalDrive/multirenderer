@@ -196,6 +196,8 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
         unread: _,
         // Said in the log as it is found: a size given later ends it.
         sizeless: _,
+        // Said in the log as it is found: another value given later ends it.
+        warned: _,
     } = status;
 
     let counts: [(&str, u64, &str); 5] = [

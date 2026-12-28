@@ -1,5 +1,5 @@
 //! A set of screen tiles: rectangles of pixels `[x0, x1) x [y0, y1)`, none empty.
-use mr_core::{ApiType, Category, Element, Field, Number, Port, Role};
+use mr_core::{ApiType, Category, DataCheck, Element, Field, Number, Port, Role};
 
 use crate::list;
 
@@ -39,6 +39,10 @@ impl Element for Tile {
         "Rectangles of the frame's points, none empty.",
     );
     const WORDS: usize = 4;
+    const CHECKS: &'static [DataCheck] = &[DataCheck::of::<Value>("filled", |_, words| {
+        let empty = words.as_chunks::<4>().0.iter().position(|t| t[0] >= t[2] || t[1] >= t[3])?;
+        Some(format!("tile {empty} holds no point"))
+    })];
     /// A tile's rectangle: `x0 y0` its first pixel, `x1 y1` one past the last.
     const FIELDS: &'static [Field] = &[
         Field { name: "x0", word: 0, number: Number::U32 },

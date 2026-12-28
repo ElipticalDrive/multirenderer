@@ -65,6 +65,9 @@ pub trait Element: Sized + Send + Sync + 'static {
     /// same for every element and so states them through its element, by name, its reference
     /// generator first ([`crate::Port::generators`](field@crate::Port::generators)); none by default.
     const GENERATORS: &'static [&'static str] = &[];
+    /// What makes a value holding elements of the type well formed ([`Stored::checks`]), stated once
+    /// with the type; by default that every number of [`Element::FIELDS`] is finite.
+    const CHECKS: &'static [DataCheck] = &[DataCheck::FINITE];
 }
 
 /// A combine stated by an element's type ([`Element::COMBINE`]): what the system sees of it.
@@ -227,6 +230,10 @@ pub struct Stored {
     /// How values of the type landing on one index of a scatter combine where it says
     /// ([`Element::COMBINE`]); `None`: the type states none.
     pub combine: Option<Combining>,
+    /// What makes a value well formed, stated by the edge type ([`DataCheck`]; of an element type,
+    /// its [`Element::CHECKS`]): asked of a value entering a structure. Empty: any words are;
+    /// `None`: it does not say, and the library refuses the type ([`crate::asking::unstated`]).
+    pub checks: Option<&'static [DataCheck]>,
 }
 
 /// How an [`InputKnob`] makes one element, the `at`th the node hands on, at its node's knobs.
@@ -323,13 +330,13 @@ impl Field {
 impl Stored {
     /// The stored form of `words` words per element, crossing by `upload` and `download`,
     /// stating nothing else: no type in any API's code, no shared name, compared by equality
-    /// only, no fields (`..Stored::new(words, upload, download)`).
+    /// only, no fields, not what makes a value well formed (`..Stored::new(words, upload, download)`).
     pub fn new(
         words: usize,
         upload: fn(&Value) -> Vec<u32>,
         download: fn(&[u32], Option<Value>, crate::PartBits) -> Value,
     ) -> Stored {
-        Stored { words, types: &[], shared: None, upload, download, held: 0, measure: None, fields: &[], input_knobs: &[], form: None, combine: None }
+        Stored { words, types: &[], shared: None, upload, download, held: 0, measure: None, fields: &[], input_knobs: &[], form: None, combine: None, checks: None }
     }
     /// `words`, whole elements of this form, in the form `to` of the same type holding fewer
     /// parts: each element's words those of the fields `to` names, taken from this form's of

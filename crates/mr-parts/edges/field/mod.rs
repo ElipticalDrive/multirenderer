@@ -49,6 +49,7 @@ pub fn port<T: Element>(role: impl Role) -> Port {
         shared: T::SHARED,
         measure: mr_core::measure_of::<T>(),
         fields: T::FIELDS,
+        checks: Some(T::CHECKS),
         form: T::FORM.map(|knobs| mr_core::Form { name: T::SHARED.unwrap_or(std::any::type_name::<T>()), apply: form::<T>, knobs, lacks: T::FORM_LACKS, leaves: T::FORM_LEAVES }),
         combine: T::COMBINE,
         ..Stored::new(T::WORDS, upload::<T>, download::<T>)

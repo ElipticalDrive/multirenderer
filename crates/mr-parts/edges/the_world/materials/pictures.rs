@@ -49,7 +49,7 @@
 //! images' is.
 use std::sync::Arc;
 
-use mr_core::{ApiType, Category, ElementPart, Field, Number, Port, Role, Stored, TypePart, Vec3};
+use mr_core::{ApiType, Category, DataCheck, ElementPart, Field, Number, Port, Role, Stored, TypePart, Vec3};
 
 use super::Material;
 
@@ -387,7 +387,7 @@ fn table(out: &mut Vec<u32>, faces: &[[Option<Face>; 6]]) {
 /// A table of mappings from its stored form, and the words after it.
 fn read_table(w: &[u32]) -> Option<(Mappings, &[u32])> {
     let m = *w.first()? as usize;
-    let table = w.get(1..1 + 6 * FACE * m)?;
+    let table = w.get(1..m.checked_mul(6 * FACE)?.checked_add(1)?)?;
     let corners = |f: &[u32]| std::array::from_fn(|c| [f[2 + 2 * c], f[3 + 2 * c]].map(f32::from_bits));
     let face = |f: &[u32]| (f[0] != 0).then(|| Face { id: f[0] - 1, corners: corners(f), turn: f[1] });
     let faces = table.chunks(6 * FACE).map(|k| std::array::from_fn(|s| face(&k[FACE * s..FACE * (s + 1)]))).collect();
@@ -484,11 +484,11 @@ impl Textures {
     fn read(w: &[u32]) -> Option<Textures> {
         let (faces, w) = read_table(w)?;
         let count = *w.first()? as usize;
-        let rects = w.get(1..1 + 4 * count)?.chunks(4).map(|r| Rect { at: [r[0], r[1]], size: [r[2], r[3]] }).collect();
+        let rects = w.get(1..count.checked_mul(4)?.checked_add(1)?)?.chunks(4).map(|r| Rect { at: [r[0], r[1]], size: [r[2], r[3]] }).collect();
         let w = &w[1 + 4 * count..];
         let size = [*w.first()?, *w.get(1)?];
         let n = (size[0] as usize).checked_mul(size[1] as usize)?;
-        let texels = w.get(2..2 + 3 * n)?.chunks(3).map(|c| [c[0], c[1], c[2]].map(f32::from_bits)).collect();
+        let texels = w.get(2..n.checked_mul(3)?.checked_add(2)?)?.chunks(3).map(|c| [c[0], c[1], c[2]].map(f32::from_bits)).collect();
         let mut rest = w.get(2 + 3 * n..).unwrap_or(&[]);
         let count = rest.first().map_or(0, |&d| d as usize);
         rest = rest.get(1..).unwrap_or(&[]);
@@ -768,6 +768,54 @@ pub(crate) fn uses() -> crate::Uses {
     crate::Uses { ty: port(mr_core::PortRole::UNNAMED).ty, features }
 }
 
+/// The check that its words are those of textures: each table, the map and the data as long as they
+/// say.
+const LAID: DataCheck = DataCheck::of::<Value>("laid", |_, words| {
+    (!words.is_empty() && Textures::read(words).is_none()).then(|| format!("its {} words end before what they say they hold", words.len()))
+});
+
+/// The check that the map's texels and the corners' coordinates are finite.
+const FINITE: DataCheck = DataCheck::of::<Value>("finite", |_, words| {
+    let t = Textures::of(words);
+    let texel = t.map.texels.iter().position(|c| c.iter().any(|x| !x.is_finite()));
+    let texel = texel.map(|i| format!("texel {i} of the map is {:?}", t.map.texels[i]));
+    texel.or_else(|| mapped(&t).find(|m| m.2.corners.iter().flatten().any(|x| !x.is_finite())).map(|(m, s, f)| {
+        format!("side {s} of material {m} has corners at {:?}", f.corners)
+    }))
+});
+
+/// The check that each side mapped, of the images or of a datum, names a texture there is, all of it
+/// in the map: a reader has none to show where one is not.
+pub(crate) const THERE: DataCheck = DataCheck::of::<Value>("there", |_, words| {
+    let t = Textures::of(words);
+    mapped(&t).find_map(|(m, s, f)| {
+        let named = format!("side {s} of material {m} names texture {}", f.id);
+        let Some(r) = t.rects.get(f.id as usize) else { return Some(format!("{named} of {}", t.rects.len())) };
+        let out = (0..2).any(|a| r.size[a] == 0 || r.at[a].checked_add(r.size[a]).is_none_or(|end| end > t.map.size[a]));
+        out.then(|| format!("{named}, {:?} texels at {:?} of a map of {:?}", r.size, r.at, t.map.size))
+    })
+});
+
+/// The check that some side of a material shows a texture: asked by a reader showing them
+/// ([`mr_core::Port::goes_on`]), as a world may state none.
+pub(crate) const SHOWN: DataCheck = DataCheck::of::<Value>("shown", |_, words| {
+    (!Textures::of(words).faces.iter().flatten().any(Option::is_some)).then(|| "it maps no texture to any side".into())
+});
+
+/// Every side mapped, of the images and then of each datum: its material, its number and its mapping.
+fn mapped(t: &Textures) -> impl Iterator<Item = (usize, usize, &Face)> {
+    let tables = std::iter::once(&t.faces).chain(t.data.iter().map(|d| &d.faces));
+    tables.flat_map(|faces| faces.iter().enumerate().flat_map(|(m, sides)| {
+        sides.iter().enumerate().filter_map(move |(s, f)| Some((m + 1, s, f.as_ref()?)))
+    }))
+}
+
+/// How many textures the stored form `words` holds, read from its head alone.
+pub(crate) fn count(words: &[u32]) -> usize {
+    let table = words.first().map_or(0, |&m| 1 + 6 * FACE * m as usize);
+    words.get(table).map_or(0, |&n| n as usize)
+}
+
 /// A port carrying a world's textures, whatever the features (a reader taking them only with
 /// [`TEXTURES`] states so on its own port, optional: left unconnected, the structure does not use
 /// textures); stored, one word per item; its WGSL readers given `ray_query_side`.
@@ -776,7 +824,7 @@ pub fn port(role: impl Role) -> Port {
         "pictures",
         "The world's one texture map, each texture's rectangle in it and, per block type and face, a texture's number and the coordinates of the face's corners in it.",
     ))
-        .stored(Stored { types: TYPES, fields: FIELDS, ..Stored::new(1, upload, download) })
+        .stored(Stored { types: TYPES, fields: FIELDS, checks: Some(&[LAID, FINITE, THERE]), ..Stored::new(1, upload, download) })
         .code("wgsl", crate::side::WGSL)
 }
 

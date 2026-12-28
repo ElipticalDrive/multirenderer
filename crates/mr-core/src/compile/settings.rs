@@ -254,6 +254,9 @@ impl Program {
     /// What is said of a value of an input node by whatever gives it ([`crate::asking::told`]) is set
     /// before that value, and given with it: every part reading both takes them in one run.
     ///
+    /// What is wrong in it, by its type's checks, is said for each of its readers as it is set
+    /// ([`Program::warned`]): where one cannot go on, the program has failed.
+    ///
     /// The first value set for a run is set at the program that is to run it: one waiting to take
     /// over does so before, or after that run ([`Program::restarted`]).
     ///
@@ -279,6 +282,7 @@ impl Program {
         let said = said.or_else(|| Some((heard.ok()?, vec![]))).filter(|_| hears);
         let mut sets: Vec<Setting> = said.into_iter().map(|(element, words)| self.setting(&told, element, words)).collect();
         sets.push(self.setting(name, element.clone(), words));
+        self.look_at(name, element, &sets.last().expect("the value itself").words)?;
         self.give_inputs(sets.iter().filter(|s| !s.away).map(|s| (&*s.name, &s.element, s.words.clone(), s.label.clone())).collect())?;
         for Setting { name, element, words, waits, away, entered, .. } in sets {
             if away {
@@ -430,6 +434,7 @@ impl Program {
         }
         self.entered(name, entered);
         crate::input::set_field(&mut self.caller.inputs, name, field, value);
+        self.due(name, super::entered::Due::All);
         Ok(())
     }
 

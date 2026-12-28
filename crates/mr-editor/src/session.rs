@@ -685,13 +685,14 @@ struct Told {
     features: Vec<String>,
     apart: Vec<mr_core::identity::Apart>,
     sizeless: Vec<String>,
+    warned: Vec<(String, String)>,
 }
 
 impl Told {
     /// What was told holds of the program taking its place too: what is said of the structure, not
     /// of its builds, which are that program's own.
     fn passed_on(&self) -> Told {
-        Told { features: self.features.clone(), apart: self.apart.clone(), sizeless: self.sizeless.clone(), ..Told::default() }
+        Told { features: self.features.clone(), apart: self.apart.clone(), sizeless: self.sizeless.clone(), warned: self.warned.clone(), ..Told::default() }
     }
 }
 
@@ -880,6 +881,10 @@ impl Run {
                 told.sizeless.push(input.clone());
             }
         }
+        for (node, warning) in s.warned.iter().filter(|w| !told.warned.contains(w)) {
+            say.push(Said::new(Kind::Other, node.clone(), format!("warning: {warning}")));
+        }
+        told.warned.clone_from(&s.warned);
         // One said as a build of its own is not said twice.
         let known = |f: &Invalid| s.builds.iter().any(|b| b.function == f.at && b.how.is_err());
         for f in s.build_failures.iter().filter(|f| !told.failures.contains(f) && !known(f)) {

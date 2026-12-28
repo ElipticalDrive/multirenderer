@@ -149,6 +149,7 @@ impl Program {
         self.before_fed();
         self.take_answers();
         self.caller.answered = false;
+        self.look_at_due();
         // One it cannot run without: found before the run where it is known, else by it.
         let mut found = self.far_runs().find_map(crate::far::Running::lost);
         loop {

@@ -18,7 +18,7 @@
 //! ([`crate::featured::by_view`]) is made with those its view holds.
 pub(crate) mod poses;
 
-use mr_core::{ApiType, Category, Field, InputKnob, KnobDecl, Mode, Number, Parts, Port, Region, Role, Stored, Takes, TypePart, Value};
+use mr_core::{ApiType, Category, DataCheck, Field, InputKnob, KnobDecl, Mode, Number, Parts, Port, Region, Role, Stored, Takes, TypePart, Value};
 
 use crate::featured::{VIEWED, part};
 
@@ -174,12 +174,19 @@ pub fn port(role: impl Role) -> Port {
     Port { name: role.name(), ..variant(0) }.generators(&["picked_pose", "random_pose"])
 }
 
+/// What a view needs to be one: finite numbers, and a point looked at that is not the eye, which
+/// gives no direction to look in.
+const CHECKS: Option<&[DataCheck]> = Some(&[DataCheck::FINITE, DataCheck::of::<View>("looking", |_, words| {
+    let v = View::of(words);
+    (v.eye == v.target).then(|| format!("the point looked at is the eye itself, {:?}", v.eye))
+})]);
+
 /// The port of the type holding the parts `held` names (bit 0: [`FRAME`]; the features, bits 1
 /// to 3, change nothing of the value).
 fn variant(held: mr_core::PartBits) -> Port {
     let stored = match held & 1 {
-        0 => Stored { types: TYPES, fields: FIELDS, input_knobs: KNOBS, ..Stored::new(WORDS, upload, download) },
-        _ => Stored { types: NUMBERED_TYPES, fields: NUMBERED_FIELDS, input_knobs: KNOBS, ..Stored::new(WORDS + 1, upload_numbered, download) },
+        0 => Stored { types: TYPES, fields: FIELDS, input_knobs: KNOBS, checks: CHECKS, ..Stored::new(WORDS, upload, download) },
+        _ => Stored { types: NUMBERED_TYPES, fields: NUMBERED_FIELDS, input_knobs: KNOBS, checks: CHECKS, ..Stored::new(WORDS + 1, upload_numbered, download) },
     };
     Port::of::<View>("view").modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back().category(Category::new(
         "camera data",

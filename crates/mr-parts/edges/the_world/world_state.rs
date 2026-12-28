@@ -231,6 +231,11 @@ pub fn collect(words: Vec<u32>) -> Value {
     Value(words.into())
 }
 
+/// The check that a value is a state, or states nothing.
+const STATED: mr_core::DataCheck = mr_core::DataCheck::of::<Value>("stated", |_, words| {
+    (!words.is_empty() && Value(words.into()).state().is_none()).then(|| format!("its {} words are those of no state", words.len()))
+});
+
 /// A port carrying the states of one maker: of those made since a reader's last run it takes the
 /// newest alone.
 pub fn port(role: impl Role) -> Port {
@@ -240,7 +245,7 @@ pub fn port(role: impl Role) -> Port {
     Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).nothing_back()
         .category(Category::new("world state", "What one side of a world's edge wants, holds or cannot give, box by box."))
         .code("scalar", concat!(module_path!(), "::{collect}"))
-        .stored(Stored { fields: FIELDS, shared: Some("u32"), ..Stored::new(1, up, down) })
+        .stored(Stored { fields: FIELDS, shared: Some("u32"), checks: Some(&[STATED]), ..Stored::new(1, up, down) })
         .changes(newest)
         .together(together)
         .generators(&["picked_states", "random_state"])

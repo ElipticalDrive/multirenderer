@@ -132,5 +132,5 @@ pub fn port(role: impl Role) -> Port {
     Port::of::<Lights>(role.name()).modes(crate::edges::the_world::MODES).nothing_back().category(Category::new(
         "lights",
         "A world's sky and the light falling on a face by the direction it faces.",
-    )).stored(Stored { types: TYPES, measure: Some(measure), fields: FIELDS, ..Stored::new(9, upload, download) })
+    )).stored(Stored { types: TYPES, measure: Some(measure), fields: FIELDS, checks: Some(&[mr_core::DataCheck::FINITE]), ..Stored::new(9, upload, download) })
 }

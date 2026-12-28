@@ -315,11 +315,11 @@ impl Levels {
         for l in 0..count {
             let h = w.get(at + 1 + 3 * l..at + 4 + 3 * l)?;
             let (first, size) = (h[0] as usize, [h[1], h[2]]);
-            let n = (size[0] * size[1]) as usize;
-            let texels = w.get(first..first + 3 * n)?.chunks(3).map(|c| [c[0], c[1], c[2]].map(f32::from_bits)).collect();
+            let n = (size[0] as usize).checked_mul(size[1] as usize)?;
+            let texels = w.get(first..first.checked_add(n.checked_mul(3)?)?)?.chunks(3).map(|c| [c[0], c[1], c[2]].map(f32::from_bits)).collect();
             all.push(Picture { size, texels });
         }
-        let textures = heads.into_iter().map(|(f, n)| all.get(f..f + n).map(<[Picture]>::to_vec)).collect::<Option<_>>()?;
+        let textures = heads.into_iter().map(|(f, n)| all.get(f..f.checked_add(n)?).map(<[Picture]>::to_vec)).collect::<Option<_>>()?;
         Some(Levels { textures })
     }
 }
@@ -366,13 +366,18 @@ pub fn port(role: impl Role) -> Port {
     output(role).only_with(MIP_LEVELS).optional()
 }
 
+/// The check that its words are those of levels, each where the table says.
+const LAID: mr_core::DataCheck = mr_core::DataCheck::of::<Value>("laid", |_, words| {
+    (!words.is_empty() && Levels::read(words).is_none()).then(|| "its table names levels or texels past its end".into())
+});
+
 /// The port carrying levels whatever the features (a node making them gives them so).
 pub fn output(role: impl Role) -> Port {
     Port::of::<Value>(role.name()).modes(crate::edges::the_world::MODES).nothing_back().category(Category::new(
         "picture levels",
         "Each texture's levels of means, each half the size of the one before, down to one texel.",
     ))
-        .stored(Stored { types: TYPES, fields: FIELDS, ..Stored::new(1, upload, download) })
+        .stored(Stored { types: TYPES, fields: FIELDS, checks: Some(&[LAID]), ..Stored::new(1, upload, download) })
         .code("wgsl", FOOTPRINT_WGSL)
         .generators(&["texture_levels"])
 }

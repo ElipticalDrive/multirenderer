@@ -24,7 +24,7 @@ impl DynNode for Node {
 /// The reference, as the component of its node type declares it.
 pub fn reference() -> Component {
     Component {
-        inputs: vec![the_world::port(In::pictures).reads("materials.pictures")],
+        inputs: vec![the_world::port(In::pictures).reads("materials.pictures").goes_on(pictures::THERE, "no levels of that texture")],
         outputs: vec![levels::output(Out::levels)],
         functions: vec![FnDecl {
             reads: vec![In::pictures.read(Access::AtAny)],

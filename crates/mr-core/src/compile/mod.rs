@@ -115,6 +115,7 @@ mod run;
 mod settings;
 mod share;
 mod shown;
+mod entered;
 mod sizeless;
 mod swap_checks;
 mod switch;
@@ -279,6 +280,10 @@ struct CallerSet {
     /// The input nodes said to have been given no size, each with what was said
     /// ([`Program::sizeless`]).
     sizeless: Vec<(String, String)>,
+    /// What is wrong in the values given and their readers go on without ([`Program::warned`]).
+    warned: Vec<entered::Standing>,
+    /// The input nodes given a value the next run is to look at ([`entered`]).
+    due: BTreeMap<String, entered::Due>,
     /// A feature was switched, not yet asked ([`Program::switched`]).
     switched: bool,
     /// The outputs a run gives, by name: all when none are named ([`Program::want_outputs`]).
@@ -406,6 +411,8 @@ pub struct Program {
     apart: Vec<crate::identity::Apart>,
     /// The edges of its structure standing unread, as [`Program::unread`] gives them.
     unread: Vec<String>,
+    /// The input nodes of its structure with who reads them ([`entered`]).
+    entering: Vec<entered::Entering>,
     /// Open functions carried across gates (`crossed_shadows`).
     over_gates: Vec<OverGate>,
     /// Open functions entering and leaving the far runs among its nodes ([`crate::far`]).

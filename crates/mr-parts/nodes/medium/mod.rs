@@ -70,7 +70,8 @@ pub(crate) fn ports() -> Vec<Port> {
         camera::port(In::camera),
         ray_query::port(In::query).reads(ray_query::EXIT).reads_while(ray_query::ORIENTATION, REFINED),
         medium_stretch::port(In::stretch).only_with(MEDIA).optional(),
-        the_world::port(In::pictures).reads("materials.pictures").only_with(MEDIA).needed_while(REFINED),
+        the_world::port(In::pictures).reads("materials.pictures").only_with(MEDIA).needed_while(REFINED)
+            .goes_on(pictures::THERE, "no texture on that side"),
         the_world::port(In::transmission).reads("materials.transmission").only_with(MEDIA).optional(),
     ]
 }

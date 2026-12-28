@@ -219,6 +219,9 @@ crate::wire::wired! {
         /// Per input node never given a size an output was empty for, its name and the warning
         /// ([`Program::sizeless`]).
         pub sizeless: Vec<(String, String)>,
+        /// Per thing wrong in what an input node was given that a node reading it goes on without,
+        /// that node and the warning ([`Program::warned`]).
+        pub warned: Vec<(String, String)>,
     }
 }
 
@@ -263,6 +266,7 @@ impl Status {
             apart: program.apart().to_vec(),
             unread: program.unread().to_vec(),
             sizeless: program.sizeless().to_vec(),
+            warned: program.warned(),
             ..Status::unmade(None, vec![])
         }
     }
@@ -336,6 +340,7 @@ impl Status {
             apart: vec![],
             unread: vec![],
             sizeless: vec![],
+            warned: vec![],
         }
     }
 }

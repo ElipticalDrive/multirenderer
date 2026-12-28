@@ -92,8 +92,8 @@ pub(crate) fn modes(structure: &mut BuiltStructure, lib: &Library) -> Vec<Invali
 
 /// Why `lib` refuses what its edge types, and the types of their members, leave unsaid of their
 /// edges, each fact of each type by its name: the mode, or asynchronous edges claimed with neither
-/// an empty value nor a stored form to hold between two arrivals; what is said back; how a value is
-/// sent or why it is not; and, of a type whose outputs give functions to call, which those are. (A
+/// an empty value nor a stored form to hold between two arrivals; what is said back; what makes a value well
+/// formed; how a value is sent or why it is not; and, of a type whose outputs give functions to call, which those are. (A
 /// type of members leaves all but its mode to them.)
 pub(crate) fn unstated(lib: &Library) -> Vec<String> {
     let made = lib.made();
@@ -116,6 +116,9 @@ pub(crate) fn unstated(lib: &Library) -> Vec<String> {
         if !p.has_members() {
             if matches!(p.back, SaidBack::Unsaid) {
                 wrong.push("does not say what is said back over its edges (`Port::back`), or that nothing is (`Port::nothing_back`)".into());
+            }
+            if p.stored.is_some_and(|s| s.checks.is_none()) {
+                wrong.push("does not say what makes a value of it well formed (`Stored::checks`), or that any is".into());
             }
             let called = made.parts.iter().any(|c| gives(&c.component, p));
             if called && p.called().next().is_none() {

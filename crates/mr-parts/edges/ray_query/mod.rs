@@ -1190,6 +1190,7 @@ impl Family for Hits {
             fields: w.fields,
             measure: Some(measure),
             held,
+            checks: Some(&[MET]),
             ..Stored::new(w.fields.len(), upload_field, download_field)
         };
         let port = Port::of::<laid::Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back()
@@ -1209,6 +1210,15 @@ impl Family for Hits {
 
 /// What a hit is.
 const HITS: Category = Category::new("hits", "Where along a ray it met something, what and the place.");
+
+/// The check that every number of what a ray met is finite; of a miss, nothing is said.
+const MET: mr_core::DataCheck = mr_core::DataCheck::of::<laid::Value>("met", |form, words| {
+    let met = words.chunks_exact(form.words).enumerate().filter(|(_, hit)| hit[form.words - 1] != 0);
+    met.flat_map(|(k, hit)| form.fields.iter().map(move |f| (k, f, hit[f.word]))).find_map(|(k, f, word)| {
+        let x = f32::from_bits(word);
+        (f.number == mr_core::Number::F32 && !x.is_finite()).then(|| format!("`{}` of hit {k} is {x}", f.name))
+    })
+});
 
 /// A field of hits in its stored form ([`laid::HitField::stored`]).
 fn upload_field(v: &mr_core::Value) -> Vec<u32> {

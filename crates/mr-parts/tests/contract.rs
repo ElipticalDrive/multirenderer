@@ -296,6 +296,7 @@ const COMPONENT: Kind = Kind {
         }),
         rule("Q11", Author, Test("truth::an_effect_is_measured_against_the_truth_of_what_it_is_fed")),
         rule("L5", Core, Test("failure::a_crash_in_any_node_leaves_the_program_running")),
+        rule("G9", Core, Test("world_parts::broken_data_is_said_by_what_reads_it")),
     ],
 };
 
@@ -432,7 +433,7 @@ const EDGE_TYPE: Kind = Kind {
     ty: "mr_parts::EdgeType",
     dir: "edges",
     made_of: &[
-        "Port", "Category", "Kind", "Stored", "ApiType", "Element", "Form", "Combining", "Difference", "Field", "Empty",
+        "Port", "Category", "Kind", "Stored", "DataCheck", "ApiType", "Element", "Form", "Combining", "Difference", "Field", "Empty",
         "TypeFn", "EdgeFn", "Region", "Within", "Cursor", "CursorValue", "Parts", "TypePart", "Follows", "Family",
         "ElementPart", "Members", "Set", "Laid", "Nil", "Has", "Not", "Valued", "Chosen", "AskedBy",
     ],
@@ -478,6 +479,13 @@ const EDGE_TYPE: Kind = Kind {
         says("it says how a value of it is sent, or why none is, where that does not follow from the rest", Author, Refusal {
             when: Listed, by: "mr_core::asking::unstated", ask: refused, said: "does not say how a value of it is sent",
             planted: || stating(Port::of::<u32>("").modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back(), false),
+        }),
+        rule("G9", Author, Refusal {
+            when: Listed, by: "mr_core::asking::unstated", ask: refused, said: "does not say what makes a value of it well formed",
+            planted: || {
+                let stored = Stored::new(1, |_| vec![], |_, _, _| Box::new(0u32));
+                stating(Port::of::<u32>("").modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back().stored(stored), false)
+            },
         }),
         says("it lists a generator giving it", Author, Refusal {
             when: Listed, by: "mr_core::meta::unfed", ask: unfed, said: "which lists no generator giving it",

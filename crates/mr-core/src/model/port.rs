@@ -75,6 +75,9 @@ pub struct Port {
     /// inside each region whose knob setting it is made with; on an output, it gives only
     /// values inside each region whose knob setting it is made with.
     pub within: Vec<Within>,
+    /// On an input, what its node does where a check of its type's data finds something
+    /// ([`Port::goes_on`], [`Port::stops_at`]).
+    pub on_broken: Vec<(crate::DataCheck, crate::OnBroken)>,
     /// The optional functions its type states ([`TypeFn`]), stated by the edge type.
     pub type_fns: Vec<TypeFn>,
     /// The functions called over its type's edges that every provider gives ([`EdgeFn`]), stated by
@@ -356,6 +359,7 @@ impl Port {
             list: false,
             ordered: false,
             within: vec![],
+            on_broken: vec![],
             type_fns: vec![],
             functions: &[],
             offers: vec![],
@@ -396,7 +400,7 @@ impl Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
             numbered, one_input, generators, follows, modes,
             // Its node's.
-            name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, ordered: _, within: _, offers: _, uses: _,
+            name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, ordered: _, within: _, on_broken: _, offers: _, uses: _,
             only_with: _, carries: _, reads: _, only_while: _, needed_while: _, gives: _, truth_of: _, towards: _, labelled: _, receiver: _,
             says: _, hears: _, holds_asked: _, handed_on: _,
         } = self.clone();

@@ -61,8 +61,8 @@ pub use stream::{Stream, Streaming, Way, way};
 pub use structure::{BuiltStructure, Structure};
 pub use math::{Ray, Vec3};
 pub use model::{
-    Access, ApiType, AsAny, Called, Case, Cases, Category, CheckedBy, Combine, Component, Covers, Cursor, CursorValue, Difference, Domain, DynNode, EdgeFn, EdgeOf, Element, Empty, Family, Feature, FnDecl, GridSize, GridSize::Extent, Group, InputOf, InputRole, Io, Kind, NodeRef,
-    AskedBy, Field, Follows, Keeps, KnobDecl, Knobs, Library, Loss, Departs, StatedSteps, Steps, MakeComponent, MakeAsking, MakeKnown, MakeNode, MakeNodeType, Meaning, Measure, MetaField, MetaValue, Mode, NodeType, Need, Number, Out, OutputOf, OutputRole, OwnFacts, in_steps, PartBits, Parts, Passed, Port, PortRole, ChangesJoin, PILE_FLOOR, end_to_end, Rank, Read, Receiver, Region, Role, Said, SaidBack, InputKnob, KnobShape, Samplings, Shape, Spacing, Stored, Takes, Test, Tested, TypeFn, TypePart, Use, Value, Within, Write,
+    Access, ApiType, AsAny, Called, Case, Cases, Category, CheckedBy, Combine, Component, Covers, Cursor, CursorValue, DataCheck, DataTest, Difference, Domain, DynNode, EdgeFn, EdgeOf, Element, Empty, Family, Feature, FnDecl, GridSize, GridSize::Extent, Group, InputOf, InputRole, Io, Kind, NodeRef,
+    AskedBy, Field, Follows, Keeps, KnobDecl, Knobs, Library, Loss, Departs, StatedSteps, Steps, MakeComponent, MakeAsking, MakeKnown, MakeNode, MakeNodeType, Meaning, Measure, MetaField, MetaValue, Mode, NodeType, Need, Number, OnBroken, Out, OutputOf, OutputRole, OwnFacts, in_steps, PartBits, Parts, Passed, Port, PortRole, ChangesJoin, PILE_FLOOR, end_to_end, Rank, Read, Receiver, Region, Role, Said, SaidBack, InputKnob, KnobShape, Samplings, Shape, Spacing, Stored, Takes, Test, Tested, TypeFn, TypePart, Use, Value, Within, Write,
     Variant, chosen, chosen_code, code_item, component_maker, component_of, known_maker, measure_of, Combining, CombineCode, NativeCombine, Form, FormCode, NativeForm, node_maker, tested_by, variant,
 };
 pub use model::{AtRun, Choices, No, Off, On, offers_chosen};

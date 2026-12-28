@@ -2,7 +2,7 @@
 //! gives.
 use std::sync::Arc;
 
-use mr_core::{Across, Category, Cells, Field, Number, Port, Ray, Role, Split, Stored, split::joined};
+use mr_core::{Across, Category, Cells, DataCheck, Field, Number, Port, Ray, Role, Split, Stored, split::joined};
 
 /// What an edge of rays carries.
 pub type Value = Arc<Vec<Ray>>;
@@ -41,7 +41,7 @@ impl Split for Batch {
 pub fn port(role: impl Role) -> Port {
     Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back()
         .category(Category::new("rays", "Rays asked together, each an origin and a direction."))
-        .stored(Stored { fields: FIELDS, ..Stored::new(6, upload, download) })
+        .stored(Stored { fields: FIELDS, checks: Some(&[DataCheck::FINITE]), ..Stored::new(6, upload, download) })
         .splits::<Batch>()
 }
 

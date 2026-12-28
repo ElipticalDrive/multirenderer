@@ -51,8 +51,10 @@ impl DynNode for Pass {
 fn pass(k: usize) -> Component {
     let port = |name| Port { name, parts: None, only_with: vec![], ..types()[k].1.clone() };
     let stored = types()[k].1.stored.unwrap();
+    // It hands on any words, whatever its type's checks find in them.
+    let taking = stored.checks.expect("said").iter().fold(port("in"), |p, check| p.goes_on(*check, "it as it is"));
     Component {
-        inputs: vec![port("in")],
+        inputs: vec![taking],
         outputs: vec![port("out")],
         functions: vec![FnDecl {
             reads: vec![In::r#in.read(Access::AtAny)],
@@ -169,6 +171,89 @@ fn an_input_of_each_stored_type_reaches_its_reader_and_holds() {
             p.set_input_field("i", f.name, 4.0).unwrap();
             assert_eq!(output(&mut p)[f.word], kept(4.0), "{name}: field set");
         }
+    }
+}
+
+/// How often [`counted`]'s check was asked.
+static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A list of numbers whose check finds a 9, and counts how often it is asked; read by a node that
+/// `goes` on.
+fn counted(name: &'static str, goes: bool) -> Port {
+    const NINE: mr_core::DataCheck = mr_core::DataCheck::of::<Vec<u32>>("nine", |_, words| {
+        ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        words.iter().position(|w| *w == 9).map(|at| format!("item {at} is 9"))
+    });
+    let upload = |v: &mr_core::Value| v.downcast_ref::<Vec<u32>>().expect("numbers").clone();
+    let stored = Stored { checks: Some(&[NINE]), ..Stored::new(1, upload, |w, _, _| Box::new(w.to_vec())) };
+    let port = Port::of::<Vec<u32>>(name).modes(mr_core::asking::Modes::SYNCHRONOUS).stored(stored);
+    if goes { port.goes_on(NINE, "it as it is") } else { port }
+}
+
+/// A value is held to its type's checks once as it is set, whoever many nodes read it and however
+/// many runs do; each reader does what it says: one going on is a warning naming it, the input and
+/// what is wrong, standing until another value is set; one saying nothing fails the program. An
+/// input nobody set is held to nothing.
+#[test]
+fn a_value_is_checked_once_as_it_is_set_for_each_reader() {
+    let asked = || ASKED.swap(0, std::sync::atomic::Ordering::SeqCst);
+    let mut lib = mr_parts::library();
+    for (name, goes) in [("goes", true), ("stops", false)] {
+        lib.components_mut().push((name, mr_core::component_maker(move || Component {
+            inputs: vec![counted("in", goes)],
+            outputs: vec![counted("out", false)],
+            functions: vec![FnDecl {
+                reads: vec![In::r#in.read(Access::AtAny)],
+                writes: vec![Out::out.write(mr_core::Out::One)],
+                apis: mr_parts::library().native_apis(),
+                ..FnDecl::new("pass", Domain::Once)
+            }],
+            ..Component::new("Passes numbers on.", mr_core::node_maker(|_| Box::new(First)))
+        })));
+    }
+    let reading = |nodes: &[(&str, &str)]| {
+        let edges: Vec<(String, String)> = nodes.iter().map(|(n, _)| ("i.value".into(), format!("{n}.in"))).collect();
+        let edges: Vec<(&str, &str)> = edges.iter().map(|(a, b)| (&**a, &**b)).collect();
+        mr_testing::wired(nodes, &edges, |g| {
+            g.inputs.push(mr_testing::input_node("i", &counted("", false).category_name(), &[]));
+            nodes.iter().for_each(|(n, _)| mr_testing::show(g, n, &format!("{n}.out")));
+        })
+    };
+    let element = InputElement::of(&counted("", false).category_name(), &[]);
+    let mut p = Program::compile(&reading(&[("one", "goes"), ("two", "goes")]), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    p.next_stored().unwrap();
+    assert_eq!((asked(), p.warned()), (0, vec![]), "unset");
+    p.set_input("i", &element, vec![1, 9]).unwrap();
+    // Each output is a section of its own, given its value when it is made.
+    for _ in 0..4 {
+        let out = p.settled_values().unwrap();
+        assert_eq!((&*out[0].words, &*out[1].words), (&[1, 9][..], &[1, 9][..]));
+    }
+    let warned = p.warned();
+    assert_eq!((asked(), warned.len()), (1, 2), "{warned:?}");
+    for (node, (at, said)) in ["one", "two"].iter().zip(&warned) {
+        assert!(at == node && [node, "`i`", "`in`", "item 1 is 9", "it as it is"].iter().all(|w| said.contains(w)), "{said}");
+    }
+    p.set_input("i", &element, vec![1]).unwrap();
+    p.next_stored().unwrap();
+    assert_eq!((asked(), p.warned()), (1, vec![]), "set right");
+    let mut p = Program::compile(&reading(&[("one", "goes"), ("two", "stops")]), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    p.set_input("i", &element, vec![1]).unwrap();
+    p.next_stored().unwrap();
+    assert!(p.set_input("i", &element, vec![9]).is_err());
+    for _ in 0..2 {
+        let f = p.next_stored().unwrap_err();
+        assert!(f.at == "two" && f.reason.starts_with("refused: ") && f.reason.contains("item 0 is 9"), "{f}");
+    }
+}
+
+/// Passes its first input on.
+struct First;
+
+impl DynNode for First {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let numbers = io.read::<Vec<u32>>(In::r#in).clone();
+        io.write(Out::out, numbers);
     }
 }
 

@@ -507,6 +507,7 @@ impl Program {
         program.features = features;
         program.apart = apart;
         program.unread = unread;
+        program.entering = super::entered::entering(expanded, lib, inputs);
         program.diverted = diverted;
         let unstarted = Unstarted { split, gated, inputs: inputs.clone(), lib: lib.clone(), joined, lines };
         Ok(Gathered::Made(Box::new(Beside { program, unstarted })))
@@ -557,6 +558,7 @@ impl Program {
                 let mut taken = remade?;
                 let (map, brought) = taken.callers();
                 self.take_over(old, &map, &brought, &was, switch);
+                self.entering_anew(&old.entering);
                 taken.settle(self);
                 self.given_as_said(old, inputs);
                 taken.restarted.iter().for_each(|i| self.restart(i.clone()));
@@ -577,6 +579,7 @@ impl Program {
             }
             None => {
                 self.producers = split.start(lib, &gated.gates, inputs)?;
+                self.entering_anew(&[]);
                 asynchronous::mark_read(&self.feeds, &self.producers, gives.as_ref());
             }
         }
@@ -1045,6 +1048,7 @@ impl Program {
                     features: vec![],
                     apart: vec![],
                     unread: vec![],
+                    entering: vec![],
                     edge_of: vec![],
                     joins: vec![],
                     built,

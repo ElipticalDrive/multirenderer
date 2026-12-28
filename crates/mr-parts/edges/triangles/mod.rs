@@ -822,7 +822,7 @@ fn variant(held: mr_core::PartBits) -> Port {
     Port::of::<Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).nothing_back()
         .code("wgsl", WGSL)
         .code("scalar", concat!(module_path!(), "::{narrow, to, at, len}"))
-        .stored(Stored { types: w.types, fields: w.fields, measure: Some(measure), held, ..Stored::new(w.fields.len(), upload, download) })
+        .stored(Stored { types: w.types, fields: w.fields, measure: Some(measure), held, checks: Some(&[mr_core::DataCheck::FINITE]), ..Stored::new(w.fields.len(), upload, download) })
         // Each triangle holds its own corners, so it stands alone; the pieces join in the list's order.
         .splits_as_stored(Across::Anywhere)
         .category(Category::new(

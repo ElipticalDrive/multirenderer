@@ -22,7 +22,8 @@ impl DynNode for Hands {
 /// A port of a planted type of numbers whose edges have `modes`: the type's own constructor.
 fn number(name: &'static str, modes: Option<Modes>) -> Port {
     let upload = |v: &Value| vec![v.downcast_ref::<Number>().expect("a number").0];
-    let port = Port::of::<Number>(name).stored(crate::Stored::new(1, upload, |w, _, _| Box::new(Number(w.first().copied().unwrap_or(0)))));
+    let stored = crate::Stored::new(1, upload, |w, _, _| Box::new(Number(w.first().copied().unwrap_or(0))));
+    let port = Port::of::<Number>(name).stored(crate::Stored { checks: Some(&[]), ..stored });
     match modes {
         Some(modes) => port.modes(modes),
         None => port,
@@ -96,8 +97,8 @@ fn an_edge_marked_as_its_type_does_not_support_is_refused_by_name() {
 
 /// The library refuses an edge type of its own that leaves a fact of its edges unsaid, by its name
 /// and that fact alone: its mode; asynchronous edges claimed with neither an empty value nor a stored
-/// form; what is said back; what is called, where a component gives functions of it; how a value is
-/// sent, or why none is. What follows from the rest is not asked for.
+/// form; what is said back; what makes a stored value well formed; what is called, where a
+/// component gives functions of it; how a value is sent, or why none is. What follows from the rest is not asked for.
 #[test]
 fn a_type_leaving_a_fact_of_its_edges_unsaid_is_refused_naming_it() {
     let refused = |port: Port, called: bool| {
@@ -113,10 +114,13 @@ fn a_type_leaving_a_fact_of_its_edges_unsaid_is_refused_naming_it() {
     const ASKED: &[crate::EdgeFn] = &[crate::EdgeFn::closure("f", &[], crate::Passed::Of("number"))];
     let bare = || Port::of::<Number>("");
     let both = Modes::SYNCHRONOUS.or_other();
+    let mut unchecked = number("", Some(Modes::SYNCHRONOUS)).nothing_back();
+    unchecked.stored.as_mut().unwrap().checks = None;
     for (port, called, said) in [
         (number("", None).nothing_back(), false, "states no mode"),
         (bare().modes(both).nothing_back().functions(ASKED), false, "neither an empty value nor a stored form"),
         (number("", Some(both)), false, "does not say what is said back over its edges"),
+        (unchecked, false, "does not say what makes a value of it well formed"),
         (bare().modes(Modes::SYNCHRONOUS).nothing_back(), true, "does not say what may be called over its edges"),
         (bare().modes(Modes::SYNCHRONOUS).nothing_back(), false, "does not say how a value of it is sent"),
     ] {

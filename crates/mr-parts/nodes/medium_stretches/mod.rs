@@ -24,6 +24,7 @@ use crate::edges::{
 #[cfg(test)]
 use crate::edges::ray_query::{RayQuery, Reach, Set};
 use crate::featured::{COLOURED_SHADOWS, LIGHTING};
+use crate::list;
 use mr_core::{Access, Domain, FnDecl, InputRole, MetaField, OutputRole, Port, Ray, Read};
 
 /// The subtype: how the light is taken away and scattered in.
@@ -52,7 +53,7 @@ mr_core::node_type! {
 /// sky's light and the lights, both only with lighting.
 pub(crate) fn ports(sky: Port) -> Vec<Port> {
     let lit = [sky, lights::reading(In::lights)].map(|port| port.only_with(LIGHTING));
-    [media::reading(In::media), camera_data::port(In::view), camera::port(In::camera)].into_iter().chain(lit).collect()
+    [media::reading(In::media).goes_on(list::any::<media::Medium>(), "no medium: every colour as it is"), camera_data::port(In::view), camera::port(In::camera)].into_iter().chain(lit).collect()
 }
 
 /// The inputs of a component scattering the lights' light: [`ports`], the textures the lights shine

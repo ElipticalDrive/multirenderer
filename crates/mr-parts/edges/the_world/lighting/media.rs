@@ -14,7 +14,7 @@
 //! written here once for every reader ([`Medium::depth`], in WGSL [`depth_wgsl!`], in f64
 //! [`Medium::depth_exact`]), so a new shape is one more field and one more factor here, never a
 //! component of its own.
-use mr_core::{ApiType, Category, Difference, Element, Field, Number, Port, Role, Vec3};
+use mr_core::{ApiType, Category, DataCheck, Difference, Element, Field, Number, Port, Role, Vec3};
 
 use crate::double::{self, Double};
 use crate::list;
@@ -224,9 +224,29 @@ const FIELDS: [Field; N] = {
     a
 };
 
+/// The check that no medium gives light back it did not take or scatters more than it took, and that
+/// its phase and its index of refraction are ones there are.
+const BOUNDS: DataCheck = DataCheck::of::<Value>("bounds", |_, words| {
+    words.as_chunks::<N>().0.iter().map(|w| get(w)).enumerate().find_map(|(k, m)| {
+        let wrong = if m.extinction.iter().any(|&x| x < 0.0) {
+            format!("extinction {:?}, below 0", m.extinction)
+        } else if m.scattering.iter().any(|x| !(0.0..=1.0).contains(x)) {
+            format!("scattering {:?}, not 0 to 1", m.scattering)
+        } else if !(-1.0..=1.0).contains(&m.anisotropy) {
+            format!("anisotropy {}, not -1 to 1", m.anisotropy)
+        } else if m.ior <= 0.0 {
+            format!("index of refraction {}, not above 0", m.ior)
+        } else {
+            return None;
+        };
+        Some(format!("medium {k} has {wrong}"))
+    })
+});
+
 impl Element for Medium {
     const CATEGORY: Category = Category::new("media list", "One participating medium: its extinction, scattering, emission and phase per channel, how it thins with height and its index of refraction.");
     const WORDS: usize = N;
+    const CHECKS: &'static [DataCheck] = &[DataCheck::FINITE, BOUNDS];
     const TYPES: &'static [ApiType] = &[ApiType { api: "wgsl", name: "Medium", decls: DECL }];
     #[inline]
     fn write(&self, out: &mut Vec<u32>) {

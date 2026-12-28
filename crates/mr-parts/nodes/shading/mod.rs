@@ -12,6 +12,7 @@ use crate::edges::{
     ray_query::{self, Held, Hit, laid},
 };
 use crate::image::Rgb;
+use crate::list;
 use mr_core::{
     Access, InputRole, Members, Domain, FnDecl, Io, MetaField, OutputRole, Port,
 };
@@ -34,8 +35,8 @@ pub(crate) fn ports(sky: Port) -> Vec<Port> {
     let hits = field::parted::<ray_query::Hits>(In::hits)
         .reads_with(ray_query::ORIENTATION, sky::LIGHTING)
         .reads_with(ray_query::ORIENTATION, pictures::TEXTURES);
-    let lit = [lights::reading(In::lights), sky].map(|port| port.only_with(sky::LIGHTING));
-    let mine = [ray_query::seeing(hits), camera_data::port(In::view), the_world::port(In::materials).reads("materials.colours")];
+    let lit = [lights::reading(In::lights).goes_on(list::any::<lights::Light>(), "the sky's light alone"), sky].map(|port| port.only_with(sky::LIGHTING));
+    let mine = [ray_query::seeing(hits), camera_data::port(In::view), the_world::port(In::materials).reads("materials.colours").goes_on(list::any::<materials::Material>(), "black surfaces")];
     mine.into_iter().chain(lit).chain(materials::seen_ports()).collect()
 }
 

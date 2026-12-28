@@ -108,6 +108,10 @@ fn every_world_feeds_the_same_values_twice_and_something_first() {
             let words = port.stored_form().map_or(1, |s| s.words.max(1));
             assert_eq!(first.len() % words, 0, "{name}: its feed {k} gives parts of an element first");
             something |= !first.is_empty();
+            for check in port.stored_form().iter().flat_map(|s| s.checks.expect("said")) {
+                let mr_core::DataTest::Alone(test) = check.test else { continue };
+                assert_eq!(test(&port.stored_form().expect("stored"), &first), None, "{name}: its feed {k}, `{}`", check.name);
+            }
             assert_eq!(b(), first, "{name}: its feed {k}'s first value");
             for f in 1..4 {
                 assert_eq!(a(), b(), "{name}: its feed {k}'s value {f}");
