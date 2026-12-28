@@ -812,7 +812,8 @@ fn changed(lib: &Library, g: &BuiltPipeline, seed: u64, sizes: &[Size], plain: &
 const ASKED: [&str; 2] = ["lighting", "media"];
 
 /// `g` with the views of each of its nodes asking for lighting where the node reads the world's
-/// lights only with it, and for media where it reads what they do only with them; not where that
+/// lights only with it, itself or by the node an input read only with it asks, and for media where it
+/// reads what they do only with them; not where that
 /// would refuse `g`: an output the view feeds lacks it, a provider does not give the parts read
 /// with it, or a node reads another view beside it that does not ask. A shading by the sky's side
 /// alone stays as drawn, unlit.
@@ -824,8 +825,14 @@ fn asking(g: &BuiltPipeline, lib: &Library) -> BuiltPipeline {
         let into = |port: &str| g.edges.iter().find(|e| e.to.instance == n.id && e.to.port == port);
         let bound = |p: &&Port| into(p.name).is_some();
         let only = |p: &Port, f: &str| p.only_with.iter().any(|w| w.name == f);
+        let lights = |p: &Port| p.reads.iter().any(|(r, _)| *r == "lighting.lights");
+        let asks_for_lights = |p: &Port| {
+            let from = into(p.name).and_then(|e| g.instances.iter().find(|m| m.id == e.from.instance));
+            let inputs = from.and_then(|m| lib.node(&m.node).map(|c| (m, c)));
+            inputs.is_some_and(|(m, c)| c.inputs.iter().any(|q| lights(q) && g.edges.iter().any(|e| e.to.instance == m.id && e.to.port == q.name)))
+        };
         let wants = |f: &str| match f {
-            "lighting" => c.inputs.iter().filter(bound).any(|p| only(p, f) && p.reads.iter().any(|(r, _)| *r == "lighting.lights")),
+            "lighting" => c.inputs.iter().filter(bound).any(|p| only(p, f) && (lights(p) || asks_for_lights(p))),
             _ => c.inputs.iter().filter(bound).any(|p| only(p, f)),
         };
         let views = c.inputs.iter().filter(|p| p.parts.as_ref().is_some_and(|q| !q.stated.is_empty()));
