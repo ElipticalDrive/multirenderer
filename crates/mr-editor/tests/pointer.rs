@@ -36,6 +36,11 @@ fn spine(find: for<'a> fn(&'a mr_core::BuiltPipeline) -> &'a mr_core::pipeline::
     find(&mr_testing::pipeline("plain")).clone()
 }
 
+/// How many node instances the plain pipeline has.
+fn plain() -> usize {
+    mr_testing::pipeline("plain").instances.len()
+}
+
 /// The plain pipeline's rays, walk, camera and storage.
 fn prim_id() -> String {
     spine(mr_testing::rays).id
@@ -163,7 +168,7 @@ fn the_menus_of_adding_and_of_a_node_do_what_they_say() {
     h.press("copy");
     menu(&mut h, &walk_id());
     h.press("duplicate");
-    assert_eq!(h.graph().instances.len(), 6);
+    assert_eq!(h.graph().instances.len(), plain() + 1);
     undo(&mut h);
     menu(&mut h, &walk_id());
     h.press("remove");
@@ -312,7 +317,7 @@ fn a_new_node_is_picked_for_a_port_by_keys() {
     h.key(Key::Enter);
     assert!(h.asked().is_none());
     let made = h.graph().instances.last().unwrap().clone();
-    assert_eq!(h.graph().instances.len(), 6);
+    assert_eq!(h.graph().instances.len(), plain() + 1);
     assert!(h.graph().edges.iter().any(|e| e.from.instance == cam && e.to.instance == made.id), "{}", h.text());
     h.run("undo");
     h.settle();
@@ -342,15 +347,15 @@ fn copied_pasted_duplicated_and_deleted_by_keys() {
     assert_eq!(h.text(), was);
     h.click(h.instance(&walk_id()));
     h.ctrl(Key::D);
-    assert_eq!(h.graph().instances.len(), 6, "{}", h.text());
+    assert_eq!(h.graph().instances.len(), plain() + 1, "{}", h.text());
     h.ctrl(Key::Z);
     h.ctrl(Key::Y);
-    assert_eq!(h.graph().instances.len(), 6);
+    assert_eq!(h.graph().instances.len(), plain() + 1);
     h.ctrl(Key::Z);
     assert_eq!(h.text(), was);
     h.click(h.instance(&walk_id()));
     h.key(Key::Delete);
-    assert_eq!(h.graph().instances.len(), 4);
+    assert_eq!(h.graph().instances.len(), plain() - 1);
     h.ctrl(Key::Z);
     assert_eq!(h.text(), was);
 }
@@ -1442,6 +1447,8 @@ fn a_tile_says_the_port_it_shows_and_another_is_shown_as_well_or_instead() {
     assert_eq!(titles(&h, &format!(" · image shows {} · ", was.1)), 1, "{:?}", h.texts);
     let ask = |h: &mut Hand| {
         h.click(h.named(&Item::Output("image".into())).center());
+        // Scrolled to be shown in full, where it was not.
+        h.settle();
         let from = h.graph().outputs.iter().find(|o| o.0 == "image").unwrap().1.to_string();
         h.press(&format!("shows {from} ⏷"));
         assert!(matches!(h.asked(), Some(Asked::Pick(Choice::OutputFrom { .. }))), "{:?}", h.asked());

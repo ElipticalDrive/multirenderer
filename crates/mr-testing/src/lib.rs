@@ -401,6 +401,28 @@ pub fn only_asynchronous(lib: &Library, g: &BuiltPipeline, k: usize) -> bool {
     only
 }
 
+/// Whether edge `k` of `g` may be marked late: not one that may cross asynchronously alone
+/// ([`only_asynchronous`]), nor one of open functions whose type states no empty value, as a number
+/// one node instance holds for all who ask it: it never changes, so what a run before held of it
+/// says nothing, and before the first run there is none. Marked late that is refused, which is
+/// asserted here.
+pub fn may_be_late(lib: &Library, g: &BuiltPipeline, k: usize) -> bool {
+    if only_asynchronous(lib, g, k) {
+        return false;
+    }
+    let to = &g.edges[k].to;
+    let node = g.instances.iter().find(|n| n.id == to.instance).and_then(|n| lib.node(&n.node));
+    let port = node.and_then(|c| c.inputs.into_iter().find(|p| p.name == to.port));
+    let without = port.is_some_and(|p| p.stored_form().is_none() && !p.has_members() && p.empty.is_none());
+    if without {
+        let mut marked = g.clone();
+        marked.edges[k].timing = Timing::Late;
+        let refused = CompiledPipeline::refused(&marked, lib, Options::default());
+        assert!(refused.iter().any(|e| e.why == Why::TypeMismatch && e.reason.contains("empty value")), "{} -> {to} late: {refused:?}", g.edges[k].from);
+    }
+    !without
+}
+
 /// `g` showing, in its first run, its world before any value of it: what the readers of the
 /// changes `world` gives make of them is read late.
 pub fn before_its_world(g: &BuiltPipeline, world: &str) -> BuiltPipeline {

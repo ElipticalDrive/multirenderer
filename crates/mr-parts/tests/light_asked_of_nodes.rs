@@ -10,13 +10,13 @@ use mr_core::pipeline::{BuiltPipeline, Part, Placed};
 use mr_core::{Node, Library, Options, CompiledPipeline, Why};
 use mr_testing::{built, edge_mut, end, run_stored, link, on_gpu, settled_at, unopened};
 use mr_parts::parts::{
-    ArrivingLights, ArrivingSamples, ChangesVolume, LightListSource, LightShares, LitShading, Nodes, OpennessSamples,
-    PicturesLevels, QueryHits, ShareSamples, SkyOpennesses, TransmissionSource, ViewCamera, VolumeQuery,
+    ArrivingLights, ArrivingSamples, ChangesVolume, LightListSource, LightReaches, LightShares, LitShading, Nodes,
+    OpennessSamples, PicturesLevels, QueryHits, ShareSamples, SkyOpennesses, TransmissionSource, ViewCamera, VolumeQuery,
 };
 
 mr_core::roles! {
     in {
-        camera, hits, levels, lights, pictures, query, share, sky, transmission, view, arriving, openness,
+        camera, hits, levels, light_reach, lights, pictures, query, share, sky, transmission, view, arriving, openness,
     }
     out { samples, share, arriving, openness }
 }
@@ -52,6 +52,9 @@ fn asking(node: impl Part, features: &[(&'static str, i32)]) -> BuiltPipeline {
         share.read(In::lights, lights.lights);
         share.read(In::query, walk.query);
         share.read(In::transmission, through.transmission);
+        // Stated here: a planted node's inputs are known to no library but the test's own.
+        let reach = s.add(LightReaches::FarthestShadow).named("light_reach");
+        share.read(In::light_reach, reach.light_reach);
         let read = s.add(ShareSamples::ShareProbe).named("read");
         read.share(share.out(Out::share));
         read.view(view);

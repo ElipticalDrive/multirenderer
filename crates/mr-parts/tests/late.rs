@@ -7,7 +7,8 @@
 //! functions carries them over its node instance's state as the run before ended (a volume, a walk:
 //! the world's edits seen a run late). The first run takes the empty value of the type (no
 //! items, a grid of empty elements; open functions: every ray misses, a camera sees nothing, so one
-//! colour), a grid also the first after its grid changes size (the image's size set anew; shown on
+//! colour; a type stating no empty value, as a number held for all who ask it, is refused late), a
+//! grid also the first after its grid changes size (the image's size set anew; shown on
 //! the CPU and the GPU, fused and not); a value with no grid extent of its own (a set of items, open
 //! functions, an input value) is carried across a change of size. A cycle is invalid unless a
 //! timing breaks it: the iterated edge of a pipeline replaced by a plain edge is refused, by a late
@@ -140,7 +141,7 @@ fn a_late_edge_carries_the_previous_run() {
                 .collect();
             let plain = runs(&mut plain, SCREEN, RUNS);
             let (mut carried, mut opened, mut grids) = (0, 0, 0);
-            for k in (0..g.edges.len()).filter(|&k| !mr_testing::only_asynchronous(&mr_parts::library(), &g, k)) {
+            for k in (0..g.edges.len()).filter(|&k| mr_testing::may_be_late(&mr_parts::library(), &g, k)) {
                 let mut late = g.clone();
                 late.edges[k].timing = Timing::Late;
                 late.edges[k].observe = Some(SEEN.into());
@@ -221,7 +222,7 @@ fn late_edges_from_one_output_each_carry_its_value() {
         sources.dedup();
         for from in sources {
             let all: Vec<usize> = (0..g.edges.len()).filter(|&k| g.edges[k].from.to_string() == from).collect();
-            if all.len() < 2 || mr_testing::only_asynchronous(&mr_parts::library(), &g, all[0]) {
+            if all.len() < 2 || !mr_testing::may_be_late(&mr_parts::library(), &g, all[0]) {
                 continue;
             }
             let e = &g.edges[all[0]];

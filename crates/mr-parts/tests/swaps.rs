@@ -15,9 +15,9 @@ use mr_core::scoring::Place;
 use mr_core::{BuiltPipeline, Node, DynInstance, Io, Library, Meaning, Options, CompiledPipeline, Why};
 use mr_testing::holders::{Holder, holders, placed, standing, swapped};
 use mr_core::pipeline::Part as _;
-use mr_parts::parts::{ChangesVolume, ViewCamera, VolumeQuery};
+use mr_parts::parts::{ChangesVolume, ViewCamera, ViewReaches, VolumeQuery};
 
-mr_core::roles! { in { camera, planted_view, query, view } out { hits } }
+mr_core::roles! { in { camera, planted_view, query, view, view_reach } out { hits } }
 
 mr_core::parts! { Planted { PlantedMore = "planted_more" } }
 
@@ -231,6 +231,8 @@ fn a_node_without_an_optional_input_stands_there_without_its_edge() {
         hits.read(In::query, walk.query);
         hits.read(In::view, view);
         hits.read(In::planted_view, view);
+        let reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
+        hits.read(In::view_reach, reach.view_reach);
         s.output(hits.out(Out::hits)).named("hits");
     });
     let k = bound.edges.iter().position(|e| e.to.port == "planted_view").expect("the edge");

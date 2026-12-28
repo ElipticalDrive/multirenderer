@@ -850,8 +850,10 @@ fn beside_each_line_stands_what_it_makes() {
 
     // Each plain node instance at its line, with its node.
     let instances = h.graph().instances;
-    let plain: Vec<_> = instances.iter().filter(|n| !["one", "two", "far"].contains(&n.id.as_str())).collect();
-    assert_eq!((plain.len(), instances.len()), (5, 8));
+    let more = ["one", "two", "far"];
+    let plain: Vec<_> = instances.iter().filter(|n| !more.contains(&n.id.as_str())).collect();
+    let own = mr_testing::pipeline("plain").instances.len();
+    assert_eq!((plain.len(), instances.len()), (own, own + more.len()));
     for n in &plain {
         let at = lines(&format!(".named(\"{}\")", n.id));
         for words in [n.id.clone(), format!("{} ⏷", n.node)] {
