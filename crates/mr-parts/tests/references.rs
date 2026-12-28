@@ -371,6 +371,12 @@ fn feedings(lib: &Library, c: &Node) -> usize {
     c.inputs.iter().map(of).max().unwrap_or(1).max(1)
 }
 
+/// Whether generator `c` gives one value alone, whatever is made around it: it reads nothing, keeps no
+/// state and draws by no seed, as a node instance holding a number for all who ask it.
+fn gives_one(c: &Node) -> bool {
+    c.inputs.is_empty() && !c.functions.iter().any(|f| f.writes_state()) && !c.knobs.iter().any(|k| k.name == "seed")
+}
+
 fn probed(
     lib: &Library,
     (generator, made, port): (&str, &Node, &str),
@@ -394,7 +400,8 @@ fn probed(
 /// in fewer of its elements, in the type's measure, than from any other that differs. What feeds it
 /// may stand still (no change to the world, an eye moved by whole cells) or move where the probe
 /// does not look, so it is fed by the generators listed first, then by the next, until no two
-/// native runs are equal: one feeding has to give that.
+/// native runs are equal: one feeding has to give that. One giving one value alone ([`gives_one`])
+/// moves nowhere.
 #[test]
 fn a_generator_read_only_on_the_gpu_moves_as_natively() {
     let _keep = mr_core::Keep::new();
@@ -411,7 +418,7 @@ fn a_generator_read_only_on_the_gpu_moves_as_natively() {
     let mut found = 0;
     for (generator, c) in made.parts.iter().filter(|p| p.meaning == Some(Meaning::Generator)).map(|p| (p.name, &p.node)) {
         // One with native code alone is read nowhere else.
-        if c.code.iter().all(|(a, _)| lib.apis().iter().any(|(n, d)| n == a && d.facts.native)) {
+        if gives_one(c) || c.code.iter().all(|(a, _)| lib.apis().iter().any(|(n, d)| n == a && d.facts.native)) {
             continue;
         }
         for port in c.outputs.iter().filter(|o| o.stored_form().is_none()) {
@@ -501,6 +508,12 @@ fn the_first_generator_of_each_type_gives_picked_cases_alone() {
         for (k, p) in list.iter().filter_map(|g| made.part(g)).enumerate() {
             let c = &p.node;
             if p.meaning != Some(Meaning::Generator) || c.functions.iter().any(|f| f.reads.iter().any(|r| matches!(r, Read::Input { .. }))) {
+                continue;
+            }
+            // It leads its list, and what it gives is one case at every seed.
+            if gives_one(c) {
+                given.extend(&c.outputs[0].gives);
+                first.push(p.name);
                 continue;
             }
             let port = &c.outputs[0];
@@ -1160,11 +1173,61 @@ fn opens(c: &Node, port: usize, api: &str) -> bool {
     c.functions.iter().any(|f| f.domain == Domain::Open && f.writes_output(port) && f.apis.contains(&api))
 }
 
+/// The output `from`, of `port`'s open type, read at `on` by a node giving open functions in turn,
+/// those read by the probe of their type: that probe's stored output, of the way after the first
+/// `past`; `None` where there is no such way.
+fn through_open(w: &mut Wiring, port: &Port, from: &str, on: Place, mut past: usize) -> Option<String> {
+    let parts = w.parts;
+    for (name, r, _) in parts {
+        let through = |i: usize, o: usize| {
+            let calls = |f: &FnDecl| f.domain == Domain::Open && f.writes_output(o) && f.apis.contains(&on.api) && f.reads_input(&r.outputs, i);
+            r.inputs[i].typed() == port.typed() && r.functions.iter().any(calls)
+        };
+        let ways = (0..r.inputs.len()).flat_map(|i| (0..r.outputs.len()).map(move |o| (i, o)));
+        for (i, o) in ways.filter(|&(i, o)| through(i, o)) {
+            let probes = parts.iter().filter(|p| p.2 == Some(Meaning::Probe));
+            let of = |p: &&Part| p.1.probes.filter(|&at| p.1.inputs[at].typed() == r.outputs[o].typed());
+            let Some((probe, at)) = probes.clone().find_map(|p| Some((p, of(&p)?))) else { continue };
+            let Some(out) = probe.1.outputs.iter().find(|o| o.stored_form().is_some()) else { continue };
+            let was = w.mark();
+            let reader = w.instance((name, r), &[], &[on], &[(o, on.api)], Some((i, from)), &[]);
+            let given = reader.map(|id| format!("{id}.{}", r.outputs[o].name));
+            match given.and_then(|given| w.instance((probe.0, &probe.1), &[], &[on], &[], Some((at, &given)), &[])) {
+                Some(id) if past == 0 => return Some(format!("{id}.{}", out.name)),
+                Some(_) => past -= 1,
+                None => {}
+            }
+            w.undo(was);
+        }
+    }
+    None
+}
+
+/// The pipelines of a node at its defaults, the features supported requested, its open outputs read otherwise than in those of
+/// [`settings`], each by the next way there is ([`shown`]): for a function the first reader never
+/// comes to call.
+fn read_otherwise<'a>(
+    lib: &'a Library,
+    parts: &'a [Part],
+    part: (&'static str, &'a Node),
+    places: &'a [Place],
+    sharing: bool,
+) -> impl Iterator<Item = (String, BuiltPipeline)> + 'a {
+    let open = part.1.outputs.iter().any(|o| o.stored_form().is_none());
+    let nth = move |past| {
+        let g = shown(lib, parts, part, &[], places, (sharing, past))?;
+        Some((format!("{} read in way {past}", part.0), requesting(lib, &g, supported(lib, &g)).0))
+    };
+    (1..).take_while(move |_| open).map_while(nth)
+}
+
 /// The pipeline of a node instance (`n0`) of node `name`, `knobs` set, each node instance on the
 /// first of
 /// `places` it has code for: its stored outputs shown, each open one through a node reading
 /// it (a probe where there is one) at the first place it has code for; `sharing` values, each
-/// stored output also through a node reading it at its own index, where there is one.
+/// stored output also through a node reading it at its own index, where there is one. An open one
+/// nothing reads into a stored output is read by a node giving open functions in turn, those through
+/// their probe. Of the ways to read each open output, the one after the first `past`.
 /// `None` where a needed input has no provider or an output cannot be shown.
 fn shown(
     lib: &Library,
@@ -1172,7 +1235,7 @@ fn shown(
     (name, c): (&'static str, &Node),
     knobs: &[(&str, f64)],
     places: &[Place],
-    sharing: bool,
+    (sharing, past): (bool, usize),
 ) -> Option<BuiltPipeline> {
     let mut w = Wiring::new(lib, parts, places, sharing);
     let read_at = |p: usize| places.iter().copied().find(|x| c.outputs[p].stored_form().is_none() && opens(c, p, x.api));
@@ -1191,6 +1254,7 @@ fn shown(
         }
         let on: Vec<Place> = if stored { places.to_vec() } else { vec![read_at[p]?] };
         let count = shown.len();
+        let mut left = if stored { 0 } else { past };
         let probes = parts.iter().filter(|p| p.2 == Some(Meaning::Probe));
         let others = parts.iter().filter(|p| p.2 != Some(Meaning::Probe));
         for (reader, r, _) in probes.chain(others) {
@@ -1203,12 +1267,19 @@ fn shown(
             let Some(out) = r.outputs.iter().find(|o| o.stored_form().is_some()) else { continue };
             let was = w.mark();
             match w.instance((reader, r), &[], &on, &[], Some((at, &from)), &[]) {
+                Some(_) if left > 0 => {
+                    left -= 1;
+                    w.undo(was);
+                }
                 Some(id) => {
                     shown.push(format!("{id}.{}", out.name));
                     break;
                 }
                 None => w.undo(was),
             }
+        }
+        if shown.len() == count && !stored {
+            shown.extend(through_open(&mut w, port, &from, on[0], left));
         }
         if shown.len() == count && !stored {
             return None;
@@ -1237,10 +1308,40 @@ fn made_for(lib: &Library, g: &BuiltPipeline, feature: &str) -> Vec<End> {
     ends
 }
 
+/// `g`, the values made for its nodes requesting `features` ([`made_for`]: one made says nothing of
+/// a feature unless told), each but where it is refused with that one beside those before it: what
+/// was made for the others gives not all it needs; and the features requested.
+fn requesting(lib: &Library, g: &BuiltPipeline, features: impl IntoIterator<Item = &'static str>) -> (BuiltPipeline, Vec<&'static str>) {
+    let (mut on, mut taken) = (g.clone(), vec![]);
+    for feature in features {
+        let mut with = on.clone();
+        for end in made_for(lib, g, feature) {
+            let said = (feature.to_string(), 1.0);
+            match with.stated.iter_mut().find(|s| s.0 == end) {
+                Some(s) => s.1.push(said),
+                None => with.stated.push((end, vec![said])),
+            }
+        }
+        let refused = mr_core::CompiledPipeline::refused(&with, lib, mr_core::Options::default());
+        if refused.is_empty() || mr_core::compile::unreachable(&refused) {
+            on = with;
+            taken.push(feature);
+        }
+    }
+    (on, taken)
+}
+
+/// The features the outputs of `g` support.
+fn supported(lib: &Library, g: &BuiltPipeline) -> BTreeSet<&'static str> {
+    let (_, supported) = mr_core::features::apply(g, lib).unwrap_or_else(|e| panic!("{g}{e:?}"));
+    supported.into_iter().flat_map(|s| s.supported).collect()
+}
+
 /// The pipelines a node is run in at `places`, each with what is set in it: its knobs at
 /// their defaults, each mode of one (a fault only two knobs' modes together show is not seen: none
-/// is known, and pairs grow with the square of the modes), and each feature its outputs support
-/// off; and the settings no pipeline could be made for.
+/// is known, and pairs grow with the square of the modes), no feature requested; and at its
+/// defaults the features its outputs support requested ([`requesting`]), and all but each; and the
+/// settings no pipeline could be made for.
 fn settings(
     lib: &Library,
     parts: &[Part],
@@ -1253,17 +1354,19 @@ fn settings(
     let (mut pipelines, mut not) = (vec![], vec![]);
     for knobs in sets {
         let said = format!("{} {knobs:?}", part.0);
-        let Some(pipeline) = shown(lib, parts, part, &knobs, places, sharing) else {
+        let Some(pipeline) = shown(lib, parts, part, &knobs, places, (sharing, 0)) else {
             not.push(format!("{said}: not run, an input has no provider or an output no reader"));
             continue;
         };
         if knobs.is_empty() {
-            let (_, supported) = mr_core::features::apply(&pipeline, lib).unwrap_or_else(|e| panic!("{said}:\n{pipeline}{e:?}"));
-            for feature in supported.iter().flat_map(|s| &s.supported).collect::<BTreeSet<_>>() {
-                // Not requested of the values made for the others whose type states it.
-                let mut off = pipeline.clone();
-                off.stated = made_for(lib, &pipeline, feature).into_iter().map(|end| (end, vec![(feature.to_string(), 0.0)])).collect();
-                pipelines.push((format!("{said} {feature} off"), off));
+            let (on, taken) = requesting(lib, &pipeline, supported(lib, &pipeline));
+            if !taken.is_empty() {
+                pipelines.push((format!("{said} {taken:?} on"), on));
+            }
+            // Of one alone, none is what is run without any.
+            for feature in taken.iter().filter(|_| taken.len() > 1) {
+                let others = taken.iter().copied().filter(|f| f != feature);
+                pipelines.push((format!("{said} {taken:?} on, {feature} off"), requesting(lib, &pipeline, others).0));
             }
         }
         pipelines.push((said, pipeline));
@@ -1338,7 +1441,9 @@ fn a_function_changes_no_state_it_does_not_declare() {
         let (made, not) = settings(&lib, &parts, (name, c), &at, false);
         failed.extend(not);
         let mut skipped = false;
-        for (said, pipeline) in made {
+        let uncalled = || c.functions.iter().any(|f| native(f) && !seen.lock().unwrap().0.contains(f.name));
+        let others = read_otherwise(&lib, &parts, (name, c), &at, false).take_while(|_| uncalled());
+        for (said, pipeline) in made.into_iter().chain(others) {
             let Some((_, once)) = run(&said, &pipeline, &lib, unfused(), &last) else {
                 skipped = true;
                 continue;
@@ -1546,20 +1651,22 @@ fn code_on_a_device_changes_no_state_its_functions_do_not_declare() {
         for (name, c, _) in parts.iter().filter(|p| p.1.functions.iter().any(has)) {
             *ran_on.lock().unwrap() = Default::default();
             let mut skipped = false;
+            let ran = |f: &FnDecl, ran: &BTreeSet<_>| ran.iter().any(|(id, g): &(String, &str)| id.split(' ').next() == Some("n0") && *g == f.name);
+            let unrun = || c.functions.iter().any(|f| has(f) && !ran(f, &ran_on.lock().unwrap().0));
             for fuse in [false, true] {
                 let (made, not) = settings(&lib, &parts, (name, c), &at, fuse);
                 failed.extend(not);
-                for (said, pipeline) in made {
+                let others = read_otherwise(&lib, &parts, (name, c), &at, fuse).take_while(|_| unrun());
+                for (said, pipeline) in made.into_iter().chain(others) {
                     match run(&said, &pipeline, &with, mr_core::Options { fuse, ..unfused() }, &Last::default()) {
                         Some(_) => pipelines += 1,
                         None => skipped = true,
                     }
                 }
             }
-            let (ran, undeclared) = std::mem::take(&mut *ran_on.lock().unwrap());
+            let (called, undeclared) = std::mem::take(&mut *ran_on.lock().unwrap());
             failed.extend(undeclared.into_iter().map(|u| format!("{name} in {}: {u}", place.api)));
-            let ran = |f: &FnDecl| ran.iter().any(|(id, g)| id.split(' ').next() == Some("n0") && *g == f.name);
-            for f in c.functions.iter().filter(|f| !skipped && has(f) && !ran(f)) {
+            for f in c.functions.iter().filter(|f| !skipped && has(f) && !ran(f, &called)) {
                 failed.push(format!("{name}: `{}` was not run in {}", f.name, place.api));
             }
         }
