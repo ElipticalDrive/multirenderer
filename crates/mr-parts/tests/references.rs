@@ -1114,7 +1114,7 @@ impl<'a> Wiring<'a> {
     /// An output of `input`'s type, its functions (if it is open) with code in each of `apis`,
     /// of a node instance staying in the regions `inside`: sharing values, one a read may be fused
     /// of where there is one, then a generator's, else that of the first node that can be
-    /// bound.
+    /// bound; one stating why it feeds no check ([`Node::unlisted`]) where no other can be.
     fn provider(&mut self, input: &Port, inside: &[Region], apis: &[&'static str], path: &[&str]) -> Option<String> {
         let fits = |m: &&Made| m.ty == input.typed() && m.inside == inside && apis.iter().all(|a| m.apis.contains(a));
         if let Some(m) = self.made.iter().find(fits) {
@@ -1125,7 +1125,7 @@ impl<'a> Wiring<'a> {
         let parts = self.parts;
         let mut order: Vec<&Part> = parts.iter().filter(|p| !path.contains(&p.0)).collect();
         let fused = |p: &Part| self.sharing && p.1.outputs.iter().position(gives).is_some_and(|o| fuses(&p.1, o));
-        order.sort_by_key(|p| (!fused(p), p.2 != Some(Meaning::Generator)));
+        order.sort_by_key(|p| (p.1.unlisted.is_some(), !fused(p), p.2 != Some(Meaning::Generator)));
         for (name, c, _) in order {
             let Some(port) = c.outputs.iter().position(gives) else { continue };
             let out = &c.outputs[port];
@@ -1413,6 +1413,21 @@ fn unfused() -> mr_core::Options {
     mr_core::Options { fuse: false, ..mr_core::Options::default() }
 }
 
+/// The library, lending each node instance the file its node states by a name here, a small real
+/// one, so that a node reading one runs as any other; one stating another name is refused by it.
+fn lending() -> Bench {
+    let mut lib = mr_testing::library();
+    lib.lend(mr_core::Host::new(|name| match name.rsplit_once('.')?.1 {
+        // A few cells of a world, each a run of its own, one alone.
+        "cells" => {
+            let slab = (0..5).flat_map(|x| (0..9).flat_map(move |z| [x, 0, z, 1]));
+            Some(Arc::new(crate::world_inside::file(&slab.chain([20, 7, 2, 2]).collect::<Vec<u32>>())))
+        }
+        _ => None,
+    }));
+    lib
+}
+
 /// A function that does not declare that it writes its node instance's state changes none: every
 /// node of the library with native code, in every pipeline of [`settings`] (its functions
 /// without native code, and what reads them, on a device), over three runs on made inputs. A
@@ -1425,7 +1440,7 @@ fn unfused() -> mr_core::Options {
 fn a_function_changes_no_state_it_does_not_declare() {
     // The pipelines answering on a device find it open.
     let _keep = mr_core::Keep::new();
-    let lib = mr_testing::library();
+    let lib = lending();
     let parts = mr_core::meta::meanings(&lib);
     let at = [places(&lib, true), places(&lib, false)].concat();
     let native = |f: &FnDecl| f.apis.iter().any(|a| places(&lib, true).iter().any(|p| p.api == *a));
@@ -1475,7 +1490,7 @@ fn a_function_changes_no_state_it_does_not_declare() {
 /// this one finds. Not seen: a function built nowhere; state changed that no run shows.
 #[test]
 fn built_code_changes_no_state_its_functions_do_not_declare() {
-    let lib = mr_testing::library();
+    let lib = lending();
     let parts = mr_core::meta::meanings(&lib);
     let at = places(&lib, true);
     let (mut failed, mut built, mut fused) = (vec![], BTreeSet::new(), BTreeSet::new());
@@ -1631,7 +1646,7 @@ impl Backend for Reading {
 #[test]
 fn code_on_a_device_changes_no_state_its_functions_do_not_declare() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_testing::library();
+    let lib = lending();
     let parts = mr_core::meta::meanings(&lib);
     let (mut failed, mut pipelines) = (vec![], 0);
     let ran_on = Arc::new(Mutex::new(Seen::default()));

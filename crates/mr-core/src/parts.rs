@@ -527,11 +527,11 @@ pub(crate) fn gathered(pipeline: &BuiltPipeline, lib: &Library) -> (BuiltPipelin
     for (o, bits) in stated_out {
         *asked_out.entry(o).or_default() |= bits;
     }
-    // What each output gives: the parts it states it gives, those its type gives itself
-    // ([`crate::Follows`]) and those it carries; an input node, whatever its caller gives; a
-    // group, the members it was given.
+    // What each output gives: `own`, the parts it states it gives and those its type gives itself
+    // ([`crate::Follows`]), an input node whatever its caller gives, a group the members it was
+    // given; and those it carries.
     let group = |n: usize| n.checked_sub(pipeline.instances.len() + pipeline.inputs.len()).map(|g| &pipeline.groups[g]);
-    let gives = |(n, p): (usize, usize)| {
+    let own = |(n, p): (usize, usize)| {
         let port = out_port((n, p));
         if let Some(g) = group(n) {
             return port.parts.as_ref().map_or(0, |parts| parts.bits(g.members.iter().map(|m| m.0.as_str())));
@@ -539,18 +539,27 @@ pub(crate) fn gathered(pipeline: &BuiltPipeline, lib: &Library) -> (BuiltPipelin
         if n >= pipeline.instances.len() {
             return all(port);
         }
-        let carries = carried.iter().filter(|(o, _)| *o == (n, p)).map(|&(_, i)| by_name(in_port(i), port, all(in_port(i))));
-        let given = port.given_bits(!0);
-        port.parts.as_ref().map_or(0, |parts| parts.bits(port.gives.iter().copied())) | given | carries.fold(0, |m, b| m | b)
+        port.parts.as_ref().map_or(0, |parts| parts.bits(port.gives.iter().copied())) | port.given_bits(!0)
     };
+    let gives = |o: At| carried.iter().filter(|c| c.0 == o).fold(own(o), |m, &(_, i)| m | by_name(in_port(i), out_port(o), all(in_port(i))));
+    // What each output holds of what is asked of it. A member is a value of its own: one its output
+    // does not give, or carries from one that does not hold it, is not held (it has no value of
+    // none), unless a reader needs it (refused below).
+    let mut holding: HashMap<At, PartBits> = asked_out.iter().filter(|(o, _)| !out_port(**o).has_members()).map(|(&o, &b)| (o, b)).collect();
+    loop {
+        let before = holding.clone();
+        for (&o, &bits) in asked_out.iter().filter(|(o, _)| out_port(**o).has_members()) {
+            let from = |i: At| edges.iter().find(|e| e.1 == i).map(|e| e.0);
+            let of = |i: At| from(i).map_or_else(|| all(in_port(i)), |w| by_name(out_port(w), in_port(i), before.get(&w).copied().unwrap_or(0)));
+            let carries = carried.iter().filter(|c| c.0 == o).fold(0, |m, &(_, i)| m | by_name(in_port(i), out_port(o), of(i)));
+            holding.insert(o, bits & (own(o) | carries | need_out.get(&o).copied().unwrap_or(0)));
+        }
+        if holding == before {
+            break;
+        }
+    }
     let mut held: Vec<Held> = vec![Held::default(); ids.len()];
-    for (&(n, p), &bits) in &asked_out {
-        // A member is a value of its own: one its output does not give is not held (it has no
-        // value of none), unless a reader needs it (refused below).
-        let bits = match out_port((n, p)).has_members() {
-            true => bits & (gives((n, p)) | need_out.get(&(n, p)).copied().unwrap_or(0)),
-            false => bits,
-        };
+    for (&(n, p), &bits) in &holding {
         if bits != 0 {
             held[n].outputs.push((out_port((n, p)).name, bits));
         }
@@ -568,7 +577,7 @@ pub(crate) fn gathered(pipeline: &BuiltPipeline, lib: &Library) -> (BuiltPipelin
         errors.push(Invalid::new(Why::PartsNotGiven, to, format!("takes the part {} of {}, which `{from}` does not give", names(port, bits).join(", "), port.category_name())));
     }
     for &(o, i) in &edges {
-        let brought = asked_out.get(&o).copied().unwrap_or(0);
+        let brought = holding.get(&o).copied().unwrap_or(0);
         let asked = match in_port(i).has_members() && !observed(o, i) {
             true => asked_in.get(&i).copied().unwrap_or(0),
             false => brought,

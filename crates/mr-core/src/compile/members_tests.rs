@@ -8,7 +8,7 @@ use crate::{Category, Parts, TypePart, input::InputElement};
 
 crate::parts! {
     Planted {
-        ReadA = "read_a", ReadB = "read_b", Give = "give", Told = "told", Still = "still",
+        ReadA = "read_a", ReadB = "read_b", Give = "give", GiveA = "give_a", Told = "told", Still = "still",
         Pass = "pass", GiveNest = "give_nest", ReadU = "read_u", ReadExtra = "read_extra",
         ReadPlain = "read_plain", Row = "row", Source = "source", Length = "length",
     }
@@ -265,6 +265,9 @@ fn a_node_giving_a_member_is_not_run_again_unchanged() {
 /// The members the `give` node instance of [`carrying`] was made to give (as [`GIVEN`]).
 static OBSERVED: AtomicU32 = AtomicU32::new(0);
 
+/// The members the `give_a` node instance of [`carrying`] was made to give (as [`GIVEN`]).
+static ALONE: AtomicU32 = AtomicU32::new(0);
+
 /// Hands its pair on, member by member, each where held: the members its reader reads.
 struct Pass(Vec<(usize, usize)>);
 impl DynInstance for Pass {
@@ -304,6 +307,7 @@ fn carrying() -> Library {
             ("read_a", crate::node_maker(|| read("a"))),
             ("read_b", crate::node_maker(|| read("b"))),
             ("give", crate::node_maker(|| give(&OBSERVED))),
+            ("give_a", crate::node_maker(|| Node { outputs: vec![pair("out").gives("a")], ..give(&ALONE) })),
             ("pass", crate::node_maker(pass)),
         ],
         vec![],
@@ -342,6 +346,34 @@ fn an_observed_edge_of_a_type_of_members_is_observed_as_each_member_under_its_ow
     assert_eq!(p.made_from(), ["g.out -> r.p", "g.out -> r.p"], "each member made from the one edge");
     assert_eq!(OBSERVED.load(Ordering::SeqCst), 3, "both members are given for the observation");
     assert_eq!(shown(&mut p, "r"), 105);
+}
+
+/// An observed edge hands out the members it carries: of a giver of one alone that one, read
+/// at once or through a node handing it on, whichever of the edges is observed.
+#[test]
+fn an_observed_edge_hands_out_the_members_its_giver_gives_alone() {
+    let direct = |s: &Pipeline| {
+        let g = s.add(Planted::GiveA).named("g");
+        let r = s.add(Planted::ReadA).named("r");
+        r.read("p", g.out("out")).observe("seen");
+        s.output(r.out("out")).named("shown");
+    };
+    let through = |s: &Pipeline| {
+        let g = s.add(Planted::GiveA).named("g");
+        let c = s.add(Planted::Pass).named("c");
+        let r = s.add(Planted::ReadA).named("r");
+        c.read("p", g.out("out")).observe("before");
+        r.read("p", c.out("out")).observe("seen");
+        s.output(r.out("out")).named("shown");
+    };
+    for (g, seen) in [(built(direct), &["seen.a"][..]), (built(through), &["before.a", "seen.a"])] {
+        let mut p = CompiledPipeline::compile(&g, &carrying()).unwrap_or_else(|e| panic!("{g}{e:?}"));
+        let mut names: Vec<String> = p.observed().into_iter().map(|o| o.0).collect();
+        names.sort();
+        assert_eq!(names, seen);
+        assert_eq!(ALONE.load(Ordering::SeqCst), 1);
+        assert_eq!(shown(&mut p, "r"), 103);
+    }
 }
 
 // A type of members whose members have parts of their own: `nest`, its member `inner` a type
