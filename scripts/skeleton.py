@@ -273,6 +273,15 @@ def called(carried):
     return any(s.module == module and re.search(rf"\bpub type {name} = [^;]*\bdyn ", s.text) for s in sources())
 
 
+def asked(carried, optional):
+    """How a function takes an input of `carried`: asked through its edge type's trait, by value, where it is called,
+    else as its finished value."""
+    module, _, name = carried.split("<")[0].rpartition("::")
+    dyn = [m for s in sources() if s.module == module for m in re.findall(rf"\bcalled!\({name}, (\w+)\)", s.text)]
+    one = f"impl {module}::{dyn[0]}" if dyn else f"&{carried}"
+    return f"Option<{one}>" if optional else one
+
+
 # ---- What is asked for ----
 
 @functools.cache
@@ -358,22 +367,23 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
     head = lambda what, said: mark("doc", what) + f"//! TODO: {said}.\n"
     lines = lambda all_, ind: "".join(f"{ind}{l},\n" for l in all_)
     texts = [a for a in languages if not apis()[a]]
+    native = next((a for a in [*languages, *apis()] if apis()[a]))
     known_too = not contract
 
-    listed = lambda all_: ", ".join(all_) if len(all_) < 4 else "\n" + lines(all_, "    ")
-    params = listed([f"{r}: {f'Option<&{t}>' if o else f'&{t}'}" for r, t, o in inputs])
-    results = [t for _, t, _ in outputs]
-    body = "".join(mark("code", f"the code in {a} of its function `{name}`") + f'const {a.upper()}: &str = "";\n\n' for a in texts)
-    body += mark("doc", "what the node keeps between runs and has from its knobs") + "struct NodeInstance;\n\n"
-    body += mark("code", "what the node does") + f"fn {name}({params}) -> {results[0] if len(results) == 1 else '(' + ', '.join(results) + ')'} {{\n    todo!()\n}}\n\n"
-    args = listed([f"io.{'read_if' if o else 'read'}(In::{r})" for r, _, o in inputs]).replace("\n", "\n        ").rstrip(" ")
-    args += " " * 8 if "\n" in args else ""
-    names = [r for r, _, _ in outputs]
-    body += ("impl DynInstance for NodeInstance {\n    fn call(&mut self, _: usize, io: &mut Io) {\n"
-             f"        let {names[0] if len(names) == 1 else '(' + ', '.join(names) + ')'} = {name}({args});\n"
-             + "".join(f"        io.write::<{t}>(Out::{r}, {r});\n" for r, t, _ in outputs) + "    }\n}\n\n")
+    params = [f"{r}: {asked(t, o)}" for r, t, o in inputs]
+    params = ", ".join(["&self", *params]) if len(params) < 4 else "\n" + lines(["&self", *params], " " * 8) + "    "
+    body = "".join(mark("code", f"the code in {a} of its functions") + f'const {a.upper()}: &str = "";\n\n' for a in texts)
+    body += mark("doc", "what the node keeps between runs and has from its knobs") + "pub struct NodeInstance;\n\n"
+    body += "#[mr_macros::functions]\nimpl NodeInstance {\n"
+    for r, t, _ in outputs:
+        how = ("its own type in place of the `Arc`, implementing the edge type's trait" if called(t)
+               else "one value per cell: `-> impl Fn([u32; 2]) -> E`, the output `.sized(..)`")
+        given = f"std::sync::Arc<{t}>" if called(t) else t
+        body += ("    " + mark("code", f"what it gives as `{r}`: the inputs it does not read left out; {how}")
+                 + f"    #[function(gives = Out::{r})]\n    pub fn {r}({params}) -> {given} {{\n        todo!()\n    }}\n")
+    body += "}\n\n"
     home = f"crate::nodes::{kind}"
-    body += "pub fn node() -> Node {\n    Node {\n"
+    body += f'pub fn node() -> Node {{\n    NodeInstance::node("{native}", Node {{\n'
     fact = lambda said: "        " + mark("fact", said)
     if inputs:
         body += fact("its inputs as most nodes state them: what this one reads of each, and while which features")
@@ -381,12 +391,6 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
     body += fact("its outputs as most nodes state them: what this one gives, and what of its inputs it hands on")
     body += "        outputs: vec![\n" + lines(ports["Out"], " " * 12) + "        ],\n"
     body += fact("its knobs, each with its default, range and meaning") + "        knobs: vec![],\n"
-    body += fact("what one call covers, and how each input is read and each output written") + "        functions: vec![FnDecl {\n"
-    if inputs:
-        body += "            reads: vec![\n" + lines([f"In::{r}.read(Access::{'Calls' if called(t) else 'AtAny'})" for r, t, _ in inputs], " " * 16) + "            ],\n"
-    body += "            writes: vec![\n" + lines([f"Out::{r}.write(mr_core::Out::{'Callable' if called(t) else 'One'})" for r, t, _ in outputs], " " * 16) + "            ],\n"
-    body += f"            apis: vec![{', '.join(chr(34) + a + chr(34) for a in languages)}],\n"
-    body += f'            ..FnDecl::new("{name}", Domain::Once)\n        }}],\n'
     if texts:
         body += f"        code: vec![{', '.join(f'({chr(34)}{a}{chr(34)}, {a.upper()})' for a in texts)}],\n"
     if not contract:
@@ -397,10 +401,11 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
             body += "    " * 4 + mark("fact", f"its answer to `{'::'.join(c.split('::')[-2:])}`, by the name of one of the case's modes")
             body += f'                mr_core::Keeps {{ case: {c}.name, mode: "", ..Default::default() }},\n'
         body += "            ],\n            ..Default::default()\n        },\n"
-    body += "        ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))\n    }\n}\n"
+    body += "        ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))\n    })\n}\n"
     body, uses = shortened(body)
     roles = "::{In, Out}" if inputs else "::Out"
-    core = ["Node", "Domain", "DynInstance", "FnDecl", "Io", "OutputRole", *(["Access", "InputRole"] if inputs else [])]
+    core = ["Node", *(["InputRole"] if ".extent(" in body else [])]
+    core = core[0] if len(core) == 1 else f"{{{', '.join(sorted(core))}}}"
     # Where it lies says what it is; a node of one file is that file.
     at = f"nodes/{kind}/references/{name}" if known_too else f"nodes/{kind}/{name}"
     says = {"does": f"// NEW({name}) doc: what it does, in one sentence."}
@@ -411,7 +416,7 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
     says["procedure"] = f"../{procedure}" if known_too else procedure
     files = {f"{at}.json": json.dumps(says, indent=2) + "\n",
              f"{at}/mod.rs" if known_too else f"{at}.rs": head("the module doc below: how it does it, and what holds of it", "what this node does")
-             + ("mod known;\n\n" if known_too else "") + uses + f"use {home}{roles};\nuse mr_core::{{{', '.join(sorted(core))}}};\n\n"
+             + ("mod known;\n\n" if known_too else "") + uses + f"use {home}{roles};\nuse mr_core::{core};\n\n"
              + body.replace("{home}", home)}
     if known_too:
         def case(said, whole):

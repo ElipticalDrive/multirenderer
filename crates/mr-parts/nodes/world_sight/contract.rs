@@ -19,10 +19,7 @@ pub(super) use crate::edges::{
     the_world::world_state::{self, Entry, Mark, State},
     voxel_volume::{self, VoxelVolume},
 };
-pub(super) use mr_core::{
-    Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, KnobDecl, Knobs, MetaField,
-    OutputRole, Read, Spacing, Write,
-};
+pub(super) use mr_core::{Node, KnobDecl, Knobs, MetaField, Spacing};
 
 mr_core::node_type! {
     WorldSight: "What of a world is seen from a view: the boxes its rays run through up to what hides the rest, the nearest first.";
@@ -120,28 +117,18 @@ pub struct NodeInstance<L> {
     said: u32,
 }
 
+#[mr_macros::functions]
 impl<L: Looks> NodeInstance<L> {
-    /// Its state's words, for scalar code built together (camera and volume compiled in where the
-    /// build gives them as their providers' own values) and its node's own `call` alike.
+    /// What it sees, as the state of the next number.
+    #[function(gives = Out::seen)]
     #[inline]
-    pub fn look<C: Camera + ?Sized, V: VoxelVolume + ?Sized>(
-        instance: &mut Self, camera: &C, view: &View, volume: &V, told: Option<&world_state::Value>, words: &mut Vec<u32>,
-    ) {
+    pub fn look(&mut self, camera: impl Camera, view: &View, volume: impl VoxelVolume, told: Option<&world_state::Value>) -> world_state::Value {
         let told = told.and_then(world_state::Value::state);
-        let mut scene = Scene { camera, screen: [view.w, view.h], volume, reach: instance.reach, given: told.as_ref().map(Given::of) };
-        let mut seen = Seen { side: instance.side, cubes: HashMap::new() };
-        instance.looks.look(&mut scene, &mut seen);
-        instance.said = instance.said.wrapping_add(1);
-        words.extend(seen.state(instance.said, told.map_or(0, |t| t.serial)).words());
-    }
-}
-
-impl<L: Looks> DynInstance for NodeInstance<L> {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let (camera, volume) = (camera::open(io.read(In::camera)), voxel_volume::open(io.read(In::volume)));
-        let mut words = vec![];
-        NodeInstance::look(self, camera, io.read(In::view), volume, io.read_if(In::told), &mut words);
-        io.write(Out::seen, world_state::collect(words));
+        let mut scene = Scene { camera: &camera, screen: [view.w, view.h], volume: &volume, reach: self.reach, given: told.as_ref().map(Given::of) };
+        let mut seen = Seen { side: self.side, cubes: HashMap::new() };
+        self.looks.look(&mut scene, &mut seen);
+        self.said = self.said.wrapping_add(1);
+        seen.state(self.said, told.map_or(0, |t| t.serial)).value()
     }
 }
 
@@ -165,26 +152,14 @@ pub fn node<L: Looks>(
     knobs: Vec<KnobDecl>,
     looks: fn(&Knobs) -> L,
 ) -> Node {
-    let reads = vec![
-        In::camera.read(Access::Calls),
-        In::view.read(Access::AtAny),
-        In::volume.read(Access::Calls),
-        In::told.read(Access::AtAny),
-        Read::State,
-    ];
-    Node {
+    let node = Node {
         inputs: vec![camera::port(In::camera), camera_data::port(In::view), voxel_volume::port(In::volume), world_state::port(In::told).optional()],
         outputs: vec![world_state::port(Out::seen)],
         knobs: std::iter::once(SIDE).chain(knobs).collect(),
-        functions: vec![FnDecl {
-            reads,
-            writes: vec![Write::State, Out::seen.write(mr_core::Out::Emit)],
-            apis: code.iter().map(|(api, _)| *api).collect(),
-            ..FnDecl::new("look", Domain::Once)
-        }],
         code,
         ..Node::new(
             mr_core::instance_maker(move |k| Box::new(NodeInstance { looks: looks(k), side: k.get("side") as i32, reach: camera_data::far(k), said: 0 })),
         )
-    }
+    };
+    node.formed(NodeInstance::<L>::forms(), "scalar", None)
 }

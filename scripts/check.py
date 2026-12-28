@@ -1369,7 +1369,8 @@ beside = {}
 
 CHOOSING = [["check.py", "changed", "--self-check"], ["check.py", "ends", "--self-check"], ["new_node.py", "--self-check"], ["contract.py", "--self-check"], ["layout.py", "--self-check"]]
 # What a new node's skeleton is made by: where a change touches one, a skeleton of each node type is built.
-SKELETONS = {"scripts/new_node.py", "scripts/skeleton.py", "crates/mr-core/src/pipeline/typed.rs", "crates/mr-core/src/model/role.rs"}
+SKELETONS = {"scripts/new_node.py", "scripts/skeleton.py", "crates/mr-macros/src/lib.rs", "crates/mr-parts/src/formed.rs",
+             "crates/mr-core/src/pipeline/typed.rs", "crates/mr-core/src/model/role.rs"}
 
 
 def skeletons_touched():

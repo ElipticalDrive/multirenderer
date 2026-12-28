@@ -23,13 +23,43 @@ No code of the library outside a node's own files names the node, but for a gene
 types list it and nodes may share its code. The shipped pipelines (`pipelines/`)
 and the tests, which state pipelines, name any. Two nodes of one name are refused, whatever their types.
 
-A node's code has `pub fn node() -> mr_core::Node`: its ports, knobs and, per
-function, the facts it states; and its dynamic code (`mr_core::DynInstance`).
+A node's code has `pub fn node() -> mr_core::Node`, its ports and knobs, and its functions, methods
+of its node instance under `#[mr_macros::functions]`, which reads from each signature what the function
+reads, gives and writes, and writes the code calling it alone.
 
 `scripts/check.py node NAME` checks the node alone as the whole run checks each (known
 answers, the check against its reference, its scores printed and guarded): seconds, warm.
 
 How one is added: [Adding a node](../../../docs/architecture/procedures/add-node.md).
+
+## A function in Rust
+
+```rust
+#[function(gives = Out::ROLE)]
+pub fn NAME(&self, choices: C, extent: [u32; 2], ROLE: .., ROLE: ..) -> ..
+```
+
+- Each parameter is an input, by its role's name: `&V` its finished value, read anywhere; `impl TRAIT`
+  (or a type parameter), by value, what is asked through its edge type's functions: of a field the value at
+  the caller's own cell (`impl field::Each<E>`, `ROLE.own()`), of a camera, a volume or a query its
+  calls. `Option` of either where the input need not be connected.
+- `extent`, the size of the grid it gives, and `choices`, where its code chooses by what its inputs
+  offer (its node instance implementing `mr_core::Chooses`), stand first and only where wanted.
+- `timer: &mr_core::Timer`, among its inputs, asks for calls after a time or at an interval: of a function
+  with `&mut self` alone, which then has no code but in Rust and runs whenever it is due.
+- It gives one of two forms: a closure, `impl Fn([u32; 2]) -> E`, called per cell in any order, its
+  output saying the grid (`.sized(..)`); or a finished value, of an edge type called over its edges
+  the node's own type implementing the trait.
+- `&self` writes nothing; `&mut self` may write the node instance, and may then give nothing
+  (`#[function]`). `afresh`: it makes the state from its inputs alone, and is not run again while they
+  stand. `chooses = Samplings { .. }`: it chooses the samplings of a run. `truth_of = Out::ROLE`: it gives
+  the truth of that output.
+- `pub`: its code is built together with that of its neighbours. A method marked `#[state]` is one of
+  `mr_core::DynInstance`'s, saying what the state is.
+
+What has no such form yet (a function over items, a scatter, one input of several values, code made per
+set of features or of the parts its values hold) states its `mr_core::FnDecl` and its `DynInstance::call`
+itself, its code taking its arguments so:
 
 ## Arguments of a function's code
 
@@ -41,8 +71,6 @@ own index (a field port read so gives its element), the carried value `&V` other
 either where the input need not be connected; a list's members (`Port::list`) are one argument, pairs
 in their order ending in `()`: `(FIRST, (SECOND, ()))`; its first write of one value at its own index is
 returned, WRITES one `&mut Vec<..>` per other write, in write order.
-E.g. `vignette`: `vignetted(instance, px, size, c: &Rgb) -> Rgb` (a field read at its own index);
-`edge_outline`: `outlined(instance, px, size, colours: &field::Value<Rgb>)` (read at any index).
 
 WGSL (`apis/wgsl/mod.rs`): over a grid `fn $self.NAME(px: vec2<u32>, extent: vec2<u32>, ...)`,
 over items `fn $self.NAME(i: u32, count: u32, area: vec2<u32>, ...)`, then one argument per

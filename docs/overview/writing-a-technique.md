@@ -41,20 +41,36 @@ fn $self.outlined(px: vec2<u32>, screen: vec2<u32>) -> Rgb {
 }
 ```
 
+**Its function**: what it takes, by the names of its inputs, and what it gives, here one value per
+pixel. Its signature is the whole statement: a finished image is taken as `&field::Value<Rgb>`, one
+read at the pixel's own place as `impl field::Each<Rgb>`, a camera, volume or ray query to be asked as
+`impl` its trait.
+
+```rust
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour, darkened by the edges in its window.
+    #[function(gives = Out::colour)]
+    #[inline]
+    pub fn outlined(&self, extent: [u32; 2], colour: &field::Value<Rgb>) -> impl Fn([u32; 2]) -> Rgb + Sync {
+        move |px| outline(&colour.values, px, extent, self.strength)
+    }
+}
+```
+
 **What it states of itself:**
 
 ```rust
 pub fn node() -> Node {
-    Node {
-        inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour").carries("colour")],
+    NodeInstance::node("scalar", Node {
+        inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![outline::strength(1.0)],
-        functions: vec![field::window::function("outlined", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{outlined}"))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { strength: k.get("strength").clamp(0.0, 1.0) as f32 })),
         )
-    }
+    })
 }
 ```
 
@@ -74,8 +90,8 @@ and in the JSON:
 | the directory, `tone/` | its type of node, `Tone` | it fits wherever a node of that type stands |
 | `inputs`, `outputs` | the name of each port and the type of its value | a wrong connection is refused by name |
 | `knobs` | a name, a default, a range and a sentence each | a setting on the command line, a slider in the editor |
-| `functions` | it runs once per pixel of the view and reads the colours anywhere | order, fusion, splitting, and skipping it when nothing changed |
-| `code` | the WGSL text, and the name of the Rust function | it runs on both devices |
+| `outlined`'s signature | it gives a colour per pixel and reads the colours anywhere | order, fusion, splitting, and skipping it when nothing changed |
+| `code` | the WGSL text | it runs on both devices |
 | `reference` | the reference it is compared with | it is checked against that one, which says what its job is: outlining |
 | `loss` | how far its rounding may be from the reference's | a larger difference is reported |
 
