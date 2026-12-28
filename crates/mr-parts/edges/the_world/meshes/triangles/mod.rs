@@ -263,18 +263,21 @@ pub(crate) fn mapped(at: [[f32; 2]; 3], w: [f32; 2]) -> [f32; 2] {
 /// coordinates going evenly over it, `|du1 e2 - du2 e1| / |e1 x e2|` of a coordinate going up by
 /// `du1` and `du2` along the edges (it squared is `(du1^2 e2.e2 - 2 du1 du2 e1.e2 + du2^2 e1.e1) /
 /// (e1.e1 e2.e2 - (e1.e2)^2)`; so written nothing near nothing is a difference of large squares).
-/// Zero of a triangle of no area. In `f32`; [`reference::stretch`] in `f64`, rounded.
+/// Zero of a triangle of no area. In `f64`, the edges too: of a narrow triangle the area is a small
+/// difference, which edges rounded to `f32` move by many steps; [`reference::stretch`] by the edges'
+/// products.
 #[inline]
-pub(crate) fn stretch(e1: [f32; 3], e2: [f32; 3], at: [[f32; 2]; 3]) -> [f32; 2] {
-    let length = |v: [f32; 3]| meet::dot(v, v).sqrt();
-    let area = length(meet::cross(e1, e2));
+pub(crate) fn stretch(e1: [f64; 3], e2: [f64; 3], at: [[f32; 2]; 3]) -> [f32; 2] {
+    use reference::{cross, dot};
+    let length = |v: [f64; 3]| dot(v, v).sqrt();
+    let area = length(cross(e1, e2));
     if area == 0.0 {
         return [0.0; 2];
     }
-    let [a, b, c] = at;
+    let [a, b, c] = at.map(|p| p.map(f64::from));
     [0, 1].map(|i| {
         let (d1, d2) = (b[i] - a[i], c[i] - a[i]);
-        length([0, 1, 2].map(|k| d1 * e2[k] - d2 * e1[k])) / area
+        (length([0, 1, 2].map(|k| d1 * e2[k] - d2 * e1[k])) / area) as f32
     })
 }
 
@@ -282,12 +285,12 @@ pub(crate) fn stretch(e1: [f32; 3], e2: [f32; 3], at: [[f32; 2]; 3]) -> [f32; 2]
 /// triangle of [`stretch`], and across it, that way turned a quarter about e1 x e2 (a ray straight
 /// on: e1 for the way). A coordinate's gradient turned so a quarter is `g = (du1 e2 - du2 e1) / |e1 x
 /// e2|`: along the way it goes `g . across`, across it `-g . way`, both of length 1. Zero of a
-/// triangle of no area. In `f64`, as what is left of `dir` along a surface met nearly straight on is
-/// a small difference; [`reference::steps`] by the edges' products.
+/// triangle of no area. In `f64`, the edges as [`stretch`]'s, and what is left of `dir` along a
+/// surface met nearly straight on a small difference; [`reference::steps`] by the edges' products.
 #[inline]
-pub(crate) fn steps(e1: [f32; 3], e2: [f32; 3], at: [[f32; 2]; 3], dir: [f32; 3]) -> Strides {
+pub(crate) fn steps(e1: [f64; 3], e2: [f64; 3], at: [[f32; 2]; 3], dir: [f32; 3]) -> Strides {
     use reference::{cross, dot};
-    let [e1, e2, dir] = [e1, e2, dir].map(|v| v.map(f64::from));
+    let dir = dir.map(f64::from);
     let unit = |v: [f64; 3]| {
         let len = dot(v, v).sqrt();
         (len > 0.0).then(|| v.map(|x| x / len))

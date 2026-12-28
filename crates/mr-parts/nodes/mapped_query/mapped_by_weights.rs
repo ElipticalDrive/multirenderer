@@ -2,13 +2,13 @@
 //! holds: the corners' coordinates weighted by them ([`triangles::mapped`]) in `f32`, only where a
 //! reader reads the place; and where one reads them, how far they go per unit of the world along the
 //! triangle as the instance of its copy, where one does, turns and scales its edges: at most
-//! ([`triangles::stretch`]), or along the ray's way over it and across ([`triangles::steps`]).
-//! The same in WGSL. Without the feature `mesh_textures` the query as it
+//! ([`triangles::stretch`]), or along the ray's way over it and across ([`triangles::steps`]), both
+//! in `f64` from the corners on. The same in WGSL, all of it in `f32`. Without the feature `mesh_textures` the query as it
 //! is.
 use crate::edges::{
     the_world::meshes::instances::{self, Instance},
     ray_query::{self, Finds, Hit, Mapped, Members, Reach, Steps, Stretch, Weighed, Weights},
-    the_world::meshes::triangles::{self, Cornered, meet::sub},
+    the_world::meshes::triangles::{self, Cornered, reference::sub},
 };
 use crate::nodes::mapped_query::{self, Mesh};
 use crate::spot::InPicture;
@@ -24,9 +24,15 @@ pub struct Mapping<Q> {
 /// What the corners of the triangle of `mesh` of the id `id` hold and its two edges, where it shows a
 /// picture; else the place of a hit on it.
 #[inline]
-fn shown(mesh: &Mesh, id: u32) -> Result<(Cornered, [[f32; 3]; 2]), InPicture> {
-    let edges = |t: &triangles::Triangle| [sub(t.corners[1], t.corners[0]), sub(t.corners[2], t.corners[0])];
-    let turned = |i: &Instance, e: [f32; 3]| i.m.map(|[x, y, z, _]| x * e[0] + y * e[1] + z * e[2]);
+fn shown(mesh: &Mesh, id: u32) -> Result<(Cornered, [[f64; 3]; 2]), InPicture> {
+    let edges = |t: &triangles::Triangle| {
+        let [a, b, c] = t.corners.map(|p| p.map(f64::from));
+        [sub(b, a), sub(c, a)]
+    };
+    let turned = |i: &Instance, e: [f64; 3]| i.m.map(|row| {
+        let [x, y, z, _] = row.map(f64::from);
+        x * e[0] + y * e[1] + z * e[2]
+    });
     let there = mesh.hit(id, edges, turned).ok_or(InPicture::NONE)?;
     if there.0.picture == 0 { Err(InPicture::PLAIN) } else { Ok(there) }
 }

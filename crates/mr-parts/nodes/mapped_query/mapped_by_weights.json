@@ -2,6 +2,6 @@
   "does": "A mesh's query, each hit's place in the texture map the coordinates its triangle's corners hold weighted by the hit's weights, going as far per unit of the world as the triangle does where its copy is placed.",
   "reference": "references/mapped_reference",
   "procedure": "tests/checked",
-  "loss": { "why": "On the CPU the place's sum in f32 alone. On a GPU the query it asks rounds there too: the distance by 2931 steps seen on NVIDIA, the place following its weights by 730.",
-            "rounding": { "cpu": 10, "gpu": 2931 } }
+  "loss": { "why": "On the CPU the place's sum in f32 alone, how far it goes being found in f64 and rounded once. On a GPU the query it asks rounds there too: the distance by 2931 steps seen on NVIDIA, the place following its weights by 730.",
+            "rounding": { "cpu": 3, "gpu": 2931 } }
 }
