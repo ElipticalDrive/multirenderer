@@ -1930,6 +1930,7 @@ dependencies = [
 name = "mr-core"
 version = "0.1.0"
 dependencies = [
+ "mr-macros",
  "mr-seeded",
 ]
 

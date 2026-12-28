@@ -15,7 +15,7 @@ use super::{CompiledPipeline, run::ON_HOST};
 use crate::{Buf, scheduler::waiting, wire::{In, Out, Wire}};
 
 /// How an output is given to its reader.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, mr_macros::Wire)]
 pub enum Format {
     /// As its words, read back to the host where it lives on a device.
     #[default]
@@ -25,21 +25,6 @@ pub enum Format {
     /// In memory of its device that other processes of the machine open
     /// ([`super::Output::shared`]).
     Shared,
-}
-
-impl Wire for Format {
-    fn put(&self, m: Out) -> Out {
-        m.u32(*self as u32)
-    }
-
-    fn take(m: &mut In) -> io::Result<Format> {
-        Ok(match m.u32()? {
-            0 => Format::Words,
-            1 => Format::Here,
-            2 => Format::Shared,
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "a format of an output")),
-        })
-    }
 }
 
 /// An output in memory of its device that any process of the machine opens

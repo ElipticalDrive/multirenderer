@@ -6,7 +6,7 @@ use super::{Call, CompiledPipeline};
 /// The kinds of refusal, each what a reader would mend differently; stated once, where the refusal
 /// is made. No kind is of one part: what a part itself refuses or states wrongly is
 /// [`Why::Part`], whichever it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, mr_macros::Wire)]
 pub enum Why {
     /// What is carried is not of the type its reader takes, or not in the form the way it is
     /// carried or read needs (stored or open, whole or in pieces, an empty value).
@@ -55,13 +55,6 @@ pub enum Why {
 }
 
 impl Why {
-    /// Every kind, in the order of their declaration.
-    const ALL: [Why; 17] = [
-        Why::TypeMismatch, Why::MissingInput, Why::Unknown, Why::Twice, Why::Cycle, Why::SelfReference,
-        Why::Value, Why::Conflict, Why::Placement, Why::Part, Why::Unsupported, Why::Unfit,
-        Why::PartsNotGiven, Why::Unreachable, Why::NotBuilt, Why::Build, Why::Failed,
-    ];
-
     /// Whether it says only that this way of placing or wiring does not fit what a node
     /// offers: neither a fault of the code nor of this device, and another way may fit.
     pub fn unfit(self) -> bool {
@@ -75,28 +68,15 @@ impl Why {
     }
 }
 
-impl crate::wire::Wire for Why {
-    fn put(&self, m: crate::wire::Out) -> crate::wire::Out {
-        m.u32(*self as u32)
-    }
-
-    fn take(m: &mut crate::wire::In) -> std::io::Result<Why> {
-        let k = m.u32()? as usize;
-        Why::ALL.get(k).copied().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "a refusal's kind"))
-    }
-}
-
-crate::wire::wired! {
-    /// Why a pipeline cannot run, attached to the node instance or edge at fault.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Invalid {
-        /// Its kind.
-        pub why: Why,
-        /// The node instance, edge, unit or device at fault, as the pipeline names it.
-        pub at: String,
-        /// What is wrong there.
-        pub reason: String,
-    }
+/// Why a pipeline cannot run, attached to the node instance or edge at fault.
+#[derive(Clone, Debug, PartialEq, Eq, mr_macros::Wire)]
+pub struct Invalid {
+    /// Its kind.
+    pub why: Why,
+    /// The node instance, edge, unit or device at fault, as the pipeline names it.
+    pub at: String,
+    /// What is wrong there.
+    pub reason: String,
 }
 
 impl Invalid {
@@ -187,22 +167,20 @@ impl std::fmt::Display for Invalid {
     }
 }
 
-crate::wire::wired! {
-    /// A run that failed (a crash in a node instance's call or in the system itself): where, and
-    /// why. Defined behaviour: the pipeline lives on and keeps giving this failure for every later
-    /// run, since its state may be half-written, until it is restarted
-    /// ([`CompiledPipeline::restart`]; a held renderer: [`crate::Isolated::restart`]).
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Failure {
-        /// Where it failed: the node instance the system was calling into, the calls running
-        /// (`instance.function`), or "the system"; of a device that did not finish, every call this
-        /// part submitted to it since it last read it.
-        pub at: String,
-        /// `panicked: ...`, `refused: ...`, `unfinished: ...` or `lost: ...`, with the text given.
-        pub reason: String,
-        /// The far machine lost, where that is why ([`crate::far`]).
-        pub lost: Option<Box<Lost>>,
-    }
+/// A run that failed (a crash in a node instance's call or in the system itself): where, and
+/// why. Defined behaviour: the pipeline lives on and keeps giving this failure for every later
+/// run, since its state may be half-written, until it is restarted
+/// ([`CompiledPipeline::restart`]; a held renderer: [`crate::Isolated::restart`]).
+#[derive(Clone, Debug, PartialEq, Eq, mr_macros::Wire)]
+pub struct Failure {
+    /// Where it failed: the node instance the system was calling into, the calls running
+    /// (`instance.function`), or "the system"; of a device that did not finish, every call this
+    /// part submitted to it since it last read it.
+    pub at: String,
+    /// `panicked: ...`, `refused: ...`, `unfinished: ...` or `lost: ...`, with the text given.
+    pub reason: String,
+    /// The far machine lost, where that is why ([`crate::far`]).
+    pub lost: Option<Box<Lost>>,
 }
 
 impl Failure {

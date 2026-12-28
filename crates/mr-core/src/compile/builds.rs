@@ -5,28 +5,26 @@ use std::collections::{HashMap, HashSet};
 use crate::{DynInstance, Group, backend::{Backend, Bind, Built, Plan}, model::{Bound, Domain}};
 use super::{CompiledPipeline, engines::Engine, failure::Invalid};
 
-crate::wire::wired! {
-    /// One build made for the pipeline (at compilation, for a knob change), and what it cost.
-    #[derive(Clone, Debug, PartialEq)]
-    pub struct BuildCost {
-        /// `instance.function`.
-        pub function: String,
-        /// The API it was built in.
-        pub api: &'static str,
-        /// When it was built.
-        pub when: BuildWhen,
-        /// The wall time the build took.
-        pub seconds: f64,
-        /// What making it took, as its back end says (compiled, found in a cache), or why it
-        /// failed.
-        pub how: Result<String, String>,
-        /// The size of what it made, as its back end counts it, where it says.
-        pub bytes: Option<u64>,
-    }
+/// One build made for the pipeline (at compilation, for a knob change), and what it cost.
+#[derive(Clone, Debug, PartialEq, mr_macros::Wire)]
+pub struct BuildCost {
+    /// `instance.function`.
+    pub function: String,
+    /// The API it was built in.
+    pub api: &'static str,
+    /// When it was built.
+    pub when: BuildWhen,
+    /// The wall time the build took.
+    pub seconds: f64,
+    /// What making it took, as its back end says (compiled, found in a cache), or why it
+    /// failed.
+    pub how: Result<String, String>,
+    /// The size of what it made, as its back end counts it, where it says.
+    pub bytes: Option<u64>,
 }
 
 /// When a build was made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, mr_macros::Wire)]
 pub enum BuildWhen {
     /// While the pipeline was compiled, before its first run.
     Compile,

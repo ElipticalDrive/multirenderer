@@ -6,7 +6,7 @@ use crate::{asynchronous, backend::Plan, pipeline::{EdgeSpec, BuiltPipeline, Tim
 use super::{CompiledPipeline, Source, engines::Engine, failure::{Invalid, Why}, fuse::Refusals};
 
 /// How an edge of the pipeline came out of compilation.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, mr_macros::Wire)]
 pub enum EdgeHow {
     /// Its reader computes the value in place, calling the writer compiled in.
     Fused,
@@ -30,48 +30,44 @@ pub enum EdgeHow {
     },
 }
 
-crate::wire::wired! {
-    /// An edge of the pipeline (`from -> to`, as written) and how it came out.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct EdgeShown {
-        /// The edge, `A.x -> B.y`.
-        pub edge: String,
-        /// How it came out.
-        pub how: EdgeHow,
-        /// The gates on it, each as its knobs say, in the order what crosses passes them.
-        pub gates: Vec<String>,
-        /// An asynchronous edge whose source runs for others than its reader too (the caller,
-        /// another part): when `waiting` values wait untaken, the newest replaces the oldest,
-        /// counted ([`CompiledPipeline::replaced`]).
-        pub replaces: bool,
-        /// For an asynchronous edge between two parts: how it came out within the one part its two
-        /// ends are run as, being in lockstep, or why they run apart; none for any other edge.
-        pub lockstep: Option<Result<EdgeHow, String>>,
-        /// Observed under this name ([`CompiledPipeline::observe`]).
-        pub observed: Option<String>,
-        /// Per optional function of its type its reader uses ([`crate::Use`]), how it is given.
-        pub functions: Vec<FnGiven>,
-        /// The parts of its type its value holds ([`crate::Parts`]), by name.
-        pub parts: Vec<&'static str>,
-        /// The joining section whose joined value its reader reads by it, by name
-        /// ([`crate::groups`]).
-        pub joined: Option<String>,
-    }
+/// An edge of the pipeline (`from -> to`, as written) and how it came out.
+#[derive(Clone, Debug, PartialEq, Eq, mr_macros::Wire)]
+pub struct EdgeShown {
+    /// The edge, `A.x -> B.y`.
+    pub edge: String,
+    /// How it came out.
+    pub how: EdgeHow,
+    /// The gates on it, each as its knobs say, in the order what crosses passes them.
+    pub gates: Vec<String>,
+    /// An asynchronous edge whose source runs for others than its reader too (the caller,
+    /// another part): when `waiting` values wait untaken, the newest replaces the oldest,
+    /// counted ([`CompiledPipeline::replaced`]).
+    pub replaces: bool,
+    /// For an asynchronous edge between two parts: how it came out within the one part its two
+    /// ends are run as, being in lockstep, or why they run apart; none for any other edge.
+    pub lockstep: Option<Result<EdgeHow, String>>,
+    /// Observed under this name ([`CompiledPipeline::observe`]).
+    pub observed: Option<String>,
+    /// Per optional function of its type its reader uses ([`crate::Use`]), how it is given.
+    pub functions: Vec<FnGiven>,
+    /// The parts of its type its value holds ([`crate::Parts`]), by name.
+    pub parts: Vec<&'static str>,
+    /// The joining section whose joined value its reader reads by it, by name
+    /// ([`crate::groups`]).
+    pub joined: Option<String>,
 }
 
-crate::wire::wired! {
-    /// How an optional function of an edge's type is given to its reader.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct FnGiven {
-        /// The function's name in its type.
-        pub name: &'static str,
-        /// How its reader gets it.
-        pub how: Given,
-    }
+/// How an optional function of an edge's type is given to its reader.
+#[derive(Clone, Debug, PartialEq, Eq, mr_macros::Wire)]
+pub struct FnGiven {
+    /// The function's name in its type.
+    pub name: &'static str,
+    /// How its reader gets it.
+    pub how: Given,
 }
 
 /// Which code an optional function of an edge's type comes to, chosen at compile time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, mr_macros::Wire)]
 pub enum Given {
     /// The provider offers it: its own, and the reader's code using it.
     Own,

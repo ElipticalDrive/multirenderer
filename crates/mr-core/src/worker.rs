@@ -48,7 +48,7 @@ use std::{
 use crate::{
     Library,
     asking::{Answer, Request},
-    compile::{BuildWhen, EdgeHow, Failure, Format, Given, Output, CompiledPipeline, Shared},
+    compile::{Failure, Format, Output, CompiledPipeline, Shared},
     input::{InputElement, InputSet, SetWords},
     pipeline::{Assembled, Builder, BuiltPipeline, Settings},
     renderer::{self, Asked, InputValue, Isolated, Knob, RendererThread, Reply, Restarted, Shot, Status, Unmade, keep, keep_inputs, lock},
@@ -789,62 +789,6 @@ fn strings_out(m: Out, v: &[String]) -> Out {
 
 fn strings_in(m: &mut In) -> io::Result<Vec<String>> {
     list(m, |m| m.str())
-}
-
-impl Wire for EdgeHow {
-    fn put(&self, m: Out) -> Out {
-        match self {
-            EdgeHow::Fused => m.u32(0),
-            EdgeHow::Stored(why) => why.put(m.u32(1)),
-            EdgeHow::CompiledIn => m.u32(2),
-            EdgeHow::Called(why) => why.put(m.u32(3)),
-            EdgeHow::Iterated => m.u32(4),
-            EdgeHow::Late => m.u32(5),
-            EdgeHow::Asynchronous { waiting } => waiting.put(m.u32(6)),
-        }
-    }
-
-    fn take(m: &mut In) -> io::Result<EdgeHow> {
-        Ok(match m.u32()? {
-            0 => EdgeHow::Fused,
-            1 => EdgeHow::Stored(String::take(m)?),
-            2 => EdgeHow::CompiledIn,
-            3 => EdgeHow::Called(Wire::take(m)?),
-            4 => EdgeHow::Iterated,
-            5 => EdgeHow::Late,
-            6 => EdgeHow::Asynchronous { waiting: Wire::take(m)? },
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "an edge's way")),
-        })
-    }
-}
-
-impl Wire for Given {
-    fn put(&self, m: Out) -> Out {
-        m.u32(*self as u32)
-    }
-
-    fn take(m: &mut In) -> io::Result<Given> {
-        Ok(match m.u32()? {
-            0 => Given::Own,
-            1 => Given::Without,
-            2 => Given::Default,
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "how a function is given")),
-        })
-    }
-}
-
-impl Wire for BuildWhen {
-    fn put(&self, m: Out) -> Out {
-        m.u32(*self as u32)
-    }
-
-    fn take(m: &mut In) -> io::Result<BuildWhen> {
-        Ok(match m.u32()? {
-            0 => BuildWhen::Compile,
-            1 => BuildWhen::Knob,
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "when a build was made")),
-        })
-    }
 }
 
 /// Whether this process was started as a worker ([`ADDRESS`] is set).

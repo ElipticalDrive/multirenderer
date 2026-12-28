@@ -155,7 +155,7 @@ impl In {
 }
 
 /// A value that goes over a connection: put into a message, taken out of one, field by field in
-/// the same order. A struct declared with [`wired!`] has both from its fields, each once.
+/// the same order. `#[derive(mr_macros::Wire)]` makes both of a declaration, each field once.
 pub(crate) trait Wire: Sized {
     /// Appends `self`.
     fn put(&self, m: Out) -> Out;
@@ -247,30 +247,6 @@ impl<A: Wire, B: Wire, C: Wire> Wire for (A, B, C) {
         Ok((A::take(m)?, B::take(m)?, C::take(m)?))
     }
 }
-
-/// Declares a struct of public fields as it is, and its [`Wire`]: every field once, in the
-/// order written, put and taken by its type's own.
-macro_rules! wired {
-    ($(#[$meta:meta])* pub struct $name:ident {
-        $($(#[$fmeta:meta])* pub $field:ident: $ty:ty,)*
-    }) => {
-        $(#[$meta])*
-        pub struct $name {
-            $($(#[$fmeta])* pub $field: $ty,)*
-        }
-
-        impl $crate::wire::Wire for $name {
-            fn put(&self, m: $crate::wire::Out) -> $crate::wire::Out {
-                $(let m = $crate::wire::Wire::put(&self.$field, m);)*
-                m
-            }
-            fn take(m: &mut $crate::wire::In) -> std::io::Result<$name> {
-                Ok($name { $($field: <$ty as $crate::wire::Wire>::take(m)?,)* })
-            }
-        }
-    };
-}
-pub(crate) use wired;
 
 /// `text` as a string that lives as long as the process ([`In::name`]): each distinct text is
 /// kept once, so every caller is given the same string for it.

@@ -17,5 +17,8 @@ crate-type = ["dylib"]
 name = "core_tests"
 path = "tests/core_tests.rs"
 
+[dependencies]
+mr-macros.workspace = true
+
 [dev-dependencies]
 mr-seeded.workspace = true

@@ -34,7 +34,6 @@ use crate::{
     input::{InputElement, InputSet},
     pipeline::{BuiltPipeline, Builder, Settings},
     worker::Reported,
-    wire::{In, Out, Wire},
 };
 
 /// A knob to set: node instance, knob, value.
@@ -143,103 +142,101 @@ pub struct InstanceTime {
     pub unmeasured: usize,
 }
 
-crate::wire::wired! {
-    /// Everything a running renderer reports, as [`Isolated::status`] gives it: what the pipeline
-    /// shows ([`CompiledPipeline`]'s accessors, by the same names), or, of a renderer with no
-    /// pipeline, why there is none.
-    #[derive(Clone, Debug, PartialEq)]
-    pub struct Status {
-        /// Whether the renderer has a pipeline (it may have failed: see `failure`).
-        pub made: bool,
-        /// Why there is none, where the compiler gave its reasons, each with its place.
-        pub invalid: Vec<Invalid>,
-        /// The failure of the pipeline or, with none made, of the renderer.
-        pub failure: Option<Failure>,
-        /// Every edge of the pipeline and how it came out ([`CompiledPipeline::edges`]).
-        pub edges: Vec<EdgeShown>,
-        /// Per edge of `edges`, the edge of the pipeline it is made from
-        /// ([`CompiledPipeline::made_from`]).
-        pub made_from: Vec<String>,
-        /// Every build made so far and what it cost ([`CompiledPipeline::builds`]).
-        pub builds: Vec<BuildCost>,
-        /// The functions being built for a knob that waits for them
-        /// ([`CompiledPipeline::building`]).
-        pub building: Vec<String>,
-        /// Per output node, the features it supports.
-        pub features: Vec<Supported>,
-        /// Per node instance, where it runs (`API on DEVICE`, several when split).
-        pub placement: Vec<(String, Vec<String>)>,
-        /// The names of the devices the pipeline opened back ends on.
-        pub device_names: Vec<String>,
-        /// Per source node instance, the values a newer one replaced before a reader took them.
-        pub replaced: Vec<(String, u64)>,
-        /// Per source node instance of an asynchronous edge, how many values have arrived.
-        pub arrived: Vec<(String, u64)>,
-        /// Whether, its inputs left as they are, no section has anything to run and no source
-        /// anything to answer ([`CompiledPipeline::settled`]).
-        pub settled: bool,
-        /// Whether its last run was made of everything given it so far
-        /// ([`CompiledPipeline::holds_all`]).
-        pub holds_all: bool,
-        /// The input nodes filling its node instances' state ([`CompiledPipeline::state_inputs`]).
-        pub state_inputs: Vec<String>,
-        /// The switchable set and what is compiled for it ([`CompiledPipeline::switching`]).
-        pub switching: Option<crate::compile::Switching>,
-        /// The outputs computed and asked for, and what was compiled for them
-        /// ([`CompiledPipeline::asking`]).
-        pub asking: crate::compile::Asking,
-        /// The times the last run waited for a device.
-        pub waits: usize,
-        /// The functions the last run called, in order, as `instance.function`, each as often as it
-        /// ran ([`CompiledPipeline::ran`]).
-        pub ran: Vec<String>,
-        /// The runs of calls the last run made ([`CompiledPipeline::runs_of_calls`]).
-        pub runs_of_calls: usize,
-        /// With the option `time_functions`, the wall time of each function the last run called,
-        /// as `instance.function`; none: run on a device, not measured
-        /// ([`CompiledPipeline::times`]).
-        pub times: Vec<(String, Option<Duration>)>,
-        /// With the option `time_functions`, the parts of the last shot outside its functions and
-        /// their wall times ([`CompiledPipeline::parts`]).
-        pub parts: Vec<(String, Duration)>,
-        /// With the option `time_functions`, the wall time of the last shot
-        /// ([`CompiledPipeline::shot_time`]).
-        pub shot: Option<Duration>,
-        /// The knobs set since compilation, each once with its latest value.
-        pub knobs_set: Vec<Knob>,
-        /// The input nodes: name and type.
-        pub inputs: Vec<(String, String)>,
-        /// The output nodes: name and type.
-        pub outputs: Vec<(String, String)>,
-        /// The observed open functions: name, and whether a handle is handed out or why not.
-        pub handles: Vec<(String, Result<(), String>)>,
-        /// Its joining sections ([`CompiledPipeline::joins`]).
-        pub joins: Vec<crate::groups::Join>,
-        /// What is observed: the name, and the edge of the pipeline it is of
-        /// ([`CompiledPipeline::observed`]).
-        pub observed: Vec<(String, String)>,
-        /// Bytes the relays of the pipeline's gates have passed on
-        /// ([`crate::gate::Traffic::relayed`]).
-        pub relayed: u64,
-        /// Pieces they have dropped ([`crate::gate::Traffic::dropped`]).
-        pub dropped: u64,
-        /// Where its units together own more cores than the machine has: those they own, and
-        /// those it has ([`CompiledPipeline::cores_over`]).
-        pub cores_over: Option<(usize, usize)>,
-        /// Per far machine lost that it runs without, the warning ([`CompiledPipeline::diverted`]).
-        pub diverted: Vec<String>,
-        /// The inputs expected to be of the same data that nothing guarantees to be
-        /// ([`CompiledPipeline::apart`]).
-        pub apart: Vec<crate::identity::Apart>,
-        /// The edges standing unread ([`CompiledPipeline::unread`]).
-        pub unread: Vec<String>,
-        /// Per input node never given a size an output was empty for, its name and the warning
-        /// ([`CompiledPipeline::sizeless`]).
-        pub sizeless: Vec<(String, String)>,
-        /// Per thing wrong in what an input node was given that a node instance reading it goes on
-        /// without, that node instance and the warning ([`CompiledPipeline::warned`]).
-        pub warned: Vec<(String, String)>,
-    }
+/// Everything a running renderer reports, as [`Isolated::status`] gives it: what the pipeline
+/// shows ([`CompiledPipeline`]'s accessors, by the same names), or, of a renderer with no
+/// pipeline, why there is none.
+#[derive(Clone, Debug, PartialEq, mr_macros::Wire)]
+pub struct Status {
+    /// Whether the renderer has a pipeline (it may have failed: see `failure`).
+    pub made: bool,
+    /// Why there is none, where the compiler gave its reasons, each with its place.
+    pub invalid: Vec<Invalid>,
+    /// The failure of the pipeline or, with none made, of the renderer.
+    pub failure: Option<Failure>,
+    /// Every edge of the pipeline and how it came out ([`CompiledPipeline::edges`]).
+    pub edges: Vec<EdgeShown>,
+    /// Per edge of `edges`, the edge of the pipeline it is made from
+    /// ([`CompiledPipeline::made_from`]).
+    pub made_from: Vec<String>,
+    /// Every build made so far and what it cost ([`CompiledPipeline::builds`]).
+    pub builds: Vec<BuildCost>,
+    /// The functions being built for a knob that waits for them
+    /// ([`CompiledPipeline::building`]).
+    pub building: Vec<String>,
+    /// Per output node, the features it supports.
+    pub features: Vec<Supported>,
+    /// Per node instance, where it runs (`API on DEVICE`, several when split).
+    pub placement: Vec<(String, Vec<String>)>,
+    /// The names of the devices the pipeline opened back ends on.
+    pub device_names: Vec<String>,
+    /// Per source node instance, the values a newer one replaced before a reader took them.
+    pub replaced: Vec<(String, u64)>,
+    /// Per source node instance of an asynchronous edge, how many values have arrived.
+    pub arrived: Vec<(String, u64)>,
+    /// Whether, its inputs left as they are, no section has anything to run and no source
+    /// anything to answer ([`CompiledPipeline::settled`]).
+    pub settled: bool,
+    /// Whether its last run was made of everything given it so far
+    /// ([`CompiledPipeline::holds_all`]).
+    pub holds_all: bool,
+    /// The input nodes filling its node instances' state ([`CompiledPipeline::state_inputs`]).
+    pub state_inputs: Vec<String>,
+    /// The switchable set and what is compiled for it ([`CompiledPipeline::switching`]).
+    pub switching: Option<crate::compile::Switching>,
+    /// The outputs computed and asked for, and what was compiled for them
+    /// ([`CompiledPipeline::asking`]).
+    pub asking: crate::compile::Asking,
+    /// The times the last run waited for a device.
+    pub waits: usize,
+    /// The functions the last run called, in order, as `instance.function`, each as often as it
+    /// ran ([`CompiledPipeline::ran`]).
+    pub ran: Vec<String>,
+    /// The runs of calls the last run made ([`CompiledPipeline::runs_of_calls`]).
+    pub runs_of_calls: usize,
+    /// With the option `time_functions`, the wall time of each function the last run called,
+    /// as `instance.function`; none: run on a device, not measured
+    /// ([`CompiledPipeline::times`]).
+    pub times: Vec<(String, Option<Duration>)>,
+    /// With the option `time_functions`, the parts of the last shot outside its functions and
+    /// their wall times ([`CompiledPipeline::parts`]).
+    pub parts: Vec<(String, Duration)>,
+    /// With the option `time_functions`, the wall time of the last shot
+    /// ([`CompiledPipeline::shot_time`]).
+    pub shot: Option<Duration>,
+    /// The knobs set since compilation, each once with its latest value.
+    pub knobs_set: Vec<Knob>,
+    /// The input nodes: name and type.
+    pub inputs: Vec<(String, String)>,
+    /// The output nodes: name and type.
+    pub outputs: Vec<(String, String)>,
+    /// The observed open functions: name, and whether a handle is handed out or why not.
+    pub handles: Vec<(String, Result<(), String>)>,
+    /// Its joining sections ([`CompiledPipeline::joins`]).
+    pub joins: Vec<crate::groups::Join>,
+    /// What is observed: the name, and the edge of the pipeline it is of
+    /// ([`CompiledPipeline::observed`]).
+    pub observed: Vec<(String, String)>,
+    /// Bytes the relays of the pipeline's gates have passed on
+    /// ([`crate::gate::Traffic::relayed`]).
+    pub relayed: u64,
+    /// Pieces they have dropped ([`crate::gate::Traffic::dropped`]).
+    pub dropped: u64,
+    /// Where its units together own more cores than the machine has: those they own, and
+    /// those it has ([`CompiledPipeline::cores_over`]).
+    pub cores_over: Option<(usize, usize)>,
+    /// Per far machine lost that it runs without, the warning ([`CompiledPipeline::diverted`]).
+    pub diverted: Vec<String>,
+    /// The inputs expected to be of the same data that nothing guarantees to be
+    /// ([`CompiledPipeline::apart`]).
+    pub apart: Vec<crate::identity::Apart>,
+    /// The edges standing unread ([`CompiledPipeline::unread`]).
+    pub unread: Vec<String>,
+    /// Per input node never given a size an output was empty for, its name and the warning
+    /// ([`CompiledPipeline::sizeless`]).
+    pub sizeless: Vec<(String, String)>,
+    /// Per thing wrong in what an input node was given that a node instance reading it goes on
+    /// without, that node instance and the warning ([`CompiledPipeline::warned`]).
+    pub warned: Vec<(String, String)>,
 }
 
 impl Status {
@@ -437,22 +434,12 @@ pub trait Isolated {
 }
 
 /// What is asked of a renderer's outputs, kept apart from its pipeline.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, mr_macros::Wire)]
 pub(crate) struct Asked {
     /// Those given ([`Isolated::want_outputs`]).
     pub names: Option<Vec<String>>,
     /// The format each is given in ([`Isolated::give_as`]).
     pub formats: Vec<(String, Format)>,
-}
-
-impl Wire for Asked {
-    fn put(&self, m: Out) -> Out {
-        self.formats.put(self.names.put(m))
-    }
-
-    fn take(m: &mut In) -> std::io::Result<Asked> {
-        Ok(Asked { names: Wire::take(m)?, formats: Wire::take(m)? })
-    }
 }
 
 /// Asks `asked` of `compiled`'s outputs, what names none of them left out.

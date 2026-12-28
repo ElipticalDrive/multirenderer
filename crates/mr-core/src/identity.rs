@@ -25,35 +25,31 @@ use std::collections::{HashMap, HashSet};
 use crate::pipeline::{BuiltPipeline, EdgeSpec, End};
 use crate::{Node, Library, NodeType, Read, Write};
 
-crate::wire::wired! {
-    /// Two inputs of a node instance expected to be of the same data and given what nothing
-    /// guarantees to be.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Apart {
-        /// The node instance.
-        pub instance: String,
-        /// One input.
-        pub one: Given,
-        /// The other.
-        pub other: Given,
-        /// Where their lines part: the most recent places both descend from, none where they share
-        /// none.
-        pub parted: Vec<String>,
-    }
+/// Two inputs of a node instance expected to be of the same data and given what nothing
+/// guarantees to be.
+#[derive(Clone, Debug, PartialEq, Eq, mr_macros::Wire)]
+pub struct Apart {
+    /// The node instance.
+    pub instance: String,
+    /// One input.
+    pub one: Given,
+    /// The other.
+    pub other: Given,
+    /// Where their lines part: the most recent places both descend from, none where they share
+    /// none.
+    pub parted: Vec<String>,
 }
 
-crate::wire::wired! {
-    /// What an input of [`Apart`] is given.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Given {
-        /// The input.
-        pub input: String,
-        /// The node instances and input nodes at which its data's lines began last.
-        pub of: Vec<String>,
-        /// The features the other input's value supports and this one's does not, of those that
-        /// concern what this input carries.
-        pub lacks: Vec<&'static str>,
-    }
+/// What an input of [`Apart`] is given.
+#[derive(Clone, Debug, PartialEq, Eq, mr_macros::Wire)]
+pub struct Given {
+    /// The input.
+    pub input: String,
+    /// The node instances and input nodes at which its data's lines began last.
+    pub of: Vec<String>,
+    /// The features the other input's value supports and this one's does not, of those that
+    /// concern what this input carries.
+    pub lacks: Vec<&'static str>,
 }
 
 impl std::fmt::Display for Apart {

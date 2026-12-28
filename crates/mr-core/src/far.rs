@@ -226,19 +226,17 @@ fn reached(machine: &str) -> Option<Reach> {
     reached.iter().find(|(m, _)| m == machine).map(|(_, r)| r.clone())
 }
 
-crate::wire::wired! {
-    /// A far machine lost: it does not answer, or the connection to it ended.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Lost {
-        /// The machine, as the pipeline names it.
-        pub machine: String,
-        /// Where it was.
-        pub address: String,
-        /// What was found of it.
-        pub why: String,
-        /// The fallback it names, by its unit's name ([`crate::Fallback`]).
-        pub fallback: Option<String>,
-    }
+/// A far machine lost: it does not answer, or the connection to it ended.
+#[derive(Clone, Debug, PartialEq, Eq, mr_macros::Wire)]
+pub struct Lost {
+    /// The machine, as the pipeline names it.
+    pub machine: String,
+    /// Where it was.
+    pub address: String,
+    /// What was found of it.
+    pub why: String,
+    /// The fallback it names, by its unit's name ([`crate::Fallback`]).
+    pub fallback: Option<String>,
 }
 
 impl std::fmt::Display for Lost {

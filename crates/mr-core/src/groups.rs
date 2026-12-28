@@ -24,20 +24,18 @@ use std::collections::{BTreeSet, HashSet};
 use crate::pipeline::{End, BuiltPipeline, GroupSpec, INPUT_PORT};
 use crate::{Invalid, Library, Port, Why};
 
-crate::wire::wired! {
-    /// The joining section of a group in a compiled pipeline (see the module's documentation).
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Join {
-        /// Its name: `join of GROUP`.
-        pub name: String,
-        /// The group's type ([`crate::Port::category_name`]).
-        pub ty: String,
-        /// The members it joins, in the order the group states them, each with what gives it: an
-        /// output (`A.x`), or the joining section of a group inside this one.
-        pub members: Vec<(String, String)>,
-        /// What reads the joined value: inputs (`B.y`), output nodes, joining sections.
-        pub readers: Vec<String>,
-    }
+/// The joining section of a group in a compiled pipeline (see the module's documentation).
+#[derive(Clone, Debug, PartialEq, Eq, mr_macros::Wire)]
+pub struct Join {
+    /// Its name: `join of GROUP`.
+    pub name: String,
+    /// The group's type ([`crate::Port::category_name`]).
+    pub ty: String,
+    /// The members it joins, in the order the group states them, each with what gives it: an
+    /// output (`A.x`), or the joining section of a group inside this one.
+    pub members: Vec<(String, String)>,
+    /// What reads the joined value: inputs (`B.y`), output nodes, joining sections.
+    pub readers: Vec<String>,
 }
 
 impl std::fmt::Display for Join {

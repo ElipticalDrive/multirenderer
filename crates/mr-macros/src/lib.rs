@@ -32,8 +32,12 @@
 //!   the author wrote: a closure run over every cell into a buffer, a finished buffer read by a
 //!   closure. `#[mr_macros::functions(call = by_hand)]` leaves that last to the author.
 //!
+//! The crate's other macro, [`Wire`](macro@Wire), is a derive ([`wire`]).
+//!
 //! What cannot be read is refused at the author's own token; the item is passed through beside
 //! the error, so the function stays known to the editor while it is typed.
+mod wire;
+
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::{ToTokens, quote, quote_spanned};
@@ -462,4 +466,11 @@ pub fn functions(args: TokenStream, item: TokenStream) -> TokenStream {
         e.to_compile_error()
     });
     quote!(#item #beside).into()
+}
+
+/// How a value goes over a connection, from its declaration: see `wire.rs`.
+#[proc_macro_derive(Wire)]
+pub fn wire(item: TokenStream) -> TokenStream {
+    let item = syn::parse_macro_input!(item as syn::Item);
+    wire::derived(&item).unwrap_or_else(|e| e.to_compile_error()).into()
 }

@@ -33,24 +33,22 @@ use super::{aside::Aside, Invalid, CompiledPipeline, Source, compiled::{Beside, 
 /// The outputs a pipeline computes, by name, in order: all where none are named.
 pub(crate) type Asked = Option<Vec<String>>;
 
-crate::wire::wired! {
-    /// What [`CompiledPipeline::asking`] says of the outputs computed.
-    #[derive(Clone, Debug, PartialEq, Eq, Default)]
-    pub struct Asking {
-        /// The outputs the running compiled pipeline computes, in order: all where none.
-        pub computes: Option<Vec<String>>,
-        /// The outputs asked for, in order: all where none.
-        pub asked: Option<Vec<String>>,
-        /// Whether a pipeline computing the outputs asked for is being compiled, the present one
-        /// running on until it is ready.
-        pub waiting: bool,
-        /// How many times another pipeline took over for the outputs asked for.
-        pub switches: usize,
-        /// How long each pipeline compiled for outputs asked for took to compile, in order.
-        pub compiles: Vec<Duration>,
-        /// Sets of outputs whose pipeline could not be made, and why: never switched to.
-        pub refused: Vec<(Option<Vec<String>>, String)>,
-    }
+/// What [`CompiledPipeline::asking`] says of the outputs computed.
+#[derive(Clone, Debug, PartialEq, Eq, Default, mr_macros::Wire)]
+pub struct Asking {
+    /// The outputs the running compiled pipeline computes, in order: all where none.
+    pub computes: Option<Vec<String>>,
+    /// The outputs asked for, in order: all where none.
+    pub asked: Option<Vec<String>>,
+    /// Whether a pipeline computing the outputs asked for is being compiled, the present one
+    /// running on until it is ready.
+    pub waiting: bool,
+    /// How many times another pipeline took over for the outputs asked for.
+    pub switches: usize,
+    /// How long each pipeline compiled for outputs asked for took to compile, in order.
+    pub compiles: Vec<Duration>,
+    /// Sets of outputs whose pipeline could not be made, and why: never switched to.
+    pub refused: Vec<(Option<Vec<String>>, String)>,
 }
 
 impl Asking {
