@@ -1182,7 +1182,7 @@ mod tests {
         assert_eq!(told(&one), Vec::<String>::new());
         let lines = told(&two);
         let [line] = &lines[..] else { panic!("one node instance: {lines:?}") };
-        for named in ["information: ", "`disc`", "`query` is of `store`", "`volume` of `other`", "part at `world.cells`"] {
+        for named in ["information: ", "`disc`", "`query` is of `store`", "`volume` of `other`", "part at `world`"] {
             assert!(line.contains(named), "{named}: {line}");
         }
     }

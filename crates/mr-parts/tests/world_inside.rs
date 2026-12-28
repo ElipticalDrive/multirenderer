@@ -189,6 +189,29 @@ fn a_world_inside_goes_on_by_the_clock() {
     }
 }
 
+/// A feature switched on while the pipeline runs shows what the pipeline compiled with it shows, the
+/// parts of the world only it reads made then; switched off, what the one without shows.
+#[test]
+fn a_feature_switched_on_is_given_its_parts_of_a_world_inside() {
+    let lib = mr_parts::library();
+    let with = |lighting: f64| {
+        let mut g = pipeline("spine");
+        mr_testing::set_field(&mut g, "view", "lighting", Some(lighting));
+        mr_testing::set_field(&mut g, "view", &format!("{}lighting", mr_core::compile::SWITCHABLE), Some(1.0));
+        g
+    };
+    let of = |lighting: f64| picture(&mut compiled(&with(lighting), &lib).unwrap());
+    let (dark, lit) = (of(0.0), of(1.0));
+    assert!(dark != lit, "the lighting changes nothing seen");
+    for first in [0.0, 1.0] {
+        let mut p = compiled(&with(first), &lib).unwrap();
+        for lighting in [first, 1.0 - first, first, 1.0 - first] {
+            p.set_knob("view", "lighting", lighting).unwrap();
+            comes_to(&mut p, if lighting == 1.0 { &lit } else { &dark }, &format!("from {first}, lighting {lighting}"));
+        }
+    }
+}
+
 /// The hour of the day a world inside is shown at moves its sun: at noon the picture is that of the
 /// world handed in, whose day is noon where nothing is said, and set while it runs that of one
 /// compiled at it.

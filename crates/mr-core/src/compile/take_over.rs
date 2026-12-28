@@ -95,6 +95,14 @@ impl CompiledPipeline {
         }
     }
 
+    /// Whether node instance `n`, with a state, has other outputs than node instance `m` of `old`, the
+    /// one of its id: a feature switched may bring readers of other parts of what it gives, and its
+    /// object is made for those read.
+    fn gives_others(&self, n: usize, old: &CompiledPipeline, m: usize) -> bool {
+        let (new, was) = (&self.plan.instances[n].decl, &old.plan.instances[m].decl);
+        stateful(new) && !new.outputs.iter().map(|p| p.name).eq(was.outputs.iter().map(|p| p.name))
+    }
+
     /// What node instance `n` reads on its input `k`: the node instance, its output, and from how
     /// many runs before; none of an asynchronous edge, whose value another section makes or this
     /// one.
@@ -181,7 +189,8 @@ impl CompiledPipeline {
     pub(super) fn changed(&self, old: &CompiledPipeline, instances: &[Option<usize>]) -> [Vec<(usize, usize)>; 2] {
         let both = || instances.iter().enumerate().filter_map(|(n, m)| Some((n, (*m)?))).filter(|&(n, _)| !self.known.arrives(n));
         let (new, was) = (&self.plan.instances, &old.plan.instances);
-        let other = |n: usize, m: usize| !self.same_node(n, old, m) || !self.rewired(n, old, m).is_empty();
+        let node = |n: usize, m: usize| !self.same_node(n, old, m) || self.gives_others(n, old, m);
+        let other = |n: usize, m: usize| node(n, m) || !self.rewired(n, old, m).is_empty();
         let there = |n: usize, m: usize| self.far_run(n).zip(old.far_run(m)).is_some_and(|(a, b)| a.made_otherwise(b));
         let others: Vec<(usize, usize)> = both().filter(|&(n, m)| other(n, m)).collect();
         let without = |n: usize, m: usize| new[n].knobs.without != was[m].knobs.without || there(n, m);
@@ -275,10 +284,11 @@ impl CompiledPipeline {
     /// other parts than before has none; nor has one of a node instance made otherwise; those
     /// of a node instance starting over ([`CompiledPipeline::otherwise`]) are emptied as it takes
     /// over. A node instance starting over whose state is declared has no node instance, nor has
-    /// one of another node now, nor one the pipeline gives other knobs (as one whose knob is set:
-    /// its state alone starts over). Refused where engines are missing, a node instance of both
-    /// with a state has other outputs, or one to be made anew ([`Mapping`]) keeps its state where
-    /// it cannot be copied from. `apart`: `old` runs another section than the one this goes on
+    /// one of another node now, nor one with a state read in other parts than before
+    /// ([`CompiledPipeline::gives_others`]), nor one the pipeline gives other knobs (as one whose
+    /// knob is set: its state alone starts over). Refused where engines are missing, or one to be
+    /// made anew ([`Mapping`]) keeps its state where it cannot be copied from. `apart`: `old` runs
+    /// another section than the one this goes on
     /// from, some of whose node instances come here ([`CompiledPipeline::comes_from`]), on engines
     /// of its own. `beside`: the node instances made otherwise than in the other sections this
     /// pipeline's come from.
@@ -309,12 +319,8 @@ impl CompiledPipeline {
                 continue;
             }
             // Its ports by their names: one made otherwise may have others, as a far machine's run
-            // whose values are no longer the same; one with a state has nothing to go on with.
+            // whose values are no longer the same, or one read in other parts.
             let was = &old.plan.instances[m];
-            let same = |a: &[Port], b: &[Port]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.name == b.name);
-            if self.same_node(n, old, m) && !same(&was.decl.outputs, &instance.decl.outputs) && stateful(&instance.decl) {
-                return Err(format!("compiled anew, node instance `{}` has other outputs than before", instance.id));
-            }
             instances[n] = Some(m);
             let named = |ports: &[Port], name: &str| ports.iter().position(|p| p.name == name);
             for (port, &s) in instance.decl.outputs.iter().zip(&instance.slots) {
@@ -345,7 +351,7 @@ impl CompiledPipeline {
             let over = fresh.contains(&n) && stateful(&instance.decl);
             // A node instance made again takes its knobs with its original's state.
             let given_others = || instance.knobs.values != was.knobs.values && self.made_again_for(n).is_none();
-            if over || !self.same_node(n, old, m) || given_others() {
+            if over || !self.same_node(n, old, m) || self.gives_others(n, old, m) || given_others() {
                 instances[n] = None;
             }
         }
