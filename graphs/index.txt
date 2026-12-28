@@ -4,7 +4,7 @@
 mesh-copies
   source: f86281b8e6da7575
   node instances: 11
-  kinds: query_pair | none | default unit | post
+  kinds: query_pair | dense_grid → dda | default unit | post
   node types: changes_volume, faintest_lights, lights_of_day, query_hits, query_pair, shading, triangles_query, view_camera, view_reaches, volume_query, world_source
   nodes: dda, dense_grid, face_shade, farthest_seen, forest, least_light, pinhole_camera, primary, query_join, sun_at_hour, triangle_bvh
   inputs: camera data, instances, triangles
@@ -12,7 +12,7 @@ mesh-copies
 path-traced
   source: 189a2f3de60e1cdf
   node instances: 17
-  kinds: view_camera | pinhole_camera → jittered_rays → light_rays → ambient_occlusion → material_colour → lights_summed → sky_side → bounce_rays → lit_shade → temporal_accumulate | default unit | post, late
+  kinds: query_hits | dense_grid → dda | default unit | post, late
   node types: arriving_lights, changes_volume, colour_history, direct_lights, faintest_lights, light_reaches, light_shares, lights_of_day, lit_shading, query_hits, side_lights, sky_opennesses, surface_colours, view_camera, view_reaches, volume_query, world_source
   nodes: ambient_occlusion, bounce_rays, dda, dense_grid, farthest_seen, farthest_shadow, forest, jittered_rays, least_light, light_rays, lights_summed, lit_shade, material_colour, pinhole_camera, sky_side, sun_at_hour, temporal_accumulate
   inputs: camera data
@@ -20,7 +20,7 @@ path-traced
 rays-and-raster
   source: aa1dca0437f14ada
   node instances: 12
-  kinds: view_camera | pinhole_camera → primary → face_raster → face_shade | default unit | post
+  kinds: query_hits | dense_grid → dda | default unit | post
   node types: changes_faces, changes_volume, face_hits, faintest_lights, lights_of_day, query_hits, shading, view_camera, view_reaches, volume_query, world_source
   nodes: dda, dense_grid, exposed_faces, face_raster, face_shade, farthest_seen, forest, least_light, pinhole_camera, primary, sun_at_hour
   inputs: camera data
@@ -28,7 +28,7 @@ rays-and-raster
 textures-mipped
   source: a8b665ac2678ce14
   node instances: 10
-  kinds: view_camera | pinhole_camera → primary → face_shade | default unit | post
+  kinds: query_hits | dense_grid → dda | default unit | post
   node types: changes_volume, faintest_lights, lights_of_day, pictures_levels, query_hits, shading, view_camera, view_reaches, volume_query, world_source
   nodes: dda, dense_grid, face_shade, farthest_seen, forest, least_light, picture_levels, pinhole_camera, primary, sun_at_hour
   inputs: camera data
@@ -36,7 +36,7 @@ textures-mipped
 two-views
   source: fa80760a43a32b49
   node instances: 12
-  kinds: shading | orthographic_camera → primary → face_shade | default unit | plain
+  kinds: query_hits | orthographic_camera + dense_grid → dda | default unit | plain
   node types: changes_volume, faintest_lights, lights_of_day, query_hits, shading, view_camera, view_reaches, volume_query, world_source
   nodes: dda, dense_grid, face_shade, farthest_seen, forest, least_light, orthographic_camera, pinhole_camera, primary, sun_at_hour
   inputs: camera data
