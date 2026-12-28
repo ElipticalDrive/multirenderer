@@ -50,7 +50,8 @@ impl CompiledPipeline {
     /// one run of calls driven from its device: counts the device wrote stay there, and the checks
     /// are made at the end in one wait. When an emission outgrew its room or a state grew, the run
     /// of calls is made again: from each state it wrote as it started, except the grown ones, whose
-    /// own code moved their contents across.
+    /// own code moved their contents across. A run made again reads the values the host reads
+    /// again, as they are read in the wait of its checks.
     pub(super) fn run_of_calls(&mut self, e: usize, calls: &[(usize, usize)], cells: Option<&Cells>) {
         let mut writers: Vec<usize> = vec![];
         for &(n, f) in calls {
