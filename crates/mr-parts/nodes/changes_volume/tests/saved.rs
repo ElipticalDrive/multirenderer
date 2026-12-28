@@ -444,6 +444,8 @@ fn a_storage_taken_over_in_pieces_keeps_no_cell_cleared_meanwhile() {
             assert!(whole_by, "{name} on {on}: never whole by {whole}");
             p.restarted();
             p.set_knob("filled", "strategy", in_pieces as f64).unwrap();
+            // Every cell below is cleared while it asks in pieces, however long its code takes.
+            p.finish_builds();
             // What asks where nothing did is another pipeline: as it takes over it is given the
             // world.
             let given_anew = |p: &mut CompiledPipeline, world: &World| {
