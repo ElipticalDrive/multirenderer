@@ -6,10 +6,9 @@ The parts of the one world edge ([The world](world.md)), and what a structure ma
 
 Lighting is one thing (owner, 2026-12-08): the part is what the world stores and gives of its light,
 and the feature lighting requested with the view is what makes a node read it, so a world stating no
-lighting part supports no lit structure. Lights reach a node only as this part of the world edge:
-there is no edge type for lights. The world alone distributes lights, what shines (owner,
-2026-12-23, 2026-12-24): a node may stand as a filter that takes the lights and gives a new, pruned
-version of them, or the list of the ids of the lights to take into account.
+lighting part supports no lit structure. Lighting has an edge type of its own within the world edge
+([G8]). A node may take the lights and give others, pruned, changed or with lights the world never
+had, or the list of the ids of the lights to take into account.
 
 The part holds a list of lights, each stating its colour and its intensity, of four kinds (owner,
 2026-12-26):
@@ -30,9 +29,9 @@ lighting and read only by the lights input of a shading that casts rays across a
 reduction of a light to a point. A view asking it is refused for a structure holding any reader that
 sees lights only at their centre.
 
-Bounced light and ambient occlusion are features of the one shading by the world's lights, as a
-light's size is, with no shading type of their own; where both are asked, only the bounces are
-rendered (owner, 2026-12-23).
+Bounced light is a feature of the one shading by the world's lights. Ambient occlusion is requested
+as a feature and worked out by its own node type, which gives the shading a share ([G20]). Where
+both are asked, only the bounces are rendered.
 
 The picture always follows the threshold of faint lights, the reference too, with no toggle for
 whether it does; the view requests the threshold, a tunable number on a logarithmic knob (owner,
@@ -54,7 +53,7 @@ concerns the share, not the shading's colour, and a share technique that does no
 refused where it is requested, as with any feature.
 
 Ambient occlusion is a share of its own (owner, 2026-12-24): how open the sky is at a point, from 0
-to 1, with its own node type and reference. It is no part of the light arriving from other surfaces.
+to 1. It is no part of the light arriving from other surfaces.
 
 ### G21 Media
 
@@ -151,13 +150,13 @@ no surface between them ([G21]). A ray towards a light is reduced by what each s
 through, as the eye's is; whether the light's share keeps that per colour is the feature of coloured
 shadows ([G20]).
 
-Every mesh states coordinates into the same map for each corner of its triangles, never optional
-(owner, 2026-12-08). Textures on meshes are a feature of their own (owner, 2026-12-07): the
-coordinates are a part of the triangles type held only with that feature; the meshes made from
-blocks take them from the block type's face mapping. So a hit, on a block or on a mesh, always has a
-place in the texture map. A corner's coordinates are in its texture's own units, beside the number
-of the texture; the view asks for the feature, and a node between a query over a mesh and what reads
-it gives its hits their place.
+Every mesh states coordinates into the same map for each corner of its triangles. Textures on meshes
+are a feature of their own (owner, 2026-12-07): the coordinates are a part of the triangles type
+held only where that feature is requested ([G8]); the meshes made from blocks take them from the
+block type's face mapping. So with it a hit, on a block or on a mesh, has a place in the texture
+map. A corner's coordinates are in its texture's own units, beside the number of the texture; the
+view asks for the feature, and a node between a query over a mesh and what reads it gives its hits
+their place.
 
 Textures requested are met wherever the structure can do them (owner, 2026-12-08): a world stating
 no textures does not lack them but counts as one whose every texture is its material's plain colour,

@@ -2,12 +2,12 @@
 
 ### L1–L3 A valid structure
 
-- A **valid structure** is one that can compile and run without errors, whether or not it produces
-  the intended image. Every valid structure must execute.
-- Any structure that can be compiled is valid, which means: every input demanding a value is given
-  one of the correct type (owner, 2026-11-30). **◇** A refusal because the system has not built
-  something yet is therefore a gap in the system, listed and lifted; it is never a property of the
-  structure (`NotBuilt`).
+- A **valid structure** passes every check made from its source code to the moment it runs, and
+  meets the other requirements: every input demanding a value is given one of the correct type, and
+  none of the reasons for refusal listed below applies. Whether it produces the intended image does
+  not count. Every valid structure must execute.
+- **◇** A refusal because the system has not built something yet is therefore a gap in the system,
+  listed and lifted; it is never a property of the structure (`NotBuilt`).
 - Not every input of a node need be connected: some are optional, and some are alternative
   interfaces.
 - A node that cannot support a connection makes the structure invalid, with the reason shown.
@@ -56,10 +56,10 @@
 
 - Failure is defined behaviour: a build that errors, a device limit or a crash is shown, and the
   program around the renderer lives on.
-- A node may refuse an input outside the region it states, while running: the refusal is a failure
-  like any other, shown with the node and its reason, and reads the same from every API (owner,
-  2026-11-30).
-- A failed program stays failed until it is compiled anew (its state may be half-written);
-  restarting it is offered (owner, 2026-11-30). A machine lost in a run is such a failure where it
-  names no fallback; where it names one, only the sections that stood on it are made anew (owner,
-  2026-12-25).
+- A refusal while running does not make a valid structure invalid. What handles the data gives a
+  warning where the structure can continue, and an error where it cannot. Either is shown with the
+  node and the reason, and reads the same from every API. A node may so refuse an input outside the
+  region it states.
+- After an error a program stays stopped until it is restarted. A machine lost in a run is such an
+  error where it names no fallback; where it names one, only the sections that stood on it are made
+  anew (owner, 2026-12-25).

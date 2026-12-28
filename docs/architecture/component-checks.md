@@ -2,24 +2,23 @@
 
 ### Q11 What feeds a check, and what it measures
 
-- **◇** Generators make the values of the type's edge types (worlds and their changes, cameras,
-  rays, view sizes) for the input nodes of a structure holding both nodes. A generator is no node of
-  any structure: it feeds an input node from outside, reading only other generators' values, though
-  it may be compiled and run together with the structure it feeds, on any device (owner, 2026-12-08
-  and 2026-12-09). The outputs are compared: stored values element by element, open functions by
-  calling both with generated arguments. A component that is lossy by design (a coarser
-  level of detail) scores lower against its type's reference instead of failing
+- **◇** Generators make the values of the type's edge types for the input nodes of a structure
+  holding both nodes. A generator is no node of any structure: it feeds an input node from outside,
+  reading only other generators' values, though it may be compiled and run together with the
+  structure it feeds, on any device (owner, 2026-12-08 and 2026-12-09). The outputs are compared:
+  stored values element by element, open functions by calling both with generated arguments. A
+  component that is lossy by design scores lower against its type's reference instead of failing
   someone else's.
 - Generators are the edge type's own ([Edge types](edge-types.md)). One of them is its simple
   reference generator, which feeds a set of test cases picked by hand to try the various behaviours,
   rather than generating cases. In a check every input is fed by its type's reference generator,
   while one input at a time is tried against the type's other generators (owner, 2026-12-23): inputs
-  add up, they never multiply. Inputs stated to be of the same data (hits, and the query they
-  were asked of) are fed from one source: they vary together, then each alone among those that agree
-  (owner, 2026-12-24). **◇** An input stated to be another input's value of the run before (the last
-  camera, of the camera) is fed what that other one was fed in the run before; in the first run,
-  which has none before it, what that other one is fed then, so that run is scored too. **◇** A fault seen only in a mix of two inputs' generators is found by adding the case to a
-  type's picked cases where the type's contract needs it, and else to the component's own.
+  add up, they never multiply. Inputs stated to be of the same data are fed from one source: they
+  vary together, then each alone among those that agree (owner, 2026-12-24). **◇** An input stated
+  to be another input's value of the run before is fed what that other one was fed in the run
+  before; in the first run, which has none before it, what that other one is fed then, so that run
+  is scored too. **◇** A fault seen only in a mix of two inputs' generators is found by adding the
+  case to a type's picked cases where the type's contract needs it, and else to the component's own.
 - A technique may have test cases of its own, as long as they raise no annoying false alarms (owner,
   2026-12-24). **◇** A component states them for an input of its own, each with its reason. They are
   fed after what the input's type lists, once, in that component's check alone, the other inputs fed
@@ -31,15 +30,14 @@
   type's or a component's own, holds no more cases than a check has places for (its seeds times its
   runs): a longer one, some case of which no check would meet, is refused, with the advice to state
   on a component what that component alone needs.
-- **◇** A type made from other types' values (a ray query, a field of hits) lists generators too,
-  reading other generators' values: the function of a reference of a node type giving it, or, where
-  the type is read where no reference has code (an open type on a GPU), the simplest technique's.
-  The function stands in the type's directory and the component of that node type declares it from
-  there, so that component's known answers or check vouch for the generator. A type lists the fewest
-  that together meet its corner cases and optional functions. But for a component's own cases in its
-  own check, nothing else feeds a check: a part added to the library feeds none until a type lists
-  it. A type read by some input and listing no generator is refused by name with the library's
-  metadata (proposal, 2026-12-23).
+- **◇** A type made from other types' values lists generators too, reading other generators' values:
+  the function of a reference of a node type giving it, or, where the type is read where no
+  reference has code, the simplest technique's. The function stands in the type's directory and the
+  component of that node type declares it from there, so that component's known answers or check
+  vouch for the generator. A type lists the fewest that together meet its corner cases and optional
+  functions. But for a component's own cases in its own check, nothing else feeds a check: a part
+  added to the library feeds none until a type lists it. A type read by some input and listing no
+  generator is refused by name with the library's metadata (proposal, 2026-12-23).
 - A component whose loss is rounding states, per device, the largest difference it was seen at, in
   rounding steps (proposal accepted by the owner, 2026-12-07); a score beyond it, or on a device
   with no bound stated, is said beside the score and fails nothing: tests measure (owner,
@@ -51,8 +49,7 @@
   known for the situation it stands in (owner, 2026-12-25).
 - A component's rounding bound is its own loss given equal inputs, as its component check measures
   it (owner, 2026-12-10, 2026-12-13). **◇** No rule says how bounds combine: a component may enlarge
-  what it is fed (a point light's inverse-square term enlarges the hit point's rounding without
-  limit at grazing incidence), so no stated number bounds a whole structure's distance from the f64
+  what it is fed without limit, so no stated number bounds a whole structure's distance from the f64
   truth.
 - A check is its name: the component, its reference, the API and device it runs on, and its setting;
   what fed it is not recorded. Its inputs are a sequence derived deterministically from that name
@@ -69,10 +66,10 @@
   standard (owner, 2026-12-26). **◇** A technique's own exact form still shows that its code does
   what it says; the standard is a measurement beside it.
 - **◇** A function run once per run may state that the state it writes only chooses among samplings
-  the checks hold equally good (a counter of runs choosing a jitter, or the phase of a
-  checkerboard): losing an update of it samples a run otherwise, not worse, so no check demands that
-  losing one lower a score. The statement is no free pass: the check runs the technique with that
-  state at several values and requires their scores to agree within a spread the function states.
+  the checks hold equally good: losing an update of it samples a run otherwise, not worse, so no
+  check demands that losing one lower a score. The statement is no free pass: the check runs the
+  technique with that state at several values and requires their scores to agree within a spread the
+  function states.
 - A technique that needs time to settle states so in its metadata. Its score is then also a short
   list: the mean of the scores of the runs in each range between powers of two (run 1; 2; 3 to 4; 5
   to 8; and so on), each over that range's runs, eight ranges at most and so at most 128 runs. It is
@@ -107,15 +104,14 @@
 
 ### Q13 Regions, modes and settings
 
-- A technique states, as a fact, the region of inputs it accepts (a column march exact only for
-  level cameras); generators sample inside it and the score names the region. A knob may declare its
-  distinct modes, and the check tries each (owner, 2026-11-30), or the reference follows the
-  technique's mode: it declares a knob of the same name with those modes and computes each (owner,
-  2026-12-08).
+- A technique states, as a fact, the region of inputs it accepts; generators sample inside it and
+  the score names the region. A knob may declare its distinct modes, and the check tries each
+  (owner, 2026-11-30), or the reference follows the technique's mode: it declares a knob of the same
+  name with those modes and computes each (owner, 2026-12-08).
 - A node type, or one value of its subtype, may state a relation between its inputs' sizes that its
-  techniques accept (a field at an integer multiple n of the view in each axis, n up to a bound it
-  states); the check feeds each multiple by providers sized from one shared view, and the score
-  names the multiple (owner, 2026-12-10).
+  techniques accept, one an integer multiple of another in each axis up to a bound it states; the
+  check feeds each multiple by providers sized from one shared view, and the score names the
+  multiple (owner, 2026-12-10).
 - **◇** A knob of numbers of a technique or a reference declares its modes or its meaningful range,
   the lowest and highest value worth setting, a seed too: a knob without them would be tried at its
   default alone. It is not a clamp: a value outside it is still accepted and nothing is clamped.
@@ -126,8 +122,8 @@
   the technique alone has says how it works, so its reference stays as it is). Knobs are varied one
   at a time from the defaults, a knob's modes alike (each mode alone, every other knob at its
   default) and a feature left out alone (one that others hide, as its node type states, beside
-  those, and a knob so hidden too), never as a product: a component gains at most two settings
-  per such knob, one per other mode, one per feature. **◇** Each end is judged against the loss the
+  those, and a knob so hidden too), never as a product: a component gains at most two settings per
+  such knob, one per other mode, one per feature. **◇** Each end is judged against the loss the
   component states alone (exact where it states none; no wrong element where it states rounding, a
   difference beyond its bound said and failing nothing; any score where it is lossy by design), its
   reference at that value (owner, 2026-12-22). The records are a measured mapping from the accuracy
@@ -135,11 +131,11 @@
   setting giving that error margin; the settings showing how the error depends on a knob are
   recorded, its range's ends at least (owner, 2026-12-23). No value inside a range is special
   (owner, 2026-12-13): a knob has no on/off value of its own, and a setting at which a technique
-  does nothing (`grow` 0) is a value like any other, the compiler taking the settings as they are
-  and removing whatever they leave without effect. On/off exists only as a truly boolean knob, where
-  it is the knob's whole content. **◇** A setting leaving out a feature is judged as a knob's end
-  is: an output giving its input back is no failure there, the reference at the same setting judging
-  it (derived, 2026-12-12; owner, 2026-12-13).
+  does nothing is a value like any other, the compiler taking the settings as they are and removing
+  whatever they leave without effect. On/off exists only as a truly boolean knob, where it is the
+  knob's whole content. **◇** A setting leaving out a feature is judged as a knob's end is: an
+  output giving its input back is no failure there, the reference at the same setting judging it
+  (derived, 2026-12-12; owner, 2026-12-13).
 - **◇** What was not tried does not count as right: a check in which an output equals the input it
   was compared with everywhere is refused, since the technique did nothing there (apart from the
   settings above, and from a reference checked against itself, whose type's ideal may be its input),
@@ -156,7 +152,6 @@
   the work grows with the parts, never with their subsets. The reference's ranked alternative
   answers past rank 0 are excepted: each is new against those before it in every word, so they
   depend on what is asked (owner, 2026-12-22).
-- A region may take a number from a knob of the node stating it (a tolerance): it names the knob,
-  and the test of membership and the generator staying inside receive the knob's value, so the
-  region follows the variant; the number written in the node is only the knob's default (owner,
-  2026-12-02).
+- A region may take a number from a knob of the node stating it: it names the knob, and the test of
+  membership and the generator staying inside receive the knob's value, so the region follows the
+  variant; the number written in the node is only the knob's default (owner, 2026-12-02).

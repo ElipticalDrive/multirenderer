@@ -17,10 +17,13 @@ What its parts hold: [lights, media, textures](world-parts.md).
   lights), itself or in an entity it owns; it is a shading node's contract to render that
   accurately. A world may hold whatever kinds of data it wants; where it lacks some, the nodes that
   need them cannot be supported, since nothing provides their inputs (owner, 2026-11-30).
-- The world is one edge, its value in three parts: geometry, materials and lighting (owner,
-  2026-12-07). A structure has one world input, the world's changes arriving with it; a node states
-  which parts it reads, as with any type's parts given on demand, and a part no node reads costs
-  nothing. What the world uses of each part it states itself, by the rule of features.
+- The world is one edge that contains the edges describing its parts, each of an edge type of its
+  own: volume, meshes, materials and lighting. A structure has one world input, the world's changes
+  arriving with it; a node states which parts it reads, as with any type's parts given on demand,
+  and a part no node reads costs nothing. What the world uses of each part it states itself, by the
+  rule of features.
+- A world's storage follows the features the view requests and need do nothing that is not
+  requested.
 
 ### G22 Saving a world
 

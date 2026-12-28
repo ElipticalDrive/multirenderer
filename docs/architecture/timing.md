@@ -110,14 +110,14 @@ states as default ([G12]). A synchronous one may say another run than the same: 
 ### G17 The producer of an asynchronous edge
 
 - The producer is the section of the structure joined to the edge's source by edges that are not
-  asynchronous. It runs under control of its own, as a program on a thread of its own, so its
-  reader never waits for it. When it runs, and what becomes of a value its reader has not taken,
-  G18 says; what outlives a change of the structure, [G37]. Values reach a reader oldest first. A
-  value of a type of changes reaches it in one run at most, and a run in which none arrived holds
-  the empty one (owner, 2026-11-30). Of a whole state, a run in which none arrived holds the last
-  that did (owner, 2026-12-26), as an output does ([G11]), so a reader keeping nothing of its own
-  loses nothing by its writer being slower. Every reader of a value in one section reads the same
-  one in a run. A producer that fails fails the program with its failure (owner, 2026-11-30).
+  asynchronous. A node producing data for an asynchronous edge never makes its reader wait; how it
+  manages that is the node's business. When it runs, and what becomes of a value its reader has not
+  taken, G18 says; what outlives a change of the structure, [G37]. Values reach a reader oldest
+  first. A value of a type of changes reaches it in one run at most, and a run in which none arrived
+  holds the empty one (owner, 2026-11-30). Of a whole state, a run in which none arrived holds the
+  last that did (owner, 2026-12-26), as an output does ([G11]), so a reader keeping nothing of its
+  own loses nothing by its writer being slower. Every reader of a value in one section reads the
+  same one in a run. A producer that fails fails the program with its failure (owner, 2026-11-30).
 - Where values wait for a reader, each carries something that identifies it, so that a reader can
   tell a value held from a new one and counts none twice (owner, 2026-12-26). **◇** It is a number
   the edge gives, rising by one with each value and never a time of the clock, the same for every
