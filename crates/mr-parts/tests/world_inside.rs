@@ -42,6 +42,58 @@ fn is_a_picture(words: &[u32]) {
     assert!(words.chunks(3).any(|c| c != &words[..3]), "one colour: no world");
 }
 
+/// `g`, its picture `bare` gone into a history shown as `image`, as slow as makes any other picture
+/// blended into it seen for good.
+pub(crate) fn trailing(mut g: BuiltPipeline) -> BuiltPipeline {
+    let picture = g.outputs[0].1.clone();
+    let mut trail = instance_of("trail", "temporal_accumulate");
+    trail.knobs.push(("weight".into(), 0.01));
+    g.instances.push(trail);
+    let mut last = mr_testing::link("trail.colour", "trail.last");
+    last.timing = mr_core::pipeline::Timing::Late;
+    g.edges.extend([mr_testing::link(&picture.to_string(), "trail.colour"), mr_testing::link("view", "trail.view"), last]);
+    g.outputs = vec![("image".into(), end("trail.colour")), ("bare".into(), picture)];
+    g
+}
+
+/// Runs `p`, just compiled, of [`trailing`], waiting for nothing: its first run shows no world.
+/// Once it shows `want`, its history holds that and nothing made before.
+pub(crate) fn history_begins_with(p: &mut CompiledPipeline, want: &[u32], what: &str) {
+    let began = std::time::Instant::now();
+    let mut run = || {
+        let all = p.next_values().unwrap_or_else(|f| panic!("{what}: {f}"));
+        let of = |name: &str| all.iter().find(|o| o.name == name).expect("an output").words.to_vec();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        (of("image"), of("bare"))
+    };
+    assert!(run().1 != want, "{what}: the world came at once, so nothing is shown");
+    let mut shown = 0;
+    while shown < 5 {
+        assert!(began.elapsed().as_secs() < 20, "{what}: the world never came");
+        let (image, bare) = run();
+        if bare == want {
+            assert!(image == bare, "{what}: run {shown} with the world holds what was made before it");
+            shown += 1;
+        }
+    }
+}
+
+/// A pipeline shown as it is opened, before the world inside it is made, keeps nothing of that: its
+/// history begins with the world.
+#[test]
+fn a_history_begins_as_the_world_inside_first_comes() {
+    let lib = mr_parts::library();
+    for place in ["", " store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
+        let g = small(pipeline(&format!("plain{place}")));
+        let Some(mut p) = compiled(&g, &lib) else { continue };
+        let want = picture(&mut p);
+        is_a_picture(&want);
+        let mut p = compiled(&trailing(g), &lib).unwrap();
+        mr_parts::set_size(&mut p, SIZE).unwrap();
+        history_begins_with(&mut p, &want, place);
+    }
+}
+
 /// Asked for box by box, by whichever strategy the storage goes by, the whole world comes all the
 /// same.
 #[test]

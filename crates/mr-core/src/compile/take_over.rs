@@ -135,11 +135,16 @@ impl CompiledPipeline {
     /// node instance `n` is made of: none of those only asking it for something
     /// ([`crate::asking`]), or only its wishes go by.
     fn sources_of(&self, n: usize) -> impl Iterator<Item = usize> + '_ {
+        self.made_by(n).map(|(_, w)| w)
+    }
+
+    /// [`CompiledPipeline::sources_of`], each with the slot it is read in.
+    pub(super) fn made_by(&self, n: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
         let instance = &self.plan.instances[n];
         let asks = |port: &Port| crate::asking::hears(&End { instance: instance.id.clone(), port: port.name.into() }, &instance.decl);
         let bound = instance.decl.inputs.iter().zip(&instance.bound).enumerate();
         let bound = bound.filter(move |(k, (port, _))| !asks(port) && !instance.decl.only_wishes_by(*k));
-        bound.filter_map(|(_, (_, s))| Some(self.plan.writer.get(&self.plan.late_source((*s)?))?.0))
+        bound.filter_map(|(_, (_, s))| Some(((*s)?, self.plan.writer.get(&self.plan.late_source((*s)?))?.0)))
     }
 
     /// The node instances made of one of `seeds`, directly or through others, over late edges too,

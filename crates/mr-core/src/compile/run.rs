@@ -216,6 +216,9 @@ impl CompiledPipeline {
                 self.gather_restarted();
             }
             self.part("feed the producers", CompiledPipeline::feed_producers);
+            if self.failed.is_none() {
+                self.known.runs(&self.plan);
+            }
             self.part("read what is kept on disk", CompiledPipeline::read_kept);
             let out = self.contained(|p| {
                 p.hear(holds);

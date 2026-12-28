@@ -1236,6 +1236,15 @@ impl Running {
         self.session.tell(&self.run.told, &otherwise).map_err(|f| f.to_string())
     }
 
+    /// Its inputs `came` (by index) are given their first value, and `others` what is made
+    /// otherwise with it: what is made there without starts over
+    /// ([`CompiledPipeline::first_entered`]).
+    pub(crate) fn first_came(&self, came: &[usize], others: &[usize]) -> Result<(), String> {
+        self.changed();
+        let [came, others] = [came, others].map(|all| all.iter().map(|&k| self.run.inputs[k].name.clone()).collect::<Vec<_>>());
+        self.session.first_came(&came, &others)
+    }
+
     /// Before it runs: the state words the open functions entering are made over
     /// ([`Run::gifts`]).
     pub(crate) fn give_open(&mut self, words: Vec<Vec<u32>>) {

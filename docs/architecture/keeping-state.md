@@ -17,6 +17,9 @@ values reach it: [Timing](timing.md).
 - **◇** State belongs to its node, and a waiting value to the edge it waits on. Where a switch
   makes two sections of one, one of two, or moves a node into another, the state goes with its
   node and the value is read over its edge, by the same rule.
+- **◇** A source that has given nothing yet starts with its first value: what was made without it
+  starts over then, once, by the same rule. State that only took in its changes holds nothing of
+  that and stays.
 - State is made from something however far back that lies, in its own section or in another it reads
   (owner, 2026-12-25), late edges included. A history that starts over begins with the present
   colour, so there is neither a ghost of the old picture nor a dip to black (owner, 2026-12-24).

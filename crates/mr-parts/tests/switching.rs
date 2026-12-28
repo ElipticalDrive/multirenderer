@@ -1424,6 +1424,15 @@ fn a_switch_leaves_nothing_of_before_past_two_ways_or_a_cycle() {
     }
 }
 
+/// [`in_turns`], run until every section gave: what was made without some of it started over then,
+/// and what the test gives after is taken once.
+fn begun(g: &BuiltPipeline, lib: &Library) -> CompiledPipeline {
+    let mut p = in_turns(g, lib);
+    (0..6).for_each(|_| _ = p.next_values().unwrap_or_else(|f| panic!("{f}")));
+    p.restarted();
+    p
+}
+
 /// State a section fills with changes is lost as it starts over: the input node filling it, behind
 /// another section that hands them on, is named as the value arrives, and given whole fills it
 /// again. State made of nothing the switch changed goes on, and nothing is named twice.
@@ -1442,7 +1451,7 @@ fn an_input_behind_another_section_fills_what_a_switch_started_over_there() {
     g.outputs.push(("stays".into(), mr_testing::end("stays.out")));
     g.outputs.push(("both".into(), mr_testing::end("both.out")));
     let element = mr_core::InputElement::of("Steps", &[]);
-    let mut p = in_turns(&g, &lib);
+    let mut p = begun(&g, &lib);
     let run = |p: &mut CompiledPipeline| {
         let out = p.next_values().unwrap();
         ["out", "stays"].map(|n| out.iter().find(|o| o.name == n).unwrap().words[0])
@@ -1481,7 +1490,7 @@ fn state_begun_again_names_the_input_filling_it_over_an_asynchronous_edge() {
             g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
             for by_knob in [true, false] {
                 let at = format!("through a node instance: {through}, shown {shown}, by a knob: {by_knob}");
-                let mut p = in_turns(&g, &lib);
+                let mut p = begun(&g, &lib);
                 let last = |p: &mut CompiledPipeline| (0..8).map(|_| first_word(p)).last().unwrap();
                 p.set_input("k", &element, vec![1; 3]).unwrap();
                 let held = last(&mut p);
@@ -1602,7 +1611,7 @@ fn state_going_on_beside_one_begun_again_takes_every_change_that_waited() {
 /// is to hold, each once.
 fn after_a_change(g: &BuiltPipeline, lib: &Library, runs: usize) -> Vec<Vec<u32>> {
     let element = mr_core::InputElement::of("Steps", &[]);
-    let mut p = in_turns(g, lib);
+    let mut p = begun(g, lib);
     let set = |p: &mut CompiledPipeline, steps: usize| p.set_input("k", &element, vec![1; steps]).unwrap();
     let last = |p: &mut CompiledPipeline, runs: usize| (0..runs).map(|_| p.next_values().unwrap()).last();
     let counts = |p: &mut CompiledPipeline, runs: usize| last(p, runs).unwrap().iter().map(|o| o.words.to_vec()).collect::<Vec<_>>();
@@ -3269,7 +3278,7 @@ fn state_started_over_by_a_value_arriving_counts_the_input_given_whole_once() {
             g.outputs.push(("made".into(), mr_testing::end("made.out")));
         }
         for runs in 0..5 {
-            let mut p = in_turns(&g, &lib);
+            let mut p = begun(&g, &lib);
             p.set_input("k", &element, vec![1; 3]).unwrap();
             assert_eq!(answering(&mut p, (0, 12), 3)[..2], [3, 3]);
             p.set_input("k", &element, vec![1; 2]).unwrap();

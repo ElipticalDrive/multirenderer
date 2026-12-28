@@ -12,7 +12,7 @@ crate::parts! {
     Planted {
         Shows = "shows", Adds = "adds", Counts = "counts", Passes = "passes", Keeps = "keeps",
         Gives = "gives", ShowsBoth = "shows_both", AddsBoth = "adds_both", Changes = "changes",
-        BothKept = "both_kept", CountsTwice = "counts_twice",
+        BothKept = "both_kept", CountsTwice = "counts_twice", Trails = "trails",
     }
 }
 
@@ -105,6 +105,23 @@ impl DynInstance for BothKept {
     }
 }
 
+/// A history: each number it read other than the one before, as a digit, none and 0 a 9.
+struct Trails(u32);
+
+impl DynInstance for Trails {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let read = io.input::<Numbers>(0).0.first().copied().filter(|n| *n > 0).unwrap_or(9);
+        if self.0 == 0 || self.0 % 10 != read {
+            self.0 = self.0 * 10 + read;
+        }
+        io.put(0, Numbers(vec![self.0]));
+    }
+
+    fn words(&self) -> Vec<Vec<u32>> {
+        vec![vec![self.0]]
+    }
+}
+
 /// Hands changes on as they are.
 struct Passes;
 
@@ -143,6 +160,9 @@ fn library(runs: &Runs) -> Library {
     let mut both_kept = instance(vec![added("a"), added("b")], out(), false, crate::instance_maker(|_| Box::new(BothKept(0))));
     both_kept.functions[0].reads.push(Read::State);
     both_kept.functions[0].writes.push(Write::State);
+    let mut trails = instance(vec![numbers("a")], out(), false, crate::instance_maker(|_| Box::new(Trails(0))));
+    trails.functions[0].reads.push(Read::State);
+    trails.functions[0].writes.push(Write::State);
     let mut twice = instance(vec![], vec![numbers("out"), numbers("more")], false, crate::instance_maker(|_| Box::new(Twice(0))));
     twice.functions[0].writes.push(Write::Output { port: 1, how: Out::One });
     let all = [
@@ -157,6 +177,7 @@ fn library(runs: &Runs) -> Library {
         ("changes", instance(vec![], vec![added("out")], true, crate::instance_maker(|k| Box::new(Changing(k.get("by") as u32, false))))),
         ("passes", instance(vec![added("a")], vec![added("out")], true, crate::instance_maker(|_| Box::new(Passes)))),
         ("keeps", keeps),
+        ("trails", trails),
     ];
     let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
     Library::new(all.into_iter().map(|(n, c)| (n, crate::node_maker(move || c.clone()))).collect(), vec![], apis)
@@ -990,4 +1011,64 @@ fn changes_given_before_a_run_is_made_of_everything_are_not_lost() {
 /// What output `out` shows in one run.
 fn shown_once(p: &mut CompiledPipeline) -> u32 {
     p.next_values().unwrap_or_else(|f| panic!("{f}"))[0].words[0]
+}
+
+/// What was made of a source that had given nothing yet starts over at its first value, however
+/// many sections on: a history then holds what it does where the source answered at once. A value
+/// after the first starts nothing over, nor does the first what is made of another source.
+#[test]
+fn a_history_made_before_its_source_first_gave_starts_over_then_alone() {
+    for between in 0..3 {
+        for late in [0, 1, 4] {
+            let what = format!("{between} between, {late} runs before");
+            let (mut p, _) = planted(|s| {
+                let mut last = instance(s, Planted::Gives, "source", (3, 5));
+                for k in 0..between {
+                    let next = instance(s, Planted::Adds, &format!("between{k}"), (4, 0));
+                    next.read("a", last.out("out")).asynchronous();
+                    last = next;
+                }
+                let other = instance(s, Planted::Gives, "other", (5, 1));
+                for (name, of) in [("history", last), ("beside", other)] {
+                    let trails = s.add(Planted::Trails).named(name);
+                    trails.read("a", of.out("out")).asynchronous();
+                    s.output(trails.out("out")).named(name);
+                }
+            });
+            let held = paused(&p, "source");
+            (0..late).for_each(|_| _ = p.next_values().unwrap());
+            let beside = shown(&mut p, "beside");
+            p.set_knob("other", "by", 2.0).unwrap();
+            assert_eq!(shown(&mut p, "beside"), beside * 10 + 2, "{what}");
+            drop(held);
+            assert_eq!(shown(&mut p, "history"), 5, "{what}: holds what was made before");
+            assert_eq!(shown(&mut p, "beside"), beside * 10 + 2, "{what}: made of another source");
+            p.set_knob("source", "by", 6.0).unwrap();
+            assert_eq!(shown(&mut p, "history"), 56, "{what}: a second value started it over");
+        }
+    }
+}
+
+/// So with a source of changes: what holds them goes on, given each once, and a history of it
+/// starts over at the first, not at the next.
+#[test]
+fn what_holds_a_source_s_changes_stays_as_the_first_of_them_comes() {
+    let (mut p, _) = planted(|s| {
+        let passes = s.add(Planted::Passes).named("source");
+        passes.read("a", s.input(&added("").category_name()).named("given"));
+        let (keeps, trails) = (s.add(Planted::Keeps).named("store"), s.add(Planted::Trails).named("history"));
+        keeps.read("a", passes.out("out")).asynchronous();
+        trails.read("a", keeps.out("out"));
+        s.output(trails.out("out")).named("out");
+    });
+    let element = InputElement::of("Added", &[]);
+    let held = paused(&p, "source");
+    p.set_input("given", &element, vec![2]).unwrap();
+    assert_eq!(shown(&mut p, "out"), 9, "the store is empty");
+    drop(held);
+    p.settle();
+    assert_eq!(shown(&mut p, "out"), 2);
+    assert!(p.restarted().is_empty(), "the store lacks nothing, and is given nothing again");
+    p.set_input("given", &element, vec![3]).unwrap();
+    assert_eq!(shown(&mut p, "out"), 25, "the second piece");
 }

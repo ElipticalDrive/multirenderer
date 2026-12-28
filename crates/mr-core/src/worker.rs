@@ -78,6 +78,9 @@ pub(crate) const AGAIN: u32 = 16;
 /// Of a far machine's pipeline: it starts over, given nothing yet
 /// ([`CompiledPipeline::restart_unfed`]).
 pub(crate) const AFRESH: u32 = 13;
+/// Of a far machine's pipeline: some of its input nodes are given their first value next
+/// ([`CompiledPipeline::first_entered`]).
+pub(crate) const FIRST: u32 = 17;
 /// A restart of the process's renderer ([`Isolated::restart`]).
 const RESTART: u32 = 14;
 

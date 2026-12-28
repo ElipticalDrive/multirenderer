@@ -574,10 +574,10 @@ fn a_paused_session_shows_what_a_moving_view_comes_to_want() {
     assert!((frames - before) as f64 <= 3.0 + 20.0 * began.elapsed().as_secs_f64(), "{} frames in {:?}", frames - before, began.elapsed());
 }
 
-/// The plain pipeline with its picture gone into a history `trail`, shown as `image`, the picture
-/// itself as `present`.
-fn trailing_spine() -> BuiltPipeline {
-    let mut g = pipeline("plain prim=jittered_rays");
+/// The plain pipeline, its rays cast by `prim`, with its picture gone into a history `trail`, shown
+/// as `image`, the picture itself as `present`.
+fn trailing_spine(prim: &str) -> BuiltPipeline {
+    let mut g = pipeline(&format!("plain prim={prim}"));
     let picture = g.outputs[0].1.clone();
     let mut trail = mr_testing::instance_of("trail", "temporal_accumulate");
     trail.knobs.push(("weight".into(), 0.01));
@@ -594,13 +594,26 @@ fn chain_of(node: &str, knobs: &[(&str, f64)]) -> mr_editor::chain::Chain {
     mr_editor::chain::Chain { effects: vec![mr_editor::chain::Effect::new(node, knobs)], refines: Some("image".into()), ..Default::default() }
 }
 
+/// Opened paused, a pipeline shows frames before the world inside it came. Its history keeps none
+/// of them: of rays that stay, it is the present picture.
+#[test]
+fn a_history_opened_paused_holds_nothing_from_before_the_world() {
+    let none = mr_editor::chain::Chain::default();
+    let paused = Drive { chain: &none, paused: true, launch: Launch::TestThread, ..Drive::default() };
+    let mut s = Session::start("trailing", &trailing_spine("primary"), &Around::default(), &paused, Leaving::default());
+    s.shown_at([64, 40]);
+    rested(&mut s, &paused, [64, 40]);
+    let value = |name: &str| s.outputs().iter().find(|o| o.name == name).map(|o| o.words.clone());
+    assert!(value("image").is_some() && value("image") == value("present"), "it holds what was shown before the world came");
+}
+
 /// An effect added to what runs keeps the pipeline: no other is started, so the world is not fed
 /// again, and the renderer's own history goes on; so it does when the effect goes, its bare value
 /// shown no more. A jump starts over every history of the view, the renderer's own as the chain's, an
 /// effect's knob nothing else.
 #[test]
 fn an_effect_added_keeps_what_the_renderer_holds() {
-    let g = trailing_spine();
+    let g = trailing_spine("jittered_rays");
     let value = |s: &Session, name: &str| s.outputs().iter().find(|o| o.name == name).map(|o| o.words.clone());
     let none = mr_editor::chain::Chain::default();
     let paused = Drive { chain: &none, paused: true, launch: Launch::TestThread, ..Drive::default() };

@@ -28,6 +28,12 @@
 //! Sections joined by a switch, one of them reached by an earlier one and another not, are a section
 //! that was reached: nothing made before is taken any more, the state made since goes on, and that
 //! of the other's node instances starts over with the next value ([`Known::behindhand`]).
+//!
+//! A source of another section that gave nothing yet starts so with its first value: what ran here
+//! without it ([`Known::without`]) was made of its type's empty value, and starts over as if a
+//! switch had made the source otherwise, what this section gives being made since that. State that
+//! took nothing of it but changes stays, for of none it holds nothing ([`CompiledPipeline::but_filled`]).
+//! What comes back from here is no source: it begins empty, as a late edge does.
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     sync::{
@@ -45,8 +51,20 @@ pub(crate) type Since = Arc<BTreeSet<u64>>;
 
 /// A number no switch had yet.
 pub(crate) fn another() -> u64 {
-    static LAST: AtomicU64 = AtomicU64::new(0);
-    LAST.fetch_add(1, Ordering::Relaxed) + 1
+    static LAST: AtomicU64 = AtomicU64::new(1);
+    2 * LAST.fetch_add(1, Ordering::Relaxed)
+}
+
+/// A number no first value had yet, nor a switch: a source's first value counts among the switches,
+/// and is told from them, for what took only changes of what it changed goes on
+/// ([`CompiledPipeline::but_filled`]).
+fn another_first() -> u64 {
+    another() + 1
+}
+
+/// Whether `number` is a first value's ([`another_first`]).
+fn is_first(number: u64) -> bool {
+    number % 2 == 1
 }
 
 /// What a section's pipeline knows of the switches its values, and those it reads, were made since.
@@ -63,6 +81,9 @@ pub(crate) struct Known {
     /// nothing made before is taken; the state of these node instances starts over with the next
     /// value.
     behindhand: HashMap<String, Vec<(HashSet<String>, Since)>>,
+    /// Per arriving node instance, by id, no value of which arrived yet: the node instances that
+    /// ran without, by id.
+    without: HashMap<String, HashSet<String>>,
     /// Per arriving node instance made of what this section gives, by id, those a value must be
     /// made since to be taken.
     awaited: HashMap<String, BTreeSet<u64>>,
@@ -117,10 +138,11 @@ impl Known {
 
     /// The values of a pipeline begun anew were made since no switch.
     pub(super) fn begin_anew(&mut self) {
-        let Known { made, took, behindhand, awaited, coming, back: _, behind: _, fills: _, again: _, way: _, constants: _, holds: _ } = self;
+        let Known { made, took, behindhand, without, awaited, coming, back: _, behind: _, fills: _, again: _, way: _, constants: _, holds: _ } = self;
         made.clear();
         took.clear();
         behindhand.clear();
+        without.clear();
         awaited.clear();
         coming.clear();
     }
@@ -181,6 +203,17 @@ impl Known {
     /// Whether a value arrived at arriving node instance `id` yet.
     pub(super) fn took(&self, id: &str) -> bool {
         self.took.contains_key(id)
+    }
+
+    /// The node instances of `plan` run: without any value of the arriving ones none came of yet.
+    pub(super) fn runs(&mut self, plan: &Plan) {
+        let back = |n: usize| self.back.iter().any(|b| b.1 == n);
+        for &n in self.fills.keys().filter(|&&n| !self.took.contains_key(&plan.instances[n].id) && !back(n)) {
+            let ran = self.without.entry(plan.instances[n].id.clone()).or_default();
+            if ran.len() < plan.instances.len() {
+                ran.extend(plan.instances.iter().map(|n| n.id.clone()));
+            }
+        }
     }
 
     /// The switches what node instance `id` gives now was made since.
@@ -250,6 +283,9 @@ impl CompiledPipeline {
                 each.push((instances & &ids, since.clone()));
             }
             each.push((up, since.clone()));
+        }
+        for (id, ran) in had.without.iter().filter(|(id, _)| arriving.contains(*id)) {
+            self.known.without.entry(id.clone()).or_default().extend(ran & &ids);
         }
         for (id, &switch) in had.coming.iter().filter(|(id, _)| arriving.contains(*id)) {
             let coming = self.known.coming.entry(id.clone()).or_default();
@@ -330,12 +366,16 @@ impl CompiledPipeline {
     /// What arrived for the run beginning, `taken`: per arriving node instance, the switches its
     /// value was made since. State made of one made since a switch the node instance's value before
     /// was not starts over, of a node instance of several sections before that of those it is news
-    /// to; the arriving node instances whose values, taken too, were made before what they come
+    /// to, and so does what ran without any value of it; the arriving node instances whose values,
+    /// taken too, were made before what they come
     /// back from started over: none any more. Refused where a far machine cannot start over what is
     /// made of them there.
     pub(super) fn arrived_since(&mut self, taken: Vec<(String, Since)>) -> Result<Vec<String>, String> {
-        let mut news = vec![];
+        let (mut news, mut first) = (vec![], vec![]);
         for (id, since) in &taken {
+            if let Some(ran) = self.known.without.remove(id) {
+                first.push((id, Some(ran), BTreeSet::from([another_first()])));
+            }
             let was = self.known.took.get(id);
             let behindhand = self.known.behindhand.remove(id).unwrap_or_default();
             if behindhand.is_empty() && was.is_some_and(|w| Arc::ptr_eq(w, since) || w == since) {
@@ -348,13 +388,25 @@ impl CompiledPipeline {
             self.known.coming.remove(id);
             let known = |s: &u64| awaited.contains(s) || was.as_ref().is_some_and(|w| w.contains(s));
             let new: BTreeSet<u64> = since.iter().filter(|s| !known(s)).copied().collect();
-            if !new.is_empty() {
+            if was.is_some() && !new.is_empty() && new.iter().all(|s| is_first(*s)) {
+                first.push((id, None, new));
+            } else if !new.is_empty() {
                 news.push((n, new, was.is_some(), None));
             }
         }
-        if news.is_empty() {
+        if news.is_empty() && first.is_empty() {
             return Ok(vec![]);
         }
+        let (mut came, mut without) = (vec![], HashSet::new());
+        for (id, ran, number) in first {
+            let n = self.plan.instances.iter().position(|n| n.id == *id).expect("an arriving node instance");
+            let mut of = self.made_of(&[n]);
+            of.retain(|&m| ran.as_ref().is_none_or(|ran| ran.contains(&self.plan.instances[m].id)));
+            came.push(n);
+            without.extend(&of);
+            self.made_since(of, &number);
+        }
+        let first = self.first_came(&came, &[], without);
         let (mut seeds, mut over) = (vec![], HashSet::new());
         for (n, mut new, before, instances) in news {
             let mut of = self.made_of(&[n]);
@@ -374,24 +426,74 @@ impl CompiledPipeline {
             self.made_since(of, &new);
         }
         if !seeds.is_empty() {
-            self.start_over_of(&seeds, over)?;
+            self.start_over_of(&seeds, over, None)?;
         }
+        first?;
         let stale = |(id, _): &(String, Since)| self.known.awaited.contains_key(id);
         Ok(taken.into_iter().filter(stale).map(|(id, _)| id).collect())
     }
 
-    /// Starts over the state of the node instances `of`, made of arriving node instances `seeds`,
-    /// as a switch in this section does what it makes otherwise.
-    fn start_over_of(&mut self, seeds: &[usize], of: HashSet<usize>) -> Result<(), String> {
+    /// The first values of node instances `came` are there, and `others` give what was made without
+    /// them no more: of the node instances `without`, made of either before, those that hold
+    /// something of that start over.
+    fn first_came(&mut self, came: &[usize], others: &[usize], without: HashSet<usize>) -> Result<(), String> {
+        let over = self.but_filled(came, others, &without);
+        if over.is_empty() {
+            return Ok(());
+        }
+        // What starts over gives its changes anew: made otherwise, as by a switch.
+        self.made_since(over.iter().copied(), &BTreeSet::from([another()]));
+        self.start_over_of(&[came, others].concat(), over, Some(came))
+    }
+
+    /// As a far machine's pipeline: [`CompiledPipeline::first_came`], of its input nodes by id.
+    pub(crate) fn first_entered(&mut self, came: &[String], others: &[String]) -> Result<(), String> {
+        let at = |ids: &[String]| -> Vec<usize> { (0..self.plan.instances.len()).filter(|&n| ids.contains(&self.plan.instances[n].id)).collect() };
+        let (came, others) = (at(came), at(others));
+        let of = self.made_of(&[&came[..], &others].concat());
+        self.first_came(&came, &others, of)
+    }
+
+    /// Of `of`, all made of node instances `came` or `others`, those that hold something of `came`
+    /// having given nothing: all but those it reaches by changes alone, of which none is nothing to
+    /// them. A far machine tells its own apart ([`CompiledPipeline::first_entered`]); what it gives
+    /// is taken for made otherwise.
+    fn but_filled(&self, came: &[usize], others: &[usize], of: &HashSet<usize>) -> HashSet<usize> {
+        let whole = |(s, w): (usize, usize)| others.contains(&w) || self.plan.ports[s].changes.is_none() && (came.contains(&w) || of.contains(&w));
+        let first: Vec<usize> = of.iter().copied().filter(|&n| self.far_run(n).is_some() || self.made_by(n).any(whole)).collect();
+        let mut all = self.made_of(&first);
+        all.retain(|n| of.contains(n));
+        all.extend(first);
+        all
+    }
+
+    /// Starts over the state of the node instances `of`, made of node instances `seeds`, as a
+    /// switch in this section does what it makes otherwise. `first`: those of `seeds` whose first
+    /// value that is for.
+    fn start_over_of(&mut self, seeds: &[usize], of: HashSet<usize>, first: Option<&[usize]>) -> Result<(), String> {
         let mut told = Ok(());
+        let behind = self.made_of(first.unwrap_or_default());
         for n in (0..self.plan.instances.len()).filter(|n| of.contains(n)) {
             let Some(run) = self.far_run(n) else { continue };
-            let bound = self.plan.instances[n].bound.iter().enumerate();
-            let other = |s: usize| self.plan.writer.get(&self.plan.late_source(s)).is_some_and(|w| of.contains(&w.0) || seeds.contains(&w.0));
-            let inputs: Vec<usize> = bound.filter(|(_, s)| s.is_some_and(other)).map(|(k, _)| k).collect();
-            if !inputs.is_empty() {
-                told = told.and(run.tell(&inputs));
+            let made_by = |k: usize, s: Option<usize>| Some((k, self.plan.writer.get(&self.plan.late_source(s?))?.0));
+            let bound = self.plan.instances[n].bound.iter().enumerate().filter_map(|(k, &s)| made_by(k, s));
+            let Some(first) = first else {
+                let inputs: Vec<usize> = bound.filter(|(_, w)| of.contains(w) || seeds.contains(w)).map(|(k, _)| k).collect();
+                if !inputs.is_empty() {
+                    told = told.and(run.tell(&inputs));
+                }
+                continue;
+            };
+            // What is made of the first and does not start over here gives there its own first.
+            let (mut came, mut others) = (vec![], vec![]);
+            for (k, w) in bound {
+                if of.contains(&w) || seeds.contains(&w) && !first.contains(&w) {
+                    others.push(k);
+                } else if first.contains(&w) || behind.contains(&w) {
+                    came.push(k);
+                }
             }
+            told = told.and(run.first_came(&came, &others));
         }
         // Never a gate, its state its link; what arrived is itself the state of a node instance
         // made again for it.

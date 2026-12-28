@@ -759,6 +759,15 @@ impl Session {
         self.state().begin(&self.at, change).map_err(|f| f.to_string())
     }
 
+    /// The input nodes `came` there are given their first value next, and `others` what is made
+    /// otherwise with it ([`CompiledPipeline::first_entered`]), answered at once: no run is made for
+    /// it. Refused in the far side's words.
+    fn first_came(&self, came: &[String], others: &[String]) -> Result<(), String> {
+        let names = |m: Out, all: &[String]| all.iter().fold(m.u64(all.len() as u64), |m, name| m.str(name));
+        let change = names(names(Out::new().u32(worker::FIRST), came), others);
+        self.state().begin(&self.at, change).map_err(|f| f.to_string())
+    }
+
     /// Has the pipeline there restart, given nothing yet ([`CompiledPipeline::restart_unfed`]):
     /// stopped by an error, it runs again. Refused in the far side's words.
     fn begin_anew(&self) -> Result<(), String> {
@@ -1041,6 +1050,10 @@ fn caller(
         worker::KNOB => {
             let (instance, knob, value) = (m.str().ok()?, m.str().ok()?, m.f64().ok()?);
             Some(changed(renderer, move |p| p.set_knob(&instance, &knob, value)))
+        }
+        worker::FIRST => {
+            let (came, others) = (worker::list(m, In::str).ok()?, worker::list(m, In::str).ok()?);
+            Some(changed(renderer, move |p| p.first_entered(&came, &others)))
         }
         worker::AFRESH => Some(changed(renderer, CompiledPipeline::restart_unfed)),
         worker::OVER => {

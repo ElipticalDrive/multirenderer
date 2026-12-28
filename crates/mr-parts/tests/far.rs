@@ -4446,6 +4446,9 @@ fn says_child() {
     if env::var(BUILT).unwrap() == STORAGE {
         return far::serve(None, key, move || Ok(storage_pipeline(Some(&machine))), waited).unwrap();
     }
+    if let Some(there) = env::var(BUILT).unwrap().strip_prefix(TRAILING).map(str::to_string) {
+        return far::serve(None, key, move || Ok(trailing_pipeline(&there, &machine)), compile).unwrap();
+    }
     if env::var(BUILT).unwrap() == ASKING {
         return far::serve(None, key, move || Ok(asking_pipeline(Some(&machine))), compile).unwrap();
     }
@@ -4573,6 +4576,40 @@ fn asking_pipeline(machine: Option<&str>) -> mr_core::pipeline::Assembled {
         assert_eq!(moved, there.len());
     }
     mr_core::pipeline::Assembled { pipeline, library: mr_parts::library(), own: vec![], chained: vec![], unchained: None }
+}
+
+/// What a far side serves as [`trailing_pipeline`], and after it the node instances there.
+const TRAILING: &str = "trailing ";
+
+/// The plain pipeline, its picture gone into a history, `there` (node instances by id, a space
+/// between) on machine `machine`.
+fn trailing_pipeline(there: &str, machine: &str) -> mr_core::pipeline::Assembled {
+    let mut pipeline = crate::world_inside::trailing(mr_testing::pipeline("plain"));
+    pipeline.topology.units.push(mr_core::UnitSpec { machine: mr_core::Machine::Far(machine.into()), ..mr_core::UnitSpec::on("there", &["cpu"]) });
+    let moved = pipeline.instances.iter_mut().filter(|n| there.split(' ').any(|t| t == n.id)).map(|n| n.unit = Some("there".into())).count();
+    assert_eq!(moved, there.split(' ').count(), "{there}");
+    mr_core::pipeline::Assembled { pipeline, library: mr_parts::library(), own: vec![], chained: vec![], unchained: None }
+}
+
+/// A history begins with the first the world gives, whichever of them is on a far machine: the
+/// world, the storage before the history, or the history itself.
+#[test]
+fn a_history_begins_as_the_world_first_comes_across_machines() {
+    let image = |p: &mut CompiledPipeline| {
+        p.set_knob("view", "w", 64.0).unwrap();
+        p.set_knob("view", "h", 40.0).unwrap();
+    };
+    let mut p = compile(&asking_pipeline(None)).unwrap();
+    image(&mut p);
+    let want = p.settled_values().unwrap_or_else(|f| panic!("{f}")).remove(0).words;
+    for (k, there) in ["world", "store walk prim", "trail"].into_iter().enumerate() {
+        let machine = format!("far-trailing-{k}");
+        let side = says_served(&format!("{TRAILING}{there}"), &machine);
+        far::reach(&machine, side.1, key("k"));
+        let mut p = compile(&trailing_pipeline(there, &machine)).unwrap_or_else(|e| panic!("{there}: {e}"));
+        image(&mut p);
+        crate::world_inside::history_begins_with(&mut p, &want, there);
+    }
 }
 
 /// A storage on a far machine asking a world made here by one strategy after another, each three of
