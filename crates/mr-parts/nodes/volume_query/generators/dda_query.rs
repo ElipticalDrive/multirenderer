@@ -9,14 +9,11 @@
 //! ray (each lookup resuming where the last left off); else its code holds none.
 use crate::edges::{
     ray_query::{self, Finds, Hit, Members, Reach, Rules},
-    voxel_volume::{self, VoxelVolume, stepping::{self, Dda}},
+    voxel_volume::{VoxelVolume, stepping::{self, Dda}},
 };
 use crate::setting;
 use crate::nodes::volume_query::{In, Out};
-use mr_core::{
-    Access, AtRun, Choices, Node, Cursor, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole,
-    Ray,
-};
+use mr_core::{AtRun, Choices, Chooses, Cursor, Node, Ray};
 
 /// The optional functions of its volume its code chooses by, in the order of its choices
 /// ([`Choices`]): choice [`EMPTY`] the code asking `empty`, [`CURSOR`] the code keeping a cursor.
@@ -125,28 +122,27 @@ $end
 /// The node: the knob `side` (0: the volume's own) and the choices its volume's offers make.
 pub struct NodeInstance(i32, AtRun);
 
-/// Its query, for scalar code built together (the volume compiled in where the build gives it
-/// as its provider's own value, the choices its volume's offers make given first) and its
-/// node's own `call` alike: the walk over the volume.
-#[inline]
-pub fn cast<C: Choices, V: VoxelVolume>(choices: C, instance: &NodeInstance, volume: V) -> Walk<V, C> {
-    Walk::over(volume, instance.0, choices)
+impl Chooses for NodeInstance {
+    fn choices(&self) -> AtRun {
+        self.1
+    }
 }
 
-/// Its scalar code: its element function.
-const SCALAR: &str = concat!(module_path!(), "::{cast}");
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let volume: &voxel_volume::Value = io.read(In::volume);
-        ray_query::put(io, Out::query, cast(self.1, self, volume.clone()));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its query: the walk over the volume, the volume compiled in where the build gives it as
+    /// its provider's own value.
+    #[function(gives = Out::query)]
+    #[inline]
+    pub fn cast<C: Choices, V: VoxelVolume>(&self, choices: C, volume: V) -> Walk<V, C> {
+        Walk::over(volume, self.0, choices)
     }
 }
 
 /// The declaration of the technique `dda` (a node of its own, in `nodes/`), made here
 /// once for it and for this type's generator [`node`].
 pub fn technique() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![CHOICES.iter().fold(stepping::port(In::volume), |p, c| p.chooses(c))],
         outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION)],
         knobs: vec![setting::count(
@@ -155,13 +151,7 @@ pub fn technique() -> Node {
             (0.0, 64.0),
             "the side of the cubes `empty` is asked of, in cells, rounded down to a power of two (0: the side the volume states)",
         )],
-        functions: vec![FnDecl {
-            reads: vec![In::volume.read(Access::Calls)],
-            writes: vec![Out::query.write(mr_core::Out::Callable)],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("cast", Domain::Open)
-        }],
-        code: vec![("wgsl", WGSL), ("scalar", SCALAR)],
+        code: vec![("wgsl", WGSL)],
         // It visits exactly the cells of a walk stepping face by face, from outside the bounds
         // too; in wgsl, of faces met at once, the one the device's division rounds nearer.
         cases: Rules::stepping(),
@@ -170,7 +160,7 @@ pub fn technique() -> Node {
             let choices = CHOICES.iter().map(|c| k.offers(In::volume, c)).collect();
             Box::new(NodeInstance(k.get("side") as i32, choices))
         }))
-    }
+    })
 }
 
 /// The generator of ray queries with code on every device the technique has, for the checks where no
@@ -184,6 +174,7 @@ pub fn node() -> Node {
 #[cfg(test)]
 mod tests {
     use crate::edges::ray_query::{RayQuery, Set};
+    use crate::edges::voxel_volume;
     use super::*;
     use crate::edges::ray_query::{Full, Orientation, axis_hit, nearest_cell_in};
     use mr_core::{No, Off, On};

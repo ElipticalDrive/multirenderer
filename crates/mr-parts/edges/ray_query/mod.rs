@@ -1347,6 +1347,15 @@ pub fn put<Q: Finds + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole,
     io.write::<Value>(port, Arc::new(Indirect(q, io.open_calls().clone())));
 }
 
+/// A provider's own query, given as what it is asked through, carried as its dynamic code
+/// ([`put`]).
+impl<Q: Finds + Send + Sync + 'static> crate::formed::Given<Q> for Value {
+    #[inline]
+    fn made(io: &Io, q: Q) -> Value {
+        Arc::new(Indirect(q, io.open_calls().clone()))
+    }
+}
+
 /// Element functions of a caller per set held by the query it calls (`I`, its hits' parts) and
 /// by the hits it writes (`O`), for scalar code built together, which names its types:
 /// `holdings!(NAME<GENERICS>(ARGS) -> R);` makes a module `holds` holding the node's other

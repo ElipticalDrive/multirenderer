@@ -146,7 +146,7 @@ const HOLDS_ROLE: usize = 1 << (usize::BITS - 1);
 static HELD: Mutex<Vec<&'static str>> = Mutex::new(vec![]);
 
 /// The role named `name`, held where a place is to stand.
-fn unplaced(name: &'static str) -> usize {
+pub(super) fn unplaced(name: &'static str) -> usize {
     let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
     let at = held.iter().position(|n| *n == name).unwrap_or_else(|| {
         held.push(name);

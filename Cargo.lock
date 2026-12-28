@@ -1947,6 +1947,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mr-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "mr-parts"
 version = "0.1.0"
 dependencies = [
@@ -1954,6 +1963,7 @@ dependencies = [
  "cargo_metadata",
  "libloading",
  "mr-core",
+ "mr-macros",
  "mr-parts",
  "mr-seeded",
  "mr-testing",

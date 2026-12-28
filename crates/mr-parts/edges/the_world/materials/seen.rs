@@ -49,6 +49,13 @@ pub(crate) fn seen_reads() -> Vec<Read> {
     [In::pictures, In::levels].map(|role| role.read(Access::AtAny)).to_vec()
 }
 
+/// The inputs [`Seen`] is made of, as a function taking one names them: those of [`seen_reads`].
+impl mr_core::Grouped for Seen<'_> {
+    fn takes() -> Vec<(&'static str, mr_core::Asked)> {
+        [In::pictures, In::levels].map(|role| (mr_core::Role::name(role), mr_core::Asked::Value)).to_vec()
+    }
+}
+
 /// The features of the read of pictures, every one held, before those of `R`: for a node stating its
 /// set itself.
 pub(crate) type Features<R> = Has<Textured, Has<Fractional, Has<Mipped, R>>>;

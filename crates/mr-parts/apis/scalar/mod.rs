@@ -46,6 +46,13 @@
 //!     equally near ones the first pushed, the first call first; where the system asks, the
 //!     built code hands it the distance that won at each index, `mr_core::Group::put_keys`;
 //!     a node's own `call` does so through `mr_core::Io::put_keys`);
+//! - a node's function written in one of the two forms (`mr_core::Signature`, by the attribute
+//!   `mr_macros::functions`): `fn NAME(&self, CHOICES, EXTENT, ARGS)`, its choices and the
+//!   extent `[u32; 2]` of what it gives only where it takes them, ARGS as above but an input read
+//!   at its own index as its edge type's `own(&E)` of the value there (what answers the type's
+//!   functions for that cell); one giving a closure over a grid is asked at `px`
+//!   (`NAME(..)(px)`), one giving open functions gives its value of them as above, and one
+//!   called one at a time (`&mut self`) gives its output's value;
 //! - a function running its calls in bands (`mr_core::FnDecl::band` above 1): none; its
 //!   node's own `call` runs the bands in order, each as a loop over its calls (it reads nothing
 //!   at its own index, so nothing is built for it);
@@ -54,6 +61,8 @@
 //!   `scattered([w, h], impl FnMut(u32) -> Option<E>) -> V`, a scatter's
 //!   value, `f` giving what landed on each index of its grid (none: the type's empty value);
 //!   `len(&V) -> usize`, the number of items of a value a function runs over;
+//!   `own(&E) -> W`, where a function written in one of the two forms reads it at its own index:
+//!   the element as what its reader asks, implementing the type's trait;
 //!   `view(&V) -> &W`, where stated, the form its built code reads a value in: every value
 //!   read is bound through it, so `at`, `len` and a function taking the whole value take `&W`;
 //! - a node giving open functions: per such function, `fn NAME(instance, ARGS) -> V`, `V`
@@ -343,6 +352,30 @@ fn listed(inputs: &[mr_core::Port], args: Vec<(usize, String)>) -> Vec<String> {
     all
 }
 
+/// The call of `call`, the element function of function `f` of node instance `n`, with its node
+/// instance `me`, its index `index` (none: empty) and its arguments `args`. One written per index
+/// takes its choices, its node instance, its index and its arguments; one written in one of the
+/// two forms ([`mr_core::Signature`]) its node instance, its choices, the extent where it takes it
+/// and its arguments, and over a grid gives a closure, asked at the cell.
+fn called(plan: &Plan, n: usize, f: usize, call: &str, me: String, index: &str, args: Vec<String>) -> String {
+    let decl = &plan.instances[n].decl.functions[f];
+    let chosen = choices(plan, n);
+    let chosen = chosen.trim_end_matches(", ");
+    let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
+    match decl.formed {
+        None => {
+            let args = some(chosen).into_iter().chain([me]).chain(some(index)).chain(args).collect::<Vec<_>>().join(", ");
+            format!("{call}({args})")
+        }
+        Some(form) => {
+            let extent = form.extent.then(|| "extent".to_string());
+            let args = [me].into_iter().chain(some(chosen)).chain(extent).chain(args).collect::<Vec<_>>().join(", ");
+            let at = if matches!(decl.domain, Domain::Grid(_)) { "(px)" } else { "" };
+            format!("{call}({args}){at}")
+        }
+    }
+}
+
 /// Rust source of the build of function `f` of node instance `n`, and what its bindings are bound
 /// to. Made from the function's facts, one rule per fact: its domain gives the loop and the index
 /// passed, each read its argument (a fused one computed in place by its writer's element
@@ -474,7 +507,14 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                     // parts is asked; an element is made in it, holding what its slot holds.
                     let value = match plan.instances[p].decl.functions[g].domain == Domain::Open {
                         true => value,
-                        false => self.taken(slot, get, (held, took), optional, Some((&value, &mut *body)))?,
+                        false => {
+                            let value = self.taken(slot, get, (held, took), optional, Some((&value, &mut *body)))?;
+                            // A function written in one of the two forms asks its field at the cell.
+                            match decl.formed {
+                                Some(_) => format!("{}(&{value})", named_fn(&plan.ports[slot].holding(took), "own")?),
+                                None => value,
+                            }
+                        }
                     };
                     if optional { format!("Some(&{value})") } else { format!("&{value}") }
                 } else if how == Access::AtOwn {
@@ -483,7 +523,14 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                     let at = named_fn(&plan.ports[slot].holding(took), "at")?;
                     let v = self.taken(slot, get, (held, took), optional, None)?;
                     let i = "i";
-                    if optional { format!("{v}.map(|v| {at}(v, {i}))") } else { format!("{at}({v}, {i})") }
+                    let cell = if optional { format!("{v}.map(|v| {at}(v, {i}))") } else { format!("{at}({v}, {i})") };
+                    match (decl.formed, optional) {
+                        (None, _) => cell,
+                        (Some(_), optional) => {
+                            let own = named_fn(&plan.ports[slot].holding(took), "own")?;
+                            if optional { format!("{cell}.map({own}).as_ref()") } else { format!("&{own}({cell})") }
+                        }
+                    }
                 } else if open(plan, slot) {
                     // Called through its value as its code takes it: the dynamic code (`open`)
                     // of the open type holding the parts taken.
@@ -511,9 +558,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                 let k = self.locals;
                 self.locals += 1;
                 let call = element(self.plan, n, f)?;
-                let args: String = args.iter().map(|a| format!(", {a}")).collect();
-                let chosen = choices(self.plan, n);
-                let made = format!("{call}({chosen}&*{instance}{args})");
+                let made = called(self.plan, n, f, &call, format!("&*{instance}"), "", args);
                 // Giving the parts its type gives itself there, through its type's `given`.
                 let made = match given(self.plan, n, f)? {
                     Some((given, bits)) => format!("{given}({made}, {bits})"),
@@ -526,8 +571,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             let k = self.locals;
             self.locals += 1;
             let call = element(self.plan, n, f)?;
-            let call = format!("{call}({}", choices(self.plan, n));
-            let (index, args) = ("px, extent", args.iter().map(|a| format!(", {a}")).collect::<String>());
+            let call = called(self.plan, n, f, &call, format!("&*{instance}"), "px, extent", args);
             // The value's type pinned by its slot's `at`: a generic element function (one
             // over the parts its type holds) is then called as the type held there.
             let slot = self.plan.instances[n].decl.functions[f].writes.iter().find_map(|w| match *w {
@@ -535,8 +579,8 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                 _ => None,
             });
             let value = match slot.and_then(|s| port_fn(self.plan, s, "at").ok()) {
-                Some(at) => format!("typed({at}, {call}&*{instance}, {index}{args}))"),
-                None => format!("{call}&*{instance}, {index}{args})"),
+                Some(at) => format!("typed({at}, {call})"),
+                None => call,
             };
             // Fused, written in the form of its type as unfused.
             let value = slot.map_or(value.clone(), |s| formed(self.plan, n, s, &value));
@@ -678,10 +722,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
         writeln!(after, "    let value = {value};\n    g.put({b}, value);").unwrap();
     }
     let call = element(plan, n, f)?;
-    let index = (!index.is_empty()).then(|| index.to_string());
-    let args = [me].into_iter().chain(index).chain(args).collect::<Vec<_>>().join(", ");
-    let args = format!("{}{args}", choices(plan, n));
-    let value = format!("{call}({args})");
+    let value = called(plan, n, f, &call, me, index, args);
     let (value, keep) = match returned.map(|k| (k, decl.writes[k])) {
         Some((k, Write::Output { port, .. })) => (formed(plan, n, instance.slots[port], &value), format!("o{k}.push(value);")),
         Some((k, Write::Unread { port, .. })) => {

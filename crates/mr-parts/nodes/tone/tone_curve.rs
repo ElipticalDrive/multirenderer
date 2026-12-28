@@ -11,7 +11,7 @@ use crate::edges::{
 };
 use crate::image::Rgb;
 use crate::nodes::tone::{In, Out};
-use mr_core::Node;
+use mr_core::{InputRole, Node};
 
 /// One channel through the curve whose white is `w2` squared.
 #[inline]
@@ -38,26 +38,26 @@ pub struct NodeInstance {
     w2: f32,
 }
 
-/// `toned` per pixel, for scalar code built together.
+#[mr_macros::functions]
 impl NodeInstance {
+    /// Each pixel's colour through the curve.
+    #[function(gives = Out::colour)]
     #[inline]
-    pub fn toned(instance: &Self, _: [u32; 2], _: [u32; 2], c: &Rgb) -> Rgb {
-        Rgb(c.map(|c| channel(c, instance.w2)))
+    pub fn toned(&self, colour: &impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb + Sync {
+        let colour = colour.own();
+        move |px| Rgb(colour(px).map(|c| channel(c, self.w2)))
     }
 }
 
-crate::called::called!(NodeInstance, field::map::run, (In::colour, Out::colour), NodeInstance::toned);
-
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![white::white(2.0)],
-        functions: vec![field::map::function("toned", In::colour, In::view, Out::colour, &camera_data::PIXELS)],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{NodeInstance::toned}"))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(mr_core::instance_maker(|k| {
             let w = k.get("white") as f32;
             Box::new(NodeInstance { w2: w * w })
         }))
-    }
+    })
 }

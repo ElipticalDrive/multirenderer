@@ -369,6 +369,9 @@ pub struct FnDecl {
     /// API it has code for runs ([`crate::ApiFacts::band`]); never fused as a writer or
     /// split.
     pub band: u32,
+    /// Of a function written in one of the two forms ([`crate::Signature`]): what its code takes
+    /// beside its inputs. None: one written per index, as its domain says.
+    pub formed: Option<crate::Formed>,
 }
 
 /// A once-a-run function's write of state that only chooses among samplings the checks hold
@@ -398,6 +401,7 @@ impl FnDecl {
             apis: vec![],
             chooses: None,
             band: 1,
+            formed: None,
         }
     }
     /// The inputs its code takes, each once, in the order its reads are stated: also those it lost to

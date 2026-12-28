@@ -1,0 +1,19 @@
+[package]
+name = "mr-macros"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# The attribute on a node's functions. A crate of the host: a change to a node does not build it again.
+
+[lints]
+workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", default-features = false, features = ["clone-impls", "full", "parsing", "printing", "proc-macro"] }

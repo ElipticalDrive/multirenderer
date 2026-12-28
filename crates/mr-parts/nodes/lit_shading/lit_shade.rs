@@ -17,6 +17,8 @@
 use crate::edges::{
     arriving_light::{Arriving, Bounced},
     camera::Camera,
+    camera_data,
+    field::{self, Each},
     light_share::{self, Coloured, Shares},
     medium_stretch::{Between, Stretches},
     ray_query::{self, Behind, Hit, Orientation, RayQuery, Set, panes::{layers, layers_knob}},
@@ -25,8 +27,8 @@ use crate::edges::{
     the_world::materials::{self, pictures, transmission::{self, Transparent}},
 };
 use crate::image::Rgb;
-use crate::nodes::lit_shading::{self, Asks, Inputs};
-use mr_core::{Node, DynInstance, Io, Members, Ray};
+use crate::nodes::lit_shading::{self, Asks, In, Inputs, Out};
+use mr_core::{DynInstance, InputRole, Io, Members, Node, Ray};
 
 /// The colour of hit `h`, met along `ray` at pixel `px`, lit as `asks` says; without it (lighting
 /// off) the material's colour as it is, black on a miss.
@@ -106,42 +108,61 @@ pub struct NodeInstance {
     features: mr_core::Chosen<holds::Features>,
 }
 
-/// `colour` per pixel, for scalar code built together (one function per holding of its hits and of
-/// the query it calls, so the build names the types: [`holds`]); generic over the camera, the
-/// functions asked of other nodes and the query, so each is compiled in where the build gives it as its
-/// provider's own value. The sky's light, the lights and their shares are given only with lighting,
-/// how open the sky is with occlusion too, the light arriving with bounces too, the query and the light let through only with transparency.
+#[mr_macros::functions(call = by_hand)]
+impl NodeInstance {
+    /// Each pixel's colour; generic over the camera, the functions asked of other nodes and the
+    /// query, so each is compiled in where the build gives it as its provider's own value. The
+    /// sky's light, the lights and their shares are given only with lighting, how open the sky is
+    /// with occlusion too, the light arriving with bounces too, the query and the light let
+    /// through only with transparency.
+    #[function(gives = Out::colour)]
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    pub fn colour<O: Members, I: Set, F: Members>(
+        &self,
+        extent: [u32; 2],
+        hits: &(impl Each<Hit<O>> + ?Sized),
+        materials: &materials::Value,
+        sky: Option<&Lights>,
+        lights: Option<&lights::Value>,
+        light_textures: Option<&pictures::Value>,
+        camera: &(impl Camera + ?Sized),
+        share: Option<&(impl Shares + ?Sized)>,
+        openness: Option<&(impl Openness + ?Sized)>,
+        arriving: Option<&(impl Arriving + ?Sized)>,
+        stretch: Option<&(impl Stretches + ?Sized)>,
+        query: Option<&(impl RayQuery<I> + ?Sized)>,
+        #[features] f: F,
+        #[group] seen: materials::Seen,
+        transmission: Option<&transmission::Value>,
+    ) -> impl Fn([u32; 2]) -> Rgb {
+        let hit = hits.own();
+        move |px| {
+            let panes = query.and_then(|q| lit_shading::panes(q, transmission, seen.textures(), self.layers));
+            let asks = Asks::of(sky, lights, light_textures, share, f.holds::<Coloured>(), openness, arriving);
+            let first: &Ray = &camera.ray(px, extent);
+            let media = lit_shading::between(stretch, self.media, first, px);
+            lit_shading::through(&hit(px), first, self.far, panes.as_ref(), media.as_ref(), |h| {
+                shade(h, first, px, materials, self.faintest, asks.as_ref(), seen)
+            })
+        }
+    }
+}
+
+/// [`NodeInstance::colour`] asked at one pixel, its hit `h`, for scalar code built together: one
+/// function per holding of its hits and of the query it calls, so the build names the types
+/// ([`holds`]), which name a function per index.
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn colour<
     O: Members, I: Set, C: Camera + ?Sized, L: Shares + ?Sized, N: Openness + ?Sized, A: Arriving + ?Sized, M: Stretches + ?Sized,
     Q: RayQuery<I> + ?Sized, F: Members,
 >(
-    instance: &NodeInstance,
-    px: [u32; 2],
-    extent: [u32; 2],
-    h: &Hit<O>,
-    list: &materials::Value,
-    l: Option<&Lights>,
-    ls: Option<&lights::Value>,
-    cast: Option<&pictures::Value>,
-    cam: &C,
-    share: Option<&L>,
-    openness: Option<&N>,
-    arriving: Option<&A>,
-    stretch: Option<&M>,
-    query: Option<&Q>,
-    f: F,
-    seen: materials::Seen,
-    transmission: Option<&transmission::Value>,
+    instance: &NodeInstance, px: [u32; 2], extent: [u32; 2], h: &Hit<O>, list: &materials::Value, l: Option<&Lights>, ls: Option<&lights::Value>,
+    cast: Option<&pictures::Value>, cam: &C, share: Option<&L>, openness: Option<&N>, arriving: Option<&A>, stretch: Option<&M>, query: Option<&Q>,
+    f: F, seen: materials::Seen, transmission: Option<&transmission::Value>,
 ) -> Rgb {
-    let panes = query.and_then(|q| lit_shading::panes(q, transmission, seen.textures(), instance.layers));
-    let asks = Asks::of(l, ls, cast, share, f.holds::<Coloured>(), openness, arriving);
-    let first: &Ray = &cam.ray(px, extent);
-    let media = lit_shading::between(stretch, instance.media, first, px);
-    lit_shading::through(h, first, instance.far, panes.as_ref(), media.as_ref(), |h| {
-        shade(h, first, px, list, instance.faintest, asks.as_ref(), seen)
-    })
+    instance.colour(extent, &field::own(h), list, l, ls, cast, cam, share, openness, arriving, stretch, query, f, seen, transmission)(px)
 }
 materials::seen_holdings!([ray_query::holdings] colour<C: Camera, L: Shares, N: Openness, A: Arriving, M: Stretches, Q: RayQuery<I>>(instance: &NodeInstance, px: [u32; 2], extent: [u32; 2],
     h: &Hit<O>, list: &materials::Value, l: Option<&Lights>, ls: Option<&lights::Value>, cast: Option<&pictures::Value>, cam: &C, share: Option<&L>,
@@ -161,12 +182,11 @@ impl DynInstance for NodeInstance {
 }
 
 pub fn node() -> Node {
-    crate::featured::by_view(Node {
+    let node = Node {
         inputs: lit_shading::ports(),
-        outputs: vec![lit_shading::colour()],
+        outputs: vec![lit_shading::colour().sized(In::view.extent(&camera_data::PIXELS))],
         own: lit_shading::own(),
         knobs: vec![layers_knob(8.0)],
-        functions: vec![lit_shading::function(vec!["scalar", "wgsl"])],
         code: vec![
             ("wgsl", WGSL),
             ("scalar", materials::seen_code!([ray_query::holdings_code] ("colour", "hits", "query"); []; [lighting, occlusion, bounces, coloured_shadows, light_textures, transparency, media_between_surfaces])),
@@ -196,5 +216,10 @@ pub fn node() -> Node {
             let features = mr_core::made_with::<holds::Features>(k);
             Box::new(NodeInstance { layers: layers(k), far: lit_shading::far(k, features), faintest: lights::faintest(k), media: lit_shading::media(k, features), features })
         }))
-    })
+    };
+    // Its scalar code is named above, per holding and per index: its function alone is added,
+    // and built as one written per index.
+    let mut node = node.formed(NodeInstance::forms(), "scalar", None);
+    node.functions.iter_mut().for_each(|f| f.formed = None);
+    crate::featured::by_view(node)
 }

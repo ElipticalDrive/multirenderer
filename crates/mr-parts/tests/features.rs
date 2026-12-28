@@ -402,7 +402,7 @@ const SHINE: Feature = Feature { name: "shine", doc: "planted", concerns: &[LOOK
 const GLEAM: Feature = Feature { name: "gleam", doc: "planted", concerns: &[LOOK] };
 
 /// A planted value: a list of words.
-struct Words(Vec<u32>);
+pub struct Words(Vec<u32>);
 
 fn upload(v: &Value) -> Vec<u32> {
     v.downcast_ref::<Words>().expect("words").0.clone()

@@ -82,6 +82,10 @@ pub struct Port {
     /// The functions called over its type's edges that every provider gives ([`EdgeFn`]), stated by
     /// the edge type; with those of the optional ones, [`Port::called`].
     pub functions: &'static [EdgeFn],
+    /// For an output of one value per cell of a grid: the grid's extent, how many cells there
+    /// are ([`Port::sized`]). What one cell is its type says; a function giving the output in
+    /// one of the two forms ([`crate::Signature`]) runs over it.
+    pub extent: Option<GridSize>,
     /// For an output: the optional functions of its type its node gives itself (the others
     /// are its type's default where a reader calls them).
     pub offers: Vec<&'static str>,
@@ -362,6 +366,7 @@ impl Port {
             meets: &[],
             type_fns: vec![],
             functions: &[],
+            extent: None,
             offers: vec![],
             uses: vec![],
             empty: None,
@@ -402,7 +407,7 @@ impl Port {
             // Its node's.
             name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, within: _, on_broken: _, offers: _, uses: _,
             only_with: _, carries: _, reads: _, only_while: _, needed_while: _, gives: _, truth_of: _, towards: _, labelled: _, receiver: _,
-            says: _, hears: _, holds_asked: _, handed_on: _,
+            says: _, hears: _, holds_asked: _, handed_on: _, extent: _,
         } = self.clone();
         Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,

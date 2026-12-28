@@ -61,6 +61,11 @@ impl Port {
         self.functions = functions;
         self
     }
+    /// An output of one value per cell of the grid of extent `extent` (`In::ROLE.extent(&SHAPE)`).
+    pub fn sized(mut self, extent: GridSize) -> Port {
+        self.extent = Some(extent);
+        self
+    }
     /// Every function that may be called over an edge of its type: those of every provider, then
     /// those of each optional one.
     pub fn called(&self) -> impl Iterator<Item = &EdgeFn> {

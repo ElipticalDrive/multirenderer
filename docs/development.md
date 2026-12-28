@@ -19,6 +19,8 @@ sizes and the lines.
 - `crates/mr-core/`: what every part shares; it names no node and no edge type.
 - `crates/mr-editor/`: the editor (`multirenderer` alone, or `multirenderer edit [RENDERER...]`):
   its [tour](overview/editor-tour.md) and its [reference](editor/README.md).
+- `crates/mr-macros/`: the attribute on a node's functions, which reads their form from their
+  signatures (`#[mr_macros::functions]`); a crate of the host.
 - `crates/mr-parts/`: the library, found by its `build.rs`; adding a part is adding its files.
   How each kind of thing is added, changed or removed:
   [Procedures](architecture/procedures/README.md).

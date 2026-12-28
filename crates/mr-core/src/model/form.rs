@@ -1,0 +1,123 @@
+//! The two forms a node's function is written in, and the facts that follow from one
+//! ([`Node::formed`]). A function giving a closure is asked once, with a shared reference to its
+//! node instance, and what it gives is called at will until its caller ends: it writes nothing.
+//! Any other is called one at a time, may write its node instance and gives its output's finished
+//! value. Which of the two a function is its author's signature says, read by the attribute on a
+//! node's functions; what one item of an output is the output's edge type says, how many there
+//! are its port ([`Port::sized`]).
+use super::role::unplaced;
+use super::*;
+
+/// How a function takes one of its inputs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// Through the functions of its edge type: the provider's code may be compiled into the
+    /// caller's.
+    Functions,
+    /// As its finished value.
+    Value,
+}
+
+/// One function of a node as its signature says.
+#[derive(Clone, Debug)]
+pub struct Signature {
+    /// The function's name.
+    pub name: &'static str,
+    /// Which of the two forms it has.
+    pub called: Called,
+    /// The inputs it takes, by their roles' names, in the order of its parameters.
+    pub takes: Vec<(&'static str, Asked)>,
+    /// The output it gives, by its role's name.
+    pub gives: &'static str,
+    /// Whether it takes the extent of what it gives.
+    pub extent: bool,
+    /// Whether it takes the choices its inputs' offers make.
+    pub choices: bool,
+}
+
+/// What the code of a function written in one of the two forms takes beside its inputs, after
+/// its node instance: the choices its inputs' offers make, then the extent of what it gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Formed {
+    /// The extent of what it gives.
+    pub extent: bool,
+    /// The choices its inputs' offers make.
+    pub choices: bool,
+}
+
+/// The edge type of the input of role `ROLE` (the role as a number) of the roles it is
+/// implemented for, as their node type states it.
+pub trait TakesEdge<const ROLE: usize> {
+    /// What an edge to that input carries.
+    type Edge;
+}
+
+/// The edge type of the output of role `ROLE` (the role as a number) of the roles it is
+/// implemented for, as their node type states it.
+pub trait GivesEdge<const ROLE: usize> {
+    /// What an edge from that output carries.
+    type Edge;
+}
+
+/// Inputs a function takes as one parameter, of the type it is implemented for: stated once by
+/// what makes that value of them.
+pub trait Grouped {
+    /// The inputs, by their roles' names, in the order the group is made of them.
+    fn takes() -> Vec<(&'static str, Asked)>;
+}
+
+/// A node instance whose code is chosen by what its inputs offer: the choices it was made with.
+pub trait Chooses {
+    /// Its choices, in the order its node states them.
+    fn choices(&self) -> AtRun;
+}
+
+impl Node {
+    /// It with the functions `forms`, the facts of each as its form says: written in the native
+    /// API `api`, their code built together there `code` where they have one name for every node
+    /// instance. A function has code in `api` and in every API the node states code for.
+    ///
+    /// A function giving a closure whose output's edge type has functions called over its edges
+    /// gives those; any other closure is one value per cell of the output's grid
+    /// ([`Port::sized`]). One called one at a time runs once a run, gives the output's value
+    /// whole and writes its node's state. An input asked through its functions is called where its edge type has functions
+    /// called over its edges, and is else read at the caller's own cell; a finished value is
+    /// read anywhere.
+    pub fn formed(mut self, forms: Vec<Signature>, api: &'static str, code: Option<&'static str>) -> Node {
+        self.code.extend(code.map(|code| (api, code)));
+        let mut apis: Vec<&'static str> = self.code.iter().map(|(api, _)| *api).chain([api]).collect();
+        apis.sort_unstable();
+        apis.dedup();
+        for form in forms {
+            let name = form.name;
+            let output = self.outputs.iter().find(|p| p.name == form.gives);
+            let output = output.unwrap_or_else(|| panic!("`{name}` gives `{}`, which is no output of its node", form.gives));
+            let closure = form.called == Called::Closure;
+            let (domain, how) = match (closure, output.called().next().is_some(), output.extent) {
+                (true, true, _) => (Domain::Open, Out::Callable),
+                (true, false, Some(extent)) => (Domain::Grid(extent), Out::One),
+                (true, false, None) => panic!("`{name}` gives a closure over the cells of `{}`, whose port states no extent", form.gives),
+                (false, _, Some(extent)) => (Domain::Once, Out::Whole(extent)),
+                (false, _, None) => (Domain::Once, Out::One),
+            };
+            let read = |(role, asked): &(&'static str, Asked)| {
+                let input = self.inputs.iter().find(|p| p.name == *role);
+                let input = input.unwrap_or_else(|| panic!("`{name}` takes `{role}`, which is no input of its node"));
+                let how = match (asked, input.called().next().is_some()) {
+                    (Asked::Functions, true) => Access::Calls,
+                    (Asked::Functions, false) if closure => Access::AtOwn,
+                    (Asked::Functions, false) | (Asked::Value, _) => Access::AtAny,
+                };
+                Read::Input { input: unplaced(role), how }
+            };
+            self.functions.push(FnDecl {
+                reads: form.takes.iter().map(read).collect(),
+                writes: (!closure).then_some(Write::State).into_iter().chain([Write::Output { port: unplaced(form.gives), how }]).collect(),
+                apis: apis.clone(),
+                formed: Some(Formed { extent: form.extent, choices: form.choices }),
+                ..FnDecl::new(name, domain)
+            });
+        }
+        self
+    }
+}

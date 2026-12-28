@@ -452,6 +452,11 @@ macro_rules! node_type {
         $crate::roles!(@side In InputRole "an input" $($input)* $($($own)*)?);
         $crate::roles!(@side Out OutputRole "an output" $($output)* $($($extra)*)?);
 
+        $(impl $crate::TakesEdge<{ In::$input as usize }> for In { type Edge = $takes; })*
+        $($(impl $crate::TakesEdge<{ In::$own as usize }> for In { type Edge = $fits; })*)?
+        $(impl $crate::GivesEdge<{ Out::$output as usize }> for Out { type Edge = $gives; })*
+        $($(impl $crate::GivesEdge<{ Out::$extra as usize }> for Out { type Edge = $more; })*)?
+
         #[doc = concat!("A placed node instance: ", $doc)]
         #[derive(Clone, Copy)]
         pub struct $name<'s> {

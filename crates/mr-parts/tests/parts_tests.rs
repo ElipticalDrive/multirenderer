@@ -23,6 +23,7 @@
 #[path = "categories.rs"] mod categories;
 #[path = "chain.rs"] mod chain;
 #[path = "closes.rs"] mod closes;
+#[path = "formed.rs"] mod formed;
 #[path = "node.rs"] mod node;
 #[path = "contract.rs"] mod contract;
 #[path = "covered.rs"] mod covered;

@@ -2353,7 +2353,7 @@ fn breaking(name: &'static str, case: usize) -> Node {
                 None => (Domain::Open, Out::Callable),
                 Some(_) => (Domain::Once, Out::Emit),
             };
-            FnDecl { name: "out", domain, reads: vec![], stated: None, writes: vec![Write::Output { port: p, how }], pure: true, apis: vec![native], chooses: None, band: 1 }
+            FnDecl { name: "out", domain, reads: vec![], stated: None, writes: vec![Write::Output { port: p, how }], pure: true, apis: vec![native], chooses: None, band: 1, formed: None }
         })
         .collect();
     let given: Vec<PortRole> = contract.inputs.iter().map(|p| Port { name: named(p), ..p.clone() }.role()).collect();

@@ -37,6 +37,58 @@ impl<T> Field<T> {
 /// What a field edge of value type `T` carries.
 pub type Value<T> = Arc<Field<T>>;
 
+/// What is asked over a field's edge: the value of each cell.
+pub trait Each<E> {
+    /// The value at the caller's own cell: asked once, called per cell in any order.
+    fn own(&self) -> impl Fn([u32; 2]) -> E + Sync;
+}
+
+/// A finished field read by its cells, over the grid of the call reading it.
+pub struct Read<'a, E> {
+    values: &'a [E],
+    width: usize,
+}
+
+impl<E: Copy + Sync> Each<E> for Read<'_, E> {
+    #[inline]
+    fn own(&self) -> impl Fn([u32; 2]) -> E + Sync {
+        move |px| self.values[px[1] as usize * self.width + px[0] as usize]
+    }
+}
+
+impl<E: Copy + Send + Sync + 'static> crate::formed::Taken for Value<E> {
+    type As<'a> = Read<'a, E>;
+    #[inline]
+    fn taken<'a>(io: &'a Io, v: &'a Value<E>) -> Read<'a, E> {
+        Read { values: &v.values, width: io.extent[0] as usize }
+    }
+}
+
+/// A closure run over every cell of the grid a call covers, into a buffer.
+impl<E, C: Fn([u32; 2]) -> E> crate::formed::Given<C> for Value<E> {
+    #[inline]
+    fn made(io: &Io, closure: C) -> Value<E> {
+        Arc::new(Field::from_fn(io, closure))
+    }
+}
+
+/// The one cell `0` of a field, where its reader runs inside the loop of its writer: the value
+/// its writer made for the cell both are at.
+pub struct Cell<'a, E>(&'a E);
+
+impl<E: Copy + Sync> Each<E> for Cell<'_, E> {
+    #[inline]
+    fn own(&self) -> impl Fn([u32; 2]) -> E + Sync {
+        move |_| *self.0
+    }
+}
+
+/// The field asked at the cell holding `e`, for scalar code built together.
+#[inline]
+pub fn own<E>(e: &E) -> Cell<'_, E> {
+    Cell(e)
+}
+
 /// What a field is, of whatever elements.
 const FIELD: Category = Category::new("field", "One value per cell of a grid, row by row.");
 
@@ -44,7 +96,7 @@ const FIELD: Category = Category::new("field", "One value per cell of a grid, ro
 /// built together reads it with [`at`] and [`len`] and writes it with [`collect`] and
 /// [`scattered`].
 pub fn port<T: Element>(role: impl Role) -> Port {
-    Port::of::<Value<T>>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back().category(FIELD.of(const { &T::CATEGORY })).code("scalar", concat!(module_path!(), "::{at, len, collect, scattered}")).stored(Stored {
+    Port::of::<Value<T>>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back().category(FIELD.of(const { &T::CATEGORY })).code("scalar", concat!(module_path!(), "::{at, len, collect, scattered, own}")).stored(Stored {
         types: T::TYPES,
         shared: T::SHARED,
         measure: mr_core::measure_of::<T>(),

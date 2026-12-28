@@ -105,7 +105,7 @@ const NODE: ThingKind = ThingKind {
     dir: "",
     made_of: &[
         "FnDecl", "Shape", "KnobShape", "Samplings", "StatedSteps", "OwnFacts", "DynInstance", "AsAny", "Io", "InstanceRef", "Group",
-        "Choices", "AtRun", "No", "On", "Off",
+        "Choices", "AtRun", "No", "On", "Off", "Signature", "Formed", "Chooses", "Grouped",
     ],
     all: nodes,
     promises: &[
@@ -608,7 +608,7 @@ const NODE_TYPE: ThingKind = ThingKind {
     name: "node type",
     ty: "mr_core::NodeType",
     dir: "nodes",
-    made_of: &["MetaValue", "MetaField", "EdgeOf", "InputOf", "OutputOf", "Role", "InputRole", "OutputRole", "PortRole", "CheckedBy", "Case"],
+    made_of: &["MetaValue", "MetaField", "EdgeOf", "InputOf", "OutputOf", "Role", "InputRole", "OutputRole", "PortRole", "CheckedBy", "Case", "TakesEdge", "GivesEdge"],
     all: |seen| seen.library.made().types.iter().map(|(n, t)| Thing::new(n, t.clone())).collect(),
     promises: &[
         says("it has an identity its nodes state it by", Author, Refusal {

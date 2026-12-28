@@ -11,6 +11,8 @@ workspace = true
 
 [dependencies]
 mr-core.workspace = true
+# The attribute on a node's functions (`#[mr_macros::functions]`).
+mr-macros.workspace = true
 cargo_metadata = "0.23"
 libloading.workspace = true
 pollster.workspace = true

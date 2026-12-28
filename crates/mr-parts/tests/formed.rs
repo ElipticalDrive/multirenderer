@@ -1,0 +1,186 @@
+//! The two forms a node's function is written in (`mr_macros::functions`), held to what they
+//! promise. A function called one at a time, read by two node instances, runs once a run, and
+//! both read its finished result: a planted counter. And of each node of the library written so,
+//! the stand-alone form and the code built together, which calls the function its author wrote,
+//! give the same words: a shipped pipeline of the three run both ways. The stand-alone forms
+//! written by hand in the library are counted, and their number may only fall.
+use mr_core::feed::Generated;
+use mr_core::{CompiledPipeline, Library, Node, Options};
+use mr_parts::chain::{Effect, appended};
+use mr_parts::image::Image;
+use mr_parts::planted;
+use mr_testing::built;
+use mr_core::pipeline::Part as _;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+mr_core::roles! { in { count } out { count, out } }
+
+impl mr_core::GivesEdge<{ Out::count as usize }> for Out {
+    type Edge = Vec<u32>;
+}
+
+impl mr_core::GivesEdge<{ Out::out as usize }> for Out {
+    type Edge = Vec<u32>;
+}
+
+mr_core::parts! {
+    Planted { Counter = "counter", Reader = "reader" }
+}
+
+/// How often the counter was called, by every instance of it.
+static CALLS: AtomicU32 = AtomicU32::new(0);
+
+/// Counts its calls and gives the count.
+struct Counter(u32);
+
+#[mr_macros::functions]
+impl Counter {
+    #[function(gives = Out::count)]
+    pub fn count(&mut self) -> Vec<u32> {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        self.0 += 1;
+        vec![self.0]
+    }
+}
+
+/// Gives what it reads.
+struct Reader;
+
+#[mr_macros::functions]
+impl Reader {
+    #[function(gives = Out::out)]
+    #[allow(clippy::ptr_arg)]
+    pub fn read(&mut self, count: &Vec<u32>) -> Vec<u32> {
+        count.clone()
+    }
+}
+
+fn library() -> Library {
+    let mut lib = mr_parts::library();
+    let apis = planted::apis(&lib);
+    let list = move |name| planted::list(name, apis);
+    let counter = move || {
+        let node = Node { outputs: vec![list("count")], doc: "A planted counter.", ..Node::new(mr_core::instance_maker(|_| Box::new(Counter(0)))) };
+        node.formed(Counter::forms(), apis.0, None)
+    };
+    let reader = move || {
+        let node = Node {
+            inputs: vec![list("count")],
+            outputs: vec![list("out")],
+            doc: "A planted reader.",
+            ..Node::new(mr_core::instance_maker(|_| Box::new(Reader)))
+        };
+        node.formed(Reader::forms(), apis.0, None)
+    };
+    lib.nodes_mut().extend([(Planted::Counter.name(), mr_core::node_maker(counter)), (Planted::Reader.name(), mr_core::node_maker(reader))]);
+    lib
+}
+
+/// One counter read by two readers: each run it is called once, and both give its one count.
+#[test]
+fn a_function_called_one_at_a_time_runs_once_a_run_for_two_readers() {
+    let pipeline = built(|s| {
+        let n = s.add(Planted::Counter).named("n");
+        for reader in ["a", "b"] {
+            let r = s.add(Planted::Reader).named(reader);
+            r.read(In::count, n.out(Out::count));
+            s.output(r.out(Out::out)).named(reader);
+        }
+    });
+    let mut p = CompiledPipeline::compile_with(&pipeline, &library(), Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let out = p.next_stored().unwrap_or_else(|f| panic!("{f}"));
+    assert_eq!(CALLS.load(Ordering::SeqCst), 1, "one call for two readers");
+    let of = |name: &str| out.iter().find(|(n, _, _)| n == name).map(|(_, words, _)| words.to_vec());
+    assert_eq!(of("a"), Some(vec![1]));
+    assert_eq!(of("b"), Some(vec![1]));
+}
+
+const SCREEN: [u32; 2] = [64, 40];
+
+/// The images of a run, and the sources of the builds it ran by.
+type Ran = (Vec<(String, Image)>, Vec<String>);
+
+/// The images of the second run of `g` (each run settled), and the sources of the builds it made
+/// and runs; `None` where its devices cannot be opened here.
+fn run(g: &Generated, lib: &Library, options: Options) -> Option<Ran> {
+    let mut p = match CompiledPipeline::compile_fed(g, lib, options) {
+        Err(e) if mr_testing::unopened(&e) => return None,
+        made => made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}")),
+    };
+    mr_parts::set_size(&mut p, SCREEN).unwrap();
+    p.run_settled().unwrap();
+    let out = p.run_settled().unwrap();
+    let backend = mr_testing::fusing_backend(lib).expect("a native API that fuses");
+    let plan = p.compiled.plan();
+    let made: Vec<&str> = p.compiled.builds().iter().filter(|b| b.how.is_ok()).map(|b| b.function.as_str()).collect();
+    let sources = plan.instances.iter().flat_map(|n| backend.sources_of(plan, &n.id).0);
+    let sources = sources.filter(|(function, _)| made.contains(&function.as_str())).map(|(_, text)| text).collect();
+    Some((mr_parts::images(&out, Some(SCREEN)), sources))
+}
+
+/// The nodes of the library whose functions are written in the two forms, each with the call of
+/// its function as built code writes it.
+const FORMED: [(&str, &str); 3] = [("tone_curve", "NodeInstance::toned("), ("dda", "NodeInstance::cast("), ("lit_shade", "::colour(")];
+
+/// The shipped pipeline walking by `dda` and shading by `lit_shade`, two of `tone_curve` behind it: run
+/// stand-alone and built together it gives the same picture, and the builds it then runs call
+/// the function of each.
+#[test]
+fn the_stand_alone_form_and_the_code_built_together_give_the_same_words() {
+    let _keep = mr_core::Keep::new();
+    let lib = mr_parts::library();
+    for (name, _) in FORMED {
+        let node = lib.node(name).expect("listed");
+        assert_eq!(node.functions.len(), 1, "`{name}`: one function, written in one of the two forms");
+    }
+    let spine = mr_testing::pipeline("spine");
+    for (name, _) in &FORMED[1..] {
+        assert!(spine.instances.iter().any(|n| n.node == *name), "the pipeline runs `{name}`");
+    }
+    // Two of them: the second reads the first at its own cell, so the two are built together.
+    let curve = Effect::new(FORMED[0].0, &[]);
+    let toned = appended(&spine, &lib, &[curve.clone(), curve], None, None).unwrap_or_else(|e| panic!("{e}"));
+    let g = Generated::new(toned);
+    let Some((apart, none)) = run(&g, &lib, Options { fuse: false, ..Options::default() }) else {
+        eprintln!("SKIPPED: its devices cannot be opened here");
+        return;
+    };
+    let (together, built) = run(&g, &lib, Options::default()).expect("opened above");
+    assert!(none.iter().all(|text| FORMED.iter().all(|(_, call)| !text.contains(call))), "unfused, none of the three is built");
+    for (name, call) in FORMED {
+        assert!(built.iter().any(|text| text.contains(call)), "`{name}`: no build the pipeline runs calls `{call}`");
+    }
+    assert!(!apart.is_empty(), "the pipeline gives a picture");
+    assert!(apart == together, "the code built together gives the stand-alone forms' picture");
+}
+
+/// The files of Rust under `dir`, to any depth.
+fn sources(dir: &std::path::Path, into: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).map(|e| e.expect("an entry").path()) {
+        match entry.is_dir() {
+            true => sources(&entry, into),
+            false if entry.extension().is_some_and(|x| x == "rs") => into.push(entry),
+            false => {}
+        }
+    }
+}
+
+/// How many stand-alone forms the library's own code writes by hand: an `impl` of
+/// `DynInstance`, or `called!`. The attribute writes those of the functions it reads.
+const BY_HAND: usize = 131;
+
+#[test]
+fn the_stand_alone_forms_written_by_hand_only_become_fewer() {
+    let parts = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![];
+    for dir in ["nodes", "src", "edges", "apis", "worlds"] {
+        sources(&parts.join(dir), &mut files);
+    }
+    let by_hand = |line: &str| {
+        let written = line.strip_prefix("impl").is_some_and(|rest| rest.contains("DynInstance for ") && rest.starts_with(['<', ' ']));
+        written || line.contains("called::called!(")
+    };
+    let count: usize = files.iter().map(|f| std::fs::read_to_string(f).expect("read").lines().filter(|l| by_hand(l)).count()).sum();
+    assert!(count <= BY_HAND, "{count} stand-alone forms are written by hand, {BY_HAND} before: a function is written in one of the two forms");
+    assert_eq!(count, BY_HAND, "fewer are written by hand: lower `BY_HAND` to {count}");
+}

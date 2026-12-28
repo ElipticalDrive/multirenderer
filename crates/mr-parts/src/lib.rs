@@ -533,6 +533,7 @@ pub mod edits;
 pub mod feed;
 pub(crate) mod featured;
 pub mod flown;
+pub mod formed;
 pub mod folding;
 pub mod libraries;
 pub mod list;
