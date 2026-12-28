@@ -476,6 +476,7 @@ impl Program {
         let (mut faults, mut lost): (Vec<Invalid>, Vec<Lost>) = (vec![], vec![]);
         for run in gated.gates.iter_mut().filter_map(gate::Gate::far_mut) {
             super::aside::goes_on()?;
+            run.read_by(super::entered::arriving(expanded, lib, run));
             match run.connect(options.machine_wait, split.asker(&run.node()), asks.as_ref()) {
                 Ok(()) => {}
                 Err(Fault::Lost(l)) if l.fallback.is_some() => {
@@ -574,6 +575,12 @@ impl Program {
                     let new = set.iter().zip(&labels).filter(|(set, _)| taken.is_new(p, &set.name)).collect::<Vec<_>>();
                     new.into_iter().for_each(|(set, label)| p.given_before(set, label));
                 }
+                // A part going on as it was brings what it does to others' readers.
+                for run in self.every_far_run() {
+                    if let Some(new) = gated.gates.iter().filter_map(gate::Gate::far).find(|new| new.node() == run.node()) {
+                        run.read_as(new);
+                    }
+                }
                 self.tell_labels(asked);
                 split.prune();
                 asynchronous::mark_read(&self.feeds, &self.producers, gives.as_ref());
@@ -614,6 +621,11 @@ impl Program {
         self.joins = joined.into_iter().map(|j| j.join).collect();
         self.not_read();
         Ok(())
+    }
+
+    /// The far runs of all its parts.
+    pub(super) fn every_far_run(&self) -> impl Iterator<Item = &crate::far::Run> {
+        self.far_runs().map(|r| r.run()).chain(self.producers.iter().flat_map(|p| p.far_runs()))
     }
 
     /// The connections its parts ask far machines over.

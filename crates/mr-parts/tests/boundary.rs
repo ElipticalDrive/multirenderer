@@ -178,8 +178,8 @@ fn an_input_of_each_stored_type_reaches_its_reader_and_holds() {
 static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// A list of numbers whose check finds a 9, and counts how often it is asked; read by a node that
-/// `goes` on.
-fn counted(name: &'static str, goes: bool) -> Port {
+/// `goes` on, cannot (`Some(false)`), or leaves the check out (`None`).
+fn counted(name: &'static str, goes: Option<bool>) -> Port {
     const NINE: mr_core::DataCheck = mr_core::DataCheck::of::<Vec<u32>>("nine", |_, words| {
         ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         words.iter().position(|w| *w == 9).map(|at| format!("item {at} is 9"))
@@ -187,21 +187,26 @@ fn counted(name: &'static str, goes: bool) -> Port {
     let upload = |v: &mr_core::Value| v.downcast_ref::<Vec<u32>>().expect("numbers").clone();
     let stored = Stored { checks: Some(&[NINE]), ..Stored::new(1, upload, |w, _, _| Box::new(w.to_vec())) };
     let port = Port::of::<Vec<u32>>(name).modes(mr_core::asking::Modes::SYNCHRONOUS).stored(stored);
-    if goes { port.goes_on(NINE, "it as it is") } else { port }
+    match goes {
+        Some(true) => port.goes_on(NINE, "it as it is"),
+        Some(false) => port,
+        None => port.leaves_out(NINE, "it passes on whatever numbers there are"),
+    }
 }
 
 /// A value is held to its type's checks once as it is set, whoever many nodes read it and however
 /// many runs do; each reader does what it says: one going on is a warning naming it, the input and
-/// what is wrong, standing until another value is set; one saying nothing fails the program. An
-/// input nobody set is held to nothing.
+/// what is wrong, standing until another value is set; one saying nothing fails the program; one
+/// leaving the check out is told nothing, and where all do the check is never asked. An input nobody
+/// set is held to nothing.
 #[test]
 fn a_value_is_checked_once_as_it_is_set_for_each_reader() {
     let asked = || ASKED.swap(0, std::sync::atomic::Ordering::SeqCst);
     let mut lib = mr_parts::library();
-    for (name, goes) in [("goes", true), ("stops", false)] {
+    for (name, goes) in [("goes", Some(true)), ("stops", Some(false)), ("leaves", None)] {
         lib.components_mut().push((name, mr_core::component_maker(move || Component {
             inputs: vec![counted("in", goes)],
-            outputs: vec![counted("out", false)],
+            outputs: vec![counted("out", Some(false))],
             functions: vec![FnDecl {
                 reads: vec![In::r#in.read(Access::AtAny)],
                 writes: vec![Out::out.write(mr_core::Out::One)],
@@ -215,11 +220,11 @@ fn a_value_is_checked_once_as_it_is_set_for_each_reader() {
         let edges: Vec<(String, String)> = nodes.iter().map(|(n, _)| ("i.value".into(), format!("{n}.in"))).collect();
         let edges: Vec<(&str, &str)> = edges.iter().map(|(a, b)| (&**a, &**b)).collect();
         mr_testing::wired(nodes, &edges, |g| {
-            g.inputs.push(mr_testing::input_node("i", &counted("", false).category_name(), &[]));
+            g.inputs.push(mr_testing::input_node("i", &counted("", Some(false)).category_name(), &[]));
             nodes.iter().for_each(|(n, _)| mr_testing::show(g, n, &format!("{n}.out")));
         })
     };
-    let element = InputElement::of(&counted("", false).category_name(), &[]);
+    let element = InputElement::of(&counted("", Some(false)).category_name(), &[]);
     let mut p = Program::compile(&reading(&[("one", "goes"), ("two", "goes")]), &lib).unwrap_or_else(|e| panic!("{e:?}"));
     p.next_stored().unwrap();
     assert_eq!((asked(), p.warned()), (0, vec![]), "unset");
@@ -255,6 +260,16 @@ fn a_value_is_checked_once_as_it_is_set_for_each_reader() {
     for _ in 0..2 {
         let f = p.next_stored().unwrap_err();
         assert!(f.at == "two" && f.reason.starts_with("refused: ") && f.reason.contains("item 0 is 9"), "{f}");
+    }
+    // Left out by one, it is asked for the other alone; by both, not at all.
+    asked();
+    for (nodes, times, warned) in [([("one", "leaves"), ("two", "goes")], 1, 1), ([("one", "leaves"), ("two", "leaves")], 0, 0)] {
+        let mut p = Program::compile(&reading(&nodes), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+        p.set_input("i", &element, vec![1, 9]).unwrap();
+        assert_eq!(&*p.settled_values().unwrap()[0].words, [1, 9]);
+        let said = p.warned();
+        assert_eq!((asked(), said.len()), (times, warned), "{nodes:?}: {said:?}");
+        assert!(said.iter().all(|w| w.0 == "two"), "{said:?}");
     }
 }
 

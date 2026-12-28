@@ -307,3 +307,40 @@ fn a_part_of_the_world_read_for_a_feature_alone_is_asked() {
     let made = asked(&g, mr_testing::tests_world());
     assert!(made.requested.contains(&(view, "lighting")), "{:?}", made.requested);
 }
+
+/// The check of a world's changes finds the first cell set twice, or set to a material past the
+/// last, as a set of all cells seen does: over cells of both signs, near and far, in rows or not.
+#[test]
+fn a_cell_set_twice_is_found_wherever_it_lies() {
+    let world = the_tests_world().1;
+    let of = |(_, port, _): &&(_, mr_core::Port, _)| port.category_name() == "world changes";
+    let form = world.members().iter().find(of).expect("a world has cells").1.stored_form().expect("stored");
+    let [check] = form.checks.expect("said") else { panic!("one check") };
+    let mr_core::DataTest::Alone(test) = check.test else { panic!("of a value alone") };
+    let mut state = 7u32;
+    let mut next = |most: u32| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) % most
+    };
+    let mut found = [0; 3];
+    for round in 0..400 {
+        // Few cells of a small cube, more of a large one: some rounds repeat one, some none.
+        let side = [6, 40, 1 << 20][round % 3];
+        let mut words = vec![];
+        for _ in 0..12 {
+            let [x, y, z] = [0; 3].map(|_| next(side) as i32 - side as i32 / 2);
+            let material = if next(200) == 0 { 1 << 16 } else { next(5) };
+            (z..z + 1 + next(3) as i32).for_each(|z| words.extend([x as u32, y as u32, z as u32, material]));
+        }
+        let mut seen = std::collections::HashSet::new();
+        let wrong = words.as_chunks::<4>().0.iter().find_map(|&[x, y, z, m]| {
+            let cell = [x, y, z].map(|c| c as i32);
+            let past = m > u32::from(u16::MAX);
+            let said = if past { format!("cell {cell:?} is set to material {m}, past the last, {}", u16::MAX) } else { format!("cell {cell:?} is set twice") };
+            (past || !seen.insert(cell)).then_some((past, said))
+        });
+        found[wrong.as_ref().map_or(0, |w| 1 + usize::from(w.0))] += 1;
+        assert_eq!(test(&form, &words), wrong.map(|w| w.1), "round {round}: {words:?}");
+    }
+    assert!(found.iter().all(|n| *n > 5), "none wrong, one twice, one past the last: {found:?}");
+}

@@ -293,6 +293,9 @@ impl Program {
                 }
             } else if let Some(lost) = panic.downcast_ref::<Lost>() {
                 Failure { lost: Some(Box::new(lost.clone())), ..Failure::new(at, format!("lost: {lost}")) }
+            } else if let Some(found) = panic.downcast_ref::<Failure>() {
+                // Of a value that arrived in the call: it says itself whose input it is.
+                found.clone()
             } else if let Some(Refusal(why)) = panic.downcast_ref() {
                 Failure::new(at, format!("refused: {why}"))
             } else {

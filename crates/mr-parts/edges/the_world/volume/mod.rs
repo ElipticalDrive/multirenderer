@@ -200,13 +200,27 @@ fn joined(values: &[&[u32]], into: &mut Vec<u32>) {
 
 /// The check that every material is a number a cell can hold, and that no cell appears twice.
 const CELLS: DataCheck = DataCheck::of::<Value>("cells", |_, words| {
-    let changes = words.as_chunks::<4>().0;
-    if let Some(c) = changes.iter().find(|c| c[3] > u16::MAX as u32) {
-        return Some(format!("cell {:?} is set to material {}, past the last, {}", Change::read(c).cell, c[3], u16::MAX));
-    }
-    let mut seen = std::collections::HashSet::with_capacity(changes.len());
-    let twice = changes.iter().map(|c| Change::read(c).cell).find(|cell| !seen.insert(*cell))?;
-    Some(format!("cell {twice:?} is set twice"))
+    // The cells seen, a bit each, by blocks of 8 a side: worlds give cells in rows, and a row looks
+    // its block up once.
+    let mut blocks: Vec<[u64; 8]> = vec![];
+    let (mut places, mut last) = (std::collections::HashMap::new(), None);
+    words.as_chunks::<4>().0.iter().find_map(|c| {
+        let cell = Change::read(c).cell;
+        if c[3] > u16::MAX as u32 {
+            return Some(format!("cell {cell:?} is set to material {}, past the last, {}", c[3], u16::MAX));
+        }
+        let block = cell.map(|x| x >> 3);
+        let place = last.filter(|(b, _)| *b == block).map_or_else(|| *places.entry(block).or_insert(blocks.len()), |l| l.1);
+        if place == blocks.len() {
+            blocks.push([0; 8]);
+        }
+        last = Some((block, place));
+        let [x, y, z] = cell.map(|x| (x & 7) as usize);
+        let bit = 1 << (8 * y + z);
+        let twice = blocks[place][x] & bit != 0;
+        blocks[place][x] |= bit;
+        twice.then(|| format!("cell {cell:?} is set twice"))
+    })
 });
 
 /// What lies between the cells two values make of an empty world: each cell whose material

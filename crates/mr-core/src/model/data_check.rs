@@ -4,9 +4,12 @@
 //! What enters a structure at an input node was made outside it and is not trusted. The type says
 //! what is wrong with a value ([`Stored::checks`](field@Stored::checks)), its readers whether they
 //! go on without what is wrong ([`Port::goes_on`]: a warning) or not (an error, what holds where a
-//! reader says nothing: it has not said what it would do). A type may state a check it does not
-//! count as well-formedness, such as that a list holds anything: only a reader naming it asks it.
-//! The program asks them as a value enters, not as it is read ([`crate::Program::set_input`]).
+//! reader says nothing: it has not said what it would do), or need no such look at all
+//! ([`Port::leaves_out`], with why): a check every reader leaves out is not computed. A type may
+//! state a check it does not count as well-formedness, such as that a list holds anything: only a
+//! reader naming it asks it. The program asks them as a value enters
+//! ([`crate::Program::set_input`]) or arrives from another machine ([`crate::far`]), not as it is
+//! read; what one node makes for another in one machine is asked nothing.
 use super::*;
 
 /// A check of the values of one type, stated by the edge type.
@@ -37,6 +40,8 @@ pub enum OnBroken {
     GoesOn(&'static str),
     /// It cannot: an error.
     Stops,
+    /// The check is not asked for it, for the reason said here.
+    LeftOut(&'static str),
 }
 
 impl DataCheck {
@@ -90,6 +95,13 @@ impl Port {
         self.on_broken(check, OnBroken::Stops)
     }
 
+    /// An input whose node needs no look at `check`, `why` saying in words what makes it so: where
+    /// every reader of a value says this, the check is not computed.
+    pub fn leaves_out(self, check: DataCheck, why: &'static str) -> Port {
+        assert!(!why.trim().is_empty(), "input `{}` leaves out the check `{}` and does not say why", self.name, check.name);
+        self.on_broken(check, OnBroken::LeftOut(why))
+    }
+
     fn on_broken(mut self, check: DataCheck, does: OnBroken) -> Port {
         self.on_broken.retain(|(c, _)| *c != check);
         self.on_broken.push((check, does));
@@ -97,11 +109,12 @@ impl Port {
     }
 
     /// The checks a value entering at this input is asked, each with what its node does where it
-    /// finds something: its type's, then those the node alone names.
+    /// finds something: its type's, then those the node alone names, none it leaves out.
     pub(crate) fn data_checks(&self) -> Vec<(DataCheck, OnBroken)> {
         let own = self.stored.and_then(|s| s.checks).unwrap_or_default();
         let said = |c: &DataCheck| self.on_broken.iter().find(|(d, _)| d == c).map_or(OnBroken::Stops, |d| d.1);
         let more = self.on_broken.iter().filter(|(c, _)| c.is_of(self.ty) && !own.contains(c));
-        own.iter().map(|c| (*c, said(c))).chain(more.copied()).collect()
+        let all = own.iter().map(|c| (*c, said(c))).chain(more.copied());
+        all.filter(|(_, does)| !matches!(does, OnBroken::LeftOut(_))).collect()
     }
 }

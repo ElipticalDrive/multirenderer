@@ -5,12 +5,13 @@
 //! far side. So whatever orders the nodes of a program orders the far machine's among them.
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
-    sync::{Arc, atomic::Ordering},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::Ordering},
 };
 
 use crate::{
     Access, Component, Domain, DynNode, FnDecl, GridSize, InputElement, Invalid, Io, Knob, Library, Need, Port, Read, Shape, Why,
     asynchronous::{Gift, HandedClosure, Tap},
+    compile::Arrivals,
     model::{Out, Write},
     of_system::Requests,
     scheduler::waiting,
@@ -672,6 +673,8 @@ pub(crate) struct Run {
     /// ran it over in that part, where it did.
     part: Asker,
     ran_over: Option<Arc<Session>>,
+    /// Its values as those reading them here find them ([`Run::read_by`]), shared with its node.
+    arrivals: Arc<Mutex<Arrivals>>,
 }
 
 /// A part of a program that asks a far machine: a producer, by its nodes, or (none) the main one.
@@ -739,7 +742,30 @@ impl Run {
             session: None,
             part: None,
             ran_over: None,
+            arrivals: Arc::default(),
         }
+    }
+
+    /// The values leaving it, open functions apart: the output there each is of, its port here.
+    pub(crate) fn values(&self) -> Vec<(&End, &Port)> {
+        self.outputs.iter().filter(|o| o.open.is_none()).map(|o| (&o.end, &o.port)).collect()
+    }
+
+    /// Its values are read here as `arrivals` says.
+    pub(crate) fn read_by(&self, arrivals: Arrivals) {
+        *self.arrivals() = arrivals;
+    }
+
+    /// Its values are read from now on as those of `new`, the same run compiled anew.
+    pub(crate) fn read_as(&self, new: &Run) {
+        if !Arc::ptr_eq(&self.arrivals, &new.arrivals) {
+            self.arrivals().read_as(&new.arrivals());
+        }
+    }
+
+    /// Its values as those reading them here find them.
+    pub(crate) fn arrivals(&self) -> MutexGuard<'_, Arrivals> {
+        self.arrivals.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The id of its node.
@@ -1122,6 +1148,36 @@ impl Running {
         self.session.start_over(node)
     }
 
+    /// `shown` came of a shot, the nodes there going on with what `warned` says: each value of its
+    /// outputs is there and of the form held here, and is held to its type's checks where it is not
+    /// the one before ([`Arrivals::arrived`]).
+    fn arrived(&self, shown: &[crate::compile::Output], warned: Vec<(String, String)>) {
+        let mut values = vec![];
+        for o in &self.run.outputs {
+            let name = o.port.name;
+            let Some(value) = shown.iter().find(|v| v.name == name) else {
+                panic!("machine `{}` gives no output `{name}`", self.run.machine)
+            };
+            if o.open.is_some() {
+                continue;
+            }
+            let parts = crate::parts::given(&o.port);
+            if value.parts != parts {
+                let said = |p: &[String]| if p.is_empty() { "no part".into() } else { p.join(", ") };
+                panic!(
+                    "the far side's `{name}` holds {} of its type, and the value here holds {}: they differ",
+                    said(&value.parts),
+                    said(&parts)
+                );
+            }
+            crate::input::whole(&o.port, &value.words).unwrap_or_else(|e| panic!("the far side's `{name}`: {e}"));
+            values.push((o.end.to_string(), &o.port, value.words.clone()));
+        }
+        // Let go of before it is said: the readers' failure is this call's end.
+        let found = self.run.arrivals().arrived(&values, warned);
+        found.unwrap_or_else(|failure| std::panic::resume_unwind(Box::new(failure)));
+    }
+
     /// Its inputs (by index) filling state there that started over since this was last asked.
     pub(crate) fn restarted(&self) -> Vec<usize> {
         let names = self.session.restarted();
@@ -1153,30 +1209,22 @@ impl DynNode for Running {
         };
         let knobs = self.run.views.iter().flat_map(asks).collect();
         let shown = waiting(|| self.session.run(&self.run.told, given, knobs));
-        let shown = shown.unwrap_or_else(|fault| match self.run.named(fault) {
+        let (shown, warned) = shown.unwrap_or_else(|fault| match self.run.named(fault) {
             Fault::Lost(lost) => std::panic::resume_unwind(Box::new(lost)),
             Fault::Refused(why) => panic!("{why}"),
         });
+        self.arrived(&shown, warned);
         self.extents.clear();
         self.left.clear();
         for (k, o) in self.run.outputs.iter().enumerate() {
             let name = o.port.name;
             let Some(value) = shown.iter().find(|v| v.name == name) else {
-                panic!("machine `{}` gives no output `{name}`", self.run.machine)
+                unreachable!("looked at as it arrived")
             };
             if o.open.is_some() {
                 self.left.push(value.words.to_vec());
                 self.extents.push(None);
                 continue;
-            }
-            let parts = crate::parts::given(&o.port);
-            if value.parts != parts {
-                let said = |p: &[String]| if p.is_empty() { "no part".into() } else { p.join(", ") };
-                panic!(
-                    "the far side's `{name}` holds {} of its type, and the value here holds {}: they differ",
-                    said(&value.parts),
-                    said(&parts)
-                );
             }
             let stored = o.port.stored.expect("checked: stored");
             io.outputs[k] = Some((stored.download)(&value.words, None, stored.held));

@@ -104,6 +104,12 @@
 //! is the shot a machine that goes on gave for it: told so, it runs again only what is made of the
 //! one lost, and gives the rest as it did.
 //!
+//! A message cut short, or not of the form expected, ends the connection. One whose bits were changed
+//! on the way, past what the network finds, is a value like any other: so each value is held to its
+//! type's checks where it arrives, there and here, for those reading it on that side
+//! ([`crate::DataCheck`]); what a reader there goes on without is a warning of this program's too.
+//! The state words of open functions are of no type's form, and are asked nothing.
+//!
 //! A program naming no far machine pays nothing for this: no node is added, nothing is
 //! connected, no code made differs.
 //!
@@ -605,6 +611,10 @@ fn failed(e: &io::Error) -> String {
     format!("the connection failed ({e}): the far side ended or is cut off")
 }
 
+/// What a far side gives in a shot: its outputs, and what stands wrong in what its nodes were given
+/// ([`Program::warned`]).
+type Shown = (Vec<crate::compile::Output>, Vec<(String, String)>);
+
 /// How a value given a far side's input node is news to it.
 #[derive(Clone, Copy)]
 pub(crate) enum Given {
@@ -806,8 +816,8 @@ impl Session {
     }
 
     /// One shot asked of the far side, running as `told`: given of `values` those that are news to
-    /// it ([`Given`]), told what of `knobs` it was not told before. Its outputs.
-    fn run(&self, told: &Told, values: Vec<(InputValue, Given)>, knobs: Vec<Knob>) -> Result<Vec<crate::compile::Output>, Fault> {
+    /// it ([`Given`]), told what of `knobs` it was not told before.
+    fn run(&self, told: &Told, values: Vec<(InputValue, Given)>, knobs: Vec<Knob>) -> Result<Shown, Fault> {
         let at = &self.at;
         let mut state = self.state();
         state.tell(at, told, &[])?;
@@ -829,7 +839,7 @@ impl Session {
         let failed = |f: Failure| Fault::Refused(format!("{at}: {}: {}", f.at, f.reason));
         let shot = shot.and_then(|shot| {
             let refused = (!shot.refused.is_empty()).then(|| Failure::new("what it is given", shot.refused.join("; ")));
-            Ok((shot.outputs?, shot.restarted, refused))
+            Ok(((shot.outputs?, shot.warned), shot.restarted, refused))
         });
         // A value refused is no failure of the program there.
         state.failed |= shot.is_err();

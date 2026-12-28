@@ -437,7 +437,7 @@ impl Program {
         }
         self.entered(name, entered);
         crate::input::set_field(&mut self.caller.inputs, name, field, value);
-        self.due(name, super::entered::Due::All);
+        self.due(name);
         Ok(())
     }
 

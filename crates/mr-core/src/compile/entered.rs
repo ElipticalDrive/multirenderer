@@ -1,5 +1,5 @@
-//! What enters at the input nodes, held against its type's checks for whoever reads it
-//! ([`crate::DataCheck`]).
+//! What enters at the input nodes, and what arrives from another machine, held against its type's
+//! checks for whoever reads it ([`crate::DataCheck`]).
 //!
 //! Each reader of an input node, in whatever part of the program, says what it does where a check
 //! finds something. Where it cannot go on the program fails, at that reader's node, in the words a
@@ -10,11 +10,20 @@
 //! A value is looked at once, as it enters, however many read it and however many runs do: one set
 //! whole where it is set, before any part has it; one whose fields are set, and one held beside
 //! another input's, as the next run begins, all set for it being there then. An input node nobody
-//! gave a value is held to nothing, and what enters a far machine's program was looked at by the
-//! program it runs for.
-use std::{any::TypeId, sync::Arc};
+//! gave a value is held to nothing.
+//!
+//! What crosses between machines is looked at once more, where it arrives, by those reading it
+//! there: a message cut short is refused as it is read ([`crate::wire`]), but one whose bits were
+//! changed on the way is a value like any other. On a far machine it enters at an input node, as
+//! above; what comes back is looked at by the run bringing it ([`arriving`], [`Arrivals`]), once
+//! per value sent.
+use std::{any::TypeId, collections::BTreeSet, sync::Arc};
 
-use crate::{DataCheck, DataTest, InputElement, Library, OnBroken, input::Input, structure::{BuiltStructure, INPUT_PORT}};
+use crate::{
+    DataCheck, DataTest, InputElement, Library, OnBroken, Port, Stored, far,
+    input::Input,
+    structure::{BuiltStructure, End, INPUT_PORT},
+};
 use super::{Failure, Program};
 
 /// An input node of the structure and who reads it.
@@ -23,14 +32,34 @@ pub(super) struct Entering {
     readers: Vec<Reader>,
 }
 
-/// One input reading it.
-#[derive(PartialEq)]
+/// One input reading a value entering or arriving.
+#[derive(Clone, PartialEq)]
 struct Reader {
     node: String,
     port: String,
     checks: Vec<(DataCheck, OnBroken)>,
-    /// The other input nodes the same node reads, each with its type.
+    /// The other such values the same node reads, each by its type and what gives it.
     others: Vec<(TypeId, String)>,
+}
+
+impl Reader {
+    /// The input `to` of `structure`, reading a value of `port`'s form beside `others`.
+    fn of(structure: &BuiltStructure, lib: &Library, to: &End, port: &Port, others: Vec<(TypeId, String)>) -> Reader {
+        let component = structure.nodes.iter().find(|n| n.id == to.node).and_then(|n| crate::parts::component(lib, structure, n));
+        let own = component.and_then(|c| c.inputs.into_iter().find(|p| p.name == to.port));
+        Reader {
+            node: to.node.clone(),
+            port: to.port.split('.').next().unwrap_or(&to.port).into(),
+            // The value is of the form it is given in, whatever of it this one reads.
+            checks: Port { on_broken: own.map_or(vec![], |p| p.on_broken), ..port.clone() }.data_checks(),
+            others,
+        }
+    }
+
+    /// Whether it asks of the value beside another.
+    fn asks_beside(&self) -> bool {
+        self.checks.iter().any(|c| matches!(c.0.test, DataTest::Beside(..)))
+    }
 }
 
 /// A warning standing ([`Program::warned`]).
@@ -43,10 +72,10 @@ pub(super) struct Standing {
     said: String,
 }
 
-/// A value another input node holds, and that node's name.
+/// Another value read beside one, and what gives it.
 type Other = (Arc<[u32]>, String);
 
-/// A check asked, of which other input's value, and what it found.
+/// A check asked, beside which other value, and what it found.
 type Asked = (DataCheck, Option<String>, Option<String>);
 
 /// What of a value set is looked at as the next run begins.
@@ -61,32 +90,160 @@ pub(super) enum Due {
 /// The input nodes `inputs` of `structure`, standing as nodes there ([`crate::input::expand`]),
 /// each with its readers.
 pub(super) fn entering(structure: &BuiltStructure, lib: &Library, inputs: &[Input]) -> Vec<Entering> {
-    // A far machine's program: its input nodes hand on what the program it runs for has.
-    if structure.given.is_some() {
-        return vec![];
-    }
     let given = |i: &&Input| i.opened().is_none() && i.port().stored.is_some();
     let edges = |i: &Input| structure.edges.iter().filter(|e| e.from.node == i.name() && e.from.port == INPUT_PORT).collect::<Vec<_>>();
-    let reader = |i: &Input, to: &crate::structure::End| {
-        let component = structure.nodes.iter().find(|n| n.id == to.node).and_then(|n| crate::parts::component(lib, structure, n));
-        let port = component.and_then(|c| c.inputs.into_iter().find(|p| p.name == to.port));
+    let reader = |i: &Input, to: &End| {
         let of_node = |j: &&Input| edges(j).iter().any(|e| e.to.node == to.node);
-        Reader {
-            node: to.node.clone(),
-            port: to.port.split('.').next().unwrap_or(&to.port).into(),
-            // The value entering is of the input node's form, whatever of it this one reads.
-            checks: crate::Port { on_broken: port.map_or(vec![], |p| p.on_broken), ..i.port().clone() }.data_checks(),
-            others: inputs.iter().filter(given).filter(of_node).map(|j| (j.port().ty, j.name().into())).collect(),
-        }
+        let others = inputs.iter().filter(given).filter(of_node).map(|j| (j.port().ty, j.name().into())).collect();
+        Reader::of(structure, lib, to, i.port(), others)
     };
     inputs.iter().filter(given).map(|i| Entering { input: i.clone(), readers: edges(i).iter().map(|e| reader(i, &e.to)).collect() }).collect()
 }
 
+/// What far run `run` of `structure` gives, each value with those of this machine reading it.
+pub(super) fn arriving(structure: &BuiltStructure, lib: &Library, run: &far::Run) -> Arrivals {
+    let values = run.values();
+    let here = |e: &&crate::structure::EdgeSpec| far::machine_of(structure, &e.to.node).far().is_none();
+    let edges = |from: &End| structure.edges.iter().filter(|e| e.from == *from).filter(here).collect::<Vec<_>>();
+    let readers = |from: &End, port: &Port| {
+        let reader = |e: &crate::structure::EdgeSpec| {
+            let of_node = |(o, _): &&(&End, &Port)| edges(o).iter().any(|d| d.to.node == e.to.node);
+            let others = values.iter().filter(of_node).map(|(o, p)| (p.ty, o.to_string())).collect();
+            Reader::of(structure, lib, &e.to, port, others)
+        };
+        edges(from).into_iter().map(reader).collect()
+    };
+    let one = |(from, port): &(&End, &Port)| Arriving { from: from.to_string(), readers: readers(from, port), looked: None, warned: vec![] };
+    Arrivals { machine: run.machine().into(), values: values.iter().map(one).collect(), there: vec![] }
+}
+
+/// The values a far run gives, as those reading them here find them.
+#[derive(Default)]
+pub(crate) struct Arrivals {
+    machine: String,
+    values: Vec<Arriving>,
+    /// What stands wrong in what the far machine's own nodes were given ([`Program::warned`] there).
+    there: Vec<(String, String)>,
+}
+
+/// One of them.
+struct Arriving {
+    /// The output there it is of.
+    from: String,
+    readers: Vec<Reader>,
+    /// The value last looked at.
+    looked: Option<Arc<[u32]>>,
+    /// Per check looking at it alone (`false`) or beside another (`true`): the node, the warning.
+    warned: Vec<(bool, String, String)>,
+}
+
+impl Arrivals {
+    /// Read from now on as `new` says: what a value whose readers are others held is looked at
+    /// again as it is next given.
+    pub(crate) fn read_as(&mut self, new: &Arrivals) {
+        for v in &mut self.values {
+            let readers = new.values.iter().find(|n| n.from == v.from).map_or(&[][..], |n| &n.readers);
+            if v.readers != readers {
+                (v.readers, v.looked, v.warned) = (readers.to_vec(), None, vec![]);
+            }
+        }
+    }
+
+    /// What stands wrong, there and here: per warning the node reading it, and the warning.
+    pub(crate) fn warned(&self) -> impl Iterator<Item = (String, String)> {
+        let here = self.values.iter().flat_map(|v| &v.warned).map(|(_, node, said)| (node.clone(), said.clone()));
+        self.there.iter().cloned().chain(here)
+    }
+
+    /// A run gave `values`, by the output each is of, with its port here, and what stands wrong
+    /// `there`. Those not looked at yet are; an error where a reader cannot go on.
+    pub(crate) fn arrived(&mut self, values: &[(String, &Port, Arc<[u32]>)], there: Vec<(String, String)>) -> Result<(), Failure> {
+        let before: Vec<_> = self.warned().collect();
+        self.there = there;
+        let value = |from: &str| values.iter().find(|v| v.0 == from);
+        let new = |v: &Arriving| value(&v.from).is_some_and(|(_, _, words)| !v.looked.as_ref().is_some_and(|l| Arc::ptr_eq(l, words)));
+        let news: Vec<String> = self.values.iter().filter(|v| new(v)).map(|v| v.from.clone()).collect();
+        let mut stops = None;
+        for v in &mut self.values {
+            let Some((_, port, words)) = value(&v.from) else { continue };
+            let (form, by) = (port.stored.expect("a value crossing is stored"), format!("`{}` on machine `{}`", v.from, self.machine));
+            let is_new = news.contains(&v.from);
+            let others = v.readers.iter().filter(|r| r.asks_beside()).flat_map(|r| &r.others).map(|o| &o.1).filter(|o| **o != v.from);
+            let others: Vec<Other> = others.collect::<BTreeSet<_>>().into_iter().filter_map(|o| Some((value(o)?.2.clone(), o.clone()))).collect();
+            let beside = others.iter().any(|o| is_new || news.contains(&o.1));
+            let looks = [is_new.then_some(None), beside.then_some(Some(&others[..]))];
+            for others in looks.into_iter().flatten() {
+                let found = ask(&v.readers, (&form, &by), words, others);
+                // A change leaves what those before it brought.
+                v.warned.retain(|w| port.changes.is_some() || w.0 != others.is_some());
+                for (node, said) in found.goes_on {
+                    let warning = (others.is_some(), node, said);
+                    if !v.warned.contains(&warning) {
+                        v.warned.push(warning);
+                    }
+                }
+                stops = stops.or(found.stops);
+            }
+            v.looked = Some(words.clone());
+        }
+        self.warned().filter(|w| !before.contains(w)).for_each(|w| eprintln!("warning: {}", w.1));
+        stops.map_or(Ok(()), Err)
+    }
+}
+
+/// What the checks of a value found.
+struct Found {
+    /// Per reader going on: its node, and the warning.
+    goes_on: Vec<(String, String)>,
+    /// Where the first that cannot go on stands, and why.
+    stops: Option<Failure>,
+}
+
+/// Asks the checks `readers` ask of `words`, of the form `form` and given by `by`, once each: those
+/// looking at it alone, or those beside a value of `others`.
+fn ask(readers: &[Reader], (form, by): (&Stored, &str), words: &[u32], others: Option<&[Other]>) -> Found {
+    let mut asked: Vec<Asked> = vec![];
+    let mut found = Found { goes_on: vec![], stops: None };
+    for r in readers {
+        for (check, does) in &r.checks {
+            let other = match (check.test, others) {
+                (DataTest::Alone(_), None) => None,
+                (DataTest::Beside(ty, _), Some(held)) => {
+                    let read = r.others.iter().find(|o| o.0 == ty()).map(|o| &o.1);
+                    let Some(other) = held.iter().find(|h| Some(&h.1) == read) else { continue };
+                    Some(other)
+                }
+                _ => continue,
+            };
+            let of = other.map(|o| o.1.clone());
+            let known = asked.iter().find(|f| f.0 == *check && f.1 == of).map(|f| f.2.clone());
+            let wrong = known.unwrap_or_else(|| {
+                let wrong = match (check.test, other) {
+                    (DataTest::Alone(test), _) => test(form, words),
+                    (DataTest::Beside(_, test), Some((beside, _))) => test(words, beside),
+                    (DataTest::Beside(..), None) => None,
+                };
+                asked.push((*check, of, wrong.clone()));
+                wrong
+            });
+            let Some(wrong) = wrong else { continue };
+            let read = format!("its input `{}`, given by {by}: {wrong}", r.port);
+            match does {
+                OnBroken::Stops => _ = found.stops.get_or_insert_with(|| Failure::new(&*r.node, format!("refused: {read}"))),
+                OnBroken::GoesOn(with) => found.goes_on.push((r.node.clone(), format!("`{}` goes on with {with}: {read}", r.node))),
+                OnBroken::LeftOut(_) => {}
+            }
+        }
+    }
+    found
+}
+
 impl Program {
-    /// What stands wrong in the values its input nodes were given and their readers go on without:
-    /// per warning the node reading it, and the warning.
+    /// What stands wrong in the values its input nodes were given, or that arrived from another
+    /// machine, and their readers go on without: per warning the node reading it, and the warning.
     pub fn warned(&self) -> Vec<(String, String)> {
-        self.caller.warned.iter().map(|s| (s.node.clone(), s.said.clone())).collect()
+        let entered = self.caller.warned.iter().map(|s| (s.node.clone(), s.said.clone()));
+        entered.chain(self.every_far_run().flat_map(|run| run.arrivals().warned().collect::<Vec<_>>())).collect()
     }
 
     /// `words`, of `element`, about to be set whole at input node `name`: what is wrong in them for
@@ -97,16 +254,14 @@ impl Program {
         // One that is no value of the input is refused where it is given.
         let Ok(words) = crate::input::taken(input.port(), input.element(), name, element, words) else { return Ok(()) };
         self.ask_checks(at, &words, None);
-        self.due(name, Due::Beside);
+        // In place of what was set before it, and is gone with its fields.
+        self.caller.due.insert(name.into(), Due::Beside);
         self.failed.as_ref().map_or(Ok(()), |f| Err(f.to_string()))
     }
 
-    /// The next run is to look at what input node `name` holds.
-    pub(super) fn due(&mut self, name: &str, what: Due) {
-        let due = self.caller.due.entry(name.into()).or_insert(what);
-        if what == Due::All {
-            *due = what;
-        }
+    /// The next run is to look at what input node `name` holds, itself and beside the others.
+    pub(super) fn due(&mut self, name: &str) {
+        self.caller.due.insert(name.into(), Due::All);
     }
 
     /// Looks at what was set for the run beginning and is not looked at yet.
@@ -118,7 +273,7 @@ impl Program {
         for at in 0..self.entering.len() {
             let e = &self.entering[at];
             let name = e.input.name().to_string();
-            let others = e.readers.iter().filter(|r| r.checks.iter().any(|c| matches!(c.0.test, DataTest::Beside(..)))).flat_map(|r| &r.others);
+            let others = e.readers.iter().filter(|r| r.asks_beside()).flat_map(|r| &r.others);
             let others: Vec<String> = others.map(|o| o.1.clone()).filter(|o| *o != name).collect();
             let all = due.get(&name) == Some(&Due::All);
             let beside = !others.is_empty() && (due.contains_key(&name) || others.iter().any(|o| due.contains_key(o)));
@@ -157,41 +312,9 @@ impl Program {
     fn ask_checks(&mut self, at: usize, words: &[u32], others: Option<&[Other]>) {
         let Entering { input, readers } = &self.entering[at];
         let (name, form) = (input.name(), input.port().stored.expect("an input's type is stored"));
-        let mut found: Vec<Asked> = vec![];
-        let (mut standing, mut stops) = (vec![], None);
-        for r in readers {
-            for (check, does) in &r.checks {
-                let other = match (check.test, others) {
-                    (DataTest::Alone(_), None) => None,
-                    (DataTest::Beside(ty, _), Some(held)) => {
-                        let read = r.others.iter().find(|o| o.0 == ty()).map(|o| &o.1);
-                        let Some(other) = held.iter().find(|h| Some(&h.1) == read) else { continue };
-                        Some(other)
-                    }
-                    _ => continue,
-                };
-                let of = other.map(|o| o.1.clone());
-                let known = found.iter().find(|f| f.0 == *check && f.1 == of).map(|f| f.2.clone());
-                let wrong = known.unwrap_or_else(|| {
-                    let wrong = match (check.test, other) {
-                        (DataTest::Alone(test), _) => test(&form, words),
-                        (DataTest::Beside(_, test), Some((beside, _))) => test(words, beside),
-                        (DataTest::Beside(..), None) => None,
-                    };
-                    found.push((*check, of, wrong.clone()));
-                    wrong
-                });
-                let Some(wrong) = wrong else { continue };
-                let read = format!("its input `{}`, given by input node `{name}`: {wrong}", r.port);
-                match does {
-                    OnBroken::Stops => _ = stops.get_or_insert_with(|| Failure::new(&*r.node, format!("refused: {read}"))),
-                    OnBroken::GoesOn(with) => {
-                        let said = format!("`{}` goes on with {with}: {read}", r.node);
-                        standing.push(Standing { input: name.into(), beside: others.is_some(), node: r.node.clone(), said });
-                    }
-                }
-            }
-        }
+        let Found { goes_on, stops } = ask(readers, (&form, &format!("input node `{name}`")), words, others);
+        let standing = |(node, said)| Standing { input: name.into(), beside: others.is_some(), node, said };
+        let standing: Vec<Standing> = goes_on.into_iter().map(standing).collect();
         // A change leaves what those before it brought.
         let (name, stays) = (name.to_string(), input.port().changes.is_some());
         let was = self.caller.warned.clone();
@@ -215,7 +338,7 @@ impl Program {
     pub(super) fn entering_anew(&mut self, was: &[Entering]) {
         let had = |e: &Entering| was.iter().any(|w| w.input.name() == e.input.name() && w.readers == e.readers);
         let new: Vec<String> = self.entering.iter().filter(|e| !had(e)).map(|e| e.input.name().into()).collect();
-        new.iter().for_each(|name| self.due(name, Due::All));
+        new.iter().for_each(|name| self.due(name));
         let entering = &self.entering;
         let read = |s: &Standing| entering.iter().any(|e| e.input.name() == s.input && e.readers.iter().any(|r| r.node == s.node));
         self.caller.warned.retain(read);

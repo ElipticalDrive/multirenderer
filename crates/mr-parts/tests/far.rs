@@ -77,7 +77,7 @@ mr_core::parts! {
         Parting = "parting", Held = "held", PairedParting = "paired_parting", Summed = "summed",
         Ending = "ending", Opens = "opens", Asks = "asks", Piles = "piles", Stepper = "stepper",
         SummedEnding = "summed_ending", Seen = "seen", RaysEnding = "rays_ending",
-        Piecewise = "piecewise", Plus = "plus", Wide = "wide", Paired = "paired", Duet = "duet",
+        Going = "going", Piecewise = "piecewise", Plus = "plus", Wide = "wide", Paired = "paired", Duet = "duet",
         Dueted = "dueted", HalfA = "half_a", HalfB = "half_b", Tight = "tight", Loose = "loose",
         Unmade = "unmade", Dull = "dull", Glinting = "glinting", Bright = "bright", Half = "half",
         CounterShows = "counter_shows", Cells = "cells", Sevens = "sevens", Rowed = "rowed",
@@ -105,13 +105,18 @@ const OLDER: &str = "MR_FAR_OLDER";
 
 type Numbers = Arc<Vec<u32>>;
 
+/// The check of [`numbers`]: none is a small one, 0 apart, with its highest bit changed.
+const SMALL: mr_core::DataCheck = mr_core::DataCheck::of::<Numbers>("small", |_, words| {
+    words.iter().position(|w| w >> 16 == 1 << 15 && w << 16 != 0).map(|at| format!("number {at} is {}", words[at]))
+});
+
 fn numbers(name: &'static str) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Numbers>().expect("numbers").to_vec();
     let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Arc::new(w.to_vec()) as Numbers) as mr_core::Value;
     static TYPES: std::sync::OnceLock<[mr_core::ApiType; 1]> = std::sync::OnceLock::new();
     let types = TYPES.get_or_init(|| [mr_core::ApiType { api: apis().1, name: "u32", decls: "" }]);
     // Split by their stored form where a work group runs over them.
-    Port::of::<Numbers>(name).stored(Stored { types, ..Stored::new(1, up, down) }).splits_as_stored(mr_core::Across::Anywhere)
+    Port::of::<Numbers>(name).stored(Stored { types, checks: Some(&[SMALL]), ..Stored::new(1, up, down) }).splits_as_stored(mr_core::Across::Anywhere)
 }
 
 /// Gives other numbers each run: the run's number, twice it, seven.
@@ -759,6 +764,7 @@ fn library() -> Library {
         functions: vec![f(input(), true)],
         ..Component::new("Each number plus 1000.", mr_core::node_maker(|_| Box::new(Plus)))
     };
+    let going = Component { inputs: vec![numbers("numbers").goes_on(SMALL, "it as it is")], ..plus.clone() };
     let slow = Component {
         outputs: vec![numbers("numbers")],
         functions: vec![f(vec![], false)],
@@ -1063,6 +1069,7 @@ fn library() -> Library {
         (Planted::Ending.name(), mr_core::component_maker(move || ending.clone())),
         ("failing", mr_core::component_maker(move || failing.clone())),
         (Planted::Plus.name(), mr_core::component_maker(move || plus.clone())),
+        (Planted::Going.name(), mr_core::component_maker(move || going.clone())),
         (Planted::Loose.name(), mr_core::component_maker(move || loose.clone())),
         (Planted::Tight.name(), mr_core::component_maker(move || tight.clone())),
         (Planted::FarView.name(), mr_core::component_maker(far_view)),
@@ -1073,7 +1080,7 @@ fn library() -> Library {
         (Planted::RaysEnding.name(), mr_core::component_maker(rays_ending)),
         ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["opens_over", "opens_number", "asks_twice", "asks_shining", "lets_go", "piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["opens_over", "opens_number", "asks_twice", "asks_shining", "lets_go", "piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "going", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -1677,6 +1684,15 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
                 _ => {}
             }
             read_here(there.out(Out::more));
+        }
+        // Read there and here by nodes that cannot go on with a broken number, or that do.
+        "broken" | "borne" => {
+            let of = || s.add(if case == "broken" { Planted::Plus } else { Planted::Going });
+            let there = of().named("there").within(a);
+            there.read(In::numbers, counted());
+            let more = of().named("more");
+            more.read(In::numbers, there.out(Out::more));
+            s.output(more.out(Out::more)).named("o");
         }
         // One output read there twice, once late: two values in one run.
         "both" => {
@@ -4425,6 +4441,11 @@ struct Counted(SocketAddr, Arc<std::sync::atomic::AtomicUsize>);
 
 impl Counted {
     fn to(side: SocketAddr) -> Counted {
+        Counted::changing(side, |_| {})
+    }
+
+    /// [`Counted::to`], what passes changed by `change`.
+    fn changing(side: SocketAddr, change: impl Fn(&mut [u8]) + Clone + Send + 'static) -> Counted {
         use std::io::{Read as _, Write as _};
         use std::net::{TcpListener, TcpStream};
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -4435,10 +4456,11 @@ impl Counted {
                 let Ok(far) = TcpStream::connect(side) else { return };
                 let ways = [(near.try_clone().unwrap(), far.try_clone().unwrap()), (far, near)];
                 for (mut from, mut to) in ways {
-                    let count = count.clone();
+                    let (count, change) = (count.clone(), change.clone());
                     std::thread::spawn(move || {
                         let mut buffer = [0; 4096];
                         while let Ok(n @ 1..) = from.read(&mut buffer) {
+                            change(&mut buffer[..n]);
                             count.fetch_add(n, std::sync::atomic::Ordering::SeqCst);
                             if to.write_all(&buffer[..n]).is_err() {
                                 break;
@@ -4456,6 +4478,57 @@ impl Counted {
     fn since(&self) -> usize {
         self.1.swap(0, std::sync::atomic::Ordering::SeqCst)
     }
+}
+
+/// A number whose highest bit is changed on the way to another machine, or on the way back, is a
+/// value like any other to what reads the message: the type's check finds it where it arrives, for
+/// who reads it there. One that cannot go on ends the program, named with its input; ones that go on
+/// do, each a warning of the program here, on whichever side it is read, until the next value.
+#[test]
+fn a_number_changed_between_machines_is_found_where_it_arrives() {
+    // The last two numbers of the run whose message is to be changed; none: 0.
+    let served = |case: &str| {
+        let wanted = Arc::new(Mutex::new([0u32; 2]));
+        let of = wanted.clone();
+        let change = move |bytes: &mut [u8]| {
+            let [before, last] = *of.lock().unwrap();
+            let told: Vec<u8> = [before, last].iter().flat_map(|w| w.to_le_bytes()).collect();
+            if last != 0 && let Some(at) = bytes.windows(8).position(|w| w == told) {
+                bytes[at + 7] ^= 0x80;
+            }
+        };
+        let machine = format!("far-{case}-a");
+        let side = start_built(&machine, "k", &format!("crossing {case}"));
+        far::reach(&machine, Counted::changing(side.1, change).0, key("k"));
+        (side, wanted)
+    };
+    // Of the second run: what enters there, and what comes back.
+    let (there, back) = ([4, 7], [1004, 1007]);
+    for (changed, node, given) in [(there, "there", "given by input node `counted.numbers`"), (back, "more", "given by `there.more` on machine `far-broken-a`")] {
+        let (_side, wanted) = served("broken");
+        let mut p = waited(&crossing("broken", true)).unwrap();
+        assert_eq!(values(&mut p).unwrap(), [2001, 2002, 2007]);
+        *wanted.lock().unwrap() = changed;
+        for _ in 0..2 {
+            let f = p.next_stored().expect_err("a broken number was read");
+            let said = f.to_string();
+            let wrong = format!("number 2 is {}", changed[1] | 1 << 31);
+            assert!([node, "refused: its input `numbers`", given, &wrong].iter().all(|w| said.contains(w)), "{said}");
+            assert!(changed == there || f.at == node, "{said}");
+        }
+    }
+    let (_side, wanted) = served("borne");
+    let mut p = waited(&crossing("borne", true)).unwrap();
+    let run = |p: &mut Program, changed: [u32; 2]| {
+        *wanted.lock().unwrap() = changed;
+        let last = values(p).unwrap()[2];
+        (last, p.warned().into_iter().map(|w| w.0).collect::<Vec<_>>())
+    };
+    assert_eq!(run(&mut p, [0; 2]), (2007, vec![]));
+    // Broken there, it is broken still as it comes back.
+    assert_eq!(run(&mut p, [4, 7]), (2007 | 1 << 31, vec!["there".into(), "more".into()]));
+    assert_eq!(run(&mut p, [1006, 1007]), (2007 | 1 << 31, vec!["more".into()]));
+    assert_eq!(run(&mut p, [0; 2]), (2007, vec![]));
 }
 
 /// A state said again as it was crosses no more, into the far machine or out of it, though the

@@ -73,7 +73,7 @@ pub struct Port {
     /// values inside each region whose knob setting it is made with.
     pub within: Vec<Within>,
     /// On an input, what its node does where a check of its type's data finds something
-    /// ([`Port::goes_on`], [`Port::stops_at`]).
+    /// ([`Port::goes_on`], [`Port::stops_at`]), or that it is not asked ([`Port::leaves_out`]).
     pub on_broken: Vec<(crate::DataCheck, crate::OnBroken)>,
     /// The optional functions its type states ([`TypeFn`]), stated by the edge type.
     pub type_fns: Vec<TypeFn>,

@@ -68,6 +68,8 @@ pub struct Shot {
     /// Whether the structure last handed ([`Isolated::take_structure`]) took over before this
     /// shot, or why it did not, told once; none while it is compiled, or none was handed.
     pub took: Option<Result<(), String>>,
+    /// What stands wrong in the values given and their readers go on without ([`Program::warned`]).
+    pub warned: Vec<(String, String)>,
 }
 
 /// What a restart gives ([`Isolated::restart`]): the knobs and inputs set again but refused,
@@ -459,7 +461,7 @@ pub fn shoot(program: &mut Program, knobs: Vec<Knob>, inputs: Vec<InputValue>, a
     let asked = (!ask).then(|| program.restarted());
     let (switched, took) = (program.switched(), program.took_structure());
     let restarted = asked.unwrap_or_else(|| program.restarted());
-    Shot { outputs, refused, unbuilt: program.unbuilt(), waits, restarted, switched, took }
+    Shot { outputs, refused, unbuilt: program.unbuilt(), waits, restarted, switched, took, warned: program.warned() }
 }
 
 /// Sets `knobs`, then `inputs`: those refused and why, and per input whether it was taken.

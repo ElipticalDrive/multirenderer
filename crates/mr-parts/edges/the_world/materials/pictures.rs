@@ -482,13 +482,21 @@ impl Textures {
     }
 
     fn read(w: &[u32]) -> Option<Textures> {
+        let (mut t, texels) = Textures::laid(w)?;
+        t.map.texels = texels.as_chunks::<3>().0.iter().map(|c| c.map(f32::from_bits)).collect();
+        Some(t)
+    }
+
+    /// The textures `w` states, the map's texels, three words each, beside them where they lie: what
+    /// looks at the rest copies none.
+    fn laid(w: &[u32]) -> Option<(Textures, &[u32])> {
         let (faces, w) = read_table(w)?;
         let count = *w.first()? as usize;
         let rects = w.get(1..count.checked_mul(4)?.checked_add(1)?)?.chunks(4).map(|r| Rect { at: [r[0], r[1]], size: [r[2], r[3]] }).collect();
         let w = &w[1 + 4 * count..];
         let size = [*w.first()?, *w.get(1)?];
         let n = (size[0] as usize).checked_mul(size[1] as usize)?;
-        let texels = w.get(2..n.checked_mul(3)?.checked_add(2)?)?.chunks(3).map(|c| [c[0], c[1], c[2]].map(f32::from_bits)).collect();
+        let texels = w.get(2..n.checked_mul(3)?.checked_add(2)?)?;
         let mut rest = w.get(2 + 3 * n..).unwrap_or(&[]);
         let count = rest.first().map_or(0, |&d| d as usize);
         rest = rest.get(1..).unwrap_or(&[]);
@@ -499,7 +507,7 @@ impl Textures {
             data.push(Data { key, faces });
             rest = after;
         }
-        Some(Textures { map: Picture { size, texels }, rects, faces, data })
+        Some((Textures { map: Picture { size, texels: vec![] }, rects, faces, data }, texels))
     }
 }
 
@@ -771,14 +779,15 @@ pub(crate) fn uses() -> crate::Uses {
 /// The check that its words are those of textures: each table, the map and the data as long as they
 /// say.
 const LAID: DataCheck = DataCheck::of::<Value>("laid", |_, words| {
-    (!words.is_empty() && Textures::read(words).is_none()).then(|| format!("its {} words end before what they say they hold", words.len()))
+    (!words.is_empty() && Textures::laid(words).is_none()).then(|| format!("its {} words end before what they say they hold", words.len()))
 });
 
 /// The check that the map's texels and the corners' coordinates are finite.
 const FINITE: DataCheck = DataCheck::of::<Value>("finite", |_, words| {
-    let t = Textures::of(words);
-    let texel = t.map.texels.iter().position(|c| c.iter().any(|x| !x.is_finite()));
-    let texel = texel.map(|i| format!("texel {i} of the map is {:?}", t.map.texels[i]));
+    let (t, texels) = Textures::laid(words).unwrap_or_default();
+    let mut texels = texels.as_chunks::<3>().0.iter().map(|c| c.map(f32::from_bits)).enumerate();
+    let texel = texels.find(|(_, c)| c.iter().any(|x| !x.is_finite()));
+    let texel = texel.map(|(i, c)| format!("texel {i} of the map is {c:?}"));
     texel.or_else(|| mapped(&t).find(|m| m.2.corners.iter().flatten().any(|x| !x.is_finite())).map(|(m, s, f)| {
         format!("side {s} of material {m} has corners at {:?}", f.corners)
     }))
@@ -787,7 +796,7 @@ const FINITE: DataCheck = DataCheck::of::<Value>("finite", |_, words| {
 /// The check that each side mapped, of the images or of a datum, names a texture there is, all of it
 /// in the map: a reader has none to show where one is not.
 pub(crate) const THERE: DataCheck = DataCheck::of::<Value>("there", |_, words| {
-    let t = Textures::of(words);
+    let t = Textures::laid(words).unwrap_or_default().0;
     mapped(&t).find_map(|(m, s, f)| {
         let named = format!("side {s} of material {m} names texture {}", f.id);
         let Some(r) = t.rects.get(f.id as usize) else { return Some(format!("{named} of {}", t.rects.len())) };
@@ -799,7 +808,7 @@ pub(crate) const THERE: DataCheck = DataCheck::of::<Value>("there", |_, words| {
 /// The check that some side of a material shows a texture: asked by a reader showing them
 /// ([`mr_core::Port::goes_on`]), as a world may state none.
 pub(crate) const SHOWN: DataCheck = DataCheck::of::<Value>("shown", |_, words| {
-    (!Textures::of(words).faces.iter().flatten().any(Option::is_some)).then(|| "it maps no texture to any side".into())
+    (!Textures::laid(words).unwrap_or_default().0.faces.iter().flatten().any(Option::is_some)).then(|| "it maps no texture to any side".into())
 });
 
 /// Every side mapped, of the images and then of each datum: its material, its number and its mapping.

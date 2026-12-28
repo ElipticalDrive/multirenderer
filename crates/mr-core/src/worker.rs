@@ -647,6 +647,7 @@ fn answering(shot: &Result<Shot, Failure>, crossed: Option<&mut Crossed>) -> Out
         m = m.str(r);
     }
     m = count(m, &shot.unbuilt, |m, u| m.str(&u.0).str(&u.1));
+    m = shot.warned.put(m);
     m = count(m.u64(shot.waits as u64), &shot.restarted, |m, r| m.str(r)).u32(u32::from(shot.switched));
     m = option(m, &shot.took, |m, took| match took {
         Ok(()) => m.u32(1),
@@ -684,6 +685,7 @@ pub(crate) fn answered(m: &mut In, crossed: Option<&mut Crossed>) -> io::Result<
     }
     let refused = (0..m.u64()?).map(|_| m.str()).collect::<io::Result<_>>()?;
     let unbuilt = list(m, |m| Ok((m.str()?, m.str()?)))?;
+    let warned = Wire::take(m)?;
     let waits = m.u64()? as usize;
     let restarted = list(m, In::str)?;
     let switched = m.u32()? != 0;
@@ -717,6 +719,7 @@ pub(crate) fn answered(m: &mut In, crossed: Option<&mut Crossed>) -> io::Result<
         restarted,
         switched,
         took,
+        warned,
     }))
 }
 

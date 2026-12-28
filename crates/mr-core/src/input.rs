@@ -395,7 +395,7 @@ pub(crate) fn taken(port: &Port, held: &InputElement, name: &str, given: &InputE
 }
 
 /// Refuses `words` that are not whole elements of `port`'s type.
-fn whole(port: &Port, words: &[u32]) -> Result<(), String> {
+pub(crate) fn whole(port: &Port, words: &[u32]) -> Result<(), String> {
     let stored = port.stored.expect("an input's type is stored");
     match words.len().is_multiple_of(stored.words) {
         true => Ok(()),

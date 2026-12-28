@@ -36,9 +36,12 @@
   the inside of the renderer, and the compiled output need hold no such detour. **◇** So an input
   node may hold knobs that are no part of the value it hands in: they are read only by the code
   outside the structure, and the structure never receives them.
-- What reads an input of the structure does not trust it to be correct. The input's edge type gives
-  the checks of its data; each reader calls them and decides whether a failure is a warning or an
-  error ([L5]). Nothing is inserted to reconcile what is given with what is read.
+- Whether an edge fits the node reading it is checked at compile time, by the edge's features. What
+  only the data shows is checked as it enters at an input of the structure or arrives from another
+  machine, once per value, by light checks the edge type gives; what one node makes for another in
+  one machine is not (the architect, 2026-12-27). Each reader decides whether a failure is a warning
+  or an error ([L5]), or leaves a check out, its code saying why; one that all leave out is not
+  computed. Nothing is inserted to reconcile what is given with what is read.
 - An input tells what it holds: its type and the parts of it its readers read. A value is set with
   what it is made of; one of another type or other parts is refused, naming the input, what it holds
   and what was given (owner, 2026-12-02).
