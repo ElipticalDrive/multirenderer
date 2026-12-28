@@ -13,7 +13,9 @@ use mr_core::{
 };
 
 use super::geometry::{self, Change};
+use super::in_pieces::InPieces;
 use super::parted::{Answer, Parted, Provider};
+use super::strategy::Strategy as _;
 use super::world_state::{self, Cuboid, Entry, Mark, State};
 use crate::{Clock, Fed, Feeder, World};
 use mr_core::asking::Source;
@@ -44,7 +46,11 @@ fn wish(lo: [i32; 3], hi: [i32; 3], priority: f32) -> Entry {
 }
 
 fn marked(told: &State, mark: Mark) -> Vec<Entry> {
-    told.entries.iter().filter(|e| e.mark == mark).copied().collect()
+    marked_of(&told.entries, mark)
+}
+
+fn marked_of(entries: &[Entry], mark: Mark) -> Vec<Entry> {
+    entries.iter().filter(|e| e.mark == mark).copied().collect()
 }
 
 fn place(e: &Entry) -> Cuboid {
@@ -653,4 +659,47 @@ fn a_program_tells_before_its_first_run_that_less_than_all_is_wanted() {
     let wanted = Request { wants: Some(Arc::from([])), ..Default::default() };
     assert_eq!(p.carry(vec![]), [(GEOMETRY.to_string(), wanted)]);
     assert!(p.inputs().iter().any(|i| i.0 == mr_core::asking::told(GEOMETRY)), "{:?}", p.inputs());
+}
+
+/// Gone through in pieces, what several providers have is held whole and as it is now, though all of
+/// it becomes another meanwhile or once it was gone through: each says what changed of its own.
+#[test]
+fn what_several_providers_have_is_gone_through_in_pieces_as_it_changes() {
+    // The nearer has the boxes below a plane, the farther any.
+    let has: [fn(&Entry) -> bool; 2] = [|e| e.hi[2] <= 0, |_| true];
+    let (before, after) = (cells(|c| (c[0] + c[1] + c[2]) % 3 == 0), cells(|c| c[0] * c[1] % 2 == 0));
+    let mut in_all = 0;
+    for changed in 0.. {
+        let store = || Arc::new(Mutex::new(Store { cells: before.clone(), ready: true, ..Store::default() }));
+        let stores = [store(), store()];
+        let providers = stores.iter().zip(has).map(|(s, has)| Box::new(Partial(s.clone(), has)) as Box<dyn Provider>);
+        let mut parted = Parted::of(providers.collect(), Clock::default());
+        parted.in_parts(true);
+        let (mut by, mut told, mut held, mut runs) = (InPieces::default(), State::default(), Held::new(), 0);
+        let knobs = Knobs { values: vec![("piece", 4.0)], ..Knobs::default() };
+        loop {
+            let entries = by.wants(&State::default(), &told, &[None], &knobs);
+            let whole = marked_of(&entries, Mark::Wanted).is_empty();
+            if whole && runs > changed {
+                break;
+            }
+            if runs == changed {
+                in_all += u32::from(whole);
+                for s in &stores {
+                    let mut s = s.lock().unwrap();
+                    let gone = before.keys().filter(|c| !after.contains_key(*c)).map(|&c| (c, 0));
+                    (s.changed, s.cells) = (gone.chain(after.clone()).map(Change::from).collect(), after.clone());
+                }
+            }
+            runs += 1;
+            assert!(runs < 1000, "changed at {changed}: it comes to no end");
+            parted.wanted(&State { serial: runs, hints: by.hints(world_state::Hints::default()), entries, ..State::default() }.words());
+            taken(&mut held, &parted.next(true));
+            told = world_state::collect(parted.told()).state().expect("a state");
+        }
+        assert_eq!(held, after, "changed at {changed}");
+        if in_all > 2 {
+            break;
+        }
+    }
 }

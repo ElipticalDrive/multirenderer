@@ -81,7 +81,8 @@ pub enum Mark {
     NotNow = 5,
     /// It cannot be given at all.
     CannotEver = 6,
-    /// Its maker does not need it any more.
+    /// Its maker does not need it any more; of a source: what it gave of it before the value named is
+    /// no more, and what it has of it now is to be asked for.
     LetGo = 7,
     /// Its maker may hold cells of it from before it wanted what it wants now: it is to be told of
     /// those cleared.

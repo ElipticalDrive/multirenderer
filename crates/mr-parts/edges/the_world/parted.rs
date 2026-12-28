@@ -12,7 +12,9 @@
 //! before the first is had, makes them on a thread of its own ([`OfFeed`]).
 //!
 //! A box given stays given, its later changes given as they are made: what the readers hold is at
-//! every value what the providers have, in the boxes told as given and nowhere else.
+//! every value what the providers have, in the boxes told as given and nowhere else. Of a world made
+//! anew by other settings nothing is given yet: it says from which value on what it gave before is no
+//! more ([`Mark::LetGo`]), so who asks for a world in pieces asks for all of it again.
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicU32, Ordering::Relaxed}};
 use std::thread::JoinHandle;
@@ -84,6 +86,8 @@ pub struct Parted {
     heard: bool,
     /// Its first value was given: before it, what they hold is of what was before.
     begun: bool,
+    /// The value that began the world it gives, in place of one given before it; none: the first.
+    since: Option<u32>,
     /// The clock its values go by, and the ticks they are made up to.
     clock: Clock,
     at: u32,
@@ -145,7 +149,7 @@ impl Parted {
         let wanted = vec![entry(EVERYWHERE, Mark::Wanted, 0)];
         let (given, unmet, gone, said) = (BTreeMap::new(), vec![], BTreeSet::new(), vec![]);
         let (count, at_once, at, world, request) = (after.count, AT_ONCE, 0, None, None);
-        Parted { providers, at_once, count, wanted, asked: Asked::default(), ahead: None, given, unmet, held, heard: true, begun: false, clock, at, world, less: false, request, gone, said, answered: false }
+        Parted { providers, at_once, count, wanted, asked: Asked::default(), ahead: None, given, unmet, held, heard: true, begun: false, since: None, clock, at, world, less: false, request, gone, said, answered: false }
     }
 
     /// A world's feed made by `new`, at the settings of `clock`'s world.
@@ -222,7 +226,8 @@ impl Parted {
             let after = After { held: words(self.held.within(EVERYWHERE)), count: self.count };
             let (wanted, asked, gone) = (std::mem::take(&mut self.wanted), std::mem::take(&mut self.asked), std::mem::take(&mut self.gone));
             let (heard, less, request, at, answered) = (self.heard, self.less, self.request, self.at, self.answered);
-            *self = Parted { wanted, asked, gone, heard, less, request, at, answered, at_once: self.at_once, ..Parted::of_world(new, after, self.clock.clone()) };
+            let since = Some(self.count.wrapping_add(1));
+            *self = Parted { wanted, asked, gone, heard, less, request, since, at, answered, at_once: self.at_once, ..Parted::of_world(new, after, self.clock.clone()) };
         }
         let mut before = Before::new();
         if !std::mem::replace(&mut self.begun, true) {
@@ -273,11 +278,13 @@ impl Parted {
     }
 
     /// Every box given, of each other wanted that it cannot be given, now or ever, or where its first
-    /// cells lie, and where the next cells lie.
+    /// cells lie, where the next cells lie, and since when what was given of the world before is no
+    /// more.
     pub(super) fn told(&self) -> Vec<u32> {
         let given = self.given.iter().map(|(&at, g)| entry(at, Mark::Given, g.as_of));
         let ahead = self.ahead.map(|at| entry(at, Mark::Held, self.count));
-        let entries = given.chain(self.unmet.iter().map(|u| u.1)).chain(ahead).collect();
+        let before = self.since.map(|since| entry(EVERYWHERE, Mark::LetGo, since));
+        let entries = given.chain(self.unmet.iter().map(|u| u.1)).chain(ahead).chain(before).collect();
         State { serial: self.count, as_of: self.count, entries, ..State::default() }.words()
     }
 

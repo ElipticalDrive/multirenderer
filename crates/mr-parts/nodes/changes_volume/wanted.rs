@@ -640,23 +640,24 @@ fn a_storage_holds_of_a_world_what_its_strategy_wants_and_no_more() {
     }
 }
 
+/// [`InPieces`] of 16 cells a side, with the log every strategy planted here has.
+#[derive(Default)]
+struct Pieces(InPieces);
+impl Strategy for Pieces {
+    const NAME: &'static str = "own_pieces";
+    const KNOBS: &'static [KnobDecl] = LOG;
+    fn wants(&mut self, own: &State, told: &State, _: &[Option<&State>], _: &Knobs) -> Vec<Entry> {
+        self.0.wants(own, told, &[None], &Knobs { values: vec![("piece", 16.0)], ..Knobs::default() })
+    }
+    fn hints(&self, own: Hints) -> Hints {
+        self.0.hints(own)
+    }
+}
+
 /// A storage asking for a world in pieces is given all of it, one piece after another, by the
 /// world's own source, which says where its next cells lie; the end of it brings no more.
 #[test]
 fn a_storage_takes_a_world_in_pieces() {
-    /// It with the log every strategy planted here has.
-    #[derive(Default)]
-    struct Pieces(InPieces);
-    impl Strategy for Pieces {
-        const NAME: &'static str = "own_pieces";
-        const KNOBS: &'static [KnobDecl] = LOG;
-        fn wants(&mut self, own: &State, told: &State, _: &[Option<&State>], _: &Knobs) -> Vec<Entry> {
-            self.0.wants(own, told, &[None], &Knobs { values: vec![("piece", 16.0)], ..Knobs::default() })
-        }
-        fn hints(&self, own: Hints) -> Hints {
-            self.0.hints(own)
-        }
-    }
     let lib = library();
     let feed: crate::feed::Member = |path| (path == "geometry").then_some(row as crate::NewFeed);
     let world = ("row", crate::World { feed, settings: &[], small: &[], ..crate::worlds().swap_remove(0).1 });
@@ -677,6 +678,50 @@ fn a_storage_takes_a_world_in_pieces() {
         assert_eq!(counts, (0..=ROW as usize / 16).map(|k| 16 * k).collect::<Vec<_>>(), "{name} on {on}");
         (0..3).for_each(|_| assert_eq!(run(&mut p, &mut feeder).len(), ROW as usize, "{name} on {on}"));
     }
+}
+
+/// A world whose setting changes is taken in pieces again, all of it, whether the one before was
+/// taken whole or half: at the end the storage holds the cells of the new one alone, as of that one
+/// opened anew, and at no run a cell that neither has.
+#[test]
+fn a_world_changed_is_taken_in_pieces_again() {
+    const LONG: u32 = 160;
+    /// A row of [`LONG`] cells, from where its setting says.
+    fn row_from(values: &[f64]) -> crate::Feed {
+        let from = values[0] as i32;
+        let mut cells: Vec<[i32; 3]> = (from..from + LONG as i32).map(|x| [x, 0, 0]).collect();
+        Box::new(move || words_of_cells(&std::mem::take(&mut cells)))
+    }
+    const FROM: &[KnobDecl] = &[crate::setting::count("from", 0.0, (0.0, 200.0), "where")];
+    let lib = library();
+    let feed: crate::feed::Member = |path| (path == "geometry").then_some(row_from as crate::NewFeed);
+    let world = ("row", crate::World { feed, settings: FROM, small: &[], ..crate::worlds().swap_remove(0).1 });
+    let mut wrong = vec![];
+    for (name, on) in storages(&lib) {
+        for (taken, from) in [(LONG, 100), (LONG / 2, 40), (LONG / 2, 200), (0, 40)] {
+            let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Pieces>(), true, new_log())) else { continue };
+            let mut feeder = Feeder::among(std::slice::from_ref(&world), &p.inputs(), &[]).unwrap();
+            // Each world is made on a thread of its own, however long that takes.
+            let mut until = |feeder: &mut Feeder, whole: &dyn Fn(&[u32]) -> bool| {
+                let mut held = vec![];
+                (0..50_000).any(|_| {
+                    std::thread::yield_now();
+                    held = run(&mut p, feeder);
+                    let of = |from: u32| held.iter().all(|x| (from..from + LONG).contains(x));
+                    assert!(of(0) || of(from), "{name} on {on}: {held:?}");
+                    whole(&held)
+                });
+                held
+            };
+            assert_eq!(until(&mut feeder, &|held| held.len() as u32 >= taken).len() as u32, taken, "{name} on {on}");
+            feeder.set(GEOMETRY, "from", f64::from(from)).unwrap();
+            let held = until(&mut feeder, &|held| held.iter().copied().eq(from..from + LONG));
+            if !held.iter().copied().eq(from..from + LONG) {
+                wrong.push(format!("{name} on {on}, {taken} taken of the one before: {} cells of the one from {from}", held.len()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Storage `name` on the device `on`, wanting what the strategy `given` says, else by priority what

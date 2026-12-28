@@ -9,7 +9,8 @@
 //! Where the source says nothing of next cells, all that is left is asked for at once: there is
 //! nothing more, or a source that cannot tell gives the rest whole. Of a box whose cells lie in more
 //! than one cube, since more came meanwhile, a storage says where the first lie in place of giving
-//! it: then no more is asked for than up to there.
+//! it: then no more is asked for than up to there. Where the source says that what it gave is no more,
+//! its world being another, nothing is held and all is gone through from the start.
 //!
 //! Who asks may hold cells from before, wanted by another strategy or passed over as less was asked
 //! for: these are not held in this sense until they were given, and until then each that is cleared
@@ -36,6 +37,8 @@ pub struct InPieces {
     /// The side of the pieces last asked for, stated on when all is given: another asker of the same
     /// source is given pieces only where all state one unit.
     side: Option<u32>,
+    /// The value since which, as the source said last, what it gave before is no more.
+    since: Option<u32>,
 }
 
 /// An aligned cube by its place in cubes, z first: the order they are asked for in.
@@ -146,6 +149,16 @@ impl Going {
 }
 
 impl InPieces {
+    /// Begins again where `told` says, and did not before, that what was given is no more: said with
+    /// every value from then on, so heard whichever of them are taken.
+    fn hear(&mut self, told: &State) {
+        let since = told.entries.iter().find(|e| e.mark == Mark::LetGo).map(|e| e.as_of);
+        if since.is_some() && since != self.since {
+            (self.since, self.done) = (since, vec![]);
+            self.now = self.now.take().map(|g| Going::new(g.of, g.side));
+        }
+    }
+
     /// The box `at` was given: it is held from now on.
     fn holds(&mut self, at: Cuboid) {
         let within = |a: &Cuboid, b: &Cuboid| (0..3).all(|k| b.0[k] <= a.0[k] && a.1[k] <= b.1[k]);
@@ -170,6 +183,7 @@ impl Strategy for InPieces {
     const INPUTS: &'static [fn() -> Port] = &[|| world_state::port(In::heuristic)];
 
     fn wants(&mut self, _: &State, told: &State, inputs: &[Option<&State>], knobs: &Knobs) -> Vec<Entry> {
+        self.hear(told);
         let boxes = by_what_matters(told, inputs[0]);
         // What was asked for is waited for, whatever matters since: what of it came is held, or a
         // cell of it cleared later would stay.
