@@ -22,11 +22,11 @@ use std::thread::JoinHandle;
 use mr_core::Element;
 
 use super::geometry::{self, Change};
-use super::world_state::{self, Cuboid, Entry, Mark, State};
+use super::world_state::{self, Entry, Mark, State};
 use mr_core::asking::{Answers, Request, Source};
 
 use crate::Clock;
-use crate::edges::voxel_volume::kept::{Asked, Changes};
+use crate::boxes::{Asked, Cuboid, is_in};
 use crate::feed::{After, Parting};
 
 /// How many cells one value gives, but for the box that goes past them: a box is given whole.
@@ -124,10 +124,6 @@ fn first(providers: &[Box<dyn Provider>], within: Cuboid, side: i32, known: &dyn
     all.min_by_key(|&([x, y, z], _)| [z, y, x])
 }
 
-fn is_in(cell: [i32; 3], (lo, hi): Cuboid) -> bool {
-    (0..3).all(|a| (lo[a]..hi[a]).contains(&cell[a]))
-}
-
 /// The cells a value touches, each with the material it had before.
 type Before = BTreeMap<[i32; 3], u16>;
 
@@ -167,7 +163,7 @@ impl Parted {
 
     /// The box `at` holds `cells` and nothing else, given by provider `by`.
     fn take(&mut self, at: Cuboid, by: usize, cells: Vec<Change>, before: &mut Before) {
-        let now: BTreeMap<_, _> = cells.into_iter().filter(|c| is_in(c.cell, at)).map(|c| (c.cell, c.material)).collect();
+        let now: BTreeMap<_, _> = cells.into_iter().filter(|c| is_in(c.cell, &at)).map(|c| (c.cell, c.material)).collect();
         for gone in self.held.within(at).into_iter().filter(|c| !now.contains_key(&c.cell)) {
             self.put(Change { material: 0, ..gone }, before);
         }
@@ -238,7 +234,7 @@ impl Parted {
             (self.at, self.count) = (self.at.wrapping_add(1), self.count.wrapping_add(1));
             for by in 0..self.providers.len() {
                 for c in self.providers[by].changed() {
-                    if self.given.iter().any(|(&at, g)| g.by == by && is_in(c.cell, at)) {
+                    if self.given.iter().any(|(&at, g)| g.by == by && is_in(c.cell, &at)) {
                         self.put(c, &mut before);
                     }
                 }
@@ -266,7 +262,7 @@ impl Parted {
         self.wanted = state.entries.iter().filter(|e| e.mark == Mark::Wanted).copied().collect();
         // Of the cells: what is said of other information says nothing of them.
         state.entries.retain(|e| e.info == 0);
-        self.asked = <geometry::Value as Changes>::asked(Some(&state.value()));
+        self.asked = Asked::stated(Some(&state.value()));
         self.wanted.sort_by(|a, b| b.priority.total_cmp(&a.priority));
     }
 
@@ -406,7 +402,7 @@ impl Cubes {
             // No cell of a cube is of one before that of its lowest.
             let apart = (0..3).any(|a| lo[a].saturating_add(SIDE) <= within.0[a] || within.1[a] <= lo[a]);
             if !apart && first.is_none_or(|f| of(lo) < f) && !known(one(lo, SIDE)) {
-                let left = cells.keys().filter(|&&c| is_in(c, within)).map(|&c| (of(c), c)).filter(|(at, c)| first.is_none_or(|f| *at < f) && !known(one(*c, 1)));
+                let left = cells.keys().filter(|&&c| is_in(c, &within)).map(|&c| (of(c), c)).filter(|(at, c)| first.is_none_or(|f| *at < f) && !known(one(*c, 1)));
                 first = left.map(|c| c.0).min().or(first);
             }
         }
@@ -421,12 +417,12 @@ impl Cubes {
         }
         let (from, to) = (cube(lo), cube(hi.map(|c| c - 1)));
         let inside = |cells: &BTreeMap<[i32; 3], u16>| -> Vec<Change> {
-            cells.iter().filter(|c| is_in(*c.0, at)).map(|(&cell, &material)| Change { cell, material }).collect()
+            cells.iter().filter(|c| is_in(*c.0, &at)).map(|(&cell, &material)| Change { cell, material }).collect()
         };
         let many = (0..3).fold(1u64, |n, a| n.saturating_mul((i64::from(to[a]) - i64::from(from[a]) + 1) as u64));
         if many > self.0.len() as u64 {
             let past = to.map(|c| c + 1);
-            return self.0.iter().filter(|c| is_in(*c.0, (from, past))).flat_map(|c| inside(c.1)).collect();
+            return self.0.iter().filter(|c| is_in(*c.0, &(from, past))).flat_map(|c| inside(c.1)).collect();
         }
         let cubes = (from[0]..=to[0]).flat_map(|x| (from[1]..=to[1]).flat_map(move |y| (from[2]..=to[2]).map(move |z| [x, y, z])));
         cubes.filter_map(|c| self.0.get(&c)).flat_map(inside).collect()

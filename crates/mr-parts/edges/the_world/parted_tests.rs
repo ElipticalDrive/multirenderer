@@ -12,11 +12,12 @@ use mr_core::{
     OutputRole, Port, Program, Structure,
 };
 
+use crate::boxes::Cuboid;
 use super::geometry::{self, Change};
 use super::in_pieces::InPieces;
 use super::parted::{Answer, Parted, Provider};
 use super::strategy::Strategy as _;
-use super::world_state::{self, Cuboid, Entry, Mark, State};
+use super::world_state::{self, Entry, Mark, State};
 use crate::{Clock, Fed, Feeder, World};
 use mr_core::asking::Source;
 use mr_core::structure::Part as _;

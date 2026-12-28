@@ -10,6 +10,7 @@ use mr_core::{
     Options, OutputRole, Port, Program, Stored, Structure,
 };
 
+use crate::boxes::Cuboid;
 use crate::edges::the_world::{self, geometry, world_state::{self, Entry, Mark, State}};
 use crate::edges::voxel_volume::{self, VoxelVolume, kept};
 use mr_core::structure::generic::{Read, Write};
@@ -579,7 +580,7 @@ impl<const DROPS: bool> kept::Layout for Kept<DROPS> {
             self.0.insert(cell, material.into());
         }
     }
-    fn held(&self, asked: world_state::Cuboid) -> Vec<([i32; 3], u16)> {
+    fn held(&self, asked: Cuboid) -> Vec<([i32; 3], u16)> {
         kept::held(self, asked).into_iter().skip(DROPS.into()).collect()
     }
     fn words(&self) -> Vec<Vec<u32>> {

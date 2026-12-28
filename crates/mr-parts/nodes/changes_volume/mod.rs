@@ -1,8 +1,9 @@
 //! A volume kept up to date by its changes, which gives out what it holds where that is asked:
 //! saving a world is an operation of its storage.
+use crate::boxes::{Asked, Cuboid};
 use crate::edges::{
-    voxel_volume::{self, kept::Asked},
-    the_world::{geometry, world_state::{self, Cuboid, Mark, State}},
+    voxel_volume,
+    the_world::{geometry, world_state},
 };
 use mr_core::MetaField;
 
@@ -30,10 +31,7 @@ impl voxel_volume::kept::Changes for geometry::Value {
     }
     type Said = world_state::Value;
     fn asked(asked: Option<&world_state::Value>) -> Asked {
-        let Some(asked) = asked else { return Asked::everything() };
-        let Some(State { hints, entries, .. }) = asked.state() else { return Asked::default() };
-        let of = |mark| entries.iter().filter(|e| e.mark == mark).map(|e| (e.lo, e.hi)).collect();
-        Asked { wanted: of(Mark::Wanted), held: of(Mark::Held), let_go: of(Mark::LetGo), may_hold: of(Mark::MayHold), unit: (hints.unit != 0).then(|| hints.side()) }
+        Asked::stated(asked)
     }
     fn answered(asked: Option<&world_state::Value>, left: &[Option<Cuboid>], next: Option<Cuboid>) -> world_state::Value {
         world_state::answered(asked, left, next)

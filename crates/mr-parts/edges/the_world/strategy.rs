@@ -21,8 +21,9 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 
+use crate::boxes::Cuboid;
 use super::in_pieces::InPieces;
-use super::world_state::{self, Cuboid, Entry, Hints, Mark, State, Value};
+use super::world_state::{self, Entry, Hints, Mark, State, Value};
 use mr_core::{Access, AskedBy, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, Knobs, MakeNode, OutputRole, PartBits, Port, PortRole, Receiver, node_maker, strategy::STRATEGY};
 
 mr_core::roles! { in { told, took, heuristic } out { wish } }

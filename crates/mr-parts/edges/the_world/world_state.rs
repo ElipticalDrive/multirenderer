@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::boxes::{Asked, Cuboid};
 use mr_core::{ApiType, Category, Difference, Element, Field, Number, PartBits, Port, Role, Stored, math};
 
 /// What an edge carrying a state holds: its words, the head's and then each entry's; none where
@@ -107,9 +108,6 @@ impl Mark {
     pub const ALL: [Mark; 8] = [Mark::Wanted, Mark::Held, Mark::Seen, Mark::Given, Mark::NotNow, Mark::CannotEver, Mark::LetGo, Mark::MayHold];
 }
 
-/// A box of cells: its lowest, and the cell past its highest on each axis.
-pub type Cuboid = ([i32; 3], [i32; 3]);
-
 /// What a storage is asked for by `asked`, in WGSL, of the input `asked` of the node whose code it
 /// joins: its entries, each by its number a mark, its lowest cell and the cell past its highest
 /// (unbound, one: everything is wanted), the side of the cubes its next cells are named by, and
@@ -185,6 +183,17 @@ pub fn answered(asked: Option<&Value>, left: &[Option<Cuboid>], next: Option<Cub
     let given = wanted.zip(left).map(|(e, left)| left.map_or(Entry { mark: Mark::Given, as_of: state.as_of, ..*e }, lies));
     let next = next.map(lies);
     State { hints: Hints::default(), entries: given.chain(next).collect(), ..state }.value()
+}
+
+impl Asked {
+    /// What the state `asked` asks for: everything where there is none to read (nothing is bound);
+    /// nothing where it states nothing.
+    pub fn stated(asked: Option<&Value>) -> Asked {
+        let Some(asked) = asked else { return Asked::everything() };
+        let Some(State { hints, entries, .. }) = asked.state() else { return Asked::default() };
+        let of = |mark| entries.iter().filter(|e| e.mark == mark).map(|e| (e.lo, e.hi)).collect();
+        Asked { wanted: of(Mark::Wanted), held: of(Mark::Held), let_go: of(Mark::LetGo), may_hold: of(Mark::MayHold), unit: (hints.unit != 0).then(|| hints.side()) }
+    }
 }
 
 /// The words of the head, and of an entry.

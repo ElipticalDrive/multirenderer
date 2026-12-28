@@ -14,7 +14,8 @@ use mr_core::{
     Structure, Write,
 };
 
-use crate::edges::the_world::{self, geometry, in_pieces::InPieces, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Cuboid, Entry, Hints, Mark, State}};
+use crate::boxes::Cuboid;
+use crate::edges::the_world::{self, geometry, in_pieces::InPieces, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Entry, Hints, Mark, State}};
 use crate::edges::voxel_volume;
 use crate::{Clock, Feeder};
 use mr_core::{PortRole, asking::{Answers, Request}};

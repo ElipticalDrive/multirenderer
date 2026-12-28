@@ -15,8 +15,9 @@
 //! Who asks may hold cells from before, wanted by another strategy or passed over as less was asked
 //! for: these are not held in this sense until they were given, and until then each that is cleared
 //! is asked to be told, wherever it lies; the piece says of all others what they are.
+use crate::boxes::Cuboid;
 use super::strategy::{EVERYWHERE, In, Strategy, by_what_matters};
-use super::world_state::{self, Cuboid, Entry, Hints, Mark, State};
+use super::world_state::{self, Entry, Hints, Mark, State};
 use mr_core::{KnobDecl, Knobs, Port, Spacing};
 
 /// The knob `piece`'s default: the largest power of two at which every storage, wherever its state

@@ -7,9 +7,10 @@ mod known;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::boxes::{Asked, Cuboid};
 use crate::edges::{
-    voxel_volume::{self, VoxelVolume, kept::{self, Asked}},
-    the_world::{geometry, world_state::{self, Cuboid}},
+    voxel_volume::{self, VoxelVolume, kept},
+    the_world::{geometry, world_state},
 };
 use crate::nodes::changes_volume::{In, Out};
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Read, Write};

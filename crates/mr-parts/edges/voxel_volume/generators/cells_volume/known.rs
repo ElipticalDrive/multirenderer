@@ -6,9 +6,10 @@
 //! more than where the first do.
 use std::sync::Arc;
 
+use crate::boxes::Cuboid;
 use crate::edges::{
     voxel_volume,
-    the_world::{geometry::{self, Change}, world_state::{self, Cuboid, Entry, Mark, State}},
+    the_world::{geometry::{self, Change}, world_state::{self, Entry, Mark, State}},
 };
 use mr_core::known::{Expect, Frame, Known, given};
 

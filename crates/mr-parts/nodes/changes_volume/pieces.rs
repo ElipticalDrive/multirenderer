@@ -4,13 +4,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::boxes::{Asked, Cuboid};
 use crate::edges::the_world::{
     geometry,
     in_pieces::InPieces,
     strategy::{self, EVERYWHERE, Strategy},
-    world_state::{self, Cuboid, Entry, Hints, Mark, State},
+    world_state::{self, Entry, Hints, Mark, State},
 };
-use crate::edges::voxel_volume::{VoxelVolume, kept::{self, Asked, Changes}};
+use crate::edges::voxel_volume::{VoxelVolume, kept::{self, Changes}};
 use mr_core::Knobs;
 
 type Cells = BTreeMap<[i32; 3], u16>;
