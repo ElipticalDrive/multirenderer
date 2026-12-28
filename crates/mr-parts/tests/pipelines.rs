@@ -6,6 +6,7 @@
 //! input's field) are applied to what it built: the spine placed on the GPU by them is the
 //! pipeline's code placing it there, picture and pipeline; what names nothing there is refused by
 //! name, with what there is.
+use mr_core::pipeline::{AppliesTo as _, BuildsIn as _};
 use mr_core::{
     Node, BuiltPipeline, KnobDecl, Options, Topology, UnitSpec,
     pipeline::{EdgeSpec, Gate, NodeInstance, InstanceSpec, Settings, Pipeline, Timing, by_name, written},

@@ -30,7 +30,7 @@ use mr_core::{
     UnitSpec, Value, Write, Why, Invalid,
 };
 use mr_testing::planted;
-use mr_core::pipeline::{Edge, Gate, Input, NodeInstance, Part as _, Pipeline, Timing};
+use mr_core::pipeline::{BuildsIn as _, Edge, Gate, Input, NodeInstance, Part as _, Pipeline, Timing};
 use mr_testing::{built, placed, set_field};
 
 mr_core::roles! {

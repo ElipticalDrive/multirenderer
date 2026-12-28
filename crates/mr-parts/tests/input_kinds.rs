@@ -13,7 +13,7 @@ use std::sync::{
 
 use mr_core::scoring::{Bench, Sampling, Score, check};
 use mr_core::known::{Expect, KnownRun, Known, given};
-use mr_core::pipeline::{Part as _, Settings, Pipeline};
+use mr_core::pipeline::{AppliesTo as _, Part as _, Settings, Pipeline};
 use mr_core::{
     Role as _, Access, BuiltPipeline, Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Library, MetaField,
     OutputRole, Port, PortRole, CompiledPipeline, Read, Write, node_of,

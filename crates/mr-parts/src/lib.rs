@@ -6,6 +6,8 @@
 // A pipeline's text names the library as `mr_parts`, built in as through a host.
 extern crate self as mr_parts;
 
+use mr_core::pipeline::{AppliesTo as _, BuildsIn as _};
+
 include!(concat!(env!("OUT_DIR"), "/parts.rs"));
 include!(concat!(env!("OUT_DIR"), "/code.rs"));
 
@@ -91,9 +93,9 @@ pub fn typed(library: &mr_core::Library, node: &str) -> Option<mr_core::pipeline
     parts::typed(node, &mr_core::meta::type_of(library, &library.node(node)?)?.1)
 }
 
-/// What `pipeline` builds, ready to compile ([`mr_core::Pipeline::assembled`]): its pipeline, and
-/// the library with the nodes it defines added, as a pipeline's code built in this process and one
-/// built through its host ([`host`]) are compiled.
+/// What `pipeline` builds, ready to compile ([`mr_core::pipeline::BuildsIn::assembled`]): its
+/// pipeline, and the library with the nodes it defines added, as a pipeline's code built in this
+/// process and one built through its host ([`host`]) are compiled.
 pub fn assembled(pipeline: impl FnOnce(&mr_core::Pipeline)) -> Result<mr_core::pipeline::Assembled, String> {
     assembled_with(pipeline, &Default::default())
 }
@@ -108,7 +110,7 @@ pub fn assembled_with(pipeline: impl FnOnce(&mr_core::Pipeline), settings: &mr_c
     Ok(made)
 }
 
-/// `settings` applied to the pipeline `made` ([`mr_core::pipeline::Settings::apply`]), the
+/// `settings` applied to the pipeline `made` ([`mr_core::pipeline::AppliesTo::apply`]), the
 /// settings of an input node a world feeds left to the world ([`feed::fed_inputs`]): the one
 /// place a pipeline's named settings are applied, for a shipped pipeline and a host's alike,
 /// before anything is compiled or derived from it.

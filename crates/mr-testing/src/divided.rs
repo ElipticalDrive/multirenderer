@@ -8,7 +8,7 @@
 //! there, so what an effect writes is in the form the view asks.
 use mr_core::compile::Output;
 use mr_core::input::InputElement;
-use mr_core::pipeline::{self, Input, Pipeline};
+use mr_core::pipeline::{self, BuildsIn as _, Input, Pipeline};
 use mr_core::{BuiltPipeline, Library, Options, Port, CompiledPipeline};
 use mr_core::pipeline::chain::{Effect, carried, feeding, refined};
 

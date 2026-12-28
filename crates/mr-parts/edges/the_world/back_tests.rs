@@ -2,6 +2,7 @@
 //! receivers wanting one box each, fed by a source that keeps what it hears.
 use std::sync::{Arc, Mutex};
 
+use mr_core::pipeline::BuildsIn as _;
 use mr_core::{
     Access, BuiltPipeline, Choice, Node, Domain, DynInstance, FnDecl, InputRole, Io,
     Isolated, KnobDecl, Knobs, Library, Options, OutputRole, Port, CompiledPipeline, RendererThread, Pipeline,

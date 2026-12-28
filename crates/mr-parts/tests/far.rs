@@ -51,7 +51,7 @@ use std::{
     sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
 };
 
-use mr_core::pipeline::{Part as _, Pipeline, generic};
+use mr_core::pipeline::{BuildsIn as _, Part as _, Pipeline, generic};
 use mr_core::{
     Category, Node, Domain, DynInstance, FnDecl, InputRole, Io, Isolated as _, Library, Options,
     OutputRole, Parts, Port, PortRole, CompiledPipeline, Read, Access, Stored, TypePart, Write, Why,

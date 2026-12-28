@@ -4,6 +4,7 @@
 //! counting and the same before; its knob set while running shows what one compiled at that value
 //! does; an input asking it that nobody connects, and a setting of the view by the name it had, are
 //! refused by name.
+use mr_core::pipeline::AppliesTo as _;
 use mr_core::{Options, CompiledPipeline, pipeline::Settings};
 use mr_testing::{compiled, pipeline, all_on_gpu, instance_mut, set_field};
 

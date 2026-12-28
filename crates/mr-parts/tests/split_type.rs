@@ -7,7 +7,7 @@
 //! word; a split planted wrong is caught.
 use std::sync::Arc;
 
-use mr_core::pipeline::{Part as _, Pipeline, Unit, generic};
+use mr_core::pipeline::{BuildsIn as _, Part as _, Pipeline, Unit, generic};
 use mr_core::{
     Access, Across, Cells, Node, Domain, DynInstance, FnDecl, BuiltPipeline, InputRole, Io, Joins,
     Library, Options, Port, CompiledPipeline, Why, Invalid,

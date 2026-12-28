@@ -29,11 +29,9 @@ ALLOWED = {"D": "D", "S": "DS", "L": "DSL", "B": "DSB", "P": "DSLBW", "W": "DLW"
 # How many things one part names of another it may not, per line; a line not here has none. They only fall.
 RECORDED = {
     "B->H": 6,
-    "D->B": 1,
     "L->B": 4,
     "L->H": 24,
     "L->X": 12,
-    "S->B": 1,
     "W->X": 3,
 }
 
@@ -242,7 +240,7 @@ def self_check():
     count = lambda found: {line: len(named) for line, named in found.items()}
     wrong = crossings({at: "\nfn planted(_: crate::CompiledPipeline) {}\n"})
     fine = crossings({at: "\nfn planted(_: crate::Library) {}\n"})
-    new = {k: files for k, files in wrong["D->B"].items() if k not in before["D->B"]}
+    new = {k: files for k, files in wrong["D->B"].items() if k not in before.get("D->B", {})}
     bad = []
     if new != {("mr-core/src/compile/mod.rs", "CompiledPipeline"): {at}}:
         bad.append(f"the planted use is found as {new}")

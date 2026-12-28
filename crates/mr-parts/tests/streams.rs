@@ -6,7 +6,7 @@ use mr_core::scoring::Bench;
 use std::ops::Range;
 use std::sync::Arc;
 
-use mr_core::pipeline::{Part as _, Settings};
+use mr_core::pipeline::{AppliesTo as _, BuildsIn as _, Part as _, Settings};
 use mr_core::{
     BuiltPipeline, Category, Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Knobs, Library,
     Mode, Options, OutputRole, Port, CompiledPipeline, Stored, Pipeline, Way, Why,

@@ -31,7 +31,7 @@
 //! name, whichever is said first.
 //!
 //! ```
-//! use mr_core::pipeline::{Settings, Pipeline};
+//! use mr_core::pipeline::{AppliesTo as _, Settings, Pipeline};
 //!
 //! mr_core::parts! { Some { Camera = "some_camera" } }
 //! mr_core::roles! { in { pose } }
@@ -46,7 +46,7 @@
 //! assert_eq!(pipeline.inputs[0].fields, [("w".to_string(), 8.0)]);
 //! # }
 //! ```
-use super::PipelineKnobs;
+use super::{NodeOf, PipelineKnobs};
 use crate::{BuiltPipeline, KnobDecl, Library, UnitSpec, model::knob_value};
 
 /// The key of a node instance's unit: `INSTANCE.place=UNIT`.
@@ -146,14 +146,12 @@ impl Settings {
         Some(value.map_err(|e| format!("`{said}`: {e}")))
     }
 
-    /// Applies them to `pipeline`, a pipeline built with `lib` (with the pipeline's own
-    /// nodes), the input nodes `others` feed left to those: the nodes first, then the
-    /// rest. Refused at the first one naming what the pipeline or the library has not, saying
-    /// what there is; `pipeline` is then partly set.
-    pub fn apply(&self, pipeline: &mut BuiltPipeline, lib: &Library, others: &[&str]) -> Result<(), String> {
+    /// [`AppliesTo::apply`](super::AppliesTo::apply), the nodes the node instances are of told by
+    /// `node_of`.
+    pub(crate) fn apply_by(&self, pipeline: &mut BuiltPipeline, lib: &Library, others: &[&str], node_of: NodeOf) -> Result<(), String> {
         let (chosen, rest): (Vec<&Said>, Vec<&Said>) = self.0.iter().partition(|s| s.key.is_none());
         let mut all = chosen.into_iter().chain(rest);
-        all.try_for_each(|s| one(s, pipeline, lib, others).map_err(|e| format!("`{s}`: {e}")))
+        all.try_for_each(|s| one(s, pipeline, (lib, node_of), others).map_err(|e| format!("`{s}`: {e}")))
     }
 }
 
@@ -163,7 +161,7 @@ pub(super) fn listed<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
     if all.is_empty() { "none".into() } else { all.join(", ") }
 }
 
-fn one(s: &Said, g: &mut BuiltPipeline, lib: &Library, others: &[&str]) -> Result<(), String> {
+fn one(s: &Said, g: &mut BuiltPipeline, (lib, node_of): (&Library, NodeOf), others: &[&str]) -> Result<(), String> {
     if others.contains(&s.name.as_str()) {
         return Ok(());
     }
@@ -196,7 +194,7 @@ fn one(s: &Said, g: &mut BuiltPipeline, lib: &Library, others: &[&str]) -> Resul
         return Err(format!("no node instance or input node `{}` (there are: {}{own})", s.name, listed(instances)));
     };
     let running = g.instances[at].node.clone();
-    let decl = crate::split::node_of(g, lib, &s.name);
+    let decl = node_of(g, lib, &s.name);
     match s.key.as_deref() {
         None if is_output => Err(format!("`{}` names a node instance and an output", s.name)),
         None => {

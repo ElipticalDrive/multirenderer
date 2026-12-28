@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, atomic::{AtomicU32, Ordering}};
 
 use mr_core::members::{Through, through};
 use mr_core::strategy::STRATEGY;
-use mr_core::pipeline::{Assembled, Part as _};
+use mr_core::pipeline::{BuildsIn as _, Assembled, Part as _};
 use mr_core::{
     Access, BuiltPipeline, Category, Choice, Node, Domain, DynInstance, FnDecl, InputRole,
     Io, KnobDecl, Knobs, Library, Options, OutputRole, Port, CompiledPipeline, Read, Receiver, Stored,

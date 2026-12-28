@@ -19,6 +19,20 @@ impl<T: Any> AsAny for T {
     }
 }
 
+/// What gives a running call values from elsewhere, as far as the call may ask
+/// ([`Io::newer_waits`]).
+pub(crate) trait Newer: Sync {
+    /// Whether something newer waits than what the call's run took, or its giver failed.
+    fn waits(&self) -> bool;
+}
+
+/// Several: whether something waits at any.
+impl<T: Newer> Newer for Vec<T> {
+    fn waits(&self) -> bool {
+        self.iter().any(T::waits)
+    }
+}
+
 /// A node in the dynamic code: its inputs read through the system and every output stored. It
 /// has no control of its own: the system calls its functions, by index into [`Node::functions`],
 /// also where the node asked for a call at a time ([`Timer`]).
@@ -173,8 +187,9 @@ pub struct Io<'a> {
     pub(crate) stored_in: Vec<Option<&'a Stored>>,
     /// Per output, its port's stored form.
     pub(crate) stored_out: Vec<Option<&'a Stored>>,
-    /// The producers whose values the pipeline running the call reads ([`Io::newer_waits`]).
-    pub(crate) newer: &'a [crate::asynchronous::Feed],
+    /// The producers whose values the pipeline running the call reads ([`Io::newer_waits`]); none
+    /// where nothing runs beside the call.
+    pub(crate) newer: Option<&'a dyn Newer>,
     /// Per input stating that it reads it ([`crate::Port::reads_number`]), the number of its value.
     pub(crate) numbers: Vec<Option<(u64, u64)>>,
     /// The node instance's timer, where the function takes it ([`Io::timer`]).
@@ -194,7 +209,7 @@ impl Io<'_> {
     /// inputs: an input node the caller sets is no such edge, and code of a device's own (a
     /// dispatch) is not interrupted; only a call the CPU runs asks.
     pub fn newer_waits(&self) -> bool {
-        self.newer.iter().any(crate::asynchronous::Feed::has_news)
+        self.newer.is_some_and(Newer::waits)
     }
     /// By which the node instance asks to be called ([`Timer`]): of a function that takes it.
     pub fn timer(&self) -> &Timer {

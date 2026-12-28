@@ -158,7 +158,7 @@ impl CompiledPipeline {
 
 /// What is around every call of a pipeline: its count of open calls, the producers it reads, and
 /// per slot the number of what arrived there.
-pub(super) type Around<'a, 'p> = (&'p Arc<crate::OpenCalls>, &'a [crate::asynchronous::Feed], &'p [Option<(u64, u64)>]);
+pub(super) type Around<'a, 'p> = (&'p Arc<crate::OpenCalls>, &'a dyn crate::model::Newer, &'p [Option<(u64, u64)>]);
 
 /// What a call of function `f` of node instance `n` sees over `cells` of the grid `extent` it knows
 /// (none: all of it): the values of `slots`, but those of `given` (input, value) in their place.
@@ -188,7 +188,7 @@ pub(super) fn io_of<'a>(
         open_calls: open_calls.clone(),
         stored_in: instance.bound.iter().map(|s| s.and_then(|s| plan.ports[s].stored.as_ref())).collect(),
         stored_out: instance.slots.iter().map(|&s| plan.ports[s].stored.as_ref()).collect(),
-        newer,
+        newer: Some(newer),
         numbers: instance.bound.iter().enumerate().map(|(i, s)| s.filter(|_| instance.decl.inputs.get(i).is_some_and(|p| p.reads_number)).and_then(|s| numbers[s])).collect(),
         timer: None,
     };

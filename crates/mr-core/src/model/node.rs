@@ -75,7 +75,7 @@ pub struct Node {
     /// checks, as forgotten.
     pub unlisted: Option<&'static str>,
     /// Of a node a pipeline defines, what tells it in another run of the pipeline; set by
-    /// [`crate::Pipeline::assembled`].
+    /// [`crate::pipeline::BuildsIn::assembled`].
     pub defined: Option<crate::pipeline::Defined>,
     /// Of one an input of which states strategies ([`Port::strategies`](fn@Port::strategies)): what
     /// a node of it is made of, whichever is picked ([`crate::strategy`]).

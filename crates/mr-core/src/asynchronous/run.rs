@@ -696,6 +696,12 @@ impl Feed {
     }
 }
 
+impl crate::model::Newer for Feed {
+    fn waits(&self) -> bool {
+        self.has_news()
+    }
+}
+
 /// The producers a pipeline holding these arriving node instances reads, each once: of those
 /// arriving node instances something in it reads an output of (`read`).
 pub(crate) fn feeds(arrivals: &[Arrival], read: &HashSet<(String, usize)>) -> Vec<Feed> {

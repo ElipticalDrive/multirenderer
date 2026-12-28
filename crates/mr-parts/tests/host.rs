@@ -11,6 +11,7 @@
 use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
 use std::path::{Path, PathBuf};
 
+use mr_core::pipeline::BuildsIn as _;
 use mr_core::{
     Node, BuiltPipeline, Isolated, Options, CompiledPipeline,
     scoring::Sampling,

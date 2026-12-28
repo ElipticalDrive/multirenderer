@@ -75,7 +75,7 @@ impl Way for Runs {
 
 #[cfg(test)]
 mod tests {
-    use mr_core::{Options, CompiledPipeline, Stream, Pipeline};
+    use mr_core::{Options, CompiledPipeline, Stream, Pipeline, pipeline::BuildsIn as _};
 
     use super::*;
 

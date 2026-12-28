@@ -53,10 +53,10 @@
 //! **Nodes of its own.** A pipeline may define a node itself, a declaration as a
 //! library node gives one ([`crate::Node`]), and place it ([`Pipeline::own_instance`]):
 //! the pipeline is compiled with the library it is given and those nodes added
-//! ([`Pipeline::assembled`]), so they meet the checks of the library's nodes.
+//! ([`BuildsIn::assembled`]), so they meet the checks of the library's nodes.
 //!
 //! ```
-//! use mr_core::{Node, Library, pipeline::Pipeline};
+//! use mr_core::{Node, Library, pipeline::{BuildsIn as _, Pipeline}};
 //!
 //! fn mine() -> Node {
 //!     Node { doc: "Gives nothing.", ..Node::new(mr_core::instance_maker(|_| unimplemented!())) }
@@ -130,7 +130,7 @@
 //! unchecked.
 //!
 //! ```
-//! use mr_core::pipeline::{Conversion, Pipeline};
+//! use mr_core::pipeline::{BuildsIn as _, Conversion, Pipeline};
 //!
 //! mr_core::conversion! {
 //!     Scaled: "Scales a number.";
@@ -219,13 +219,17 @@ pub(crate) mod topology;
 mod typed;
 pub(crate) mod waiting;
 mod written;
-pub use building::Builder;
+pub use building::{AppliesTo, Builder, BuildsIn};
 pub use built::{BuiltPipeline, EdgeSpec, End, GateSpec, GroupSpec, Half, Kept, INPUT_PORT, TOLD_PORT, InputSpec, InstanceSpec, Opened, PipelineKnob, PipelineKnobs, Through, Timing};
 pub use conversion::{CONVERSION_FIELDS, Conversion, Converted, GivesOf, TakesOf};
 pub use settings::{PLACE, Said, Settings};
 pub use typed::{Connects, Given, Holds, Listed, Marked, Part, Placed, Read, Reads, Untyped, resolved, tested_by};
 pub use crate::model::Defined;
 pub use written::{Typed, by_name, word, written};
+
+/// The node a node instance of a pipeline is of, by its name, in the library: told by the builder,
+/// which makes the node of a generic one.
+pub(crate) type NodeOf = fn(&BuiltPipeline, &Library, &str) -> Option<Node>;
 
 /// A value given to a knob or a field: a number, or the name of one of the knob's modes.
 #[derive(Clone, Debug, PartialEq)]
@@ -432,7 +436,7 @@ pub struct Pipeline {
     made: RefCell<Made>,
 }
 
-/// A pipeline made ready to compile ([`Pipeline::assembled`]).
+/// A pipeline made ready to compile ([`BuildsIn::assembled`]).
 pub struct Assembled {
     /// The pipeline it built.
     pub pipeline: BuiltPipeline,
@@ -691,12 +695,8 @@ impl Pipeline {
         free
     }
 
-    /// The pipeline ready to compile: its pipeline ([`Pipeline::built_in`]) in `lib` with the
-    /// nodes the pipeline's code defines added ([`Pipeline::own_instance`], [`Conversion`]), the
-    /// choices it gives node instances ([`NodeInstance::choice`]) and their node types, one `lib`
-    /// has by its identity being that one; `lib` as it is where it defines none. Refused where a
-    /// node or another type has the name of one of `lib`.
-    pub fn assembled(&self, mut lib: Library) -> Result<Assembled, String> {
+    /// [`BuildsIn::assembled`], the nodes its node instances are of told by `node_of`.
+    pub(crate) fn assembled_by(&self, mut lib: Library, node_of: NodeOf) -> Result<Assembled, String> {
         let made = self.made.borrow();
         if let Some((name, _)) = made.own.iter().find(|(n, _)| lib.listed(n).is_some()) {
             return Err(format!("node `{name}`, the pipeline's own, has the name of one of the library's"));
@@ -725,7 +725,7 @@ impl Pipeline {
         if !made.choices.is_empty() {
             lib.choices_mut().extend(made.choices.iter().cloned());
         }
-        let pipeline = self.built_with(Some(&lib))?;
+        let pipeline = self.built_with(Some((&lib, node_of)))?;
         Ok(Assembled { own: made.own.iter().map(|(n, _)| n.to_string()).collect(), ..Assembled::of(pipeline, lib) })
     }
 
@@ -760,19 +760,18 @@ impl Pipeline {
         self.built_with(None)
     }
 
-    /// [`Pipeline::pipeline`], a knob's value also given as the name of one of its modes, as
-    /// `lib`'s nodes and the pipeline's own ([`Pipeline::own_instance`]) declare them.
-    pub fn built_in(&self, lib: &Library) -> Result<BuiltPipeline, String> {
+    /// [`BuildsIn::built_in`], the nodes its node instances are of told by `node_of`.
+    pub(crate) fn built_by(&self, lib: &Library, node_of: NodeOf) -> Result<BuiltPipeline, String> {
         let choices = self.made.borrow().choices.clone();
         if choices.is_empty() {
-            return self.built_with(Some(lib));
+            return self.built_with(Some((lib, node_of)));
         }
         let mut lib = lib.clone();
         lib.choices_mut().extend(choices);
-        self.built_with(Some(&lib))
+        self.built_with(Some((&lib, node_of)))
     }
 
-    fn built_with(&self, lib: Option<&Library>) -> Result<BuiltPipeline, String> {
+    fn built_with(&self, lib: Option<(&Library, NodeOf)>) -> Result<BuiltPipeline, String> {
         let made = self.made.borrow();
         if let Some(wrong) = made.wrong.first() {
             return Err(wrong.clone());
@@ -830,8 +829,8 @@ impl Pipeline {
             g.inputs.push(InputSpec { name: name.clone(), ty: i.ty.clone(), fields, knobs: vec![], places: i.places.clone() });
         }
         for (n, name) in made.instances.iter().zip(&instances) {
-            let own = lib.and_then(|l| Some((made.own.iter().find(|(c, _)| *c == n.node)?.1.make)(l)));
-            let decl = own.or_else(|| lib.and_then(|l| l.node(&n.node)));
+            let own = lib.and_then(|(l, _)| Some((made.own.iter().find(|(c, _)| *c == n.node)?.1.make)(l)));
+            let decl = own.or_else(|| lib.and_then(|(l, _)| l.node(&n.node)));
             // A generic node's knobs are of the type bound to it, known once the edges are; those of
             // one given choices are theirs too.
             let later = lib.is_some() && (decl.is_none() || !n.choices.is_empty());
@@ -867,9 +866,9 @@ impl Pipeline {
             });
         }
         for (k, n) in made.instances.iter().enumerate().filter(|(_, n)| !n.knobs.is_empty()) {
-            let Some(lib) = lib.filter(|_| g.instances[k].knobs.is_empty()) else { continue };
+            let Some((lib, node_of)) = lib.filter(|_| g.instances[k].knobs.is_empty()) else { continue };
             let word = n.knobs.iter().any(|(_, v)| matches!(v, Setting::Word(_)));
-            let decl = word.then(|| crate::split::node_of(&g, lib, &instances[k])).flatten();
+            let decl = word.then(|| node_of(&g, lib, &instances[k])).flatten();
             // Of no node known, refused for that when compiled, a word is no value.
             let unknown = word && decl.is_none();
             let set: Values = n.knobs.iter().filter(|(_, v)| !unknown || matches!(v, Setting::Number(_))).cloned().collect();

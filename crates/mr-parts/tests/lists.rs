@@ -12,7 +12,7 @@ use mr_core::scoring::Bench;
 use std::any::TypeId;
 
 use mr_core::known::{Expect, KnownRun, Known, by_member, given};
-use mr_core::pipeline::{NodeInstance, Part as _, Pipeline};
+use mr_core::pipeline::{AppliesTo as _, NodeInstance, Part as _, Pipeline};
 use mr_core::{
     Access, BuiltPipeline, Node, Domain, DynInstance, EdgeOf, FnDecl, GridSize,
     InputRole, Io, KnobShape, Knobs, MetaField, NodeType, OutputOf, OutputRole, Port,

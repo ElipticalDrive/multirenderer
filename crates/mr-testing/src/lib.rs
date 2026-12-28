@@ -28,6 +28,7 @@ pub mod scaled;
 
 use std::collections::BTreeSet;
 
+use mr_core::pipeline::{AppliesTo as _, BuildsIn as _};
 use mr_core::compile::{Output, Shared};
 use mr_core::scoring::Bench;
 use mr_core::pipeline::{

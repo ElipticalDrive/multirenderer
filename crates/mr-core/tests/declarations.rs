@@ -5,6 +5,7 @@
 //! plain words when missing.
 use std::sync::Arc;
 
+use mr_core::pipeline::BuildsIn as _;
 use mr_core::{
     Access, Cases, Node, Domain, DynInstance, EdgeOf, FnDecl, InputOf, InputRole, KnobDecl,
     Library, Loss, Meaning, MetaField, MetaValue, NodeType, OutputOf, OutputRole, OwnFacts, Port,

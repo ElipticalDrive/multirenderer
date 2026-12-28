@@ -830,8 +830,8 @@ pub fn serve_given<E: Into<Unmade>, F: Into<Unmade>>(
 }
 
 /// [`serve`], the compiled pipeline a pipeline `build` builds given `settings` (a pipeline made
-/// ready to compile, [`crate::Pipeline::assembled`]), compiled by `compile`; it is run again
-/// where others are given ([`Isolated::build`]); asked, it reports
+/// ready to compile, [`crate::pipeline::BuildsIn::assembled`]), compiled by `compile`; it is run
+/// again where others are given ([`Isolated::build`]); asked, it reports
 /// that pipeline with its places and the nodes it defines ([`Worker::pipeline`]), or why
 /// it was not built. A pipeline handed ([`Worker::start_built`]) is compiled by `compile` in
 /// place of the pipeline's, with the library the building assembled (the nodes the

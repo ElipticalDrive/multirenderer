@@ -2,8 +2,48 @@
 //! pipeline compiled, to run it again.
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::{Assembled, BuiltPipeline, Settings, chain::Chain};
-use crate::Library;
+use super::{Assembled, BuiltPipeline, Pipeline, Settings, chain::Chain};
+use crate::{Library, split::node_of};
+
+/// A pipeline built for a library, whose nodes say what the words its knobs are given mean.
+pub trait BuildsIn {
+    /// [`Pipeline::built`], a knob's value also given as the name of one of its modes, as `lib`'s
+    /// nodes and the pipeline's own ([`Pipeline::own_instance`]) declare them.
+    fn built_in(&self, lib: &Library) -> Result<BuiltPipeline, String>;
+
+    /// The pipeline ready to compile: its pipeline ([`BuildsIn::built_in`]) in `lib` with the
+    /// nodes the pipeline's code defines added ([`Pipeline::own_instance`],
+    /// [`Conversion`](super::Conversion)), the choices it gives node instances
+    /// ([`NodeInstance::choice`](super::NodeInstance::choice)) and their node types, one `lib`
+    /// has by its identity being that one; `lib` as it is where it defines none. Refused where a
+    /// node or another type has the name of one of `lib`.
+    fn assembled(&self, lib: Library) -> Result<Assembled, String>;
+}
+
+impl BuildsIn for Pipeline {
+    fn built_in(&self, lib: &Library) -> Result<BuiltPipeline, String> {
+        self.built_by(lib, node_of)
+    }
+
+    fn assembled(&self, lib: Library) -> Result<Assembled, String> {
+        self.assembled_by(lib, node_of)
+    }
+}
+
+/// Settings given to a pipeline already built.
+pub trait AppliesTo {
+    /// Applies them to `pipeline`, a pipeline built with `lib` (with the pipeline's own
+    /// nodes), the input nodes `others` feed left to those: the nodes first, then the
+    /// rest. Refused at the first one naming what the pipeline or the library has not, saying
+    /// what there is; `pipeline` is then partly set.
+    fn apply(&self, pipeline: &mut BuiltPipeline, lib: &Library, others: &[&str]) -> Result<(), String>;
+}
+
+impl AppliesTo for Settings {
+    fn apply(&self, pipeline: &mut BuiltPipeline, lib: &Library, others: &[&str]) -> Result<(), String> {
+        self.apply_by(pipeline, lib, others, node_of)
+    }
+}
 
 /// Runs a pipeline: what it builds given settings, ready to compile.
 type Build = Box<dyn FnMut(&Settings) -> Result<Assembled, String> + Send>;
@@ -27,7 +67,7 @@ impl Builder {
     }
 
     /// Of the pipeline `pipeline` of `library` as it stands, one edited say: settings are applied
-    /// to it ([`Settings::apply`]).
+    /// to it ([`AppliesTo::apply`]).
     pub fn of(pipeline: BuiltPipeline, library: Library) -> Builder {
         Builder::new(move |settings| {
             let mut made = Assembled::of(pipeline.clone(), library.clone());

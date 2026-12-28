@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use mr_core::pipeline::BuildsIn as _;
 use mr_core::{
     Access, BuiltPipeline, Category, Node, Domain, DynInstance, FnDecl, InputRole, Io, Library,
     Options, OutputRole, Port, CompiledPipeline, Stored, Pipeline,

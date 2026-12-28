@@ -17,7 +17,7 @@ use std::sync::{
 
 use mr_core::EdgeFn;
 use mr_core::scoring::{Bench, Sampling, Score, check};
-use mr_core::pipeline::{Part as _, Settings};
+use mr_core::pipeline::{AppliesTo as _, Part as _, Settings};
 use mr_core::{PortRole, picked};
 use mr_core::known::{self, Expect, KnownRun, Known, given};
 use mr_core::{
