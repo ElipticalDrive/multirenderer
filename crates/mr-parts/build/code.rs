@@ -211,8 +211,9 @@ impl Parts {
                     let own = json.with_extension("");
                     let part = relative(&own, root);
                     one(part.clone(), std::slice::from_ref(&own), &[json.clone(), own.with_extension("rs")], root);
-                    let text = beside(&json).and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
-                    if text.contains("pub fn node()") {
+                    // What a type's JSON names is a node wherever it lies but among the tests, whatever
+                    // writes its `node()`: its own text or a macro.
+                    if *kind == "nodes" && json.parent().is_some_and(|p| !p.ends_with("tests")) {
                         owned.insert(own.file_name().map_or(String::new(), |n| module_of(&n.to_string_lossy())), part.clone());
                     }
                     laid.push((part, format!("{kind}/{name}")));

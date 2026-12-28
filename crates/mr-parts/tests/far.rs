@@ -3950,10 +3950,11 @@ fn the_build_derives_what_each_node_of_the_library_runs() {
     assert!(code.digest("mr-core").is_some_and(|d| d.len() == 32), "{:?}", code.digest("mr-core"));
     for (name, _) in lib.nodes() {
         let runs = code.runs(name).unwrap_or_else(|| panic!("{name}: no code derived"));
-        // Its own code, wherever it lies, of one file or a directory: named by the node, stating it.
+        // Its own code, wherever it lies, of one file or a directory: named by the node, as the JSON
+        // beside it, by which the build finds it.
         let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&runs[0]);
         let own = Some(at.with_extension("rs")).filter(|f| f.is_file()).unwrap_or_else(|| at.join("mod.rs"));
-        let stated = std::fs::read_to_string(&own).is_ok_and(|t| t.contains("pub fn node()"));
+        let stated = own.is_file() && at.with_extension("json").is_file();
         assert!(runs[0].rsplit('/').next() == Some(name) && stated, "{name}: {runs:?}");
         assert!(runs.iter().all(|p| code.digest(p).is_some()), "{name}: {runs:?}");
     }
