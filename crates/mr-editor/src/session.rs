@@ -34,8 +34,8 @@
 //! document's or the session's own. Another chain is
 //! another pipeline the running pipeline's code takes over ([`Isolated::take_pipeline`]), what runs
 //! going on; one it cannot take is compiled by a pipeline of its own. Its knobs are set as any
-//! node's. A frame that does not continue the last (the view or the world jumped) starts its nodes
-//! over; what a feature switched makes otherwise starts over in the pipeline by itself.
+//! node's. A frame whose world is another than the last's starts its nodes over; whether the view goes on
+//! from the last they tell from the motion it is given with ([`mr_parts::motion`]); what a feature switched makes otherwise starts over in the pipeline by itself.
 //!
 //! What its pipeline is fed is [`Boundary`]'s; when it is asked for frames, [`Live`]'s, on a
 //! thread of its own ([`drive`]): the window takes the newest frame whenever it draws.
@@ -204,9 +204,10 @@ struct Shares {
     taking: Option<u64>,
     /// The nodes of the chain of post effects.
     chain: Vec<String>,
-    /// This frame does not continue the last (the view or the world jumped): the chain's nodes
-    /// start over with it.
+    /// The view of this frame was set where it is, not moved there: it is given with no motion.
     jumped: bool,
+    /// The world of this frame is another than the last's: the chain's nodes start over with it.
+    other_world: bool,
     restarts: Restarts,
     pace: Live,
     stop: bool,
@@ -278,7 +279,7 @@ enum Restarts {
 
 /// What a driver does next.
 enum Next {
-    Frame { pose: Option<Pose>, size: Option<[u32; 2]>, held: bool, around: Arc<Around>, wanted: Option<Vec<String>>, shared: Vec<String>, set: Box<Set> },
+    Frame { pose: Option<Pose>, jumped: bool, size: Option<[u32; 2]>, held: bool, around: Arc<Around>, wanted: Option<Vec<String>>, shared: Vec<String>, set: Box<Set> },
     /// Its renderer restarts.
     Restart,
     Status,
@@ -314,7 +315,7 @@ fn next(shared: &Shared, first: bool, loading: bool, told: Option<Instant>) -> N
             s = shared.wake.wait(s).unwrap_or_else(PoisonError::into_inner);
             continue;
         }
-        if first || s.take.is_some() || s.build.is_some() || !s.knobs.is_empty() || s.jumped || s.again || (loading || s.goes_on()) && s.pace.due() {
+        if first || s.take.is_some() || s.build.is_some() || !s.knobs.is_empty() || s.jumped || s.other_world || s.again || (loading || s.goes_on()) && s.pace.due() {
             s.asking = true;
             let knobs = std::mem::take(&mut s.knobs);
             let held = s.held || s.paused && (loading || s.takes() || s.again || s.build.is_some());
@@ -325,8 +326,9 @@ fn next(shared: &Shared, first: bool, loading: bool, told: Option<Instant>) -> N
             s.got.awaited |= s.asks_more();
             let (around, wanted, shared) = (s.around.clone(), s.wanted(), s.shares());
             s.asked.clone_from(&wanted);
-            let over = if std::mem::take(&mut s.jumped) { s.chain.clone() } else { vec![] };
-            return Next::Frame { pose: s.pose, size: s.size, held, around, wanted, shared, set: Box::new(Set { build, take, knobs, over }) };
+            let over = if std::mem::take(&mut s.other_world) { s.chain.clone() } else { vec![] };
+            let jumped = std::mem::take(&mut s.jumped);
+            return Next::Frame { pose: s.pose, jumped, size: s.size, held, around, wanted, shared, set: Box::new(Set { build, take, knobs, over }) };
         }
         let stale = told.map_or(Duration::ZERO, |t| TOLD.saturating_sub(t.elapsed()));
         if stale.is_zero() {
@@ -471,7 +473,7 @@ fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, li
                 // Its next run is its first; it is told of with its status, asked for below.
                 (over, first, told) = (Some(how), true, None);
             }
-            Next::Frame { pose, size, held, around, wanted, shared: shares, mut set } => {
+            Next::Frame { pose, jumped, size, held, around, wanted, shared: shares, mut set } => {
                 if let Some(settings) = set.build.take() {
                     let built = renderer.build(&settings).wait();
                     shared.lock().got.built = Some(built.unwrap_or_else(|f| Err(f.to_string())));
@@ -520,7 +522,7 @@ fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, li
                         // The worlds, and what its readers ask of them, cross first.
                         b.anew(&restarted);
                         let crossed = b.carry(held, |answers| renderer.carry(answers).wait().ok());
-                        crossed.and_then(|_| b.values(pose.as_ref(), size))
+                        crossed.and_then(|_| b.values(pose.as_ref(), size, jumped))
                     }
                     // Its compilation says why, where it belongs.
                     Err(_) => Ok(Values::default()),
@@ -758,6 +760,7 @@ impl Run {
             asked: None,
             knobs,
             jumped: false,
+            other_world: false,
             restarts: Restarts::No,
             chain: instances,
             pace: Live::new(&name, size, drive.cap, drive.want).expect("rates accepted before"),
@@ -1925,17 +1928,20 @@ impl Session {
         match self.next.as_mut().or(self.current.as_mut()) {
             Some(run) if !anew => run.tell(|s| {
                 s.around = self.around.clone();
-                s.jumped = true;
+                s.other_world = true;
             }),
             _ => self.compile(drive),
         }
     }
 
-    /// Says the next frame does not continue the last (the view was set, not moved on): the
-    /// chain of post effects starts every history over with it.
-    pub fn jump(&mut self) {
+    /// Asks for a frame whose view is set, not moved there: at `to`, or where it is. It is given with
+    /// no motion, so that where it is elsewhere every history made of the views before starts over.
+    pub fn jump(&mut self, to: Option<&Pose>) {
         for run in self.current.iter_mut().chain(&mut self.next) {
-            run.tell(|s| s.jumped = true);
+            run.tell(|s| {
+                s.pose = to.copied().or(s.pose);
+                s.jumped = true;
+            });
         }
     }
 

@@ -17,6 +17,15 @@ pub(crate) mod history {
             ..KnobDecl::NONE
         }
     }
+
+    /// The knob `tolerance`: how far off a view may lead back and still go on. Its default is
+    /// about what a pixel spans one unit away (60 degrees over 1080 pixels). Told, the motion of a
+    /// camera flown by hand leads back to 6e-6 of a unit at most, on this knob's scale nothing; a
+    /// turn by the keys at 165 views a second, untold, is 9e-3 off, a flight 6e-2.
+    pub(crate) const fn tolerance() -> KnobDecl {
+        let least = 1.0 / 65536.0;
+        crate::setting::scale("tolerance", 1.0 / 1024.0, (least, 1024.0), "how far, in units of distance, the camera or the point one unit before it may stand from where the view's motion says it stood, for the history to go on")
+    }
 }
 
 /// The knobs of an outline of edges.

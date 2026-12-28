@@ -73,6 +73,8 @@ struct View {
     feeder: Feeder,
     /// The number of the frame last given inputs (the first 1).
     frames: u32,
+    /// When it was first flown: the clock its views' motion is told by.
+    began: Instant,
     asked: Option<Reply<Shot>>,
     /// A restart asked for and not yet answered; no frame is asked meanwhile.
     restarting: Option<Reply<Restarted>>,
@@ -100,7 +102,8 @@ impl View {
         }
         self.frames = self.frames.wrapping_add(1);
         fields.extend(self.given.numbered(self.frames));
-        let inputs = self.given.words(fields)?;
+        let mut inputs = self.given.words(fields)?;
+        self.given.moved(&mut inputs, self.began.elapsed(), false);
         // Of a renderer that failed, nothing crosses.
         let renderer = &self.renderer;
         self.feeder.carry(true, |answers| renderer.carry(answers).wait().ok())?;
@@ -453,6 +456,7 @@ pub fn fly(
             given,
             feeder,
             frames: 0,
+            began: Instant::now(),
             asked: None,
             restarting: None,
             outputs: vec![],

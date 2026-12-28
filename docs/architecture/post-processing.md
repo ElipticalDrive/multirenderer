@@ -31,11 +31,12 @@
   pipeline reads without the chain, so a post effect reading another is not refused for it.
 - **◇** The chain's output replaces, in the view, the pipeline output it refined; the bare output
   stays selectable beside it, by the means that choose any other output shown.
-- A temporal post effect's history is held by the pipeline, one per post effect, and restarted when
-  the view or the world jumps (owner, 2026-12-09).
-- **◇** The boundary or the pipeline says a jump: the next value does not continue the last. The
-  pipeline then restarts every history of the chain, so the first output after equals a fresh
-  chain's first; the effects know nothing of it.
+- A node with a history owns it and judges for itself whether it goes on: it keeps the view it last
+  read, and starts over where the new view's motion ([Boundary](boundary.md)) does not lead back to
+  that one (architect, 2026-12-28), so the first output after a jump equals a fresh chain's first.
+- **◇** How far off still goes on is a knob of the node. After a jump whoever gives the view tells no
+  motion; one told none though it moved starts over too: noisier, never smeared. That the world
+  jumped no view says: whoever gives another world starts the chain's nodes over.
 - An output node is named for what it gives, never for a post effect that reads it: no pipeline is
   made for a post-processing technique, and one pipeline serves every chain of post effects (owner,
   2026-12-09).

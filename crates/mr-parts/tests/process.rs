@@ -719,7 +719,8 @@ fn a_running_renderer_takes_another_pipeline() {
         r.take_pipeline(&with_history()).wait().unwrap().unwrap();
         let first = run(&**r, 8.0);
         assert_eq!(first.took, Some(Ok(())));
-        assert!(!first.restarted.contains(&view), "{:?}", first.restarted);
+        // The history, new, reads the view; the world is not given again.
+        assert_eq!(first.restarted, [view.as_str()]);
         shots.push(first);
         // Another picture: the history shows in it; started over, it does not.
         shots.push(run(&**r, 1.0));

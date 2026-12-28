@@ -1329,7 +1329,7 @@ impl Editor {
                 let pose = self.pose.as_mut().ok_or("no open pipeline has an input to fly")?;
                 *pose = Pose { eye, yaw, pitch };
                 for open in &mut self.graphs {
-                    open.session.jump();
+                    open.session.jump(Some(pose));
                 }
             }
             Command::Speed(s) => {

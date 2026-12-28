@@ -26,7 +26,8 @@ the unit.
 
 The effects run in the pipeline shown, as node instances behind its own, though its source and
 what stands beside it never show them. Adding, moving or removing one, or its place, leaves the rest
-of the pipeline running with all it holds. A jump of the view or the world starts the histories of
-the effects over, and nothing else. The output refined is shown as the chain gives it, its value
+of the pipeline running with all it holds. Where the camera is set elsewhere (`place`), not flown,
+every history of the view starts over, the pipeline's own too; another world starts the effects over,
+and nothing else. The output refined is shown as the chain gives it, its value
 before beside it as `NAME bare`, computed only while it is shown. A source whose own code cannot be
 handed another pipeline is shown without the chain, and the log says so.

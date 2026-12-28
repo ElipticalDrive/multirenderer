@@ -28,6 +28,8 @@ pub struct Moved {
     given: Given,
     sizes: Vec<(String, Vec<(String, f64)>)>,
     runs: u32,
+    /// When they were made: the clock their motion is told by.
+    began: Instant,
 }
 
 /// How far they turn (radians).
@@ -43,7 +45,7 @@ impl Moved {
         }
         let dimensioned = mr_parts::dimensioned(&mr_parts::inputs_of(pipeline));
         let sizes = size.map_or(vec![], |s| dimensioned.into_iter().map(|(name, d)| (name, d.set(s))).collect());
-        Ok(Moved { poses, given: Given::of(pipeline, lib)?, sizes, runs: 0 })
+        Ok(Moved { poses, given: Given::of(pipeline, lib)?, sizes, runs: 0, began: Instant::now() })
     }
 
     /// Gives `p` the views of its next run.
@@ -56,7 +58,9 @@ impl Moved {
             fields.push((name.clone(), steer.set(eye, target)));
         }
         fields.extend(self.sizes.iter().cloned());
-        self.given.words(fields)?.into_iter().try_for_each(|(name, element, words)| p.set_input(&name, &element, words))
+        let mut views = self.given.words(fields)?;
+        self.given.moved(&mut views, self.began.elapsed(), false);
+        views.into_iter().try_for_each(|(name, element, words)| p.set_input(&name, &element, words))
     }
 }
 

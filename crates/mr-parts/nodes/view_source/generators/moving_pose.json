@@ -1,0 +1,4 @@
+{
+  "does": "Camera data of a camera that flies on, stands, is moved untold or is set elsewhere, its motion told.",
+  "procedure": "../tests/checked"
+}

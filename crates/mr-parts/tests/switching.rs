@@ -300,7 +300,8 @@ fn a_history_shows_nothing_of_the_lighting_switched_off() {
     for lighting in [1.0, 0.0, 1.0] {
         p.compiled.set_knob("view", "lighting", lighting).unwrap();
         assert_eq!(p.compiled.switching().unwrap().waiting, None);
-        let of_world = |n: &String| !n.starts_with("world.lighting");
+        // The history reads the view too.
+        let of_world = |n: &String| !n.starts_with("world.lighting") && n != "view";
         assert!(!p.compiled.restarted().iter().any(of_world), "lighting {lighting}: the world is given again");
         for k in 0..2 {
             let out = p.run_once().unwrap();
@@ -3875,11 +3876,12 @@ fn a_history_of_the_picture_is_put_behind_a_running_spine() {
             }
             took => took.unwrap(),
         }
-        assert_eq!(p.compiled.restarted(), Vec::<String>::new(), "the world is given again");
+        // The history, new, reads the view.
+        assert_eq!(p.compiled.restarted(), ["view"], "the world is given again");
         for (k, over) in [false, false, true, false].into_iter().enumerate() {
             if over {
                 p.compiled.start_over("history").unwrap();
-                assert_eq!(p.compiled.restarted(), Vec::<String>::new());
+                assert_eq!(p.compiled.restarted(), ["view"]);
             }
             let (out, bare) = (p.run_once().unwrap(), plain.run_once().unwrap());
             assert!(out[1].words == bare[0].words, "gpu {gpu}, run {k}: the spine did not go on");

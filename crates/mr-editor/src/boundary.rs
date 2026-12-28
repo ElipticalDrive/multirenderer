@@ -6,7 +6,7 @@
 //! [`Change`] a change of it. [`input`], [`output`] and [`page`] are it as lines, drawn alike
 //! beside the source and in the inspector. [`Boundary`] gives a running pipeline its inputs'
 //! values.
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Instant};
 
 use mr_core::of_system::OF_SYSTEM;
 use mr_core::asking::{Answer, Request};
@@ -849,6 +849,8 @@ pub(crate) struct Boundary {
     fed: u64,
     /// The number of the frame last given values (the first 1).
     frames: u32,
+    /// When it was made: the clock its views' motion is told by.
+    began: Instant,
 }
 
 /// The values of a frame's inputs.
@@ -876,6 +878,7 @@ impl Boundary {
             fields: around.fields.clone(),
             fed: 0,
             frames: 0,
+            began: Instant::now(),
         })
     }
 
@@ -917,8 +920,9 @@ impl Boundary {
         Ok(gave || !settled)
     }
 
-    /// The values of its next frame: steered by `pose`, of `size`.
-    pub fn values(&mut self, pose: Option<&Pose>, size: Option<[u32; 2]>) -> Result<Values, String> {
+    /// The values of its next frame: steered by `pose`, of `size`, told the motion that led there
+    /// from the frame before; none where the pose `jumped`.
+    pub fn values(&mut self, pose: Option<&Pose>, size: Option<[u32; 2]>, jumped: bool) -> Result<Values, String> {
         let mut fields = vec![];
         if let Some((eye, target)) = pose.map(Pose::look) {
             fields.extend(self.steered.iter().map(|(name, v)| (name.clone(), v.set(eye, target))));
@@ -937,7 +941,9 @@ impl Boundary {
         }
         // An input none of whose fields is driven keeps its value in the pipeline, given all the
         // same: it may have been driven before.
-        Ok(Values { driven: self.given.words(fields)? })
+        let mut driven = self.given.words(fields)?;
+        self.given.moved(&mut driven, self.began.elapsed(), jumped);
+        Ok(Values { driven })
     }
 }
 

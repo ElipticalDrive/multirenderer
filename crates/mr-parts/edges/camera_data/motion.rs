@@ -35,7 +35,6 @@ pub(super) const TERMS: InputKnob = InputKnob {
 };
 
 /// How many terms a node made with `k` follows ([`TERMS`]; WGSL: `$knob.motion_terms`).
-#[allow(dead_code)]
 pub(crate) fn terms(k: &mr_core::Knobs) -> usize {
     k.recompiled(TERMS.knob.name).expect("a view reaches every node instance following its motion") as usize
 }
@@ -128,7 +127,6 @@ impl View {
 /// [`View::camera_at`] and [`View::off`] in WGSL, of the node including them: `$self.off(VIEW, then)`,
 /// `VIEW` written by [`moving_wgsl`] and `then` the eye, the point looked at and the moment of the view
 /// before. The terms followed are those the view's knob says.
-#[allow(unused_macros)]
 macro_rules! camera_at_wgsl {
     () => {
         "
@@ -161,11 +159,9 @@ fn $self.off(eye: vec3<f32>, look: vec3<f32>, moment: u32, moved: array<vec3<f32
 "
     };
 }
-#[allow(unused_imports)]
 pub(crate) use camera_at_wgsl;
 
 /// The view named `$v` in WGSL as the first arguments of [`camera_at_wgsl`]'s functions.
-#[allow(unused_macros)]
 macro_rules! moving_wgsl {
     ($v:literal) => {
         concat!(
@@ -175,7 +171,6 @@ macro_rules! moving_wgsl {
         )
     };
 }
-#[allow(unused_imports)]
 pub(crate) use moving_wgsl;
 
 /// The eye of `v`, then the angles it looks at: about the upright axis from x towards z, and up.

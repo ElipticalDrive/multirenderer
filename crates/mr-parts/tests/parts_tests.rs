@@ -65,6 +65,7 @@ const LIT: (mr_parts::parts::SurfaceColours, mr_parts::parts::DirectLights, mr_p
 #[path = "input_kinds.rs"] mod input_kinds;
 #[path = "jittered_shading.rs"] mod jittered_shading;
 #[path = "joints.rs"] mod joints;
+#[path = "jumps.rs"] mod jumps;
 #[path = "kept.rs"] mod kept;
 #[path = "knob_grids.rs"] mod knob_grids;
 #[path = "knob_ranges.rs"] mod knob_ranges;

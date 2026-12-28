@@ -143,7 +143,7 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     for s in [&mut s, &mut direct] {
         s.shown_at(SIZE);
         until(s, &paused, "a frame", |s| s.counts().1 == 1);
-        s.jump();
+        s.jump(None);
         until(s, &paused, "a frame of its size", |s| s.counts().1 == 2);
         assert_eq!(s.outputs()[0].extent, Some(SIZE));
     }

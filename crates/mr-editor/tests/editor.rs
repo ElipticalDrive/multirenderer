@@ -410,8 +410,9 @@ fn with_a_history(lib: &mr_core::Library, ty: &String) -> &'static str {
     mr_editor::chain::carriers(lib).into_iter().find(|(n, t)| !n.ends_with("_reference") && history(n, t)).expect("a post effect holding a history").0
 }
 
-/// The editor says a jump when the camera is set (`place`), not when it flies: a history-holding
-/// post effect's frame after it is the present picture, as the first is, and a flight leaves the history.
+/// A camera set (`place`) is given with no motion, one flown with what led there: a history-holding
+/// post effect's frame after the first is the present picture, as the first is, and a flight leaves
+/// the history.
 #[test]
 fn setting_the_camera_restarts_the_chains_histories() {
     let lib = mr_parts::library();
@@ -442,7 +443,9 @@ fn setting_the_camera_restarts_the_chains_histories() {
     until(&mut s, &drive, "the paused session at rest", |s| !s.busy());
     assert!(value(&s, shown) != value(&s, &bare), "{effect}: no history used");
     let n = s.counts().1;
-    s.jump();
+    let set = Pose { yaw: turned.yaw + 0.3, ..turned };
+    s.jump(Some(&set));
+    let drive = Drive { pose: Some(&set), ..drive };
     until(&mut s, &drive, "the frame after the jump", |s| s.counts().1 > n);
     assert!(value(&s, shown) == value(&s, &bare), "{effect}: the history stayed after a jump");
     until(&mut s, &drive, "the paused session at rest again", |s| !s.busy());
@@ -590,7 +593,8 @@ fn chain_of(node: &str, knobs: &[(&str, f64)]) -> mr_editor::chain::Chain {
 
 /// An effect added to what runs keeps the pipeline: no other is started, so the world is not fed
 /// again, and the renderer's own history goes on; so it does when the effect goes, its bare value
-/// shown no more. A jump starts over the chain's history alone, an effect's knob nothing else.
+/// shown no more. A jump starts over every history of the view, the renderer's own as the chain's, an
+/// effect's knob nothing else.
 #[test]
 fn an_effect_added_keeps_what_the_renderer_holds() {
     let g = trailing_spine();
@@ -622,11 +626,17 @@ fn an_effect_added_keeps_what_the_renderer_holds() {
     let present = value(&s, "present");
     assert!(value(&s, "image") != value(&s, "image bare"), "the chain's history is not used");
     let n = s.counts().1;
-    s.jump();
+    let level = mr_editor::boundary::pose(&g, &mr_parts::library()).unwrap();
+    let set = Pose { yaw: level.yaw + 0.3, ..level };
+    let with = Drive { pose: Some(&set), ..with };
+    let paused = Drive { pose: Some(&set), ..paused };
+    s.jump(Some(&set));
     until(&mut s, &with, "the frame after the jump", |s| s.counts().1 > n && !s.busy());
     assert_eq!(s.counts().1, n + 1);
-    assert!(value(&s, "image") == value(&s, "image bare"), "the chain's history stayed after a jump");
-    assert!(value(&s, "image bare") != present, "the renderer's history started over with the jump");
+    assert!(value(&s, "present") != present, "the camera was not set");
+    let present = value(&s, "present");
+    assert!(value(&s, "image") == present, "the chain's history stayed after a jump");
+    assert!(value(&s, "image bare") == present, "the renderer's history stayed after a jump");
     // Its knob, set live.
     let all_new = chain_of("temporal_accumulate", &[("weight", 1.0)]);
     let set = Drive { chain: &all_new, ..paused };

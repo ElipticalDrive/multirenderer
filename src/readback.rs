@@ -78,9 +78,10 @@ fn measure(path: &str, size: [u32; 2], frames: usize) -> Result<(), String> {
         .into_iter()
         .map(|(name, steer)| Ok((Pose::of(&pipeline, &lib, &name, &steer)?, name, steer)))
         .collect::<Result<_, String>>()?;
-    let given = Given::of(&pipeline, &lib)?;
+    let mut given = Given::of(&pipeline, &lib)?;
     let sizes = mr_parts::dimensioned(&mr_parts::inputs_of(&pipeline));
     let said = format!("{path} {}x{}", size[0], size[1]);
+    let began = std::time::Instant::now();
     for asked in [None, Some(vec![shown.clone()])] {
         let names: Option<Vec<&str>> =
             asked.as_ref().map(|n| n.iter().map(String::as_str).collect());
@@ -103,7 +104,9 @@ fn measure(path: &str, size: [u32; 2], frames: usize) -> Result<(), String> {
                     }
                     fields.extend(sizes.iter().map(|(name, d)| (name.clone(), d.set(size))));
                 }
-                let shot = fed.shot(given.words(fields)?);
+                let mut views = given.words(fields)?;
+                given.moved(&mut views, began.elapsed(), false);
+                let shot = fed.shot(views);
                 shot.outputs.map_err(|f| format!("{said}: {f}"))?;
                 if i >= WARM {
                     taken.push(of(&fed.compiled));
