@@ -631,8 +631,10 @@ def cargo_now(args, log, env, most):
              "MR_DATA_DIR": str(ROOT / "target" / "kept-data"),
              # glibc keeps one arena per thread and does not give freed memory back; tests
              # spawning hundreds of short-lived threads held 11.5 GB where 4.6 GB was in use.
-             # With four, 32 test threads waited for the allocator's lock (2 to 5 times the time).
-             "MALLOC_ARENA_MAX": str(min(8, os.cpu_count() or 8))}
+             # Fewer than the cores working, their threads wait for the allocator's lock: on 16,
+             # references_match_themselves switched 30 million times with 8, 1.4 million with 16
+             # (at most 6.2 GB held with 8, 7.3 GB with 16).
+             "MALLOC_ARENA_MAX": str(min(16, os.cpu_count() or 8))}
     progress(f"start {log.name}")
     began = time.monotonic()
     with open(log, "w") as f:
