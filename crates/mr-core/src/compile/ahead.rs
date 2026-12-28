@@ -17,12 +17,11 @@
 use std::{
     collections::VecDeque,
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc::{Receiver, TryRecvError, channel}},
-    thread::JoinHandle,
+    sync::{Arc, mpsc::{Receiver, TryRecvError, channel}},
 };
 
 use crate::{backend::{Bind, Built, Plan}, renderer::Knob};
-use super::{BuildCost, BuildWhen, Program, Source, builds::build_timed, engines::Engine, failure::{Invalid, Why, panic_text}};
+use super::{BuildCost, BuildWhen, Program, Source, aside::{Aside, left}, builds::build_timed, engines::Engine, failure::{Invalid, Why, panic_text}};
 
 /// A function on an engine, and the knobs its code holds: of each node, all it has.
 type Of = ((usize, usize, usize), Vec<(usize, Vec<f64>)>);
@@ -55,59 +54,9 @@ pub(super) struct Waiting {
 pub(super) struct Building {
     functions: Vec<String>,
     made: Vec<Ahead>,
-    /// None once it is dropped.
-    arrive: Option<Receiver<Ahead>>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl Drop for Building {
-    /// No other build is begun; the one under way is left to end by itself ([`Alive`]).
-    fn drop(&mut self) {
-        self.arrive = None;
-        if let Some(thread) = self.thread.take().filter(|t| !t.is_finished()) {
-            let mut living = living();
-            living.left.retain(|t| !t.is_finished());
-            living.left.push(thread);
-        }
-    }
-}
-
-/// The programs alive in this process, and the threads building for programs dropped.
-struct Living {
-    programs: usize,
-    left: Vec<JoinHandle<()>>,
-}
-
-fn living() -> MutexGuard<'static, Living> {
-    static LIVING: Mutex<Living> = Mutex::new(Living { programs: 0, left: vec![] });
-    LIVING.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Held by a program while it is there. A program dropped while code of it is being built does not
-/// wait for that where another is alive, as where one takes over from it; the last one dropped waits
-/// for every build so left: one running past the programs can still be using a device when the
-/// process ends and the device's driver is torn down under it.
-pub(super) struct Alive(());
-
-impl Alive {
-    pub(super) fn new() -> Alive {
-        living().programs += 1;
-        Alive(())
-    }
-}
-
-impl Drop for Alive {
-    fn drop(&mut self) {
-        let left = {
-            let mut l = living();
-            l.programs -= 1;
-            if l.programs == 0 { std::mem::take(&mut l.left) } else { vec![] }
-        };
-        // Waited for outside the lock.
-        for build in left {
-            let _ = build.join();
-        }
-    }
+    arrive: Receiver<Ahead>,
+    /// Dropped, no other build is begun.
+    _aside: Aside,
 }
 
 impl Building {
@@ -117,6 +66,9 @@ impl Building {
         let (send, arrive) = channel();
         let build = move || {
             for Wanted { program, of, plan, engine } in wanted {
+                if left() {
+                    return;
+                }
                 let (n, f, _) = of.0;
                 let build = || build_timed(&**engine.backend(), engine.api, &plan, (n, f), BuildWhen::Knob);
                 let (made, cost) = catch_unwind(AssertUnwindSafe(build)).unwrap_or_else(|panic| {
@@ -124,21 +76,17 @@ impl Building {
                     let cost = BuildCost { function: plan.name(n, f), api: engine.api, when: BuildWhen::Knob, seconds: 0.0, how: Err(why.reason.clone()), bytes: None };
                     (Err(why), cost)
                 });
-                if send.send(Ahead { program, of, made, cost }).is_err() {
-                    return;
-                }
+                let _ = send.send(Ahead { program, of, made, cost });
             }
         };
-        let thread = std::thread::Builder::new().name("a knob's code built".into()).spawn(super::Keeps::following(build));
-        let thread = thread.map_err(|e| format!("no thread to build its code on: {e}"))?;
-        Ok(Building { functions, made: vec![], arrive: Some(arrive), thread: Some(thread) })
+        let aside = Aside::begin("a knob's code built", build).map_err(|e| format!("no thread to build its code on: {e}"))?;
+        Ok(Building { functions, made: vec![], arrive, _aside: aside })
     }
 
     /// Takes what was built since; whether that is all. `wait`: until it is.
     fn done(&mut self, wait: bool) -> bool {
-        let arrive = self.arrive.as_ref().expect("not dropped");
         loop {
-            let next = if wait { arrive.recv().map_err(|_| TryRecvError::Disconnected) } else { arrive.try_recv() };
+            let next = if wait { self.arrive.recv().map_err(|_| TryRecvError::Disconnected) } else { self.arrive.try_recv() };
             match next {
                 Ok(made) => self.made.push(made),
                 Err(TryRecvError::Empty) => return false,

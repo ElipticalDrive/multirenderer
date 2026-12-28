@@ -88,6 +88,7 @@
 
 mod ahead;
 mod arrived;
+mod aside;
 mod asked;
 mod bind;
 mod builds;
@@ -478,8 +479,6 @@ pub struct Program {
     ahead: Vec<Ahead>,
     /// The builds under way for the first knob waiting.
     building: Option<ahead::Building>,
-    /// After what it builds, which it leaves to those alive as it is dropped.
-    _alive: ahead::Alive,
     states: Vec<NodeState>,
     /// Per slot written by emission in an API that cannot allocate while it runs, and round of
     /// its block (0 outside rounds), the room its buffer is given (in items): what the last
@@ -580,6 +579,9 @@ pub struct Program {
     diverted: Vec<crate::far::Lost>,
     /// What is compiled to run without those lost since.
     diverting: Option<diverted::Diverting>,
+    /// The last of its fields, as they are dropped in their order: after what is made for it
+    /// beside what runs, and after all that holds a device.
+    _alive: aside::Alive,
 }
 
 /// `calls` in order, each once.

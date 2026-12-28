@@ -2161,11 +2161,14 @@ fn an_input_reading_its_own_nodes_output_is_bound_by_the_system() {
     assert!(other.starts_with("input `seen` reads its node's output `n`, which carries "), "{other}");
 }
 
-/// A program dropped while code a knob needs is being built is let go at once where another is
-/// alive: what takes over from it waits for no build of the program before.
+/// A program dropped while code a knob needs is being built, or a structure handed is compiled, is
+/// let go at once where another is alive: what takes over from it waits for no build of the program
+/// before. The build under way ends, and no other is begun.
 #[test]
-fn who_drops_a_program_does_not_wait_for_its_build() {
+fn who_drops_a_program_does_not_wait_for_its_build_nor_has_more_begun() {
     static HELD: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
+    static BEGUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    use std::{sync::atomic::Ordering::SeqCst, time::{Duration, Instant}};
     struct Slow;
     impl Backend for Slow {
         fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
@@ -2175,6 +2178,7 @@ fn who_drops_a_program_does_not_wait_for_its_build() {
             true
         }
         fn build(&self, _: &Plan, _: usize, _: usize) -> Result<(crate::Built, Vec<crate::Bind>), Invalid> {
+            BEGUN.fetch_add(1, SeqCst);
             drop(HELD.1.wait_while(HELD.0.lock().unwrap(), |held| *held).unwrap());
             Ok((Box::new(()), vec![]))
         }
@@ -2200,16 +2204,19 @@ fn who_drops_a_program_does_not_wait_for_its_build() {
     let copies = over(copies, vec![Read::Input { input: 1, how: Access::AtOwn }]);
     lib.components_mut().push(("writes", crate::component_maker(move || writes.clone())));
     lib.components_mut().push(("copies", crate::component_maker(move || copies.clone())));
-    let structure = built(|s| {
+    let copying = |copies: &[&str]| built(|s| {
         let size = s.add(Planted::Knobbed).named("size").knob("k", 4.0);
-        let [w, c] = [(Planted::Writes, "writes"), (Planted::Copies, "copies")].map(|(c, n)| s.add(c).named(n));
-        w.read("size", size.out("out"));
-        c.read("size", size.out("out"));
-        c.read("in", w.out("out"));
-        s.output(c.out("out")).named("o");
+        for name in copies {
+            let [w, c] = [(Planted::Writes, &*format!("{name}_from")), (Planted::Copies, name)].map(|(c, n)| s.add(c).named(n));
+            w.read("size", size.out("out"));
+            c.read("size", size.out("out"));
+            c.read("in", w.out("out"));
+            s.output(c.out("out")).named(name);
+        }
     });
+    let structure = copying(&["copies"]);
     let compiled = || Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
-    let (mut p, _other) = (compiled(), compiled());
+    let (mut p, mut q, _other) = (compiled(), compiled(), compiled());
     let hold = |held| {
         *HELD.0.lock().unwrap() = held;
         HELD.1.notify_all();
@@ -2217,16 +2224,42 @@ fn who_drops_a_program_does_not_wait_for_its_build() {
     hold(true);
     p.set_knob("copies", "k", 5.0).unwrap();
     let building = p.building();
-    let (tell, told) = std::sync::mpsc::channel();
-    let drops = std::thread::spawn(move || {
-        drop(p);
-        let _ = tell.send(());
-    });
-    let dropped = told.recv_timeout(std::time::Duration::from_secs(20));
-    hold(false);
-    drops.join().unwrap();
+    // Dropped with its build held: whether that was waited for.
+    let dropped = |p: Program| {
+        let (tell, told) = std::sync::mpsc::channel();
+        let drops = std::thread::spawn(move || {
+            drop(p);
+            let _ = tell.send(());
+        });
+        let dropped = told.recv_timeout(Duration::from_secs(20));
+        hold(false);
+        drops.join().unwrap();
+        dropped
+    };
+    assert_eq!(dropped(p), Ok(()), "it waited for the build");
     assert_eq!(building, ["copies.f"]);
-    assert_eq!(dropped, Ok(()), "it waited for the build");
+    // The library of the structure handed goes with the thread compiling it.
+    let (held, handed) = (Arc::new(()), copying(&["copies", "more"]));
+    let (mut its, holds, like) = (lib.clone(), held.clone(), lib.component("writes").unwrap());
+    its.components_mut().push(("holding", crate::component_maker(move || {
+        let _ = &holds;
+        like.clone()
+    })));
+    let until = |what: &str, is: &dyn Fn() -> bool| {
+        let begun = Instant::now();
+        while !is() {
+            assert!(begun.elapsed() < Duration::from_secs(60), "{what}");
+            std::thread::yield_now();
+        }
+    };
+    hold(true);
+    let before = BEGUN.load(SeqCst);
+    q.take_structure_in(&handed, &its);
+    drop(its);
+    until("no build begun", &|| BEGUN.load(SeqCst) > before);
+    assert_eq!(dropped(q), Ok(()), "it waited for the compile");
+    until("the compile has not ended", &|| Arc::strong_count(&held) == 1);
+    assert_eq!(BEGUN.load(SeqCst) - before, 1, "builds begun of two");
 }
 
 /// A program's back end goes with it whoever holds a keep beside it: one another thread took holds

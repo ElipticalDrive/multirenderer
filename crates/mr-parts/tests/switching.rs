@@ -3826,3 +3826,55 @@ fn a_feature_outside_the_set_is_refused_as_a_field_too() {
     assert!(p.program.set_input_field("view", "switchable.lighting", 1.0).is_err(), "the set is stated, not set");
     assert!(frames(&mut p, 1) == before, "a refusal changed the picture");
 }
+
+/// Set for a child run of [`a_process_ends_cleanly_right_after_its_program_is_dropped`]: what is
+/// being compiled as it drops its program.
+const DROPPED_CHILD: &str = "MR_SWITCHING_DROPPED_CHILD";
+
+/// A program on the GPU dropped while another is compiled beside it, for a switch, for a structure
+/// handed or for the outputs asked for, the process ending at once: it ends as any does. In
+/// processes of its own, several each, as one alone may end cleanly by chance.
+#[test]
+fn a_process_ends_cleanly_right_after_its_program_is_dropped() {
+    let this = mr_testing::test_name(module_path!(), "a_process_ends_cleanly_right_after_its_program_is_dropped");
+    let Ok(what) = std::env::var(DROPPED_CHILD) else {
+        let mut unclean = vec![];
+        for what in ["switch", "structure", "outputs"] {
+            for k in 0..4 {
+                let mut run = std::process::Command::new(std::env::current_exe().unwrap());
+                run.args(["--exact", this.as_str(), "--nocapture", "--test-threads=1"]).env(DROPPED_CHILD, what).env_remove("MR_OPENS");
+                let out = run.output().unwrap();
+                let [said, wrong] = [&out.stdout, &out.stderr].map(|s| String::from_utf8_lossy(s).into_owned());
+                if !out.status.success() || !said.contains("1 passed") {
+                    unclean.push(format!("{what}, run {k}: {}: {said}{wrong}", out.status));
+                } else if wrong.contains("SKIPPED") {
+                    return eprintln!("{wrong}");
+                }
+            }
+        }
+        return assert!(unclean.is_empty(), "{} of 12:\n{}", unclean.len(), unclean.join("\n"));
+    };
+    let lib = mr_parts::library();
+    let mut g = spine(1.0, what == "switch");
+    mr_testing::all_on_gpu(&mut g);
+    g.outputs.push(("again".into(), g.outputs[0].1.clone()));
+    let Some(program) = mr_testing::made(&g, &lib, Options { narrow_after: 0, ..options() }) else {
+        return eprintln!("SKIPPED: no GPU opens");
+    };
+    let mut p = mr_testing::fed(program);
+    mr_parts::set_size(&mut p.program, SIZE).unwrap();
+    match what.as_str() {
+        "switch" => p.program.set_knob("view", "lighting", 0.0).unwrap(),
+        "structure" => {
+            set_field(&mut g, "view", "lighting", Some(0.0));
+            p.program.take_structure(&g);
+        }
+        _ => {
+            p.program.want_outputs(Some(&["again"])).unwrap();
+            assert!(p.program.asking().waiting, "nothing is compiled for the outputs asked for");
+        }
+    }
+    let begun = Instant::now();
+    drop(p);
+    eprintln!("{what}: dropped in {:?}", begun.elapsed());
+}

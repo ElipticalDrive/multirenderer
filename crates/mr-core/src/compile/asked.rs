@@ -28,7 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{Invalid, Program, Source, program::{Beside, Running}};
+use super::{aside::Aside, Invalid, Program, Source, program::{Beside, Running}};
 
 /// The outputs a program computes, by name, in order: all where none are named.
 pub(crate) type Asked = Option<Vec<String>>;
@@ -71,7 +71,7 @@ pub(crate) struct Asks {
     steady: u32,
     /// Compiled and not switched to, the oldest first.
     prepared: Vec<(Asked, Beside)>,
-    preparing: Vec<(Asked, u64)>,
+    preparing: Vec<(Asked, u64, Aside)>,
     switches: usize,
     compiles: Vec<Duration>,
     refused: Vec<(Asked, String)>,
@@ -218,17 +218,15 @@ impl Program {
         let Source::BuiltStructure(structure) = &self.source else { return };
         let (structure, lib, options) = (structure.clone(), self.lib.clone(), self.options);
         let running = Running { computes: asked.clone(), ..self.running() };
-        let send = self.asking.send.clone();
-        self.asking.preparing.push((asked.clone(), generation));
-        let thread = std::thread::Builder::new().name("outputs asked for compiled".into());
-        let spawned = thread.spawn(super::Keeps::following(move || {
+        let (send, of) = (self.asking.send.clone(), asked.clone());
+        let compiling = Aside::begin("outputs asked for compiled", move || {
             let begun = Instant::now();
             let made = Program::compiled_beside(&structure, &lib, options, running, Some(&structure));
-            let _ = send.send((asked, generation, begun.elapsed(), made));
-        }));
-        if let Err(e) = spawned {
-            let asked = self.asking.preparing.pop().expect("pushed").0;
-            self.asking.refused.push((asked, format!("no thread to compile it on: {e}")));
+            let _ = send.send((of, generation, begun.elapsed(), made));
+        });
+        match compiling {
+            Ok(aside) => self.asking.preparing.push((asked, generation, aside)),
+            Err(e) => self.asking.refused.push((asked, format!("no thread to compile it on: {e}"))),
         }
     }
 

@@ -100,6 +100,7 @@ type BuiltNow = (HashMap<(usize, usize, usize), (Built, Vec<Bind>)>, Vec<BuildCo
 pub(super) fn build_now(plan: &Plan, engines: &[Engine], keys: Vec<(usize, usize, usize)>) -> Result<BuiltNow, Vec<Invalid>> {
     let (mut built, mut costs, mut errors) = (HashMap::new(), vec![], vec![]);
     for (n, f, e) in keys {
+        super::aside::goes_on()?;
         let (made, cost) = build_timed(&**engines[e].backend(), engines[e].api, plan, (n, f), BuildWhen::Compile);
         costs.push(cost);
         match made {

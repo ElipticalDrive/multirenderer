@@ -25,7 +25,7 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use crate::{Library, input::Input, of_system::Requests, renderer::Knob, structure::BuiltStructure};
-use super::{Invalid, Program, Source, program::{Beside, Running}, switch::{Combination, Member, Switches}};
+use super::{Invalid, Program, Source, aside::Aside, program::{Beside, Running}, switch::{Combination, Member, Switches}};
 
 /// A structure handed, not taken over yet.
 pub(super) struct Handed {
@@ -49,6 +49,8 @@ pub(super) struct Compiling {
     /// The structure, its features requested as switched.
     pub(super) structure: BuiltStructure,
     pub(super) arrive: Receiver<Made>,
+    /// The thread compiling it.
+    _aside: Aside,
 }
 
 /// The program of `structure` compiled beside one running, with the switchable set it states; its
@@ -199,12 +201,11 @@ impl Program {
         let (lib, options) = (lib.clone(), self.options);
         let (send, arrive) = channel();
         let given = structure.clone();
-        let thread = std::thread::Builder::new().name("a structure handed compiled".into());
-        let spawned = thread.spawn(super::Keeps::following(move || {
+        let aside = Aside::begin("a structure handed compiled", move || {
             let _ = send.send(beside(&given, &lib, options, running, own.then_some(&given)));
-        }));
-        spawned.map_err(|e| format!("no thread to compile it on: {e}"))?;
-        Ok(Compiling { with, structure, arrive })
+        });
+        let aside = aside.map_err(|e| format!("no thread to compile it on: {e}"))?;
+        Ok(Compiling { with, structure, arrive, _aside: aside })
     }
 
     /// Takes `structure` over at once, waiting for its compile: the one it runs, but for what is

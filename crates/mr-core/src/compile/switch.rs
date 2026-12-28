@@ -44,7 +44,7 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use crate::{Library, structure::BuiltStructure};
-use super::{Invalid, Options, Program, asked::Asked, failure::Why, program::{Beside, Running}};
+use super::{Invalid, Options, Program, aside::Aside, asked::Asked, failure::Why, program::{Beside, Running}};
 
 /// The prefix of a view's knobs stating the switchable set: `switchable.FEATURE`.
 pub const SWITCHABLE: &str = "switchable.";
@@ -104,7 +104,7 @@ pub(crate) struct Switches {
     /// The outputs every program of the set computes: those the running one does.
     outputs: Asked,
     prepared: Vec<Prepared>,
-    preparing: Vec<(Combination, u64)>,
+    preparing: Vec<(Combination, u64, Aside)>,
     waiting: Option<Combination>,
     compiled: usize,
     refused: Vec<(Combination, String)>,
@@ -250,15 +250,14 @@ impl Switches {
         let structure = with(&self.structure, &self.set, &c);
         let (lib, options) = (self.lib.clone(), self.options);
         let running = Running { computes: self.outputs.clone(), ..program.running() };
-        let send = self.send.clone();
-        self.preparing.push((c.clone(), generation));
-        let spawned = std::thread::Builder::new().name("a switch prepared".into()).spawn(super::Keeps::following(move || {
+        let (send, of) = (self.send.clone(), c.clone());
+        let begun = Aside::begin("a switch prepared", move || {
             let made = Program::compiled_beside(&structure, &lib, options, running, Some(&structure));
-            let _ = send.send((c, generation, made));
-        }));
-        if let Err(e) = spawned {
-            let c = self.preparing.pop().expect("pushed").0;
-            self.refused.push((c, format!("no thread to compile it on: {e}")));
+            let _ = send.send((of, generation, made));
+        });
+        match begun {
+            Ok(aside) => self.preparing.push((c, generation, aside)),
+            Err(e) => self.refused.push((c, format!("no thread to compile it on: {e}"))),
         }
     }
 

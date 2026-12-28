@@ -272,6 +272,7 @@ impl Beside {
     /// cannot be made ready, `old` then unchanged.
     pub(super) fn takes_over(mut self, old: &mut Program) -> Result<Program, Vec<Invalid>> {
         self.program.finish(self.unstarted, Some(old))?;
+        self.program._alive = super::aside::Alive::new();
         Ok(self.program)
     }
 }
@@ -399,6 +400,7 @@ impl Program {
         outer: Option<&BuiltStructure>,
         to: To,
     ) -> Result<Gathered, Vec<Invalid>> {
+        super::aside::goes_on()?;
         let mut refused = Refusals::default();
         refused.add(outer.map(|g| no_generator(g, lib)).and_then(Result::err).into_iter().flatten());
         let (asked_of_system, wrong) = Requests::of(structure, lib);
@@ -473,6 +475,7 @@ impl Program {
         // build, what the machine gives, what the running program can take over.
         let (mut faults, mut lost): (Vec<Invalid>, Vec<Lost>) = (vec![], vec![]);
         for run in gated.gates.iter_mut().filter_map(gate::Gate::far_mut) {
+            super::aside::goes_on()?;
             match run.connect(options.machine_wait, split.asker(&run.node()), asks.as_ref()) {
                 Ok(()) => {}
                 Err(Fault::Lost(l)) if l.fallback.is_some() => {
@@ -1038,7 +1041,6 @@ impl Program {
                     number: super::another(),
                     ahead: vec![],
                     building: None,
-                    _alive: super::ahead::Alive::new(),
                     states,
                     emit_room: HashMap::new(),
                     there: HashMap::new(),
@@ -1079,6 +1081,7 @@ impl Program {
                     asking: Default::default(),
                     diverted: vec![],
                     diverting: None,
+                    _alive: super::aside::Alive::new(),
                 };
                 Ok(program)
             };
