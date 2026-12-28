@@ -626,6 +626,12 @@ impl Port {
         let on_demand = |part: &str| !stated.contains(&part.split('.').next().unwrap_or(part));
         self.reads.iter().filter(|(p, _)| on_demand(p)).filter_map(|(_, f)| *f).collect()
     }
+    /// Whether it reads the feature `f` as a value of its type states it
+    /// ([`Parts::stated`](field@Parts::stated)): a node with such an input is made with `f` or
+    /// without it, as the value says, whether or not a port of it exists only with it.
+    pub(crate) fn reads_stated(&self, f: &str) -> bool {
+        self.parts.as_ref().is_some_and(|t| t.stated.contains(&f)) && self.reads.iter().any(|(r, _)| *r == f)
+    }
     /// Every feature it or a member of it, to any depth, declares ([`Port::features`]).
     pub(crate) fn all_features(&self) -> Vec<Feature> {
         let mut out = self.features();

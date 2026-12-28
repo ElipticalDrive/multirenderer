@@ -750,7 +750,7 @@ fn unpaired(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node) -> R
 /// alike ([`left_out`]), so its path never runs and leaving it out scores as the defaults do.
 /// One rule over the declarations.
 pub fn never_on(name: &str, c: &Node) -> Result<(), String> {
-    let reads = |f: &str| c.inputs.iter().any(|p| p.parts.as_ref().is_some_and(|t| t.stated.contains(&f)) && p.reads.iter().any(|(r, _)| *r == f));
+    let reads = |f: &str| c.inputs.iter().any(|p| p.reads_stated(f));
     let mut off: Vec<&str> = c.inputs.iter().chain(&c.outputs).flat_map(crate::Port::features).map(|f| f.name).filter(|f| !reads(f)).collect();
     off.sort();
     off.dedup();

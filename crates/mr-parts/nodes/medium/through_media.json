@@ -2,6 +2,10 @@
   "does": "The colour given seen through the world's media: along the camera's ray, up to the first cell letting no light through where the ray meets it (the first at all without transparency or with media between surfaces) or the end of the media's reach, the space around the cells and each body of touching cells of one material a stretch of its own medium, the light times what it keeps plus what it adds.",
   "reference": "references/through_media_reference",
   "procedure": "tests/checked",
-  "loss": { "why": "Its sums from the eye on in f32, the reference's towards it in f64: the more stretches, the further, so most where the view has no media between surfaces and it sees them all.",
-            "rounding": { "cpu": 5, "gpu": 5 } }
+  "loss": { "why": "Its sums from the eye on in f32, the reference's towards it in f64: a few steps, more the more stretches it sees, so most without media between surfaces. On a GPU the camera's ray rounds otherwise, by up to about half of 2^-24 a coordinate: where the ray grazes a plane its direction across it is small, so t there is off by many steps, and with it how long the stretches it bounds are. Seen most behind a first surface, where a body is left through a plane grazed: of a direction of -0.0102, 2.6e-8 off, t by 40 steps, the colour by 21.",
+            "rounding": { "cpu": 1, "gpu": 2 },
+            "departs": [
+              { "without": "media_between_surfaces", "rounding": { "cpu": 4, "gpu": 14 } },
+              { "knob": "cells", "at": 1, "rounding": { "cpu": 1, "gpu": 21 } },
+              { "knob": "cells", "at": 1024, "rounding": { "cpu": 4, "gpu": 14 } } ] }
 }

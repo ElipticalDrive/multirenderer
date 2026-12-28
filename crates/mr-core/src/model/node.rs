@@ -288,19 +288,19 @@ impl Loss {
         here.or_else(|| self.bound_on(device)).or_else(|| self.stated().map(|(_, n)| n).max()).unwrap_or(0)
     }
     /// Why a statement of it says nothing of node `name` (`c`), if one does: of a knob or a
-    /// feature `c` has not, of a knob's default (which the statement of the defaults is of), or
+    /// feature `c` has not (declared by a port, or read as its value states it), of a knob's default (which the statement of the defaults is of), or
     /// of a value stated before.
     pub(crate) fn misfit(&self, name: &str, c: &Node) -> Option<String> {
         let departing = self.departing();
         departing.iter().enumerate().find_map(|(i, (d, _))| {
-            let has = |f: &str| c.inputs.iter().chain(&c.outputs).any(|p| p.features().iter().any(|x| x.name == f));
+            let has = |f: &str| c.inputs.iter().chain(&c.outputs).any(|p| p.reads_stated(f) || p.features().iter().any(|x| x.name == f));
             let why = match d {
                 Departs::Knob(k, value) => match c.knobs.iter().find(|x| x.name == *k) {
                     None => "it declares no such knob",
                     Some(x) if x.default_value() == *value => "the knob's default, which its statement of the defaults is of",
                     Some(_) => "",
                 },
-                Departs::Without(f) if !has(f) => "no port of it declares the feature",
+                Departs::Without(f) if !has(f) => "no port of it declares the feature or reads it as stated",
                 Departs::Without(_) => "",
             };
             let twice = departing[..i].iter().any(|(e, _)| e == d);
@@ -783,5 +783,20 @@ mod tests {
         ] {
             assert!(why(departing).is_some_and(|w| w.contains(said)), "{said}: {:?}", why(departing));
         }
+    }
+
+    /// Left out may be a feature an input reads as its value states it, though no port exists only
+    /// with it: a check makes the node without it. Unread, it is none of the node's.
+    #[test]
+    fn a_feature_read_as_the_view_states_it_may_be_left_out() {
+        const PARTS: &[crate::TypePart] = &[crate::TypePart { name: "lit", doc: "", needs: &[] }];
+        let view = |_| Port::of::<u32>("view");
+        let port = view(0).parts(crate::Parts { parts: PARTS, variant: crate::variant(view), stated: &["lit"], members: false, input_knobs: &[] });
+        let why = |view: Port| {
+            let c = Node { inputs: vec![view], ..Node::new(maker()) };
+            Loss::RoundingAt(&[], &[(Departs::Without("lit"), &[])]).misfit("a", &c)
+        };
+        assert!(why(port.clone()).is_some_and(|w| w.contains("reads it as stated")));
+        assert_eq!(why(port.reads("lit")), None);
     }
 }
