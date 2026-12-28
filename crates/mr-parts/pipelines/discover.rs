@@ -2,8 +2,8 @@
 //! its own tiles, iterated) until single pixels, which ask the walk.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesVolume, FaintestLights, Shading, TiledHits, ViewCamera, ViewReaches, ViewTiles,
-    VolumeQuery,
+    ChangesVolume, FaintestLights, LightsOfDay, Shading, TiledHits, ViewCamera, ViewReaches,
+    ViewTiles, VolumeQuery, WorldSource,
 };
 
 /// The renderer.
@@ -14,7 +14,8 @@ impl Build for Renderer {
     /// Builds it in `s`.
     fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
-        let world = s.input("world").named("world");
+        let world = s.add(WorldSource::Forest).named("world");
+        let day = s.add(LightsOfDay::SunAtHour).named("day");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         let walk = s.add(VolumeQuery::Dda).named("walk");
@@ -24,7 +25,8 @@ impl Build for Renderer {
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
-        store.changes(world);
+        day.lights(world.lights);
+        store.changes(world.cells);
         walk.volume(store.volume);
         disc.volume(store.volume);
         disc.camera(cam.camera);
@@ -32,9 +34,9 @@ impl Build for Renderer {
         disc.first(seed.tiles);
         disc.tiles(disc.children.iterated());
         shade.hits(disc.hits);
-        shade.materials(world);
-        shade.sky(world);
-        shade.lights(world);
+        shade.materials(world.colours);
+        shade.sky(world.sky);
+        shade.lights(day.lights);
         seed.view(view);
         disc.view(view);
         disc.view_reach(view_reach.view_reach);

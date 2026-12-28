@@ -38,7 +38,7 @@ enum Reads {
 /// it; and what it reads.
 fn walks() -> Vec<(&'static str, Reads, mr_core::Node)> {
     let lib = mr_parts::library();
-    let g = mr_testing::pipeline(THROUGH);
+    let g = mr_testing::pipeline_fed(THROUGH);
     let walk = g.instances.iter().find(|n| n.id == "cells").expect("the walk of cells");
     let walk = lib.node(&walk.node).expect("its node");
     let (query, changes) = (walk.outputs[0].ty, walk.inputs[0].ty);

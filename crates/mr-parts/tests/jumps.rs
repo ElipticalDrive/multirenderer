@@ -4,14 +4,14 @@
 //! is seen by where each starts over.
 use mr_core::{BuiltPipeline, pipeline::Timing};
 use mr_parts::{Viewpoint, feed::Fed, flown::{Given, Pose, steered}};
-use mr_testing::{end, instance_of, link, pipeline};
+use mr_testing::{end, instance_of, link, pipeline_fed};
 use std::{sync::Arc, time::Duration};
 
 const SIZE: [u32; 2] = [40, 25];
 
 /// The spine with a history of its picture, shown before the picture itself, `tolerance` its knob.
 fn with_history(gpu: bool, tolerance: Option<f64>) -> BuiltPipeline {
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     let picture = g.outputs[0].1.clone();
     let mut history = instance_of("history", "temporal_accumulate");
     history.knobs.extend(tolerance.map(|t| ("tolerance".into(), t)));

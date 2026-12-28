@@ -116,7 +116,7 @@ fn every_value_of_the_shipped_pipelines_is_shown() {
         }
     }
     let (mut seen, mut fields) = (0, 0);
-    for (name, mut g) in mr_testing::shipped() {
+    for (name, mut g) in mr_testing::shipped_fed() {
         // Its outputs and its edges, those of open functions apart.
         for k in 0..g.edges.len() {
             if gesture::handed_out(&library, &g, &g.edges[k].from).is_ok() {

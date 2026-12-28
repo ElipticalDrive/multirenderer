@@ -1,8 +1,7 @@
 //! There is no default world: where several worlds feed an input's type and none is chosen, the
 //! feeder refuses, naming the input and the worlds; with one, it is taken. The tests name their
-//! world (`mr_testing::tests_world`). Every world of the library (each
-//! directory under `worlds/`, gathered by the build script: a world added is shown with no edit
-//! here) runs through the one general pipeline on the CPU, giving every output, with the
+//! world (`mr_testing::tests_world`). Every world of the library (each a node stating one, gathered
+//! by the build script: a world added is shown with no edit here) runs through the one general pipeline on the CPU, giving every output, with the
 //! features its value uses requested and those the pipeline lacks left out, said by name (what an
 //! edge carries to a device is tests/joints.rs').
 //! Transparency, which the general pipeline lacks, runs through the pipeline shading through
@@ -34,7 +33,7 @@ fn with_planted() -> Vec<(&'static str, World)> {
 }
 
 fn inputs() -> Vec<(String, String)> {
-    mr_parts::inputs_of(&mr_testing::pipeline("spine"))
+    mr_parts::inputs_of(&mr_testing::pipeline_fed("spine"))
 }
 
 #[test]
@@ -55,7 +54,7 @@ fn an_input_several_worlds_feed_is_refused_unless_one_is_chosen() {
 #[test]
 fn a_second_world_input_is_refused_naming_both() {
     let second = |ty: &str| {
-        let mut g = mr_testing::pipeline("plain");
+        let mut g = mr_testing::pipeline_fed("plain");
         let first = mr_testing::input_of(&g, ty).to_string();
         let more = g.inputs.iter().find(|i| i.name == first).unwrap().clone();
         g.inputs.push(mr_core::pipeline::InputSpec { name: "second".into(), ..more });
@@ -153,7 +152,7 @@ fn runs(name: &str, settings: &[(&str, f64)], g: &BuiltPipeline) -> Option<Strin
 
 #[test]
 fn every_world_runs_through_the_general_pipeline() {
-    let (g, all) = (mr_testing::unasked(PIPELINE), mr_parts::worlds());
+    let (g, all) = (mr_testing::handed(mr_testing::unasked(PIPELINE)), mr_parts::worlds());
     let failed = mr_core::scoring::each_at_once(&all, |(name, world)| {
         let (g, left) = asking(&g, &world.features(world.small));
         if !left.is_empty() {
@@ -171,7 +170,7 @@ fn every_world_runs_through_the_general_pipeline() {
 #[test]
 fn the_first_settled_picture_of_a_fed_pipeline_holds_its_world() {
     let options = Options { merge: mr_core::Merge::Off, ..Options::default() };
-    let mut g = mr_testing::pipeline(PIPELINE);
+    let mut g = mr_testing::pipeline_fed(PIPELINE);
     g.edges.iter_mut().filter(|e| e.from.instance == "store").for_each(|e| e.timing = mr_core::pipeline::Timing::Asynchronous { knobs: vec![] });
     let p = CompiledPipeline::compile_with(&g, &mr_parts::library(), options);
     let mut p = mr_testing::fed(p.unwrap_or_else(|e| panic!("{e:?}")));
@@ -197,7 +196,7 @@ const THROUGH: &str = "spine-transparency";
 #[test]
 fn every_world_using_transparency_runs_through_the_pipeline_showing_it() {
     let _keep = mr_core::Keep::new();
-    let g = mr_testing::unasked(THROUGH);
+    let g = mr_testing::handed(mr_testing::unasked(THROUGH));
     let using: Vec<_> = mr_parts::worlds().into_iter().filter(|w| w.1.features(w.1.small).contains("transparency")).collect();
     assert!(!using.is_empty(), "no world uses transparency");
     let mut failed = vec![];
@@ -222,7 +221,7 @@ fn every_world_using_transparency_runs_through_the_pipeline_showing_it() {
 #[test]
 fn a_pane_without_textures_shows_what_is_behind_it() {
     let _keep = mr_core::Keep::new();
-    let g = mr_testing::unasked(THROUGH);
+    let g = mr_testing::handed(mr_testing::unasked(THROUGH));
     for (world, w) in mr_parts::worlds().into_iter().filter(|w| w.1.features(w.1.small).contains("transparency")) {
         let uses = |names: &[&'static str]| shown(world, w.small, &asking(&g, &names.iter().copied().collect()).0).unwrap_or_else(|e| panic!("{e}"));
         assert!(uses(&["lighting", "transparency"]) != uses(&["lighting"]), "{world}: opaque without textures");
@@ -246,7 +245,7 @@ fn asked(g: &BuiltPipeline, world: &str) -> mr_parts::Asked {
 /// what was left out is named. What the view says is never changed.
 #[test]
 fn what_a_world_uses_is_asked_for_until_the_view_says_no() {
-    let g = mr_testing::unasked("plain");
+    let g = mr_testing::handed(mr_testing::unasked("plain"));
     let view = mr_testing::input_of(&g, "camera data").to_string();
     let mut lacking = std::collections::BTreeSet::new();
     for (world, w) in mr_parts::worlds() {
@@ -274,7 +273,7 @@ fn what_a_world_uses_is_asked_for_until_the_view_says_no() {
 /// A feature a view asks for or not stays as said, whatever the world uses.
 #[test]
 fn what_a_view_says_of_a_feature_is_never_changed() {
-    let mut g = mr_testing::unasked(PIPELINE);
+    let mut g = mr_testing::handed(mr_testing::unasked(PIPELINE));
     let view = mr_testing::input_of(&g, "camera data").to_string();
     set_field(&mut g, &view, "lighting", Some(0.0));
     set_field(&mut g, &view, "textures", Some(1.0));
@@ -298,7 +297,7 @@ fn pictures_made_of_the_colours_use_no_textures() {
 /// feature yet: it is what says that the view is to ask.
 #[test]
 fn a_part_of_the_world_read_for_a_feature_alone_is_asked() {
-    let g = mr_testing::unasked("plain");
+    let g = mr_testing::handed(mr_testing::unasked("plain"));
     let (view, world) = (mr_testing::input_of(&g, "camera data").to_string(), mr_testing::world(&g).to_string());
     let sky = format!("{world}.lighting.sky");
     let read = |inputs: &[(String, String)]| inputs.iter().any(|i| i.0 == sky);

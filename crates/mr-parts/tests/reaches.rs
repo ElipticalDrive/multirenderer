@@ -6,7 +6,7 @@
 //! running shows as compiled at its value; and a setting of the name the view had for one is
 //! refused.
 use mr_core::{Options, CompiledPipeline};
-use mr_testing::{all_on_gpu, built, compiled, run_stored, link, on_gpu, set_field, pipeline, unopened};
+use mr_testing::{all_on_gpu, built, compiled, run_stored, link, on_gpu, set_field, pipeline_fed, unopened};
 use mr_testing::parts::{
     ChangesQuery, ChangesVolume, LightReaches, LightShares, Nodes, QueryHits, ShareSamples, ViewCamera,
     VolumeQuery,
@@ -177,7 +177,7 @@ pub(super) fn panes(path: &str) -> Option<mr_parts::NewFeed> {
 /// The picture of the renderer of `name` with `fields` of its view set, media seen up to `reach`
 /// and `parts` in the place of nodes', of [`panes`].
 fn picture(name: &str, fields: &[(&str, f64)], reach: f64, parts: &[(&str, &str)], gpu: bool) -> Option<Vec<f32>> {
-    let mut g = pipeline(name);
+    let mut g = pipeline_fed(name);
     fields.iter().for_each(|&(f, v)| set_field(&mut g, "view", f, Some(v)));
     mr_testing::instance_mut(&mut g, "media_reach").knobs.push(("distance".into(), reach));
     if parts.iter().any(|p| p.0 == "shade") {
@@ -264,7 +264,7 @@ fn along_x(g: &mr_core::BuiltPipeline, reach: f64, feed: fn(&str) -> Option<mr_p
 fn a_wall_behind_a_pane_is_seen_as_far_as_the_view_reaches() {
     let _keep = mr_core::Keep::new();
     for shade in ["lit_reference", "lit_shade"] {
-        let mut g = pipeline("spine-transparency view.transparency=1");
+        let mut g = pipeline_fed("spine-transparency view.transparency=1");
         mr_testing::instance_mut(&mut g, "shade").node = shade.into();
         let of = |reach, feed| along_x(&g, reach, feed).expect("the CPU");
         let sky = of(1000.0, wall_behind::<false>);
@@ -286,7 +286,7 @@ fn a_wall_is_seen_as_far_as_the_view_reaches_by_every_way_of_hits() {
     let mut ways: Vec<String> = ["reference", "faces", "cells-hardware", "discover", "discover disc=quarter_rays", "spine prim=jittered_rays"].map(String::from).to_vec();
     ways.extend(["face_rays", "hardware_face_raster raster.place=gpu", "face_raster raster.place=gpu"].map(|c| format!("faces raster={c}")));
     ways.push("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu".into());
-    let all: Vec<_> = ways.iter().map(|way| (way.clone(), crate::world_inside::handed(pipeline(way)))).collect();
+    let all: Vec<_> = ways.iter().map(|way| (way.clone(), mr_testing::handed(pipeline_fed(way)))).collect();
     let mut wrong = vec![];
     for (way, g) in &all {
         let [Some(near), Some(far)] = [1000.0, 2000.0].map(|reach| along_x(g, reach, wall_behind::<false>)) else { continue };
@@ -307,7 +307,7 @@ fn a_reach_set_while_running_shows_as_compiled_at_its_value() {
     for (holder, near) in [("view_reach", 20.0), ("light_reach", 3.0), ("media_reach", 8.0)] {
         for gpu in [false, true] {
             let made = |distance: Option<f64>| {
-                let mut g = pipeline("spine-lit-medium view.media=1");
+                let mut g = pipeline_fed("spine-lit-medium view.media=1");
                 mr_testing::instance_mut(&mut g, holder).knobs.extend(distance.map(|d| ("distance".into(), d)));
                 if gpu {
                     all_on_gpu(&mut g);
@@ -329,7 +329,7 @@ fn a_reach_set_while_running_shows_as_compiled_at_its_value() {
 #[test]
 fn the_names_the_view_had_are_refused() {
     for name in ["view_reach", "light_reach", "media_reach", "white", "level"] {
-        let e = CompiledPipeline::compile(&pipeline(&format!("spine view.{name}=8")), &mr_parts::library()).err().expect("refused");
+        let e = CompiledPipeline::compile(&pipeline_fed(&format!("spine view.{name}=8")), &mr_parts::library()).err().expect("refused");
         assert!(e.iter().any(|e| e.to_string().contains("view") && e.reason.contains(name)), "{e:?}");
     }
 }

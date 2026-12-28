@@ -15,7 +15,7 @@
 //! one runs. Pipelines are configured only by knobs on node instance ids; no node is named. In a
 //! shipped pipeline, whose receivers want all of the world, nothing is there for what receivers may
 //! say back over edges of the system's own.
-use mr_testing::{compiled, run_stored, pipeline, unopened};
+use mr_testing::{compiled, run_stored, pipeline_fed, unopened};
 
 use mr_parts::{Fed, image::Image};
 use mr_core::pipeline::{Part as _, Timing};
@@ -127,7 +127,7 @@ fn a_late_edge_carries_the_previous_run() {
     // Per (pipeline family, edge, fuse), the runs of its first pipeline: the others equal them.
     let mut families: std::collections::HashMap<(String, String, bool), Vec<Image>> = Default::default();
     for name in NAMES {
-        let g = pipeline(name);
+        let g = pipeline_fed(name);
         let family = name.trim_end_matches(".rs").split('-').next().unwrap().to_string();
         for fuse in [true, false] {
             let Some(plain) = compile(&g, fuse) else {
@@ -208,7 +208,7 @@ fn a_late_edge_carries_the_previous_run() {
 fn late_edges_from_one_output_each_carry_its_value() {
     let _keep = mr_core::Keep::new();
     for name in NAMES {
-        let g = pipeline(name);
+        let g = pipeline_fed(name);
         let Some(plain) = compile(&g, true) else {
             eprintln!("SKIPPED: {name}");
             continue;
@@ -252,7 +252,7 @@ fn late_edges_from_one_output_each_carry_its_value() {
 #[test]
 fn a_late_value_read_by_a_writer_compiled_into_its_reader() {
     let lib = mr_testing::planted::bare::library();
-    let one = mr_testing::behind_the_output(&lib, &pipeline("plain"), mr_testing::planted::bare::HALVED);
+    let one = mr_testing::behind_the_output(&lib, &pipeline_fed("plain"), mr_testing::planted::bare::HALVED);
     let (post_id, node) = (mr_testing::shown(&one).id.as_str(), mr_testing::shown(&one).node.as_str());
     let out = one.outputs[0].1.to_string();
     // The edges into the shown node, again into the second; the one from a node, from the first.
@@ -302,7 +302,7 @@ fn a_late_value_read_by_a_writer_compiled_into_its_reader() {
 #[test]
 fn a_cycle_needs_a_timing() {
     for name in ["discover", "discover store.place=gpu walk.place=gpu disc.place=gpu shade.place=gpu"] {
-        let g = pipeline(name);
+        let g = pipeline_fed(name);
         let k = g.edges.iter().position(|e| e.timing == Timing::Iterated).expect("an iterated edge");
         // The cycle closed by a plain edge, the input's other edge removed.
         let mut plain = g.clone();
@@ -640,11 +640,11 @@ type Run = Vec<(String, Vec<u32>)>;
 fn values_with_no_grid_extent_are_carried_across_a_change_of_size() {
     let _keep = mr_core::Keep::new();
     for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu"] {
-        let g = pipeline(name);
+        let g = pipeline_fed(name);
         let sized = mr_parts::inputs_of(&g);
         let size = g.inputs.iter().find(|i| mr_parts::dimensioned(&sized).iter().any(|(n, _)| *n == i.name)).expect("an input holding the size");
         let lib = counted(&size.ty);
-        let mut late = pipeline(name);
+        let mut late = pipeline_fed(name);
         for (id, node) in [("c", "count"), ("a", "answer"), ("t", "take"), ("i", "item_words"), ("v", "input_words")] {
             late.instances.push(mr_testing::instance_of(id, node));
         }

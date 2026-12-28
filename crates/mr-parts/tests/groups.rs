@@ -799,7 +799,7 @@ fn a_status_tells_the_joining_parts() {
 #[test]
 fn a_world_put_together_by_a_group_compiles_as_one_that_comes_whole() {
     let lib = mr_parts::library();
-    let shipped = mr_testing::pipeline("spine");
+    let shipped = mr_testing::pipeline_fed("spine");
     let at = shipped.inputs.iter().position(|i| i.ty == "world").expect("its world");
     let world = shipped.inputs[at].name.clone();
     let port = mr_core::input::stored_type(&lib, "world").unwrap();

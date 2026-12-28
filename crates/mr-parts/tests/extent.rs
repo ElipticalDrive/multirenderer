@@ -5,7 +5,7 @@
 //! reader of lights without it gives, naming the output and the edges.
 use mr_core::{BuiltPipeline, Options, CompiledPipeline, Why};
 use mr_core::pipeline::InstanceSpec;
-use mr_testing::{edge_mut, end, instance_of, pipeline};
+use mr_testing::{edge_mut, end, instance_of, pipeline_fed};
 
 const SCREEN: [u32; 2] = [64, 40];
 
@@ -75,7 +75,7 @@ fn third_fed(g: &BuiltPipeline) -> Vec<u32> {
 #[test]
 fn rays_across_lights_made_without_the_extent_shade_as_one_ray_each_bit_for_bit() {
     let _keep = mr_core::Keep::new();
-    let soft = pipeline("spine view.extent=1");
+    let soft = pipeline_fed("spine view.extent=1");
     assert!(asks_extent(&soft), "the soft pipeline asks the extent");
     let without = asking(&soft, false);
     // One ray towards each light's centre, by another node.
@@ -97,10 +97,10 @@ fn rays_across_lights_made_without_the_extent_shade_as_one_ray_each_bit_for_bit(
 fn a_view_asking_the_extent_is_refused_for_a_pipeline_holding_a_hard_reader() {
     let lib = mr_parts::library();
     // The spine, each light's share found by one ray.
-    let mut hard = pipeline("spine");
+    let mut hard = pipeline_fed("spine");
     one_ray(mr_testing::instance_mut(&mut hard, "share"));
     // A medium's shares found so, those of the surfaces behind it by rays across the lights.
-    let mut medium = pipeline("spine-lit-medium");
+    let mut medium = pipeline_fed("spine-lit-medium");
     medium.instances.push(instance_of("beams", ""));
     one_ray(mr_testing::instance_mut(&mut medium, "beams"));
     let read: Vec<_> = medium.edges.iter().filter(|e| e.to.instance == "share").cloned().collect();

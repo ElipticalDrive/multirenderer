@@ -24,7 +24,7 @@ const MESH: u32 = 7;
 /// shading in a unit on the GPU (the triangle query's open function compiled into them with
 /// its state).
 fn pipeline(name: &str, gpu: bool) -> BuiltPipeline {
-    let mut g = mr_testing::pipeline(name);
+    let mut g = mr_testing::pipeline_fed(name);
     if gpu {
         mr_testing::on_gpu(&mut g, |n| ["walk", "join", "prim", "shade"].contains(&n.id.as_str()));
     }

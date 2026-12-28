@@ -12,7 +12,7 @@ use mr_core::scoring::placements;
 use mr_core::meta::meaning;
 use mr_core::pipeline::{End, InstanceSpec};
 use mr_core::{BuiltPipeline, Node, Library, Meaning, Need, Options, UnitSpec};
-use mr_testing::{end, fed, run_stored, link, made, instance_of, rays, shown, pipeline, words};
+use mr_testing::{end, fed, run_stored, link, made, instance_of, rays, shown, pipeline_fed, words};
 
 #[path = "sources/off_rays.rs"]
 mod off_rays;
@@ -30,7 +30,7 @@ fn types() -> [TypeId; 3] {
 /// The plain pipeline's rays: the pipeline without what shades them, and where a value of each type
 /// they read or give comes from.
 fn cast() -> (BuiltPipeline, BTreeMap<TypeId, End>) {
-    let mut g = pipeline("plain");
+    let mut g = pipeline_fed("plain");
     let (last, prim) = (shown(&g).id.clone(), rays(&g).clone());
     let hits = g.edges.iter().find(|e| e.to.instance == last && e.from.instance == prim.id).expect("the rays' hits read").from.clone();
     let c = mr_parts::library().node(&prim.node).unwrap();

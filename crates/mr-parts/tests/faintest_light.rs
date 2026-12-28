@@ -6,7 +6,7 @@
 //! refused by name.
 use mr_core::pipeline::AppliesTo as _;
 use mr_core::{Options, CompiledPipeline, pipeline::Settings};
-use mr_testing::{compiled, pipeline, all_on_gpu, instance_mut, set_field};
+use mr_testing::{compiled, pipeline_fed, all_on_gpu, instance_mut, set_field};
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -17,7 +17,7 @@ const LIGHTS: &str = "world.lighting.lights";
 /// below white, on the GPU where `gpu`;
 /// `None` where its device does not open.
 fn compiled_pipeline(name: &str, stops: u32, gpu: bool) -> Option<CompiledPipeline> {
-    let mut g = pipeline(name);
+    let mut g = pipeline_fed(name);
     let eye = [("x", 16.0), ("y", 14.0), ("z", -4.0), ("tx", 16.0), ("ty", 0.0), ("tz", 14.0)];
     for (field, value) in eye {
         set_field(&mut g, "view", field, Some(value));
@@ -86,11 +86,11 @@ fn the_knob_set_while_running_shows_as_compiled_at_its_value() {
 #[test]
 fn an_input_nobody_connects_and_the_name_it_had_are_refused() {
     let lib = mr_parts::library();
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     g.edges.retain(|e| (e.to.instance.as_str(), e.to.port.as_str()) != ("side", "faintest"));
     let e = CompiledPipeline::compile_with(&g, &lib, Options::default()).err().expect("refused");
     assert!(e.iter().any(|e| e.to_string().contains("side") && e.reason.contains("`faintest`")), "{e:?}");
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     Settings::parse(["view.faintest_light=8"]).unwrap().apply(&mut g, &lib, &[]).unwrap();
     let e = CompiledPipeline::compile_with(&g, &lib, Options::default()).err().expect("refused");
     assert!(e.iter().any(|e| e.to_string().contains("view") && e.reason.contains("faintest_light")), "{e:?}");

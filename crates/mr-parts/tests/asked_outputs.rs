@@ -39,7 +39,7 @@ use std::time::Instant;
 
 use mr_core::compile::{Format, Output, Shared};
 use mr_core::{Access, BuiltPipeline, Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Library, Merge, Options, Port, CompiledPipeline, Read, Stored, Value, Write};
-use mr_testing::{FedRuns, built, opened, pipeline, show, unopened};
+use mr_testing::{FedRuns, built, opened, pipeline_fed, show, unopened};
 use mr_core::pipeline::Part as _;
 
 mr_core::roles! { in { r#in, with } out { out, more } }
@@ -59,7 +59,7 @@ const VIEW: &str = "seen";
 /// The shipped pipeline with `prim.hits` given as a second output, and the view as a third where
 /// `view`.
 fn outputs(view: bool) -> BuiltPipeline {
-    let mut g = pipeline("plain walk.place=gpu prim.place=gpu shade.place=gpu");
+    let mut g = pipeline_fed("plain walk.place=gpu prim.place=gpu shade.place=gpu");
     show(&mut g, SECOND, "prim.hits");
     if view {
         show(&mut g, VIEW, "view");

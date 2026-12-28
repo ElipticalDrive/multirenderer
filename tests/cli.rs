@@ -2,10 +2,9 @@
 
 use std::process::Command;
 
-/// The option choosing the tests' world, which a command running a pipeline needs where several
-/// worlds could feed its inputs.
+/// The setting giving a shipped pipeline the tests' world in place of the one it holds.
 fn world() -> String {
-    format!("--world={}", mr_testing::tests_world())
+    format!("world={}", mr_testing::tests_world())
 }
 
 /// Asking for help prints the usage and opens nothing, wherever the word stands.
@@ -145,7 +144,7 @@ fn show_prints_the_pipeline_and_each_edge_with_what_came_of_it() {
     edges.iter().for_each(|e| { line(&said, &format!("{} -> {}", e.from, e.to)); });
     // Each line its own edge's notes: what it holds of the view's features among them.
     // One over which no timing is marked says the one its type has, and what that comes to.
-    let world = line(&said, "world.value -> shade.sky");
+    let world = line(&said, "world.sky -> shade.sky");
     assert!(world.contains("asynchronous: each value read in the run it arrives, waiting=1") && world.contains("none lost"), "{said}");
     let view = line(&said, "view.value -> prim.view");
     assert!(view.contains("`prim` reads it") && view.contains("holds lighting"), "{said}");
@@ -153,7 +152,7 @@ fn show_prints_the_pipeline_and_each_edge_with_what_came_of_it() {
     // their notes.
     let (ok, said, err) = multirenderer(&["show", "spine", "view.lighting=0"]);
     assert!(ok, "{err}");
-    assert!(line(&said, "world.value -> shade.sky").contains("left out"), "{said}");
+    assert!(line(&said, "world.sky -> shade.sky").contains("left out"), "{said}");
     assert!(line(&said, "view.value -> shade.view").contains("`shade` reads it"), "{said}");
     assert!(line(&said, "view.value -> prim.view").contains("`prim` reads it") && !said.contains("holds lighting"), "{said}");
 }
@@ -170,18 +169,16 @@ fn a_renderer_is_given_by_its_name_alone() {
     }
 }
 
-/// Without `--world`, a pipeline whose inputs several worlds could feed is refused, naming the
-/// input and the worlds; a world that is none is refused naming those there are.
+/// A shipped pipeline holds its world, so it needs none chosen; a world that is none is refused naming
+/// those there are, to be fed as to be held.
 #[test]
-fn a_pipeline_several_worlds_could_feed_needs_one_chosen() {
-    if mr_parts::worlds().len() < 2 {
-        return;
-    }
-    let out = Command::new(env!("CARGO_BIN_EXE_multirenderer")).args(["show", "spine"]).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
-    let why = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && why.contains("`world`") && why.contains(mr_testing::tests_world()) && why.contains("--world=NAME"), "{why}");
-    let (ok, _, why) = multirenderer(&["show", "spine", "--world=none_such"]);
+fn a_shipped_pipeline_needs_no_world_chosen() {
+    let (ok, _, why) = bare(&["show", "spine"]);
+    assert!(ok && why.contains("world `forest` uses lighting"), "{why}");
+    let (ok, _, why) = bare(&["show", "spine", "--world=none_such"]);
     assert!(!ok && why.contains("no world `none_such`"), "{why}");
+    let (ok, _, why) = bare(&["show", "spine", "world=none_such"]);
+    assert!(!ok && why.contains("no node `none_such`"), "{why}");
 }
 
 /// A setting naming a node there is none of is refused as such, naming those there are, not

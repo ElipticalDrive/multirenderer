@@ -5,7 +5,7 @@
 //! compile with the same library none, nor one with a copy of it (a pipeline's code compiled anew
 //! from a running one compiles with a copy), and a function replaced is made anew. Counted by
 //! [`mr_core::Library::nodes_made`].
-use mr_testing::pipeline;
+use mr_testing::pipeline_fed;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,7 +21,7 @@ fn makes(g: &BuiltPipeline, lib: &mr_core::Library) -> Option<usize> {
 
 #[test]
 fn a_compile_makes_each_named_node_once() {
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let named: HashSet<&str> = g.instances.iter().map(|n| n.node.as_str()).collect();
     let lib = mr_parts::library();
     let first = makes(&g, &lib).unwrap();
@@ -40,7 +40,7 @@ fn a_compile_makes_each_named_node_once() {
 /// many declarations as none.
 #[test]
 fn a_pipeline_compiled_anew_makes_no_declaration_again() {
-    let g = pipeline("plain");
+    let g = pipeline_fed("plain");
     assert!(!g.inputs.is_empty(), "plain has input nodes");
     let calls = Arc::new(AtomicUsize::new(0));
     let mut lib = mr_parts::library();
@@ -67,7 +67,7 @@ fn a_pipeline_compiled_anew_makes_no_declaration_again() {
 /// wrapping is never handed out.
 #[test]
 fn a_replaced_node_is_made_anew() {
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let name = g.instances[0].node.clone();
     let wrapped = |lib: &mr_core::Library, calls: Arc<AtomicUsize>| {
         let mut lib = lib.clone();

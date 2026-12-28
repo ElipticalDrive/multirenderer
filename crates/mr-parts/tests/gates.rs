@@ -38,7 +38,7 @@
 //! arrivals reported are the edges' as drawn, no name the system gave. A pipeline dropped while
 //! a value crosses a gate of any latency is gone at once. Pipelines are configured only by node
 //! instance ids; no node is named.
-use mr_testing::{compiled, run_at, run_stored, pipeline};
+use mr_testing::{compiled, run_at, run_stored, pipeline_fed};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -155,7 +155,7 @@ fn every_edge_gated_without_latency_gives_the_plain_runs() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     for name in ["plain", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "faces.rs"] {
-        let g = pipeline(name);
+        let g = pipeline_fed(name);
         let Some(plain) = compile(&g, &lib) else {
             eprintln!("SKIPPED: {name}");
             continue;
@@ -205,7 +205,7 @@ fn every_edge_gated_without_latency_gives_the_plain_runs() {
 /// The plain pipeline and the first of its edges that takes a gate.
 fn spine() -> (BuiltPipeline, usize, Vec<Vec<Image>>) {
     let lib = mr_parts::library();
-    let g = pipeline("plain");
+    let g = pipeline_fed("plain");
     let want = runs(&mut compile(&g, &lib).unwrap().unwrap());
     let k = (0..g.edges.len())
         .find(|&k| compile(&gated(&g, k, vec![gate(&[])]), &lib).unwrap().is_ok())
@@ -279,7 +279,7 @@ fn arrived(p: &CompiledPipeline, e: &mr_core::pipeline::EdgeSpec) -> u64 {
 /// The plain pipeline, the edge of its world into its storage stating any number of values waiting,
 /// and that edge.
 fn streamed() -> (BuiltPipeline, usize) {
-    let mut g = pipeline("plain");
+    let mut g = pipeline_fed("plain");
     let (world, store) = (mr_testing::world(&g).to_string(), mr_testing::storage(&g).id.clone());
     let k = g.edges.iter().position(|e| e.from.instance == world && e.to.instance == store).expect("the world's edge");
     g.edges[k].timing = Timing::Asynchronous { knobs: vec![("waiting".into(), f64::INFINITY)] };
@@ -378,7 +378,7 @@ fn a_gate_on_an_iterated_edge_is_crossed_once_a_round() {
     // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let mut lib = mr_parts::library();
-    let g = pipeline("discover");
+    let g = pipeline_fed("discover");
     let k = g.edges.iter().position(|e| e.timing == Timing::Iterated).expect("an iterated edge");
     let (edge, instance) = (shown(&g.edges[k]), g.edges[k].to.instance.clone());
     // The same pipeline, the calls of the node taking the rounds counted, the items fed back
@@ -415,7 +415,7 @@ fn a_gate_on_an_iterated_edge_is_crossed_once_a_round() {
         assert_eq!(stored_runs(&mut p), want, "{edge} {latencies:?}: runs differ");
         let latency = Duration::from_secs_f64(latencies.iter().sum::<f64>() / 1e3);
         for name in ["discover", "discover store.place=gpu walk.place=gpu disc.place=gpu shade.place=gpu"] {
-            let g = pipeline(name);
+            let g = pipeline_fed(name);
             let Some(plain) = compile(&g, &lib) else {
                 eprintln!("SKIPPED: {name}");
                 continue;
@@ -517,7 +517,7 @@ fn pass(ty: Port) -> Node {
 /// with the pass-through.
 fn through_pass(gates: Vec<GateSpec>) -> (BuiltPipeline, Library) {
     let mut lib = mr_parts::library();
-    let mut g = pipeline("plain");
+    let mut g = pipeline_fed("plain");
     let k = g.edges.iter().position(|e| e.from.instance == "prim").expect("an edge out of prim");
     let from = g.edges[k].from.clone();
     let spec = g.instances.iter().find(|n| n.id == from.instance).unwrap();
@@ -626,7 +626,7 @@ fn a_lossy_gate_leaves_zeros_where_pieces_were_lost() {
 fn every_edge_at_loss_runs_or_fails_contained() {
     let lib = mr_parts::library();
     let lossy = || vec![gate(&[("loss", 0.3), ("seed", 3.0), ("piece", 64.0)])];
-    let g = pipeline("plain");
+    let g = pipeline_fed("plain");
     let (mut ran, mut failed) = (0, vec![]);
     for k in 0..g.edges.len() {
         for late in [false, true] {
@@ -668,7 +668,7 @@ fn every_edge_at_loss_runs_or_fails_contained() {
         }
     }
     // The iterated edge, resending: its plain runs.
-    let g = pipeline("discover");
+    let g = pipeline_fed("discover");
     let k = g.edges.iter().position(|e| e.timing == Timing::Iterated).expect("an iterated edge");
     let want = runs(&mut compile(&g, &lib).unwrap().unwrap());
     let resend = vec![gate(&[("loss", 0.5), ("resend", 1.0), ("piece", 64.0)])];
@@ -691,7 +691,7 @@ fn every_open_edge_gated_carries_the_state_its_functions_run_over() {
     let lib = mr_parts::library();
     let mut crossed = 0;
     for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "spine-mesh"] {
-        let g = pipeline(name);
+        let g = pipeline_fed(name);
         let Some(plain) = compile(&g, &lib) else {
             eprintln!("SKIPPED: {name}");
             continue;
@@ -767,7 +767,7 @@ fn open_functions_crossing_a_gate_call_late_ones_as_ungated() {
     let lib = mr_parts::library();
     let mut crossed = 0;
     for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "spine-mesh"] {
-        let g = pipeline(name);
+        let g = pipeline_fed(name);
         if compile(&g, &lib).is_none() {
             eprintln!("SKIPPED: {name}");
             continue;

@@ -215,7 +215,7 @@ fn stream(port: Port) -> Node {
 
 /// The library with the planted stream, of the type of the plain pipeline's world input.
 fn library() -> Library {
-    let g = mr_testing::pipeline("plain");
+    let g = mr_testing::pipeline_fed("plain");
     let name = mr_testing::world(&g);
     let ty = g.inputs.iter().find(|i| i.name == name).unwrap().ty.clone();
     let port = mr_core::input::stored_type(&mr_parts::library(), &ty).unwrap();
@@ -228,7 +228,7 @@ fn library() -> Library {
 /// its world input for each reader of its changes; the world input, renamed `world_fed`, stays for
 /// the other readers (fed as a pipeline's inputs are).
 fn pipeline(name: &str) -> BuiltPipeline {
-    let mut g = mr_testing::pipeline(name);
+    let mut g = mr_testing::pipeline_fed(name);
     let name = mr_testing::world(&g).to_string();
     let streamed: Vec<bool> = g.edges.iter().map(|e| e.from.instance == name && e.to.port.starts_with("changes")).collect();
     g.inputs.iter_mut().find(|i| i.name == name).unwrap().name = "world_fed".into();
@@ -303,7 +303,7 @@ fn an_asynchronous_edge_streams_from_its_producer() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     for name in NAMES {
-        let g = mr_testing::pipeline(name);
+        let g = mr_testing::pipeline_fed(name);
         let Some(plain) = fed(&g, &lib) else {
             eprintln!("SKIPPED: {name}");
             continue;
@@ -1348,7 +1348,7 @@ fn a_change_asked_of_a_producer_whose_thread_dies_is_answered() {
 fn a_knob_an_edge_does_not_have_is_refused() {
     let lib = library();
     let set = |knob: &str, value: f64| {
-        let mut g = mr_testing::pipeline("plain");
+        let mut g = mr_testing::pipeline_fed("plain");
         edge_mut(&mut g, "world", "store.changes").timing = Timing::Asynchronous { knobs: vec![(knob.into(), value)] };
         g
     };

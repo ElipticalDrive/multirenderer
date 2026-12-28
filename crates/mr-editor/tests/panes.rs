@@ -316,7 +316,7 @@ fn painted(app: &mut App, ctx: &egui::Context, time: f64, events: Vec<egui::Even
 #[test]
 fn a_name_clicked_in_the_status_is_selected() {
     let ctx = egui::Context::default();
-    let mut app = App::new(&["spine".to_string()], None, Launch::TestThread);
+    let mut app = App::new(&[common::source("spine")], None, Launch::TestThread);
     let mut lines = vec!["dock status centre", "dock text bottom", "show library", "show log"];
     lines.extend(["section status/frames off", "section status/counts off", "section status/builds off"]);
     app.logic(&ctx);
@@ -563,7 +563,7 @@ fn no_glyph_of_a_mark_is_written_where_the_marks_are_drawn() {
 
 /// The command observing the plain pipeline's hits under the name `hits`.
 fn observing() -> String {
-    let g = mr_testing::pipeline("plain");
+    let g = mr_testing::pipeline_fed("plain");
     let edge = mr_testing::edge_between(&g, &mr_testing::rays(&g).id, &mr_testing::shown(&g).id);
     format!("observe {} {} hits", edge.from, edge.to)
 }

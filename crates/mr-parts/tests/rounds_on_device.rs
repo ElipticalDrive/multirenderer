@@ -28,7 +28,7 @@ struct Counts {
 
 #[test]
 fn rounds_on_one_device_wait_once_each_and_cross_only_their_count() {
-    let g = mr_testing::pipeline(RENDERER);
+    let g = mr_testing::pipeline_fed(RENDERER);
     // Built code in place from the first run: no build swapped in between runs.
     let wait = Options::default();
     let mut p = match CompiledPipeline::compile_with(&g, &mr_parts::library(), wait).map(mr_testing::fed) {
@@ -65,7 +65,7 @@ fn rounds_on_one_device_wait_once_each_and_cross_only_their_count() {
 
 #[test]
 fn rounds_joined_on_the_host_read_more_back_and_give_the_same_image() {
-    let g = mr_testing::pipeline(RENDERER);
+    let g = mr_testing::pipeline_fed(RENDERER);
     let steady = |join_on_device: bool| {
         let options = Options { join_on_device, ..Options::default() };
         let mut p = match CompiledPipeline::compile_with(&g, &mr_parts::library(), options).map(mr_testing::fed) {

@@ -8,7 +8,7 @@ They begin from `spine`. Its node instance `share` casts rays from each point to
 says how much of each is seen there; its node instance `shade` lights the point by that:
 
 ```sh
-target/release/multirenderer run spine --world=forest \
+target/release/multirenderer run spine \
     view.x=-15 view.y=27 view.z=-15 view.tx=15 view.ty=5 view.tz=15 480x300 image=file:forest.ppm
 ```
 
@@ -22,7 +22,7 @@ and both give the same picture, pixel for pixel. So does moving the walk and the
 which is a setting as well:
 
 ```sh
-target/release/multirenderer run spine --world=forest \
+target/release/multirenderer run spine \
     walk.place=gpu prim.place=gpu 480x300 image=file:gpu.ppm
 ```
 
@@ -32,7 +32,7 @@ Several places may change at once. This is `toned`, from [writing a renderer](wr
 with another camera, another store, and outlines in place of the tone curve, drawn on the GPU:
 
 ```sh
-target/release/multirenderer run toned --world=forest \
+target/release/multirenderer run toned \
     view.x=-15 view.y=27 view.z=-15 view.tx=15 view.ty=5 view.tz=15 \
     cam=orthographic_camera store=brick_map \
     tone=edge_outline tone.place=gpu 480x300 image=file:changed.ppm

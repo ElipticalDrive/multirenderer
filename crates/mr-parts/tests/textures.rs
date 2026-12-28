@@ -593,7 +593,7 @@ fn faces_drawn_show_the_texel_at_the_place_hit() {
 /// `planted`: the shipped node making the shaded hits, but its hits giving no place; with
 /// `planted` in its place where `plant`.
 fn planted(plant: bool) -> (BuiltPipeline, mr_core::Library) {
-    let mut g = mr_testing::pipeline("faces");
+    let mut g = mr_testing::pipeline_fed("faces");
     let edge = g.edges.iter().find(|e| e.to.instance == "shade" && e.to.port == "hits").expect("shaded hits");
     let maker = g.instances.iter().find(|n| n.id == edge.from.instance).expect("its maker").node.clone();
     set_field(&mut g, "view", "textures", Some(1.0));
@@ -671,7 +671,7 @@ fn every_shipped_pipeline_builds_with_textures() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let mut fed = 0;
-    for (name, mut g) in mr_testing::shipped() {
+    for (name, mut g) in mr_testing::shipped_fed() {
         let mut more = vec![];
         // From its world, or one put there where it has none.
         let world = g.inputs.iter().find(|i| i.ty == "world").map(|i| i.name.clone());

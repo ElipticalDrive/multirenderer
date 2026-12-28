@@ -3,7 +3,7 @@
 //! without textures) is no input of the pipeline's code, so it is neither fed, stored nor bound.
 use mr_core::{BuiltPipeline, InputElement, Library, CompiledPipeline};
 use mr_parts::{Fed, World, feed::Feeder, parts::{ChangesMeshes, ChangesVolume}};
-use mr_testing::{built, end, sized, pipeline, set_field};
+use mr_testing::{built, end, sized, pipeline_fed, set_field};
 
 #[path = "sources/planted_world.rs"]
 mod planted_world;
@@ -21,7 +21,7 @@ fn inputs(g: &BuiltPipeline) -> Vec<String> {
 /// each light, how open the sky is and the light arriving from other surfaces.
 #[test]
 fn a_pipeline_reading_no_lighting_is_fed_none() {
-    let lit = pipeline("spine");
+    let lit = pipeline_fed("spine");
     let mut unlit = lit.clone();
     set_field(&mut unlit, "view", "lighting", Some(0.0));
     assert_ne!(lit, unlit);
@@ -36,7 +36,7 @@ fn a_pipeline_reading_no_lighting_is_fed_none() {
 #[test]
 fn media_are_held_with_the_materials_where_they_are_read() {
     let of = |lighting: f64, media: f64| {
-        let mut g = pipeline("spine-lit-medium");
+        let mut g = pipeline_fed("spine-lit-medium");
         [("lighting", lighting), ("media", media)].iter().for_each(|(f, v)| set_field(&mut g, "view", f, Some(*v)));
         inputs(&g)
     };
@@ -50,14 +50,14 @@ fn media_are_held_with_the_materials_where_they_are_read() {
 
 #[test]
 fn a_pipeline_without_textures_holds_no_pictures() {
-    let textured = pipeline("textured.rs");
+    let textured = pipeline_fed("textured.rs");
     let mut plain = textured.clone();
     set_field(&mut plain, "view", "textures", None);
     assert_ne!(textured, plain);
     let (textured, plain) = (inputs(&textured), inputs(&plain));
     assert!(textured.iter().any(|n| n == "world.materials.pictures"), "{textured:?}");
     assert!(plain.iter().all(|n| n != "world.materials.pictures"), "{plain:?}");
-    let spine = inputs(&pipeline("spine"));
+    let spine = inputs(&pipeline_fed("spine"));
     assert!(spine.iter().all(|n| !n.contains("pictures")), "{spine:?}");
 }
 
@@ -106,7 +106,7 @@ fn first_texel(words: &[u32]) -> usize {
 /// and what is wrong; one that can says so, and shows what it says it goes on with.
 #[test]
 fn broken_data_is_said_by_what_reads_it() {
-    let textured = pipeline("textured.rs");
+    let textured = pipeline_fed("textured.rs");
     // The member broken, who reads it, what is said, and how it is broken.
     type Broken<'a> = (&'a str, &'a str, &'a str, &'a dyn Fn(&mut Vec<u32>));
     let stops: [Broken; 6] = [
@@ -133,7 +133,7 @@ fn broken_data_is_said_by_what_reads_it() {
 /// whichever of the two came first.
 #[test]
 fn a_light_naming_a_texture_that_is_not_there_is_said() {
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     set_field(&mut g, "view", "light_textures", Some(1.0));
     let light = |texture: u32| move |w: &mut Vec<u32>| {
         const WORDS: usize = 19;
@@ -152,7 +152,7 @@ fn a_light_naming_a_texture_that_is_not_there_is_said() {
 /// says; one holding more than is read is given without it, and nothing is said.
 #[test]
 fn a_world_lacking_what_is_requested_is_said_and_one_with_more_is_not() {
-    let textured = pipeline("textured.rs");
+    let textured = pipeline_fed("textured.rs");
     let mut plain = textured.clone();
     set_field(&mut plain, "view", "textures", None);
     let (run, warned) = shown(&textured, PICTURES, |w| *w = vec![0; 5]);
@@ -173,7 +173,7 @@ fn a_world_lacking_what_is_requested_is_said_and_one_with_more_is_not() {
 /// are set, not at one of them on the way to another place.
 #[test]
 fn a_view_is_looked_at_once_all_its_fields_are_set() {
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let mut p = CompiledPipeline::compile(&g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
     for (name, element, words) in sized(&g, [16, 12]) {
         p.set_input(&name, &element, words).unwrap();
@@ -190,7 +190,7 @@ fn a_view_is_looked_at_once_all_its_fields_are_set() {
 
 /// The spine, what of it reads `lights` reading the node instance `lamp`'s if `lamp`.
 fn spine_lit(lamp: bool) -> BuiltPipeline {
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     if lamp {
         let world = mr_testing::world(&g).to_string();
         let own = built(|s| {
@@ -277,7 +277,7 @@ fn change_of(triangle: &[u32]) -> Vec<u32> {
 #[test]
 fn a_mesh_without_texture_coordinates_is_drawn_plain_and_said() {
     let of = |asked: f64| {
-        let mut g = pipeline("mesh");
+        let mut g = pipeline_fed("mesh");
         let world = mr_testing::world(&g).to_string();
         [("textures", asked), ("mesh_textures", asked)].iter().for_each(|(f, v)| set_field(&mut g, "view", f, Some(*v)));
         of_the_worlds_mesh(&mut g);
@@ -329,7 +329,7 @@ fn a_triangle_naming_what_the_materials_lack_is_drawn_plain_and_said_once() {
     let triangle = |material: u32, texture: u32| corners.into_iter().chain([material, texture]).chain(at).collect::<Vec<u32>>();
     for own in [false, true] {
         let fed = |asked: f64| {
-            let mut g = pipeline("mesh");
+            let mut g = pipeline_fed("mesh");
             let world = mr_testing::world(&g).to_string();
             [("textures", asked), ("mesh_textures", asked)].iter().for_each(|(f, v)| set_field(&mut g, "view", f, Some(*v)));
             if !own {

@@ -16,9 +16,9 @@ because the world uses it, and the view says no to it on the right.
 | ![A striped glass cube with a checkered cube visible inside](pictures/transparency-requested.webp) | ![The same cube, white and opaque](pictures/transparency-not-requested.webp) |
 
 ```sh
-target/release/multirenderer run textured --world=textured \
+target/release/multirenderer run textured \
     view.x=-0.3 view.y=4 view.z=-2 view.tx=3 view.ty=0.4 view.tz=2.7 480x300 image=file:textures.ppm
-target/release/multirenderer run spine-transparency --world=glass_shell \
+target/release/multirenderer run spine-transparency \
     view.x=-1 view.y=8 view.z=-3 view.tx=4 view.ty=3.5 view.tz=4 480x300 image=file:glass.ppm
 ```
 
@@ -27,7 +27,7 @@ handed to the renderer at all. Either way the first line says what the world use
 of it is left out:
 
 ```console
-$ target/release/multirenderer run textured --world=textured view.textures=0 image=none
+$ target/release/multirenderer run textured view.textures=0 image=none
 textured: world `textured` uses lighting, textures
 textured: left out: textures, which `view` says it does without
 [...]
@@ -37,15 +37,15 @@ A renderer that cannot give what the world uses is refused, never quietly run wi
 knows no textures:
 
 ```console
-$ target/release/multirenderer run spine --world=glass_shell image=none
+$ target/release/multirenderer run spine world=glass_shell image=none
 spine: world `glass_shell` uses lighting, textures, transparency
 [...]
   asked for as the world uses it; to go without: view.textures=0
 failed: spine
 ```
 
-What a renderer supports is worked out from its nodes. `target/release/multirenderer show spine
---world=forest` says it for `spine`:
+What a renderer supports is worked out from its nodes. `target/release/multirenderer show
+spine` says it for `spine`:
 
 ```text
 // output node image features: supported bounces, coloured_shadows, extent, footprint, light_textures, lighting, mesh_textures, occlusion, transparency; left out bounces, coloured_shadows, extent, footprint, light_textures, mesh_textures, occlusion, transparency; does not apply none; not supported fractional_coordinates, media, media_between_surfaces, mip_levels, textures
@@ -59,22 +59,14 @@ Asking for one that is not supported is [refused](refusals.md).
 A function runs again only when something it reads has changed. `time` says what the last run called:
 
 ```console
-$ target/release/multirenderer time spine 64x40 5 --world=forest
+$ target/release/multirenderer time spine 64x40 5
 [...]
   0 device waits per frame; the last frame ran: 
 ```
 
-Nothing: the camera stood still, and so did the world. When 24 cells of the world change in every
-run, only what depends on them runs; the camera does not:
+Nothing: the camera stood still, and so did the world. A run in which only the camera moved calls
+the camera and the shading; the world's cells and their storage stay as they are.
 
-```console
-$ target/release/multirenderer time spine 64x40 5 --world=forest world.edits=24
-[...]
-  0 device waits per frame; the last frame ran: world.volume.give store.update shade.colour
-```
-
-`shade.colour` stands for the walk, the rays, the lights' shares and the shading, which were compiled
-into one function.
 This skipping changes no picture, so it is no feature but a knob of the view, `skip_unchanged`, on
 unless the view says otherwise.
 

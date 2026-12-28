@@ -852,7 +852,7 @@ fn beside_each_line_stands_what_it_makes() {
     let instances = h.graph().instances;
     let more = ["one", "two", "far"];
     let plain: Vec<_> = instances.iter().filter(|n| !more.contains(&n.id.as_str())).collect();
-    let own = mr_testing::pipeline("plain").instances.len();
+    let own = mr_testing::pipeline_fed("plain").instances.len();
     assert_eq!((plain.len(), instances.len()), (own, own + more.len()));
     for n in &plain {
         let at = lines(&format!(".named(\"{}\")", n.id));

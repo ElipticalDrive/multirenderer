@@ -18,7 +18,7 @@
 //! pipeline keeps its runs (state, late values) going as before. Probes are found by their
 //! meaning to the checks and their type; no part is named.
 
-use mr_testing::{compiled, pipeline};
+use mr_testing::{compiled, pipeline_fed};
 use mr_core::pipeline::{End, GateSpec, Timing};
 use mr_core::compile::Output;
 use mr_core::{BuiltPipeline, Invalid, Library, Options, Value, Why};
@@ -86,7 +86,7 @@ fn as_output(g: &BuiltPipeline, from: &End, n: usize, edits: f64) -> Vec<Vec<Out
 fn every_edge_observed_in_turn() {
     for name in NAMES {
         let edits = 24.0;
-        let g = pipeline(name);
+        let g = pipeline_fed(name);
         let Some(plain) = compile(&g, true, edits) else {
             eprintln!("SKIPPED: {name}");
             continue;
@@ -139,7 +139,7 @@ fn every_edge_observed_in_turn() {
 fn observed_with_every_timing() {
     within(std::time::Duration::from_secs(60), || (), || {
         let edits = 24.0;
-        let g = pipeline("plain");
+        let g = pipeline_fed("plain");
         let lib = mr_testing::library();
         let (mut late, mut late_open, mut gated) = (0, 0, 0);
         for k in 0..g.edges.len() {
@@ -196,7 +196,7 @@ fn observed_with_every_timing() {
         // Asynchronous (the world unchanging after its first run): each run the value that
         // arrived, one the source gave, or the empty value.
         let edits = 0.0;
-        let g = pipeline("plain");
+        let g = pipeline_fed("plain");
         let mut streamed = 0;
         for k in 0..g.edges.len() {
             // Open functions hand out a handle, no value to compare with an output's.
@@ -323,7 +323,7 @@ fn an_open_edge_is_called_from_outside() {
     let mut agreed = 0;
     for name in ["plain", "faces.rs", "spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
         let edits = 24.0;
-        let g = pipeline(name);
+        let g = pipeline_fed(name);
         for k in 0..g.edges.len() {
             let edge = shown(&g.edges[k]);
             let Some(ty) = carried(&lib, &g, &g.edges[k].to) else { continue };
@@ -420,7 +420,7 @@ fn observing_on_and_off_while_running() {
     // on, and what gives it is made anew with its state (a world's cells, a mesh).
     for ((name, from), lit) in of.into_iter().flat_map(|g| [(g, true), (g, false)]) {
         let edits = 24.0;
-        let mut g = pipeline(name);
+        let mut g = pipeline_fed(name);
         if !lit {
             // Lighting not requested by the view.
             let view = g.inputs.iter_mut().find(|i| i.name == "view").expect("a view");
@@ -464,7 +464,7 @@ fn observing_on_and_off_while_running() {
 #[test]
 fn a_name_observed_by_is_taken_once() {
     let edits = 0.0;
-    let mut g = pipeline("plain");
+    let mut g = pipeline_fed("plain");
     g.edges[0].observe = Some("image".into());
     let first = format!("{} -> {}", g.edges[0].from, g.edges[0].to);
     let e = compile(&g, true, edits).unwrap().err().expect("a name taken twice");
@@ -476,7 +476,7 @@ fn an_edge_a_producer_reads_is_observed() {
     // The world streamed to the storage, and a second storage beside it in the world's
     // producer, reading the world there: that edge is the producer's.
     let edits = 24.0;
-    let mut g = pipeline("plain");
+    let mut g = pipeline_fed("plain");
     let k = g.edges.iter().position(|e| e.from.instance == "world").expect("the world's edge");
     let mut plain_g = g.clone();
     plain_g.outputs.push((SEEN.into(), g.edges[k].from.clone()));
@@ -586,7 +586,7 @@ fn open_functions_a_producer_reads_are_observed() {
     // in the world's producer a second storage and a walk over it: the open functions on the
     // edge between those two are the producer's, called in its runs.
     let edits = 0.0;
-    let mut g = pipeline("plain");
+    let mut g = pipeline_fed("plain");
     let k = g.edges.iter().position(|e| e.from.instance == "world").expect("the world's edge");
     let v = g.edges.iter().position(|e| e.to.instance == "walk" && open(&lib, &g, &e.from)).expect("the walk's open input");
     let ty = carried(&lib, &g, &g.edges[v].to).expect("its type");

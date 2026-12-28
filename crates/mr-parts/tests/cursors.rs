@@ -8,7 +8,7 @@
 //! cursors. With the library: a storage offering a cursor and one not (each storage's own cursor is
 //! the node checks') on the plain pipeline, its walk on the CPU and the GPU, equal to the plain
 //! pipeline as stated, the cursor reported per edge and in the walk's shader or left out of both.
-use mr_testing::{pipeline, recorded, stored_words, unopened};
+use mr_testing::{pipeline_fed, recorded, stored_words, unopened};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -503,7 +503,7 @@ fn the_walk_resumes_the_storage_s_lookups_on_the_spine_where_it_offers_a_cursor(
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let lib = library(&seen);
-    let spine = pipeline("plain");
+    let spine = pipeline_fed("plain");
     let (_, shipped) = images(&lib, &spine);
     let storages = mr_testing::storages_with_and_without(&lib, &spine, "cursor", &[apis().0, apis().1]);
     let gpu = gpu_opens(&lib);
@@ -512,7 +512,7 @@ fn the_walk_resumes_the_storage_s_lookups_on_the_spine_where_it_offers_a_cursor(
         if on_gpu && !gpu {
             continue;
         }
-        let mut g = pipeline(name);
+        let mut g = pipeline_fed(name);
         let store_id = mr_testing::storage(&g).id.clone();
         g.instances.iter_mut().find(|n| n.id == store_id).unwrap().node = store.into();
         let what = format!("{name}, {store}");
@@ -542,10 +542,10 @@ fn the_walk_asks_empty_of_cubes_of_the_side_the_storage_states() {
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let lib = library(&seen);
-    let (_, shipped) = images(&lib, &pipeline("plain"));
+    let (_, shipped) = images(&lib, &pipeline_fed("plain"));
     for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu"] {
         for side in [1.0, 2.0, 8.0, 16.0] {
-            let mut g = pipeline(name);
+            let mut g = pipeline_fed(name);
             let store_id = mr_testing::storage(&g).id.clone();
             let store = g.instances.iter_mut().find(|n| n.id == store_id).unwrap();
             let make = &lib.nodes().iter().find(|(c, _)| *c == store.node).unwrap().1;

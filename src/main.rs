@@ -1224,7 +1224,7 @@ mod tests {
     /// with one storage nothing is told.
     #[test]
     fn a_node_given_two_storages_is_told_of_for_information() {
-        let one = mr_testing::pipeline("discover");
+        let one = mr_testing::pipeline_fed("discover");
         let mut two = one.clone();
         let mut other = mr_testing::instance_mut(&mut two, "store").clone();
         other.id = "other".into();
@@ -1247,7 +1247,7 @@ mod tests {
     /// the frame asked for first, and was done before anybody looked whether all was settled.
     #[test]
     fn the_settled_picture_is_one_taken_after_the_world_was_made() {
-        let mut spine = mr_testing::pipeline("spine");
+        let mut spine = mr_testing::pipeline_fed("spine");
         spine.edges.iter_mut().filter(|e| e.from.instance == "store").for_each(|e| e.timing = mr_core::pipeline::Timing::Asynchronous { knobs: vec![] });
         let mut fed = Feeder::of_world(&mr_parts::inputs_of(&spine), mr_testing::tests_world()).unwrap();
         let given = mr_parts::sized(&spine, [64, 40]).unwrap();
@@ -1272,7 +1272,7 @@ mod tests {
     /// stays beside it, of its own size, going nowhere unless connected.
     #[test]
     fn a_picture_of_half_the_size_is_written_at_the_views() {
-        let (library, half) = mr_testing::scaled::scaled(&mr_testing::pipeline("spine"), 0.5);
+        let (library, half) = mr_testing::scaled::scaled(&mr_testing::pipeline_fed("spine"), 0.5);
         let feeder = Feeder::of_world(&mr_parts::inputs_asking(&half, &library), mr_testing::tests_world()).unwrap();
         let built = |g: &BuiltPipeline, lib: &Library| Builder::of(g.clone(), lib.clone()).build(&Settings::default(), Some(&Chain::default())).unwrap();
         let made = built(&half, &library);
@@ -1298,7 +1298,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
 
         // At the view's size there is nothing to bring, and no node.
-        let whole = mr_testing::pipeline("spine");
+        let whole = mr_testing::pipeline_fed("spine");
         assert_eq!(built(&whole, &mr_parts::library()).pipeline, whole);
     }
 }

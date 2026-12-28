@@ -18,8 +18,8 @@ This is a whole one, [`spine`](../../crates/mr-parts/pipelines/spine.rs):
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
     ArrivingLights, ChangesVolume, DirectLights, FaintestLights, LightReaches, LightShares,
-    LitShading, QueryHits, SideLights, SkyOpennesses, SurfaceColours, ViewCamera, ViewReaches,
-    VolumeQuery,
+    LightsOfDay, LitShading, QueryHits, SideLights, SkyOpennesses, SurfaceColours, ViewCamera,
+    ViewReaches, VolumeQuery, WorldSource,
 };
 
 /// The renderer.
@@ -30,7 +30,8 @@ impl Build for Renderer {
     /// Builds it in `s`.
     fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
-        let world = s.input("world").named("world");
+        let world = s.add(WorldSource::Forest).named("world");
+        let day = s.add(LightsOfDay::SunAtHour).named("day");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         let walk = s.add(VolumeQuery::Dda).named("walk");
@@ -46,41 +47,42 @@ impl Build for Renderer {
         let arriving = s.add(ArrivingLights::BounceRays).named("arriving");
         let shade = s.add(LitShading::LitShade).named("shade");
         cam.view(view);
-        store.changes(world);
+        day.lights(world.lights);
+        store.changes(world.cells);
         walk.volume(store.volume);
         prim.camera(cam.camera);
         prim.query(walk.query);
         share.hits(prim.hits);
         share.camera(cam.camera);
-        share.lights(world);
+        share.lights(day.lights);
         share.query(walk.query);
-        share.transmission(world);
+        share.transmission(world.transmission);
         share.view(view);
         share.light_reach(light_reach.light_reach);
         openness.query(walk.query);
-        openness.transmission(world);
+        openness.transmission(world.transmission);
         openness.view(view);
-        surface.materials(world);
+        surface.materials(world.colours);
         surface.view(view);
-        direct.lights(world);
-        direct.light_textures(world);
+        direct.lights(day.lights);
+        direct.light_textures(world.pictures);
         direct.share(share.share);
         direct.view(view);
         direct.faintest(faintest.faintest);
-        side.sky(world);
-        side.lights(world);
+        side.sky(world.sky);
+        side.lights(day.lights);
         side.view(view);
         side.faintest(faintest.faintest);
-        arriving.sky(world);
+        arriving.sky(world.sky);
         arriving.surface(surface.surface);
         arriving.direct(direct.direct);
         arriving.side(side.side);
         arriving.query(walk.query);
-        arriving.transmission(world);
+        arriving.transmission(world.transmission);
         arriving.view(view);
         arriving.light_reach(light_reach.light_reach);
         shade.hits(prim.hits);
-        shade.sky(world);
+        shade.sky(world.sky);
         shade.surface(surface.surface);
         shade.direct(direct.direct);
         shade.side(side.side);
@@ -88,7 +90,7 @@ impl Build for Renderer {
         shade.openness(openness.openness);
         shade.arriving(arriving.arriving);
         shade.query(walk.query);
-        shade.transmission(world);
+        shade.transmission(world.transmission);
         prim.view(view);
         prim.view_reach(view_reach.view_reach);
         shade.view(view);

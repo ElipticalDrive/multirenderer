@@ -38,7 +38,7 @@ impl Run {
 
     /// A pipeline as [`Run::new`] makes it, the inputs named in `given` given those words.
     fn with(world: &World, given: &[(&str, Vec<u32>)]) -> Option<Run> {
-        let g = mr_testing::pipeline(RENDERER);
+        let g = mr_testing::pipeline_fed(RENDERER);
         // Built code in place from the first run: no build swapped in between runs.
         let wait = Options::default();
         let mut p = match CompiledPipeline::compile_with(&g, &mr_parts::library(), wait) {
@@ -94,7 +94,7 @@ impl Run {
 
 /// The first world's volume the pipeline's world source gives (all of it, as changes).
 fn first_world() -> World {
-    let g = mr_testing::pipeline(RENDERER);
+    let g = mr_testing::pipeline_fed(RENDERER);
     let inputs = mr_parts::inputs_of(&g);
     let (_, _, w) = mr_testing::feeder(&inputs).values(&[]).into_iter().find(|v| v.0 == "world.volume").unwrap();
     w.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect()
@@ -264,7 +264,7 @@ fn every_api_holding_words_writes_in_place() {
 #[test]
 fn a_copy_moved_uploads_none_of_its_mesh() {
     let _keep = mr_core::Keep::new();
-    let mut g = mr_testing::pipeline("mesh");
+    let mut g = mr_testing::pipeline_fed("mesh");
     g.instances.iter_mut().find(|n| n.id == "tris").expect("the query").node = "triangle_bvh".into();
     g.inputs.push(mr_testing::input_instance("copies", "instances", &[]));
     g.edges.push(mr_testing::link("copies", "tris.instances"));

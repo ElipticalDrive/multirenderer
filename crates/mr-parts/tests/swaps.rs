@@ -185,12 +185,18 @@ fn one(lib: &Library, (file, g, at): Holder, q: &mr_core::meta::MadeNode, t: &mu
     }
 }
 
+/// Where nodes are swapped in: the shipped pipelines, first with their worlds handed in, which show
+/// a world from their first run, then as they are, holding the nodes of the world and the day too.
+fn contexts() -> Vec<(String, BuiltPipeline)> {
+    [mr_testing::shipped_fed(), mr_testing::shipped()].concat()
+}
+
 /// Every swap into the shipped pipelines compiles where it has code, and runs; the nodes
 /// shown nowhere are printed.
 #[test]
 fn every_node_of_a_node_instances_type_stands_in_its_place() {
     let lib = mr_parts::library();
-    let pipelines = mr_testing::shipped();
+    let pipelines = contexts();
     let n = holders(&lib.made(), &pipelines).len();
     let (t, unshown) = swaps(&lib, &pipelines);
     println!("{n} node types: {} ran, {} lacking code for their place", t.ran, t.lacking);
@@ -258,7 +264,7 @@ fn a_node_without_an_optional_input_stands_there_without_its_edge() {
 fn a_type_whose_swaps_all_lack_code_in_every_pipeline_fails() {
     let lib = mr_parts::library();
     let made = lib.made();
-    let pipelines = mr_testing::shipped();
+    let pipelines = contexts();
     let (ty, held) = holders(&made, &pipelines).into_iter().next().expect("a type");
     let (file, g, at) = held[0];
     let mut small = g.clone();
@@ -310,7 +316,7 @@ fn one_node(lib: &Library, pipelines: &[(String, BuiltPipeline)], name: &str) ->
 #[ignore = "run by `scripts/check.py node NAME`"]
 fn one_node_stands_in_its_place() {
     let name = std::env::var("MR_CHECK_NODE").expect("MR_CHECK_NODE names a node");
-    let (t, said) = one_node(&mr_parts::library(), &mr_testing::shipped(), &name);
+    let (t, said) = one_node(&mr_parts::library(), &contexts(), &name);
     println!("one node: {said}");
     assert!(t.failed.is_empty(), "{name}: {:#?}", t.failed);
 }
@@ -328,7 +334,7 @@ fn a_node_its_types_context_cannot_show_is_shown_in_another_pipeline() {
     // without it, and the node giving it: (pipeline, reader, its input, the part, giver, its
     // output).
     // The first that opens here: what is shown needs no device.
-    let (g, at, input, part, from, output) = mr_testing::shipped()
+    let (g, at, input, part, from, output) = contexts()
         .into_iter()
         .filter(|(_, g)| mr_testing::compiled(g, &lib, Options::default()).is_some())
         .find_map(|(_, g)| {
@@ -412,7 +418,7 @@ fn a_technique_that_fails_is_found_at_a_placement_its_pipeline_does_not_give() {
         let (device, host): (Vec<Place>, Vec<Place>) = mr_core::scoring::placements(&lib, &p.node).into_iter().partition(|p| p.unit.is_some());
         device.into_iter().next().filter(|_| !host.is_empty())
     };
-    let (file, g, at) = mr_testing::shipped()
+    let (file, g, at) = contexts()
         .into_iter()
         .filter(|(_, g)| g.instances.iter().all(hosted))
         .find_map(|(f, g)| (0..g.instances.len()).find_map(|at| Some((f.clone(), placed(&g, at, &on_both(&g, at)?), at))))

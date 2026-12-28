@@ -9,7 +9,7 @@
 //! a storage offering `empty` and one not (each storage's own `empty` is the node checks'), on
 //! the CPU and the GPU, fused and not, equal to the plain pipeline as stated, the choice reported
 //! per edge and seen in the shader.
-use mr_testing::{pipeline, recorded, stored_words, unopened};
+use mr_testing::{pipeline_fed, recorded, stored_words, unopened};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -662,7 +662,7 @@ fn the_walk_skips_empty_cubes_only_where_its_storage_offers_it() {
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let mut lib = library(&seen);
-    let spine = pipeline("plain");
+    let spine = pipeline_fed("plain");
     // The spine's storage, saying of no box that it is empty.
     let mut silent = lib.node(&mr_testing::storage(&spine).node).expect("listed");
     let volume = silent.outputs.iter_mut().find(|o| o.name == "volume").expect("its volume");

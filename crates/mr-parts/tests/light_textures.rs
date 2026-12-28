@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use mr_core::{BuiltPipeline, Options, Why};
-use mr_testing::{all_on_gpu, compiled, recorded, set_field, pipeline};
+use mr_testing::{all_on_gpu, compiled, recorded, set_field, pipeline_fed};
 
 const SIDE: u32 = 48;
 const LIGHTS: &str = "world.lighting.lights";
@@ -16,7 +16,7 @@ const PICTURES: &str = "world.materials.pictures";
 /// 0 to 1, wholly on it, the picture's middle column of the plane x = 2.5; asking light textures or
 /// not.
 fn over_the_block(textures: bool) -> BuiltPipeline {
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     let eye = [("x", 2.5), ("y", 1.5), ("z", 0.49), ("tx", 2.5), ("ty", 1.0), ("tz", 0.5)];
     for (field, value) in eye.into_iter().chain([("w", f64::from(SIDE)), ("h", f64::from(SIDE)), ("light_textures", f64::from(u8::from(textures)))]) {
         set_field(&mut g, "view", field, Some(value));
@@ -126,9 +126,9 @@ fn without_the_feature_the_code_compiled_is_that_of_a_pipeline_binding_none() {
 /// does.
 #[test]
 fn a_view_asking_light_textures_is_refused_where_they_are_not_served() {
-    let mut medium = pipeline("spine-lit-medium");
+    let mut medium = pipeline_fed("spine-lit-medium");
     medium.edges.retain(|e| (e.to.instance.as_str(), e.to.port.as_str()) != ("shafts", "light_textures"));
-    for (holding, mut g) in [("a shading of ambient light alone", pipeline("plain")), ("textures bound to nothing", unbound(pipeline("spine"))), ("a medium taking none", medium)] {
+    for (holding, mut g) in [("a shading of ambient light alone", pipeline_fed("plain")), ("textures bound to nothing", unbound(pipeline_fed("spine"))), ("a medium taking none", medium)] {
         set_field(&mut g, "view", "light_textures", Some(1.0));
         let Some(made) = compiled(&g, &mr_parts::library(), Options::default()) else { continue };
         let Err(errors) = made else { panic!("{holding}: a view asking light textures compiled") };

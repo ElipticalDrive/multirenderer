@@ -231,7 +231,7 @@ fn a_technique_goes_with_what_stands_for_the_rest_of_the_light() {
     // Each a generator of its edge type: written in a file of its own, naming none.
     for (name, id) in [("hard_shares", "share"), ("told_openness", "openness"), ("told_arriving", "arriving")] {
         let picture = |feature: &str| {
-            let mut g = mr_testing::pipeline(&format!("spine {feature}"));
+            let mut g = mr_testing::pipeline_fed(&format!("spine {feature}"));
             mr_testing::instance_mut(&mut g, id).node = name.into();
             let made = CompiledPipeline::compile_with(&g, &lib, Options::default());
             let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{name} {feature}: {e:?}"));
@@ -306,7 +306,7 @@ fn a_changed_reach_changes_a_technique_and_its_reference_alike() {
 #[test]
 fn a_shadow_technique_reaches_the_points_of_a_medium() {
     let lib = mr_testing::library();
-    let shipped = mr_testing::pipeline("spine-lit-medium view.media=1");
+    let shipped = mr_testing::pipeline_fed("spine-lit-medium view.media=1");
     let picture = |technique: &str, cells: bool| {
         let mut g = shipped.clone();
         // The medium's shares by a node of their own, the surfaces' by the shipped one in each.
@@ -342,7 +342,7 @@ fn a_shadow_technique_reaches_the_points_of_a_medium() {
 fn a_medium_told_no_shares_is_refused() {
     let lib = mr_testing::library();
     let made = |media: i32, without: &str| {
-        let mut g = mr_testing::pipeline(&format!("spine-lit-medium view.media={media}"));
+        let mut g = mr_testing::pipeline_fed(&format!("spine-lit-medium view.media={media}"));
         g.edges.retain(|e| e.to != end(without));
         CompiledPipeline::compile_with(&g, &lib, Options { fuse: false, ..Options::default() })
     };
@@ -400,7 +400,7 @@ fn media_between_surfaces_are_asked_of_the_same_node() {
     let _keep = mr_core::Keep::new();
     let lib = mr_testing::library();
     let made = |between: i32, media: i32, [shade, seen]: [&str; 2], told: bool| {
-        let mut g = mr_testing::pipeline(&format!("spine-lit-medium view.media={media}"));
+        let mut g = mr_testing::pipeline_fed(&format!("spine-lit-medium view.media={media}"));
         g.inputs.iter_mut().find(|i| i.name == "view").expect("a view").fields.extend([("transparency".into(), 1.0), ("media_between_surfaces".into(), between.into())]);
         g.edges.extend([link("walk.query", "shade.query"), link("view_reach.view_reach", "shade.view_reach"), link("world", "shade.transmission"), link("world", "share.transmission")]);
         g.edges.extend(told.then(|| [link("shafts.stretch", "shade.stretch"), link("media_reach.media_reach", "shade.media_reach")]).into_iter().flatten());

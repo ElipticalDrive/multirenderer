@@ -59,9 +59,11 @@
   node accepts, or prepares it for the viewer's convenience, is a knob of the view input, work of
   the editor's side, never a node instance of the renderer: the view input describes which view
   inside the world is rendered. The day (hour, latitude, day of the year) describes the world to be
-  rendered, so it is a knob of the world input (owner, 2026-12-08), or of the node making the world;
-  a world's sky and lights following it from outside are the editor setting the pipeline's inputs by
-  itself, no part of the pipeline.
+  rendered, so it is a knob of the world input (owner, 2026-12-08), or, of a world made inside, of a
+  node of its own between the world's lights and their readers, so that another hour makes neither
+  cells nor storage again (as decided by the agent, not by the architect, 2026-12-28); a world's sky
+  and lights following it from outside are the editor setting the pipeline's inputs by itself, no
+  part of the pipeline.
 - The size of a render is a knob of the view, arriving with the view's data at its input node, and
   is agnostic to where the picture is used. Nothing states a display's size: fitting the picture to
   a window or a screen is done by whoever shows it. Changing the size may require a rebuild. The

@@ -73,7 +73,7 @@ fn holds(e: &[Invalid], why: Why, at: &str, named: &str) -> bool {
 
 /// The spine, lighting requested as `lighting` says, in the switchable set where `switchable`.
 fn spine(lighting: f64, switchable: bool) -> BuiltPipeline {
-    let mut g = mr_testing::pipeline("spine");
+    let mut g = mr_testing::pipeline_fed("spine");
     set_field(&mut g, "view", "lighting", Some(lighting));
     set_field(&mut g, "view", "switchable.lighting", switchable.then_some(1.0));
     g
@@ -3708,7 +3708,7 @@ fn what_is_set_stays_set_over_a_pipeline_handed() {
     assert_eq!((p.switching().unwrap().waiting, value(&mut p)), (None, 101));
 
     let lib = mr_parts::library();
-    let (mut g, options) = (mr_testing::pipeline("spine prim=jittered_rays"), options());
+    let (mut g, options) = (mr_testing::pipeline_fed("spine prim=jittered_rays"), options());
     let mut cam = CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
     let size = |p: &mut CompiledPipeline| p.next_values().unwrap()[0].extent.unwrap();
     assert_eq!(size(&mut cam), [320, 200]);
@@ -3898,7 +3898,7 @@ fn a_history_of_the_picture_is_put_behind_a_running_spine() {
 #[test]
 fn a_node_that_cannot_run_where_it_stands_is_refused_only_with_the_feature_using_it() {
     let lib = mr_parts::library();
-    let mut g = mr_testing::pipeline("spine");
+    let mut g = mr_testing::pipeline_fed("spine");
     set_field(&mut g, "view", "lighting", Some(1.0));
     mr_testing::on_gpu(&mut g, |_| true);
     let mut off = g.clone();
@@ -3935,12 +3935,12 @@ fn a_node_that_cannot_run_where_it_stands_is_refused_only_with_the_feature_using
 /// The shipped pipelines, and two of them with what features no shipped pipeline uses are read
 /// through: the pictures' smaller copies, and the media where the shading asks for them.
 fn pipelines() -> Vec<(String, BuiltPipeline)> {
-    let (mut levels, mut between) = (mr_testing::unasked("textured view.footprint=1"), mr_testing::unasked("spine-lit-medium"));
+    let (mut levels, mut between) = (mr_testing::handed(mr_testing::unasked("textured view.footprint=1")), mr_testing::handed(mr_testing::unasked("spine-lit-medium")));
     levels.instances.push(mr_testing::instance_of("levels", "picture_levels"));
     levels.edges.extend([mr_testing::link("world", "levels.pictures"), mr_testing::link("levels.levels", "shade.levels")]);
     let asked = [("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("media_reach.media_reach", "shade.media_reach"), ("world", "shade.transmission"), ("world", "share.transmission"), ("shafts.stretch", "shade.stretch")];
     between.edges.extend(asked.map(|(from, to)| mr_testing::link(from, to)));
-    let shipped = mr_parts::pipelines().into_iter().map(|p| (p.name.to_string(), mr_testing::unasked(p.name)));
+    let shipped = mr_parts::pipelines().into_iter().map(|p| (p.name.to_string(), mr_testing::handed(mr_testing::unasked(p.name))));
     shipped.chain([("textured with levels".into(), levels), ("spine-lit-medium between".into(), between)]).collect()
 }
 
@@ -4032,7 +4032,7 @@ fn what_is_prepared_of_a_shipped_pipeline_is_switched_to() {
     let mut wrong = vec![];
     for name in ["cells-hardware", "spine"] {
         for feature in ["lighting", "mesh_textures"] {
-            let mut g = mr_testing::pipeline(name);
+            let mut g = mr_testing::pipeline_fed(name);
             set_field(&mut g, "view", feature, Some(0.0));
             set_field(&mut g, "view", &format!("switchable.{feature}"), Some(1.0));
             let mut p = fed(&g, &lib);

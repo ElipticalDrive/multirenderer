@@ -33,12 +33,12 @@ fn instance(name: &str) -> Item {
 
 /// A node of the plain pipeline, found by the pipeline's shape.
 fn spine(find: for<'a> fn(&'a mr_core::BuiltPipeline) -> &'a mr_core::pipeline::InstanceSpec) -> mr_core::pipeline::InstanceSpec {
-    find(&mr_testing::pipeline("plain")).clone()
+    find(&mr_testing::pipeline_fed("plain")).clone()
 }
 
 /// How many node instances the plain pipeline has.
 fn plain() -> usize {
-    mr_testing::pipeline("plain").instances.len()
+    mr_testing::pipeline_fed("plain").instances.len()
 }
 
 /// The plain pipeline's rays, walk, camera and storage.

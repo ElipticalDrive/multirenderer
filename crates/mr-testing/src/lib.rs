@@ -103,6 +103,12 @@ pub fn shipped() -> Vec<(String, BuiltPipeline)> {
     mr_parts::pipelines().iter().map(|p| (p.name.to_string(), pipeline(p.name))).collect()
 }
 
+/// [`shipped`], the world each holds handed in from outside ([`handed`]): for a test going run by run,
+/// which shows a world from its first.
+pub fn shipped_fed() -> Vec<(String, BuiltPipeline)> {
+    shipped().into_iter().map(|(name, g)| (name, handed(g))).collect()
+}
+
 /// [`shipped`], and after them the runs `set` says ([`pipeline`]: `NAME SETTING...`), each by
 /// those words.
 pub fn shipped_and(set: &[&str]) -> Vec<(String, BuiltPipeline)> {
@@ -366,8 +372,49 @@ pub fn edge_mut<'g>(g: &'g mut BuiltPipeline, from: &str, to: &str) -> &'g mut E
 /// The pipeline of the renderer `name` ([`pipeline_code`]); said `NAME SETTING...` (as the editor's
 /// `open` takes it), given those settings ([`Settings`]), its views asking for what the tests' world uses
 /// and it supports where they say nothing ([`asking`]).
+/// Where it holds a world of its own and `name` sets nothing at that, the world is the tests'.
 pub fn pipeline(name: &str) -> BuiltPipeline {
-    asking(&unasked(name), &world_uses()).0
+    let sets = |id: &str| name.split_whitespace().skip(1).any(|s| s.split(['.', '=']).next() == Some(id));
+    let mut g = unasked(name);
+    let made = made_by(&g, &world_makers());
+    g.instances.iter_mut().filter(|n| made.contains(&n.id) && !sets(&n.id)).for_each(|n| {
+        n.node = tests_world().into();
+        n.knobs.clear();
+    });
+    asking(&g, &world_uses()).0
+}
+
+/// The nodes making a world that may be handed in too: by the names both have.
+fn world_makers() -> Vec<&'static str> {
+    mr_parts::worlds().into_iter().map(|w| w.0).collect()
+}
+
+/// The node instances of `g` of one of `nodes`.
+fn made_by(g: &BuiltPipeline, nodes: &[&str]) -> Vec<String> {
+    g.instances.iter().filter(|n| nodes.contains(&n.node.as_str())).map(|n| n.id.clone()).collect()
+}
+
+/// [`pipeline`], its world handed in from outside ([`handed`]): for a test that chooses what is fed,
+/// changes it in time, or looks at how the input is read.
+pub fn pipeline_fed(name: &str) -> BuiltPipeline {
+    handed(pipeline(name))
+}
+
+/// `g`, the world it holds, if any, handed in from outside instead by the input node `world`: with
+/// it goes the day its lights are shown at, a setting of that input.
+pub fn handed(mut g: BuiltPipeline) -> BuiltPipeline {
+    let worlds = made_by(&g, &world_makers());
+    if worlds.is_empty() {
+        return g;
+    }
+    // A node instance reading the world's lights and giving lights is the day's.
+    let days: Vec<String> = g.edges.iter().filter(|e| worlds.contains(&e.from.instance) && e.from.port == "lights" && e.to.port == "lights")
+        .filter(|e| g.edges.iter().any(|f| f.from.instance == e.to.instance && f.from.port == "lights")).map(|e| e.to.instance.clone()).collect();
+    g.instances.retain(|n| !worlds.contains(&n.id) && !days.contains(&n.id));
+    g.edges.retain(|e| !days.contains(&e.to.instance));
+    g.edges.iter_mut().filter(|e| worlds.contains(&e.from.instance) || days.contains(&e.from.instance)).for_each(|e| e.from = end("world"));
+    g.inputs.push(input_instance("world", "world", &[]));
+    g
 }
 
 /// [`pipeline`] as its pipeline and the settings say it, nothing asked for beyond.

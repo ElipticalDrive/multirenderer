@@ -10,15 +10,15 @@ The pipelines in [`crates/mr-parts/pipelines/`](../../crates/mr-parts/pipelines/
 binary and known by their file names. After `cargo build --release`:
 
 ```sh
-target/release/multirenderer run spine --world=forest 480x300 image=file:forest.ppm
-target/release/multirenderer fly spine --world=forest
+target/release/multirenderer run spine 480x300 image=file:forest.ppm
+target/release/multirenderer fly spine
 ```
 
 The first writes one picture; `image` is the name the pipeline gave its output. The second opens a
 window to fly in. Here the camera is placed too, which gives the overview's picture:
 
 ```sh
-target/release/multirenderer run spine --world=forest \
+target/release/multirenderer run spine \
     view.x=-15 view.y=27 view.z=-15 view.tx=15 view.ty=5 view.tz=15 480x300 image=file:forest.ppm
 ```
 
@@ -65,7 +65,7 @@ it, and `toned` can be run like the others.
 
 ```sh
 cargo build --release
-target/release/multirenderer run toned --world=forest \
+target/release/multirenderer run toned \
     view.x=-15 view.y=27 view.z=-15 view.tx=15 view.ty=5 view.tz=15 480x300 image=file:toned.ppm
 ```
 
@@ -77,7 +77,7 @@ A file kept anywhere else opens in the editor, which builds it and runs it:
 ## What the compiler made of it
 
 ```sh
-target/release/multirenderer show spine --world=forest
+target/release/multirenderer show spine
 ```
 
 prints the pipeline and then, for each value read, how it travels and why. Some of its lines:

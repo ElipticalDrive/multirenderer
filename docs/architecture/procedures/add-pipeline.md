@@ -10,11 +10,13 @@ where it shows what the library is for; every other pipeline worth keeping is ke
 1. `scripts/new_node.py NAME --like pipelines/PATTERN` copies a shipped pipeline, marked.
 2. Its leading comment says what it is and what is lossy in it. Nodes are named as the values
    of their node types' enums in `mr_parts::parts`, and each input and output has a name.
-3. Write it as the converter does:
+3. It holds its world, a node of the type `world_source`, and the day it is shown at, one of
+   `lights_of_day`.
+4. Write it as the converter does:
    `cargo run --profile verify -- pipeline NAME crates/mr-parts/pipelines`.
-4. Look at it: `cargo run --profile verify -- run NAME --world=WORLD image=file:NAME.ppm`.
+5. Look at it: `cargo run --profile verify -- run NAME image=file:NAME.ppm`.
 
-A pipeline kept as source and not shipped is the same file under `graphs/`; instead of step 3,
+A pipeline kept as source and not shipped is the same file under `graphs/`; instead of step 4,
 `multirenderer graphs index` writes the index ([Graphs kept as source](../../overview/graphs.md)).
 
 **Ends when** `scripts/check.py changed BASE` passes: `pipelines` builds it, runs it, and finds no

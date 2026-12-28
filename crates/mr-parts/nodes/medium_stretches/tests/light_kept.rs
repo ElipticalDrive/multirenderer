@@ -25,7 +25,7 @@ fn feed(path: &str) -> Option<mr_parts::NewFeed> {
 /// Per pixel the light kept over a stretch of random length, by `technique` summing the light
 /// scattered in over `steps` parts. None where no device opens.
 fn kept(technique: &str, steps: u32, gpu: bool) -> Option<Vec<[f32; 3]>> {
-    let mut g = mr_testing::pipeline("spine-lit-medium");
+    let mut g = mr_testing::pipeline_fed("spine-lit-medium");
     mr_testing::instance_mut(&mut g, "shafts").node = technique.into();
     g.instances.push(mr_testing::instance_of("probe", "stretch_probe"));
     for (from, to) in [("shafts.stretch", "probe.stretch"), ("cam.camera", "probe.camera"), ("view", "probe.view")] {

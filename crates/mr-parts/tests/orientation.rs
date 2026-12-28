@@ -355,7 +355,7 @@ fn a_sloped_triangle_gives_its_real_orientation_on_every_api() {
 #[test]
 fn voxel_hits_give_the_axis_of_the_face_entered() {
     for name in ["plain", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
-        let mut g = mr_testing::pipeline(name);
+        let mut g = mr_testing::pipeline_fed(name);
         show(&mut g, "hits", "prim.hits");
         let mut prog = match CompiledPipeline::compile(&g, &mr_parts::library()) {
             Ok(p) => mr_testing::fed(p),

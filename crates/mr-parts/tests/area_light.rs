@@ -3,7 +3,7 @@
 //! technique finds an area light's share, and each shading lights by it, as its type's reference
 //! does is the node checks', whose lights hold one: `light_mix`.)
 use mr_core::{BuiltPipeline, Options};
-use mr_testing::{all_on_gpu, compiled, set_field, pipeline};
+use mr_testing::{all_on_gpu, compiled, set_field, pipeline_fed};
 
 const SIDE: u32 = 48;
 
@@ -13,7 +13,7 @@ const LIGHTS: &str = "world.lighting.lights";
 /// The shipped pipeline asking the lights' size, its view close above the top (at y = 1) of the
 /// middle one of the blocks at x = 0, 2, 4 and wholly on it.
 fn over_the_block() -> BuiltPipeline {
-    let mut g = pipeline("spine view.extent=1");
+    let mut g = pipeline_fed("spine view.extent=1");
     let eye = [("x", 2.5), ("y", 1.5), ("z", 0.49), ("tx", 2.5), ("ty", 1.0), ("tz", 0.5)];
     for (field, value) in eye.into_iter().chain([("w", f64::from(SIDE)), ("h", f64::from(SIDE))]) {
         set_field(&mut g, "view", field, Some(value));

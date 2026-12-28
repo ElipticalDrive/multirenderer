@@ -5,7 +5,7 @@
 //! menus' commands, pickers, nodes changed, copying;
 //! panes moved, by commands and by the pointer; what is kept, drafts, the table of keys.
 use mr_testing::Scratch;
-use mr_testing::{unfed, edge_between, pipeline, rays, shown};
+use mr_testing::{unfed, edge_between, pipeline_fed, rays, shown};
 use std::{
     collections::BTreeMap,
     fs,
@@ -127,7 +127,7 @@ fn edits(g: &BuiltPipeline) -> Vec<Vec<Edit>> {
 #[test]
 fn every_edit_changes_every_shipped_pipeline() {
     for name in shipped() {
-        let content = Content { header: String::new(), graph: pipeline(name.to_str().unwrap()) };
+        let content = Content { header: String::new(), graph: pipeline_fed(name.to_str().unwrap()) };
         for group in edits(&content.graph) {
             let mut c = content.clone();
             for e in &group {
@@ -265,7 +265,7 @@ fn edited(g: &BuiltPipeline, e: &str) -> BuiltPipeline {
 fn a_session_follows_its_pipeline() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     // The rays into the open have a knob, and the picture shows it.
-    let g = pipeline("spine view.occlusion=1");
+    let g = pipeline_fed("spine view.occlusion=1");
     let (prim, _, camera_edge, hits) = spine_ids();
     let mut s = Session::start("spine", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
@@ -327,7 +327,7 @@ fn a_session_follows_its_pipeline() {
 fn an_output_not_shown_keeps_its_last_value() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     let (prim, ..) = spine_ids();
-    let mut g = pipeline("plain prim=jittered_rays");
+    let mut g = pipeline_fed("plain prim=jittered_rays");
     mr_testing::show(&mut g, "hits", &format!("{prim}.hits"));
     let mut s = Session::start("two", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
@@ -361,7 +361,7 @@ fn an_output_not_shown_keeps_its_last_value() {
 #[test]
 fn the_chain_refines_the_shown_output_reading_the_frame_number() {
     let lib = mr_testing::numbered::library();
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let shown = &g.outputs[0].0;
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
     let numbers = mr_parts::view_numbers();
@@ -416,7 +416,7 @@ fn with_a_history(lib: &mr_core::Library, ty: &String) -> &'static str {
 #[test]
 fn setting_the_camera_restarts_the_chains_histories() {
     let lib = mr_parts::library();
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
     let effect = with_a_history(&lib, &ty);
     let chain = mr_editor::chain::Chain { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
@@ -457,7 +457,7 @@ fn setting_the_camera_restarts_the_chains_histories() {
 #[test]
 fn switching_a_feature_restarts_the_chains_histories() {
     let lib = mr_parts::library();
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     let view = g.inputs.iter_mut().find(|i| i.name == "view").unwrap();
     view.fields.push((format!("{}lighting", mr_core::compile::SWITCHABLE), 1.0));
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
@@ -491,7 +491,7 @@ fn at_rest(s: &mut Session, drive: &Drive) -> BTreeMap<String, Vec<u32>> {
 /// The spine, its edges carrying the world observed where `seen`, its lighting as said, in the
 /// switchable set.
 fn lit_spine(lighting: f64, seen: bool) -> BuiltPipeline {
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     mr_testing::set_field(&mut g, "view", "lighting", Some(lighting));
     mr_testing::set_field(&mut g, "view", &format!("{}lighting", mr_core::compile::SWITCHABLE), Some(1.0));
     let world = mr_testing::world(&g).to_string();
@@ -574,7 +574,7 @@ fn a_paused_session_shows_what_a_moving_view_comes_to_want() {
 /// The plain pipeline with its picture gone into a history `trail`, shown as `image`, the picture
 /// itself as `present`.
 fn trailing_spine() -> BuiltPipeline {
-    let mut g = pipeline("plain prim=jittered_rays");
+    let mut g = pipeline_fed("plain prim=jittered_rays");
     let picture = g.outputs[0].1.clone();
     let mut trail = mr_testing::instance_of("trail", "temporal_accumulate");
     trail.knobs.push(("weight".into(), 0.01));
@@ -652,7 +652,7 @@ fn an_effect_added_keeps_what_the_renderer_holds() {
 /// does not give, the pipeline is shown without the chain, saying why once, and runs on.
 #[test]
 fn an_effect_runs_on_the_unit_given_or_the_chain_is_not_shown() {
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     g.topology.units.push(mr_core::UnitSpec::on("cores", &["cpu"]));
     let on = |unit: &str| {
         let mut chain = chain_of("temporal_accumulate", &[]);
@@ -680,7 +680,7 @@ fn an_effect_runs_on_the_unit_given_or_the_chain_is_not_shown() {
 /// in the chain, and still where the chain's effects are refused.
 #[test]
 fn a_picture_of_another_size_is_shown_at_the_views() {
-    let (lib, g) = mr_testing::scaled::scaled(&pipeline("spine"), 0.5);
+    let (lib, g) = mr_testing::scaled::scaled(&pipeline_fed("spine"), 0.5);
     let none = mr_editor::chain::Chain::default();
     let drive = Drive { chain: &none, launch: Launch::TestThread, ..Drive::default() };
     let mut s = Session::with_library("halved", &g, lib, &chosen(&g), &drive, Leaving::default());
@@ -701,7 +701,7 @@ fn a_picture_of_another_size_is_shown_at_the_views() {
 /// bringing a dark colour to white gives colours above full white from then on.
 #[test]
 fn the_headroom_set_live_is_the_chains() {
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let curve = mr_editor::chain::Effect::new("tone_curve", &[("white", 0.1)]);
     let chain = mr_editor::chain::Chain { effects: vec![curve], ..Default::default() };
     let drive = Drive { chain: &chain, held: true, launch: Launch::TestThread, ..Drive::default() };
@@ -723,7 +723,7 @@ fn the_headroom_set_live_is_the_chains() {
 
 #[test]
 fn a_failure_is_kept_until_restart() {
-    let g = pipeline("plain");
+    let g = pipeline_fed("plain");
     let near = mr_editor::boundary::pose(&g, &mr_parts::library()).unwrap();
     let drive = Drive { pose: Some(&near), launch: Launch::TestThread, ..Drive::default() };
     let mut s = Session::with_library("plain", &g, common::near_only(), &chosen(&g), &drive, Leaving::default());
@@ -955,7 +955,7 @@ fn world_lines(name: &str) -> String {
 }
 
 fn spine_ids() -> (String, String, String, String) {
-    let g = pipeline("plain");
+    let g = pipeline_fed("plain");
     let prim = rays(&g);
     let wire = edge_between(&g, &unfed(&g).id, &prim.id);
     let hits = edge_between(&g, &prim.id, &shown(&g).id);
@@ -1055,7 +1055,7 @@ fn what_is_selected_is_renamed_and_removed() {
     };
     let lines = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
     let (id, _, wire, _) = spine_ids();
-    let walk = mr_testing::walk(&pipeline("plain")).id.clone();
+    let walk = mr_testing::walk(&pipeline_fed("plain")).id.clone();
     assert!(run(&mut app, &lines(&[&format!("pick instance {id}"), &format!("pick-also edge {wire}"), &format!("pick-also instance {walk}"), &format!("pick-also instance {walk}")])).is_empty());
     let open = |app: &App| app.editor.shown().unwrap().selected.clone();
     assert_eq!(open(&app).len(), 2);
@@ -1201,13 +1201,13 @@ fn built(g: &BuiltPipeline) -> BuiltPipeline {
 
 #[test]
 fn pipelines_are_built_anew_from_nothing() {
-    let mut gated = pipeline("discover");
+    let mut gated = pipeline_fed("discover");
     let edge = gated.edges.iter().position(|e| Timing::of(e) == Timing::InFrame).unwrap();
     gated.edges[edge].gates.push(mr_core::pipeline::GateSpec { knobs: vec![("latency".into(), 20.0)], ..Default::default() });
     assert!(gated.edges.iter().any(|e| Timing::of(e) == Timing::Iterated));
-    let gpu = pipeline("spine walk.place=gpu prim.place=gpu shade.place=gpu");
+    let gpu = pipeline_fed("spine walk.place=gpu prim.place=gpu shade.place=gpu");
     assert!(!gpu.topology.units.is_empty());
-    for g in [pipeline("spine"), gpu, gated] {
+    for g in [pipeline_fed("spine"), gpu, gated] {
         assert_eq!(sorted(&built(&g)).to_string(), sorted(&g).to_string());
     }
 }
@@ -1215,7 +1215,7 @@ fn pipelines_are_built_anew_from_nothing() {
 #[test]
 fn the_picker_filters_and_lists_what_fits_first() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let offer = Offer { library: &library, graph: &g, recent: &[], around: &Around::default(), asked: None, typed: "", heads: &Default::default(), open: &[], doc: None };
     let entries = |choice: &Choice| choose::groups(&offer, choice).into_iter().flat_map(|g| g.entries).collect::<Vec<_>>();
     // Every node once, under its node type.
@@ -1348,7 +1348,7 @@ fn a_node_changed_keeps_what_both_have() {
 
 #[test]
 fn edges_give_way_or_become_the_start() {
-    let g = pipeline("discover");
+    let g = pipeline_fed("discover");
     let iterated = g.edges.iter().find(|e| Timing::of(e) == Timing::Iterated).unwrap();
     let first = g.edges.iter().find(|e| e.to.instance == iterated.to.instance && e.to.port == "first").unwrap();
     let library = Described::new(&mr_parts::library());
@@ -1851,7 +1851,7 @@ fn the_document_names_every_pane_key_and_command() {
 /// command; one that is none of its modes is refused naming them.
 #[test]
 fn a_knob_takes_the_name_of_a_mode_as_well_as_its_number() {
-    let g = mr_testing::pipeline("faces.rs");
+    let g = mr_testing::pipeline_fed("faces.rs");
     let by_number = edited(&g, "knob exposed update 0");
     assert_eq!(edited(&g, "knob exposed update rebuild"), by_number);
     let pipeline_code = by_number.to_string();
@@ -2136,7 +2136,7 @@ fn a_rust_pipeline_opens_as_the_pipeline_it_builds() {
         let doc = &app.editor.shown().unwrap().doc;
         assert_eq!((doc.graph(), doc.path.as_ref(), doc.dirty()), (&mr_testing::unasked("spine"), None, false), "{how} {at}");
         assert_eq!((doc.from.as_deref(), doc.name().as_str()), (Some(std::path::Path::new(at)), "spine (copy)"));
-        assert_eq!(doc.text(), common::pipeline_text("spine"));
+        assert_eq!(doc.text(), mr_testing::pipeline_code("spine").text);
         assert!(doc.content().description().starts_with("The spine: "));
         run(&mut app, &ctx, &["save"]);
         assert!(app.editor.refused.is_some());
@@ -2272,7 +2272,7 @@ fn the_scores_recorded_are_read_from_another_directory() {
 #[test]
 fn a_node_the_library_refuses_says_why_in_the_chooser_and_at_its_node_instance() {
     // Another node of the node type of the spine's walk, its metadata fitting no form.
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let walk = mr_testing::walk(&g).clone();
     let mut lib = mr_parts::library();
     let of = |c: &str| mr_core::meta::type_of(&lib, &lib.node(c).unwrap()).map(|t| t.0);
@@ -2601,7 +2601,7 @@ fn the_open_picker_says_what_each_pipeline_is_made_of() {
     let bare = PathBuf::from(common::shared("bare-", &body));
     let bare_name = bare.file_name().unwrap().to_string_lossy().into_owned();
     let recent = [bare.clone()];
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let none = Default::default();
     let unread = Offer { library: &library, graph: &g, recent: &recent, around: &Around::default(), asked: None, typed: "", heads: &none, open: &[], doc: None };
     let listed = choose::listed(&unread, &Choice::File { beside: false });
@@ -2656,7 +2656,7 @@ fn open_picker(library: &Described, g: &BuiltPipeline) -> (choose::Heads, Vec<ch
 #[test]
 fn the_open_pickers_chips_are_the_facts_values_counted_and_filter() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let (heads, groups) = open_picker(&library, &g);
     let read: Vec<&choose::Head> = heads.values().filter_map(|h| h.as_ref().ok()).collect();
     let chips = choose::chips(&groups, &groups);
@@ -2702,7 +2702,7 @@ fn the_open_pickers_chips_are_the_facts_values_counted_and_filter() {
 #[test]
 fn hovering_a_pipeline_shows_a_card_of_its_description_and_facts() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let (heads, groups) = open_picker(&library, &g);
     let mut described = 0;
     for e in groups.iter().flat_map(|g| &g.entries) {
@@ -2758,7 +2758,7 @@ fn the_open_picker_keeps_what_it_read_and_reads_again_only_a_changed_file() {
 #[test]
 fn the_open_pickers_chips_put_the_telling_facets_first_and_fold_a_long_one() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let (_, groups) = open_picker(&library, &g);
     let chips = choose::chips(&groups, &groups);
     let n = groups.iter().flat_map(|g| &g.entries).filter(|e| !e.facts.is_empty()).count();
@@ -2827,7 +2827,7 @@ fn the_open_pickers_card_follows_the_keys_once_they_move_else_the_pointer() {
 
 #[test]
 fn the_world_picker_lists_each_world_with_its_doc_and_card_and_picking_one_feeds_its_inputs() {
-    let mut app = App::new(&["spine".to_string()], None, Launch::TestThread);
+    let mut app = App::new(&[source("spine")], None, Launch::TestThread);
     app.editor.frame();
     step(&mut app, "ask feeds world");
     let feeds = Choice::Feeds { input: "world".into() };
@@ -2933,7 +2933,7 @@ fn a_world_is_chosen_at_the_input_of_one_renderer_and_the_other_keeps_its_own() 
 #[test]
 fn the_pipelines_shipped_classify_into_a_tree_of_kinds_no_branch_holding_all_and_search_narrows_it() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let (_, groups) = open_picker(&library, &g);
     let files: Vec<&choose::Entry> = groups.iter().flat_map(|g| &g.entries).filter(|e| e.key != "New").collect();
     assert_eq!(files.len(), shipped().len() + mr_editor::graphs::set().graphs().len());
@@ -3115,7 +3115,7 @@ fn the_open_pickers_list_is_ordered_by_name_change_or_nodes_up_or_down() {
 #[test]
 fn a_pipeline_holding_a_gate_is_filed_under_the_variant_gated() {
     let library = Described::new(&mr_parts::library());
-    let spine = Content { header: String::new(), graph: pipeline("spine") };
+    let spine = Content { header: String::new(), graph: pipeline_fed("spine") };
     let variant = |c: &Content| choose::kinds(&library, &c.graph).pop().unwrap();
     assert!(!variant(&spine).contains("gated"), "{}", variant(&spine));
     let edge = EdgeId::of(spine.graph.edges.iter().find(|e| e.gates.is_empty() && e.observe.is_none()).unwrap());
@@ -3155,7 +3155,7 @@ fn every_tip_goes_through_one_place() {
 #[test]
 fn the_view_input_lists_its_knobs_with_their_hints() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline("plain");
+    let g = pipeline_fed("plain");
     let view = g.inputs.iter().find(|i| i.name == "view").unwrap();
     let fields = library.fields(view);
     let headroom = fields.iter().find(|f| f.name == "headroom").expect("the knob `headroom`");
@@ -3194,7 +3194,7 @@ fn a_knob_stating_no_default_is_warned_of_in_the_log_once() {
 #[test]
 fn the_world_input_lists_the_day_as_its_knobs_with_their_hints() {
     let library = Described::new(&mr_parts::library());
-    let g = pipeline("spine-lit-medium");
+    let g = pipeline_fed("spine-lit-medium");
     let world = g.inputs.iter().find(|i| i.ty == "world").unwrap();
     let fields = library.fields(world);
     let port = mr_core::Port { name: "world", ..(mr_parts::worlds()[0].1.port)(mr_core::PortRole::UNNAMED) };
@@ -3340,7 +3340,7 @@ fn a_unit_added_is_written_before_what_uses_it() {
 #[test]
 fn a_feature_no_view_requests_is_said_in_the_log() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let mut s = Session::start("unrequested", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([32, 20]);
     let said = until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());

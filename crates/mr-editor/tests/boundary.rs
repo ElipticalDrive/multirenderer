@@ -3,7 +3,7 @@
 use crate::common;
 
 use common::{Replaced, make, source_of, until_shown as until, world_lines};
-use mr_testing::{unfed, edge_between, pipeline, rays, shown};
+use mr_testing::{unfed, edge_between, pipeline_fed, rays, shown};
 use mr_testing::{built, show};
 use std::{
     env, fs,
@@ -36,7 +36,7 @@ use mr_parts::parts::{
 /// camera's edge into them (as `unbind` gives it), the rays' hits and the pipeline's output (the
 /// shading's).
 fn spine_ids() -> (String, String, String, String) {
-    let g = pipeline("plain");
+    let g = pipeline_fed("plain");
     let prim = rays(&g);
     let wire = edge_between(&g, &unfed(&g).id, &prim.id);
     let hits = edge_between(&g, &prim.id, &shown(&g).id);
@@ -99,14 +99,25 @@ fn editor_by(g: &BuiltPipeline, launch: Launch) -> Editor {
     e
 }
 
-/// An editor on the shipped pipeline `name`, the tests' world chosen for its inputs, its
-/// renderers started by `launch`.
+/// An editor on the shipped pipeline `name`, the world it holds the tests', its renderers started by
+/// `launch`.
 fn shipped_by(name: &str, launch: Launch) -> Editor {
     let mut e = Editor::launched(launch);
-    let worlds = common::shipped_lines(name);
-    make(&mut e, &[&format!("open {name}")]);
-    make(&mut e, &worlds.iter().map(String::as_str).collect::<Vec<_>>());
+    make(&mut e, &[&format!("open {}", in_the_tests_world(name))]);
+    without_what_it_lacks(&mut e, name);
     e
+}
+
+/// The shipped pipeline `name`, holding the tests' world.
+fn in_the_tests_world(name: &str) -> String {
+    format!("{name} world={}", mr_testing::tests_world())
+}
+
+/// Asks in `e` for nothing of the tests' world that the shipped pipeline `name`, holding it, lacks: no
+/// world is chosen for an input, there being none.
+fn without_what_it_lacks(e: &mut Editor, name: &str) {
+    let lines: Vec<String> = common::shipped_lines(name).into_iter().filter(|l| !l.starts_with("world ")).collect();
+    make(e, &lines.iter().map(String::as_str).collect::<Vec<_>>());
 }
 
 /// Why a command is refused.
@@ -161,7 +172,7 @@ fn says(lines: &[Line], text: &str) -> bool {
 
 #[test]
 fn fields_are_driven_until_typed() {
-    let mut e = editor(&pipeline("spine"));
+    let mut e = editor(&pipeline_fed("spine"));
     let before = settled(&mut e, SIZE);
     assert_eq!(open(&e).session.outputs()[0].extent, Some(SIZE));
     // At first flown and following the view, the other fields typed.
@@ -225,7 +236,7 @@ fn fields_are_driven_until_typed() {
 /// The plain pipeline showing beside its picture an input of its own, `sky`, of the type of the
 /// world's sky: a pipeline of two inputs a world feeds.
 fn world_and_sky() -> BuiltPipeline {
-    let mut g = pipeline("plain");
+    let mut g = pipeline_fed("plain");
     let at = g.inputs.iter().position(|i| i.name == "world").unwrap();
     let mut sky = g.inputs[at].clone();
     (sky.name, sky.ty) = ("sky".into(), "lights".into());
@@ -236,7 +247,7 @@ fn world_and_sky() -> BuiltPipeline {
 
 /// The plain pipeline, its rays' hits an output `hits` too.
 fn with_hits() -> BuiltPipeline {
-    let mut g = pipeline("plain");
+    let mut g = pipeline_fed("plain");
     show(&mut g, "hits", &spine_ids().2);
     g
 }
@@ -290,7 +301,7 @@ fn each_inputs_world_line_picks_the_one_world_for_every_input() {
 /// world that feeds none is refused, naming those that do; the pipeline runs.
 #[test]
 fn one_world_picked_feeds_every_input_it_can() {
-    let mut e = unchosen(&pipeline("spine"));
+    let mut e = unchosen(&pipeline_fed("spine"));
     let tests = mr_testing::tests_world();
     let listed = boundary::feeders(open(&e).doc.graph(), &e.library);
     let feeding = |i: &str| e.library.feeding(&open(&e).doc.graph().inputs.iter().find(|n| n.name == i).unwrap().ty).len();
@@ -309,7 +320,7 @@ fn one_world_picked_feeds_every_input_it_can() {
 
 #[test]
 fn one_world_feeds_its_inputs() {
-    let mut e = editor(&pipeline("spine"));
+    let mut e = editor(&pipeline_fed("spine"));
     let before = settled(&mut e, SIZE);
     let world = e.library.worlds.iter().find(|w| w.name == mr_testing::tests_world()).unwrap().clone();
     let named = format!("world: {}", world.name);
@@ -328,7 +339,7 @@ fn one_world_feeds_its_inputs() {
     e.push(Command::Ask(Ask::pick(choice.clone())));
     e.push(Command::Choose(world.name.into()));
     assert!(e.frame().is_empty() && e.asked.is_none());
-    let mut all = mr_testing::worlds_chosen(&pipeline("spine"));
+    let mut all = mr_testing::worlds_chosen(&pipeline_fed("spine"));
     all.sort();
     assert_eq!(fed(&e), all);
     settled(&mut e, SIZE);
@@ -366,7 +377,7 @@ fn one_world_feeds_its_inputs() {
 
 #[test]
 fn inputs_nothing_feeds_or_reads_say_so() {
-    let mut e = editor(&pipeline("spine"));
+    let mut e = editor(&pipeline_fed("spine"));
     // Every stored type of the library names its fields: one it has not is what has none.
     make(&mut e, &["add-input nobodys SomeType"]);
     let l = lines(&e, "nobodys");
@@ -386,7 +397,7 @@ fn inputs_nothing_feeds_or_reads_say_so() {
 #[test]
 fn features_are_rows_of_outputs() {
     // Its own source: an output is added and saved into it.
-    let g = pipeline("plain");
+    let g = pipeline_fed("plain");
     let file = common::own_source_of(&g);
     let mut e = unchosen_at(file.to_str().unwrap(), Launch::TestThread);
     make(&mut e, &world_lines(&g).iter().map(String::as_str).collect::<Vec<_>>());
@@ -569,17 +580,17 @@ fn window() -> Result<std::sync::Arc<Window>, String> {
 #[test]
 fn a_tiles_picture_is_made_on_the_windows_device() {
     const ON_GPU: &str = "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu";
-    if mr_testing::compiled(&pipeline(ON_GPU), &mr_parts::library(), Options::default()).is_none() {
+    if mr_testing::compiled(&pipeline_fed(ON_GPU), &mr_parts::library(), Options::default()).is_none() {
         return eprintln!("SKIPPED: no device opens");
     }
     let window = match window() {
         Ok(w) => w,
         Err(e) => return eprintln!("SKIPPED: {e}"),
     };
-    let app = App::new(&[ON_GPU.to_string()], None, IN_PROCESS);
+    let app = App::new(&[in_the_tests_world(ON_GPU)], None, IN_PROCESS);
     let mut h = common::Hand { app, ctx: egui::Context::default(), time: 0.0, start: Instant::now(), mods: egui::Modifiers::NONE, texts: vec![], clipped: vec![], shapes: vec![], pictures: vec![], size: egui::vec2(1200.0, 800.0), cursor: egui::CursorIcon::Default, file: PathBuf::new(), own: None };
     h.app.editor.window = Some(window.clone());
-    make(&mut h.app.editor, &common::shipped_lines(ON_GPU).iter().map(String::as_str).collect::<Vec<_>>());
+    without_what_it_lacks(&mut h.app.editor, ON_GPU);
     let given = |h: &common::Hand| open(&h.app.editor).session.given();
     let until = |h: &mut common::Hand, what: &str, done: &dyn Fn(&common::Hand) -> bool| {
         while !done(h) {
@@ -756,7 +767,7 @@ fn outputs_go_where_they_are_told() {
 fn an_output_goes_to_several_places() {
     let dir = mr_testing::Scratch::new("several-places");
     let (ppm, words) = (dir.join("image.ppm"), dir.join("image words"));
-    let mut e = editor(&pipeline("spine"));
+    let mut e = editor(&pipeline_fed("spine"));
     settled(&mut e, SIZE);
     make(&mut e, &[&format!("goes-also image file {}", ppm.display()), &format!("goes-also image file {}", words.display())]);
     let all = format!("to view and file {} and file {}", ppm.display(), words.display());
@@ -813,8 +824,8 @@ fn alike(s: &Status) -> Status {
 /// harness's thread; the shipped pipeline in a worker process gives the frame of the thread.
 #[test]
 fn a_storage_remade_by_a_knob_is_filled_again_from_the_world() {
-    let g = pipeline("spine");
-    let store = mr_testing::storage(&pipeline("plain")).clone();
+    let g = pipeline_fed("spine");
+    let store = mr_testing::storage(&pipeline_fed("plain")).clone();
     assert!(g.instances.iter().any(|n| (&n.id, &n.node) == (&store.id, &store.node)), "the shipped pipeline's storage");
     let knobs = mr_parts::library().node(&store.node).expect("the storage's node").knobs;
     let mut cases = vec![];
@@ -851,7 +862,7 @@ fn a_storage_remade_by_a_knob_is_filled_again_from_the_world() {
 
 #[test]
 fn options_compile_anew_and_a_worker_process_runs_alike() {
-    let mut e = editor(&pipeline("spine"));
+    let mut e = editor(&mr_testing::pipeline("spine"));
     let first = settled(&mut e, SIZE);
     let done = |e: &mut Editor| {
         settled(e, SIZE);
@@ -971,7 +982,7 @@ fn textures_are_a_feature_of_outputs_fed_by_the_textured_world() {
 
 #[test]
 fn a_pipeline_fed_no_pictures_says_textures_are_not_supported() {
-    let mut e = editor(&pipeline("spine"));
+    let mut e = editor(&pipeline_fed("spine"));
     settled(&mut e, SIZE);
     until(&mut e, SIZE, "the status", |e| open(e).session.status().is_some_and(|s| !s.features.is_empty()));
     let l = lines(&e, "image");
@@ -1062,7 +1073,7 @@ fn until_seen(e: &mut Editor, what: &str, hits: bool, like: impl Fn(&[u32]) -> b
 #[test]
 fn what_stands_around_a_pipeline_is_undone() {
     let (_, _, hits, _) = spine_ids();
-    let g = pipeline("plain");
+    let g = pipeline_fed("plain");
     let to = g.edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
     for launch in [Launch::TestThread, IN_PROCESS] {
         let mut e = shipped_by("spine", launch);
@@ -1117,7 +1128,7 @@ fn what_stands_around_a_pipeline_is_undone() {
 #[test]
 fn what_stands_around_a_pipeline_is_undone_among_the_edits_of_its_source() {
     let (prim, _, hits, _) = spine_ids();
-    let to = pipeline("plain").edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
+    let to = pipeline_fed("plain").edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
     let mut e = shipped_by("spine", IN_PROCESS);
     let pipelines = mr_testing::Scratch::new("undone-around");
     e.pipelines = pipelines.to_path_buf();

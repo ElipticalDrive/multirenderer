@@ -88,7 +88,7 @@ fn no_refusal_names_a_rust_type() {
 #[test]
 fn the_image_of_a_shipped_pipeline_reads_field_of_colours() {
     let lib = mr_parts::library();
-    let g = mr_testing::pipeline("spine");
+    let g = mr_testing::pipeline_fed("spine");
     let (_, end) = g.outputs.iter().find(|(name, _)| name == "image").expect("an output image");
     let instance = g.instances.iter().find(|n| n.id == end.instance).expect("its writer");
     let c = lib.node(&instance.node).expect("a node of the library");

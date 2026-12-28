@@ -218,7 +218,7 @@ fn edited(lib: &Library, g: &BuiltPipeline) -> Vec<Image> {
 #[test]
 fn an_open_function_reading_its_state_unsaid_shows_no_world_and_is_refused() {
     let lib = mr_testing::library();
-    let g = mr_testing::pipeline("spine walk=brute_walk");
+    let g = mr_testing::pipeline_fed("spine walk=brute_walk");
     let (name, f) = open_reader(&lib, &g);
     let planted = unsaid(&lib, name, f);
     let (good, bad) = (edited(&lib, &g), edited(&planted, &g));

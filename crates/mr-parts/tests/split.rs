@@ -19,7 +19,7 @@ use mr_core::{
     Role as _, Access, Cells, Combine, Node, Domain, DynInstance, FnDecl, BuiltPipeline, InputRole, Io,
     Library, Options, OutputRole, CompiledPipeline, Read, Write, Why, Invalid,
 };
-use mr_testing::{built, end, run_stored, pipeline, link, instance_of};
+use mr_testing::{built, end, run_stored, pipeline_fed, link, instance_of};
 use mr_core::pipeline::generic::{Join, Split};
 use mr_parts::parts::{FaceHits, Tone, ViewCamera, ViewTiles};
 
@@ -119,7 +119,7 @@ fn same(name: &str, whole: &BuiltPipeline, g: &BuiltPipeline, instance: &str, n:
 #[test]
 fn a_shipped_pipeline_split_over_a_work_group_gives_its_values() {
     for name in ["spine", "spine-mesh", "textured"] {
-        let g = pipeline(name);
+        let g = pipeline_fed(name);
         let shade = mr_testing::shown(&g).id.clone();
         for n in [2, 3] {
             same(name, &g, &split(&g, &shade, "hits", "colour", n), &shade, n);
@@ -129,7 +129,7 @@ fn a_shipped_pipeline_split_over_a_work_group_gives_its_values() {
 
 #[test]
 fn a_reader_of_its_neighbours_reads_across_the_borders_of_pieces() {
-    let g = then(&pipeline("spine"), "edge_outline");
+    let g = then(&pipeline_fed("spine"), "edge_outline");
     // As many pieces as rows, nearly: every window crosses borders.
     for n in [2, 3, 16] {
         same("edge_outline", &g, &split(&g, "after", "colour", gives("edge_outline"), n), "after", n);
@@ -141,7 +141,7 @@ fn a_reader_of_its_neighbours_reads_across_the_borders_of_pieces() {
 /// neighbours, the colour read whole.
 #[test]
 fn a_grid_node_reading_nothing_in_pieces_stands_on_a_work_group() {
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let prim = mr_testing::feeders(&g, "shade").iter().find(|n| n.node == "primary").expect("fed").id.clone();
     for n in [2, 3] {
         same("primary", &g, &grouped(&g, &prim, "hits", n), &prim, n);
@@ -156,7 +156,7 @@ fn a_grid_node_reading_nothing_in_pieces_stands_on_a_work_group() {
 /// pieces, no join between.
 #[test]
 fn a_node_reads_the_pieces_its_own_work_group_wrote() {
-    let g = then(&pipeline("spine"), "edge_outline");
+    let g = then(&pipeline_fed("spine"), "edge_outline");
     let shade = mr_testing::feeders(&g, "after").iter().find(|n| !n.node.is_empty()).expect("fed").id.clone();
     let mut both = split(&g, &shade, "hits", "colour", 3);
     mr_testing::instance_mut(&mut both, "after").unit = Some("all".into());
@@ -191,7 +191,7 @@ fn in_series(g: &BuiltPipeline, second: &str) -> BuiltPipeline {
 /// those of the pipeline unsplit.
 #[test]
 fn two_stages_split_in_series_over_the_same_units_give_the_values_unsplit() {
-    let g = then(&pipeline("spine"), "edge_outline");
+    let g = then(&pipeline_fed("spine"), "edge_outline");
     let shade = mr_testing::feeders(&g, "after").iter().find(|n| !n.node.is_empty()).expect("fed").id.clone();
     for second in ["all", "again"] {
         let two = in_series(&g, second);
@@ -223,7 +223,7 @@ fn a_split_reading_its_own_join_is_refused_naming_the_edge_closing_the_circle() 
 /// observed: every value the pipeline unsplit gives, and the parts run where they are put.
 #[test]
 fn split_and_join_are_placed_and_observed_as_any_part() {
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let shade = mr_testing::shown(&g).id.clone();
     let mut cut = split(&g, &shade, "hits", "colour", 2);
     cut.topology.units.extend(built(|s| { s.unit(&[HOST]).cores(1).named("ends"); }).topology.units);
@@ -246,7 +246,7 @@ fn split_and_join_are_placed_and_observed_as_any_part() {
 /// as the edge past the split holds them, though an output holds them whole.
 #[test]
 fn a_split_hands_on_the_parts_its_readers_read() {
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     let view = mr_testing::input_of(&g, "camera data").to_string();
     mr_testing::edge_mut(&mut g, &format!("{view}.value"), "prim.view").timing = mr_core::pipeline::Timing::Late;
     let cut = split(&g, "shade", "hits", "colour", 2);
@@ -277,7 +277,7 @@ fn a_type_splits_by_its_stored_form() {
     assert_eq!((form.upload)(&split.join(pieces, Some(last))), words);
 
     let mut lib = mr_parts::library();
-    let g = then(&pipeline("spine"), "edge_outline");
+    let g = then(&pipeline_fed("spine"), "edge_outline");
     for (_, make) in lib.nodes_mut().iter_mut().filter(|c| c.0 == "edge_outline") {
         let mut c = make();
         c.inputs[0] = by_form(&c.inputs[0]);
@@ -296,7 +296,7 @@ fn a_type_splits_by_its_stored_form() {
 /// have cores.
 #[test]
 fn a_pipeline_split_by_an_algorithm_it_names_gives_its_values() {
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let shade = mr_testing::shown(&g).id.clone();
     for n in [2, 3, 16] {
         let mut cut = split(&g, &shade, "hits", "colour", n);
@@ -354,7 +354,7 @@ fn a_node_over_a_list_split_over_a_group_gives_its_values() {
 /// A knob set while the pipeline runs reaches every member.
 #[test]
 fn a_knob_set_reaches_every_member_of_the_group() {
-    let g = then(&pipeline("spine"), "edge_outline");
+    let g = then(&pipeline_fed("spine"), "edge_outline");
     let gave = |g: &BuiltPipeline| {
         let mut p = mr_testing::fed(made(g, &mr_parts::library(), false));
         let before = run_stored(&mut p, SIZE).unwrap()[0].1.to_vec();
@@ -371,7 +371,7 @@ fn a_knob_set_reaches_every_member_of_the_group() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_members_run_on_the_threads_of_their_units() {
-    let g = then(&pipeline("spine"), "edge_outline");
+    let g = then(&pipeline_fed("spine"), "edge_outline");
     let mut cut = split(&g, "after", "colour", gives("edge_outline"), 3);
     // Names no other test's units have.
     for u in &mut cut.topology.units {
@@ -447,7 +447,7 @@ fn library() -> Library {
 #[test]
 fn a_member_crashing_fails_the_run_naming_the_node() {
     let g = {
-        let mut g = pipeline("spine");
+        let mut g = pipeline_fed("spine");
         let shown = std::mem::replace(&mut g.outputs[0].1, end("bad.out"));
         g.instances.push(instance_of("bad", "crashing"));
         let view = mr_testing::input_of(&g, "camera data").to_string();
@@ -591,7 +591,7 @@ fn what_is_not_split_is_refused_saying_why() {
 #[test]
 fn a_member_that_is_not_there_is_refused_beside_another() {
     let lib = library();
-    let mut g = split(&pipeline("spine"), "shade", "hits", "colour", 2);
+    let mut g = split(&pipeline_fed("spine"), "shade", "hits", "colour", 2);
     assert!(said(&g, &lib).is_empty());
     let group = g.topology.units.iter_mut().find(|u| u.is_group()).expect("a work group");
     group.members = vec!["gone".into()];
@@ -602,7 +602,7 @@ fn a_member_that_is_not_there_is_refused_beside_another() {
 
 #[test]
 fn a_pipeline_is_written_with_its_work_groups() {
-    let g = split(&pipeline("spine"), "shade", "hits", "colour", 2);
+    let g = split(&pipeline_fed("spine"), "shade", "hits", "colour", 2);
     let compiled = mr_core::pipeline::by_name(&g).unwrap();
     for statement in ["let all = s.work_group(&[u0, u1]).named(\"all\");", ".within(all)", "s.instance(\"split\").named(\"cut\")"] {
         assert!(compiled.contains(statement), "{statement} in\n{compiled}");
@@ -624,7 +624,7 @@ fn a_split_pipeline_as_compiled_holds_its_inputs_as_written() {
     let reads = |c: &str| lib.listed(c).is_some_and(|(_, make)| make().inputs.iter().any(|p| p.reads.iter().any(|(r, _)| is_the_number(r))));
     let refines = |c: &str| lib.node(c).is_some_and(|c| c.outputs.len() == 1 && !c.outputs[0].carries.is_empty());
     let reader = lib.nodes().iter().map(|(c, _)| *c).find(|c| reads(c) && refines(c)).expect("a reader of the number");
-    let g = mr_testing::behind_the_output(&lib, &pipeline("spine"), reader);
+    let g = mr_testing::behind_the_output(&lib, &pipeline_fed("spine"), reader);
     let g = split(&g, "shade", "hits", "colour", 2);
     let traced = mr_core::members::as_compiled(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     let mut held = 0;

@@ -480,7 +480,7 @@ fn half_a_pane(path: &str) -> Option<mr_parts::NewFeed> {
 /// The middle pixel of `shade` seen through the media (or where not `media` as it is) by `seen`, on
 /// the GPU where `gpu`, looking at the pane of [`half_a_pane`] straight on from 2 before it at `x`.
 fn through_half_a_pane(x: f64, media: bool, [shade, seen]: [&str; 2], gpu: bool) -> Option<[f32; 3]> {
-    let mut g = mr_testing::pipeline("spine-lit-medium view.transparency=1 view.textures=1 view.lighting=0");
+    let mut g = mr_testing::pipeline_fed("spine-lit-medium view.transparency=1 view.textures=1 view.lighting=0");
     let pose = [("x", x), ("y", 0.5), ("z", -2.0), ("tx", x), ("ty", 0.5), ("tz", 0.5), ("shift", 0.0), ("media", f64::from(u8::from(media)))];
     pose.into_iter().for_each(|(f, v)| mr_testing::set_field(&mut g, "view", f, Some(v)));
     let more = [("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "surface.pictures"), ("world", "share.transmission"), ("world", "share.pictures")];

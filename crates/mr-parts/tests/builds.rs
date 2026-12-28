@@ -13,7 +13,7 @@
 //! cache is empty and the next run builds anew. The cache is seen across processes: the test
 //! runs itself as a child process for each step, all from a directory of its own ([`Place`]),
 //! where no other process changes a library or a build. Names no node and no API of the parts.
-use mr_testing::{built, run_at, placed, pipeline};
+use mr_testing::{built, run_at, placed, pipeline_fed};
 use mr_parts::passed;
 use mr_parts::{Fed};
 use mr_testing::planted;
@@ -114,13 +114,13 @@ fn options(fuse: bool) -> Options {
 }
 
 fn every_build_is_listed_with_its_cost() {
-    let first = compile(&pipeline(CPU), options(true)).unwrap();
+    let first = compile(&pipeline_fed(CPU), options(true)).unwrap();
     assert!(!first.builds().is_empty(), "no build listed");
     for b in first.builds() {
         assert!(b.how.is_ok() && b.seconds >= 0.0 && b.when == BuildWhen::Compile, "{b}");
     }
     // Compiled again: the same builds, found loaded in this process.
-    let p = compile(&pipeline(CPU), options(true)).unwrap();
+    let p = compile(&pipeline_fed(CPU), options(true)).unwrap();
     assert_eq!(p.builds().len(), first.builds().len());
     for b in first.builds() {
         let at = p.builds().iter().find(|c| c.function == b.function).expect("built at compilation");
@@ -128,12 +128,12 @@ fn every_build_is_listed_with_its_cost() {
         assert!(at.how.as_ref().unwrap().contains("already loaded"), "{at}");
     }
     // Unfused on a native API: nothing to build.
-    let p = compile(&pipeline(CPU), options(false)).unwrap();
+    let p = compile(&pipeline_fed(CPU), options(false)).unwrap();
     assert!(p.builds().is_empty(), "{:?}", p.builds());
 
     // An API that is not native builds every function at compilation, and code holding a
     // knob's value again when it changes.
-    let Ok(mut p) = compile(&pipeline(LIT), options(false)) else {
+    let Ok(mut p) = compile(&pipeline_fed(LIT), options(false)) else {
         eprintln!("{GPU} does not compile here (no GPU?): skipped");
         return;
     };
@@ -349,11 +349,11 @@ fn cached(note: &str) -> PathBuf {
 /// In a child: compiles the CPU pipeline fused, waiting for its builds, prints each build's note
 /// and checks its runs against the pipeline unfused.
 fn child_builds(for_machine: bool) {
-    let mut fused = compile(&pipeline(CPU), Options { for_machine, ..options(true) }).unwrap();
+    let mut fused = compile(&pipeline_fed(CPU), Options { for_machine, ..options(true) }).unwrap();
     for b in fused.builds() {
         println!("BUILD {}", b.how.as_ref().unwrap());
     }
-    let mut plain = compile(&pipeline(CPU), options(false)).unwrap();
+    let mut plain = compile(&pipeline_fed(CPU), options(false)).unwrap();
     for _ in 0..3 {
         let (a, b) = (run_at(&mut fused, SCREEN).unwrap(), run_at(&mut plain, SCREEN).unwrap());
         for ((name, x), (_, y)) in a.iter().zip(&b) {
@@ -382,10 +382,10 @@ fn replace_by_copy(lib: &Path) {
 /// renamed, so its source differs): refused, naming the build; handed to the pipeline running, it
 /// is refused with that and the pipeline runs on.
 fn child_replaced() {
-    let mut first = compile(&pipeline(CPU), options(true)).unwrap();
+    let mut first = compile(&pipeline_fed(CPU), options(true)).unwrap();
     let instance = first.builds()[0].function.split('.').next().unwrap().to_string();
     replace_by_copy(&running("mr_parts").unwrap().path);
-    let mut renamed = pipeline(CPU);
+    let mut renamed = pipeline_fed(CPU);
     let new = format!("{instance}_renamed");
     let ends = renamed.edges.iter_mut().flat_map(|e| [&mut e.from, &mut e.to]);
     for end in ends.chain(renamed.outputs.iter_mut().map(|o| &mut o.1)).filter(|e| e.instance == instance) {
@@ -642,7 +642,7 @@ fn single_builds_are_listed_and_removed() {
         let [key] = &found[..] else { panic!("{stem} listed once, found {found:?}") };
         key.clone()
     };
-    let compiled = compile(&pipeline(CPU), Options { for_machine: true, ..options(true) }).unwrap();
+    let compiled = compile(&pipeline_fed(CPU), Options { for_machine: true, ..options(true) }).unwrap();
     let how = compiled.builds().iter().map(|b| b.how.as_ref().unwrap()).find(|how| how.contains("loaded from the cache"));
     let lib = &cached(how.expect("this process has loaded no build"));
     let name = lib.file_name().unwrap().to_str().unwrap();

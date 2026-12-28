@@ -6,7 +6,7 @@
 //! (`tests/nodes.rs`); a pipeline is configured only by its node instances' knobs, as a user
 //! would. And lists of edits the caller sets one after another before a run all reach the world,
 //! read as they are set or over an asynchronous edge.
-use mr_testing::{edge_mut, pipeline, images, instance_mut};
+use mr_testing::{edge_mut, pipeline_fed, images, instance_mut};
 
 use mr_parts::image::Image;
 use mr_core::pipeline::Timing;
@@ -37,30 +37,30 @@ fn same(g: &BuiltPipeline, others: &[(&str, BuiltPipeline)]) {
 
 /// `names`' pipelines by name.
 fn named<'a>(names: &[&'a str]) -> Vec<(&'a str, BuiltPipeline)> {
-    names.iter().map(|n| (*n, pipeline(n))).collect()
+    names.iter().map(|n| (*n, pipeline_fed(n))).collect()
 }
 
 /// The plain pipeline's storage on the CPU walked on the GPU (the GPU's copy of the storage given
 /// only the words the edits change), and all of it on the GPU.
 #[test]
 fn spines_follow_edits_wherever_they_run() {
-    same(&pipeline("plain"), &named(&["plain walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"]));
+    same(&pipeline_fed("plain"), &named(&["plain walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"]));
 }
 
 /// The exposed faces patched, rasterised on the GPU; and found afresh every run (a knob the
 /// node checks do not vary).
 #[test]
 fn faces_follow_edits_wherever_they_run_and_patched_as_rebuilt() {
-    let mut rebuilt = pipeline("faces.rs");
+    let mut rebuilt = pipeline_fed("faces.rs");
     instance_mut(&mut rebuilt, "exposed").knobs.push(("update".into(), 0.0));
-    same(&pipeline("faces.rs"), &[named(&["faces raster.place=gpu shade.place=gpu"]), vec![("faces, rebuilt", rebuilt)]].concat());
+    same(&pipeline_fed("faces.rs"), &[named(&["faces raster.place=gpu shade.place=gpu"]), vec![("faces, rebuilt", rebuilt)]].concat());
 }
 
 /// Two blocks placed by two lists of edits set before one run both stand, the later list deciding
 /// a cell both set: the image is that of one list of all three, and not that of either alone.
 #[test]
 fn two_lists_of_edits_set_before_one_run_both_arrive() {
-    let near = pipeline("plain");
+    let near = pipeline_fed("plain");
     // The edits waiting on an asynchronous edge for the storage to take them.
     let mut waiting = near.clone();
     edge_mut(&mut waiting, "world", "store.changes").timing = Timing::asynchronous();

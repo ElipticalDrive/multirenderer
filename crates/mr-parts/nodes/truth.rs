@@ -4,7 +4,7 @@
 //! one): its contract alone read, the truth's function is not run; the truth alone read, it is.
 use mr_core::meta::meaning;
 use mr_core::{BuiltPipeline, Domain, Meaning, Options, Write};
-use mr_testing::{behind_the_output, end, made, pipeline};
+use mr_testing::{behind_the_output, end, made, pipeline_fed};
 
 use crate::nodes::Tested;
 
@@ -18,7 +18,7 @@ pub fn test(of: &Tested, name: &str) {
         if meaning(lib, &c) == Some(Meaning::Generator) || f.domain == Domain::Open {
             continue;
         }
-        let mut g = behind_the_output(lib, &pipeline("spine"), name);
+        let mut g = behind_the_output(lib, &pipeline_fed("spine"), name);
         let call = format!("post.{}", f.name);
         let calls = |g: &BuiltPipeline| made(g, lib, Options::default()).expect("the CPU").calls();
         let contract = calls(&g);

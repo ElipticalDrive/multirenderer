@@ -94,7 +94,7 @@ fn reached(g: &BuiltPipeline, lib: &Library, said: &str) -> Result<CompiledPipel
 
 /// `name` with lighting requested by its view as `lighting` says (`None`: as the file states).
 fn spine(name: &str, lighting: Option<f64>) -> BuiltPipeline {
-    let mut g = mr_testing::pipeline(name);
+    let mut g = mr_testing::pipeline_fed(name);
     if let Some(v) = lighting {
         set_field(&mut g, "view", "lighting", Some(v));
     }
@@ -216,7 +216,7 @@ fn an_unlit_medium_takes_light_away_and_adds_none() {
         (worlds.iter().find(|w| w.0 == mr_testing::tests_world()).expect("the world").1.feed)(path)
     }
     let picture = |technique: &str, media: i32, gpu: bool| {
-        let mut g = mr_testing::pipeline(&format!("spine-lit-medium view.lighting=0 view.media={media}"));
+        let mut g = mr_testing::pipeline_fed(&format!("spine-lit-medium view.lighting=0 view.media={media}"));
         mr_testing::instance_mut(&mut g, "shafts").node = technique.into();
         show(&mut g, "hits", "prim.hits");
         if gpu {
@@ -268,7 +268,7 @@ fn an_unlit_medium_takes_light_away_and_adds_none() {
 fn show_lists_each_outputs_features() {
     let bin = mr_testing::binary().expect("the binary `multirenderer` beside the test");
     let show = |field: Option<&str>| {
-        let out = Command::new(&bin).args(["show", "spine", "view.media=0"]).args(field).arg(format!("--world={}", mr_testing::tests_world())).env_remove("LD_LIBRARY_PATH").output().unwrap();
+        let out = Command::new(&bin).args(["show", "spine", "view.media=0"]).args(field).arg(format!("world={}", mr_testing::tests_world())).env_remove("LD_LIBRARY_PATH").output().unwrap();
         let said = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(out.status.success(), "{said}{}", String::from_utf8_lossy(&out.stderr));
         said
@@ -308,7 +308,7 @@ fn show_lists_each_outputs_features() {
 #[test]
 fn each_output_says_its_own_features() {
     let lib = mr_parts::library();
-    let mut g = mr_testing::pipeline("plain");
+    let mut g = mr_testing::pipeline_fed("plain");
     mr_testing::set_field(&mut g, "view", "lighting", Some(0.0));
     mr_testing::show(&mut g, "hits", "prim.hits");
     let p = compiled(&g, &lib).unwrap();
@@ -358,7 +358,7 @@ fn every_shipped_pipeline_supports_per_output_what_its_views_request() {
 #[test]
 fn a_lit_pipeline_shows_hits_as_a_second_output() {
     let lib = mr_parts::library();
-    let mut g = mr_testing::pipeline("plain");
+    let mut g = mr_testing::pipeline_fed("plain");
     let hits = mr_core::pipeline::End { instance: "prim".into(), port: "hits".into() };
     g.outputs.push(("hits".into(), hits));
     let (_, supported, _, lacking) = mr_core::features::apply_with_origins(&g, &lib).expect("applied");
@@ -1006,7 +1006,7 @@ fn a_mesh_without_its_place_in_the_texture_map_is_refused_textures_on_meshes() {
     let lib = mr_parts::library();
     for name in ["mesh", "spine-mesh"] {
         let shipped = |asked: f64| {
-            let mut g = mr_testing::pipeline(name);
+            let mut g = mr_testing::pipeline_fed(name);
             set_field(&mut g, "view", "mesh_textures", Some(asked));
             g
         };
@@ -1044,7 +1044,7 @@ fn a_mesh_s_place_in_the_texture_map_is_refused_without_the_triangles() {
     let lib = mr_parts::library();
     for name in ["mesh", "spine-mesh"] {
         let asking = |asked: f64| {
-            let mut g = mr_testing::pipeline(name);
+            let mut g = mr_testing::pipeline_fed(name);
             set_field(&mut g, "view", "mesh_textures", Some(asked));
             g
         };
@@ -1066,7 +1066,7 @@ fn a_mesh_s_place_in_the_texture_map_is_refused_without_the_triangles() {
 fn the_media_need_the_textures_only_where_these_refine_what_they_see_through() {
     let lib = mr_parts::library();
     let asking = |of: [bool; 4]| {
-        let mut g = mr_testing::pipeline("spine-lit-medium");
+        let mut g = mr_testing::pipeline_fed("spine-lit-medium");
         let more = [
             ("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("media_reach.media_reach", "shade.media_reach"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "surface.pictures"), ("shafts.stretch", "shade.stretch"),
             ("world", "share.transmission"), ("world", "share.pictures"),
@@ -1108,7 +1108,7 @@ fn openness_and_arriving_light_without_what_lets_light_through_are_refused_trans
     let lib = mr_parts::library();
     for (feature, instance) in [("occlusion", "openness"), ("bounces", "arriving")] {
         let asking = |own: f64, through: f64| {
-            let mut g = mr_testing::pipeline("spine");
+            let mut g = mr_testing::pipeline_fed("spine");
             for f in ["occlusion", "bounces"] {
                 set_field(&mut g, "view", f, Some(if f == feature { own } else { 0.0 }));
             }

@@ -132,7 +132,7 @@ impl Hand {
 
     fn of(file: PathBuf, graph: &str, script: &str) -> Hand {
         // One every shipped pipeline gives all it uses of: its view says nothing beyond its own.
-        let fed = !world_lines(&mr_testing::pipeline(graph)).is_empty();
+        let fed = !world_lines(&mr_testing::pipeline_fed(graph)).is_empty();
         let worlds = if fed { "world forest\n" } else { "" };
         let steps = script::parse(&format!("{worlds}{script}")).unwrap();
         let app = App::new(&[file.to_string_lossy().into_owned()], Some(Script::new(steps)), Launch::TestThread);
@@ -414,17 +414,27 @@ impl Replaced for str {
 
 /// Whether the devices the shipped pipeline `name` asks for open here; said where they do not.
 pub fn opens(name: &str) -> bool {
-    let made = mr_testing::compiled(&mr_testing::pipeline(name), &mr_parts::library(), mr_core::Options::default());
+    let made = mr_testing::compiled(&mr_testing::pipeline_fed(name), &mr_parts::library(), mr_core::Options::default());
     if made.is_none() {
         eprintln!("SKIPPED: {name}: its devices cannot be opened here");
     }
     made.is_some()
 }
 
-/// The text of the source of pipeline `name`, shipped or the tests' own
-/// ([`mr_testing::pipeline_code`]).
+/// The text of the pipeline `name`, its world handed in from outside ([`mr_testing::handed`]) as the
+/// editor chooses one at an input, written as every shipped pipeline is.
 pub fn pipeline_text(name: &str) -> &'static str {
-    mr_testing::pipeline_code(name).text
+    static MADE: std::sync::Mutex<Vec<(String, &'static str)>> = std::sync::Mutex::new(vec![]);
+    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, text)) = made.iter().find(|m| m.0 == name) {
+        return text;
+    }
+    let shipped = mr_testing::pipeline_code(name);
+    let (built, library) = (shipped.built().unwrap(), mr_parts::library());
+    let fed = mr_testing::handed(built.clone());
+    let text = if fed == built { shipped.text } else { mr_core::pipeline::written(&fed, &shipped.description(), |n| mr_parts::typed(&library, n)).unwrap().leak() };
+    made.push((name.into(), text));
+    text
 }
 
 /// [`source_of`], in a file of the test's own ([`own_dir`]): one it may save into.
@@ -497,7 +507,7 @@ pub fn world_lines(g: &mr_core::BuiltPipeline) -> Vec<String> {
 /// The editor's lines for the shipped pipeline `name`: the tests' world chosen for its inputs, what
 /// that world uses and the pipeline lacks said not to be asked for first.
 pub fn shipped_lines(name: &str) -> Vec<String> {
-    let g = mr_testing::pipeline(name);
+    let g = mr_testing::pipeline_fed(name);
     let uses = mr_testing::world_uses();
     let off = g.inputs.iter().flat_map(|i| i.fields.iter().map(move |f| (&i.name, f)));
     let off = off.filter(|(_, f)| f.1 == 0.0 && uses.contains(f.0.as_str())).map(|(i, f)| format!("input-field {i} {} 0", f.0));

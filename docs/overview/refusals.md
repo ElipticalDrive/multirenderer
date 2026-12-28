@@ -15,7 +15,7 @@ prim: needs input `query`, which is not connected
 **A technique put where it has no code.** `cell_map` runs on the CPU only.
 
 ```console
-$ target/release/multirenderer run spine --world=forest store=cell_map store.place=gpu image=none
+$ target/release/multirenderer run spine store=cell_map store.place=gpu image=none
 spine: world `forest` uses lighting
 spine: making the pipeline failed: spine is invalid:
   store.update: runs on `gpu` and has no `wgsl` code
@@ -26,7 +26,7 @@ failed: spine
 **A [feature](features.md) the renderer cannot give.** `spine` hands its shading no textures.
 
 ```console
-$ target/release/multirenderer run spine --world=forest view.textures=1 image=none
+$ target/release/multirenderer run spine view.textures=1 image=none
 spine: world `forest` uses lighting
 spine: making the pipeline failed: spine is invalid:
   image, view: its view `view` requests `textures`, which this output does not support: support is lost at `prim.hits -> shade.hits`, `cam.camera -> shade.camera`, `share.share -> shade.share`, `openness.openness -> shade.openness`, `arriving.arriving -> shade.arriving`, `view.value -> shade.view`, a reader neither supporting it nor carrying it on (its reader, of the output's type, asks for it: the type carries a kind of information the feature concerns)
@@ -36,23 +36,16 @@ failed: spine
 **A node of another type.** `primary` makes hits; the node instance `walk` answers rays.
 
 ```console
-$ target/release/multirenderer time spine 64x40 5 --world=forest walk=primary
+$ target/release/multirenderer time spine 64x40 5 walk=primary
 spine: `walk=primary`: `primary` is of node type `query_hits`, the node instance of node type `volume_query`: a node of another type is another pipeline (those of its type: brute_walk, dda)
 ```
 
 **A knob that is not there.**
 
 ```console
-$ target/release/multirenderer run spine --world=forest walk.sied=1 image=none
+$ target/release/multirenderer run spine walk.sied=1 image=none
 spine: `walk.sied=1`: `dda` has no knob `sied` (its knobs: side)
 failed: spine
-```
-
-**A choice left open.** Several worlds could feed `spine`, and none is assumed.
-
-```console
-$ target/release/multirenderer run spine image=none
-input node `world` may be fed by several worlds (forest, glass_shell, test_world, textured) and none is chosen: choose one with --world=NAME
 ```
 
 In the editor the reason stands [at the node it concerns](editor-tour.md#7-make-a-mistake), and the

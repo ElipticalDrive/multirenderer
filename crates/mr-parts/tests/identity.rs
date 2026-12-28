@@ -7,7 +7,7 @@ use std::any::TypeId;
 use mr_core::identity::{Apart, apart};
 use mr_core::pipeline::{BuiltPipeline, EdgeSpec, Timing};
 use mr_core::{Access, Category, Node, Domain, DynInstance, EdgeOf, Feature, FnDecl, InputOf, Io, InformationKind, Library, NodeType, Out, OutputOf, Port, Read, Write, node_maker, instance_maker};
-use mr_testing::{link, instance_of, pipeline};
+use mr_testing::{link, instance_of, pipeline_fed};
 
 struct Never;
 
@@ -312,10 +312,10 @@ fn every_node_passes_on_or_begins_as_it_declares() {
 fn a_node_given_two_storages_is_told_of_and_no_shipped_pipeline_gives_one() {
     let lib = mr_parts::library();
     let told = |g: &BuiltPipeline| apart(g, &lib).into_iter().map(|a| a.to_string()).collect::<Vec<_>>();
-    for (name, g) in mr_testing::shipped() {
+    for (name, g) in mr_testing::shipped_fed() {
         assert_eq!(told(&g), Vec::<String>::new(), "{name}");
     }
-    let mut g = pipeline("discover");
+    let mut g = pipeline_fed("discover");
     let mut other = mr_testing::instance_mut(&mut g, "store").clone();
     other.id = "other".into();
     g.instances.push(other);
@@ -330,7 +330,7 @@ fn a_node_given_two_storages_is_told_of_and_no_shipped_pipeline_gives_one() {
 #[test]
 fn a_mesh_joined_into_one_of_two_inputs_is_told_of() {
     let lib = mr_parts::library();
-    let (mut g, tiled) = (pipeline("spine-mesh"), pipeline("discover"));
+    let (mut g, tiled) = (pipeline_fed("spine-mesh"), pipeline_fed("discover"));
     let from = |to: &str| g.edges.iter().find(|e| e.to == mr_testing::end(to)).unwrap().from.clone();
     let (query, volume) = (from("prim.query"), from("walk.volume"));
     g.instances.extend(tiled.instances.iter().filter(|n| ["disc", "seed"].contains(&n.id.as_str())).cloned());

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use mr_testing::holders::{Holder, holders, placed, standing, swapped};
-use mr_testing::{run_stored, pipeline, unopened};
+use mr_testing::{run_stored, pipeline_fed, unopened};
 
 use mr_core::compile::StoredOutput;
 use mr_core::{BuiltPipeline, Invalid, CompiledPipeline};
@@ -38,7 +38,7 @@ fn runs<const N: usize>(g: &BuiltPipeline, change: impl FnOnce(&mut CompiledPipe
 fn a_renderer_started_anew_is_given_the_world_held_now() {
     use mr_core::{Isolated, RendererThread};
     let _keep = mr_core::Keep::new();
-    let g = pipeline("plain");
+    let g = pipeline_fed("plain");
     if let Err(e) = CompiledPipeline::compile(&g, &mr_parts::library()) {
         assert!(unopened(&e), "{e:?}");
         eprintln!("SKIPPED: {e:?}");
@@ -143,7 +143,7 @@ fn twinned(g: &BuiltPipeline) -> BuiltPipeline {
 #[test]
 fn a_storage_remade_answers_as_the_one_beside_it() {
     let _keep = mr_core::Keep::new();
-    let (g, mut lib) = (pipeline("plain"), mr_parts::library());
+    let (g, mut lib) = (pipeline_fed("plain"), mr_parts::library());
     let store = mr_testing::storage(&g);
     let node = lib.node(&store.node).expect("the storage's node");
     let knob = node.knobs.first().expect("a storage's knob");
@@ -218,7 +218,7 @@ impl Window {
 #[test]
 fn a_storage_remade_is_given_what_the_pipelines_own_supplier_holds() {
     let _keep = mr_core::Keep::new();
-    let (g, mut lib) = (pipeline("plain"), mr_parts::library());
+    let (g, mut lib) = (pipeline_fed("plain"), mr_parts::library());
     let store = mr_testing::storage(&g);
     let node = lib.node(&store.node).expect("the storage's node");
     let knob = node.knobs.first().expect("a storage's knob");
@@ -267,7 +267,7 @@ fn a_storage_remade_is_given_what_the_pipelines_own_supplier_holds() {
 #[test]
 fn a_world_set_anew_leaves_none_of_the_one_before() {
     let _keep = mr_core::Keep::new();
-    let g = pipeline("spine");
+    let g = mr_testing::pipeline_fed("spine");
     let made = || mr_testing::fed(CompiledPipeline::compile(&g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}")));
     let smaller = |p: &mut mr_parts::Fed| p.feeder.set(mr_testing::world(&g), "size", 12.0).unwrap();
     let image = |p: &mut mr_parts::Fed| mr_testing::run_at(p, SCREEN).unwrap().into_iter().find(|(n, _)| n == "image").unwrap().1.rgb;
@@ -317,7 +317,7 @@ fn a_knob_set_live_shows_as_compiled() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let made = lib.made();
-    let pipelines = mr_testing::shipped();
+    let pipelines = mr_testing::shipped_fed();
     let (mut knobs, mut in_parts, mut differ) = (0, 0, vec![]);
     for (ty, held) in holders(&made, &pipelines) {
         for q in standing(&made, ty).filter(|q| !q.node.knobs.is_empty()) {

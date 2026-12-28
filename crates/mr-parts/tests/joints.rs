@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use mr_core::pipeline::Timing;
 use mr_core::{Node, BuiltPipeline, Library, Options, Port, CompiledPipeline, UnitSpec, Value, scoring::Compared, node_maker};
-use mr_testing::{compiled, run_stored, rounding_bound, shipped, unopened};
+use mr_testing::{compiled, run_stored, rounding_bound, shipped_fed, unopened};
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -144,7 +144,7 @@ fn each_edge_type_travels_each_way_it_can_as_it_does_plainly() {
     // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let (lib, from, again) = mr_testing::twice();
-    let pipelines = shipped();
+    let pipelines = shipped_fed();
     let types = carrying(&lib, &pipelines);
     assert!(types.len() > 4, "{:?}", types.keys());
     let jobs: Vec<_> = types.iter().flat_map(|(ty, edges)| WAYS.map(|way| (*ty, edges, way))).collect();
@@ -228,7 +228,7 @@ fn losing(mut lib: Library, ty: &str) -> Library {
 fn a_crossing_losing_its_value_is_caught() {
     let (sound, api, _) = mr_testing::twice();
     let engines = [api; 2];
-    let pipelines = shipped();
+    let pipelines = shipped_fed();
     let types = carrying(&sound, &pipelines);
     let (ty, i, k) = types
         .iter()

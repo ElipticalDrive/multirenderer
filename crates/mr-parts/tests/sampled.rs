@@ -1347,7 +1347,7 @@ fn a_fault_planted_for_each_change_is_caught() {
         s.output(r.out(Out::out)).named("a");
     });
     let after = |node: &str, [takes, gives]: [&str; 2]| {
-        let mut g = mr_testing::pipeline("spine");
+        let mut g = mr_testing::pipeline_fed("spine");
         let shown = std::mem::replace(&mut g.outputs[0].1, end(&format!("mark.{gives}")));
         g.instances.push(instance_of("mark", node));
         let view = mr_testing::input_of(&g, "camera data").to_string();
@@ -1483,7 +1483,7 @@ fn a_pipeline_drawn_asks_for_the_light_and_the_media_it_holds() {
         (made, fields)
     };
     let bare = |name: &str| {
-        let mut g = mr_testing::unasked(name);
+        let mut g = mr_testing::handed(mr_testing::unasked(name));
         g.inputs.iter_mut().for_each(|i| i.fields.retain(|(f, _)| !ASKED.contains(&f.as_str())));
         g
     };

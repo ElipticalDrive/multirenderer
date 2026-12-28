@@ -8,7 +8,7 @@
 use mr_core::{BuiltPipeline, Options};
 use mr_core::compile::StoredOutput;
 use mr_parts::folding::{self, Removed};
-use mr_testing::{behind_the_output, compiled, run_stored, pipeline};
+use mr_testing::{behind_the_output, compiled, run_stored, pipeline_fed};
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -50,14 +50,14 @@ fn on_the_device(mut g: BuiltPipeline) -> BuiltPipeline {
 #[test]
 fn three_pipelines_give_the_same_words_folded_and_not() {
     let lib = mr_parts::library();
-    let mut off = behind_the_output(&lib, &pipeline("spine walk.place=gpu prim.place=gpu shade.place=gpu"), &vignetting(&lib));
+    let mut off = behind_the_output(&lib, &pipeline_fed("spine walk.place=gpu prim.place=gpu shade.place=gpu"), &vignetting(&lib));
     let post = off.instances.iter_mut().find(|n| n.id == "post").expect("the post effect");
     post.unit = Some("gpu".into());
     post.knobs.push(("strength".into(), 0.0));
     let pipelines = [
         ("a post effect at its off value", off),
-        ("shadow rays on the device", on_the_device(pipeline("spine"))),
-        ("the fused spine", pipeline("spine walk.place=gpu prim.place=gpu shade.place=gpu")),
+        ("shadow rays on the device", on_the_device(pipeline_fed("spine"))),
+        ("the fused spine", pipeline_fed("spine walk.place=gpu prim.place=gpu shade.place=gpu")),
     ];
     for (what, g) in &pipelines {
         let Some((made, none)) = run(g, false) else {

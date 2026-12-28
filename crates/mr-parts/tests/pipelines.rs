@@ -549,7 +549,7 @@ fn a_time_limit_is_the_node_s_whatever_it_runs_and_wherever() {
 fn a_node_chosen_by_a_setting_drops_the_pipeline_s_knobs_it_lacks() {
     // The plain pipeline, its rays jittered as its text would state it.
     let given = |words: &[&str]| {
-        let mut g = mr_testing::unasked("plain");
+        let mut g = mr_testing::handed(mr_testing::unasked("plain"));
         let rays = mr_testing::instance_mut(&mut g, "prim");
         (rays.node, rays.knobs) = ("jittered_rays".into(), vec![("grid".into(), 2.0), ("seed".into(), 3.0)]);
         Settings::parse(words.iter().copied())?.apply(&mut g, &mr_parts::library(), &[]).map(|_| g)
@@ -573,7 +573,8 @@ fn a_node_chosen_by_a_setting_drops_the_pipeline_s_knobs_it_lacks() {
 /// stands as its members, and asked by its written name it names each of them, which answer.
 #[test]
 fn an_input_of_members_asked_by_its_written_name_names_its_members() {
-    let a = mr_parts::pipeline("spine").unwrap().assembled().unwrap();
+    let mut a = mr_parts::pipeline("spine").unwrap().assembled().unwrap();
+    a.pipeline = mr_testing::handed(a.pipeline);
     let held = |name: &str| mr_parts::input_held(&a.pipeline, &a.library, name);
     let names = mr_parts::inputs_of(&a.pipeline).into_iter().map(|i| i.0);
     let members: Vec<String> = names.filter(|n| n.starts_with("world.")).collect();
@@ -606,7 +607,7 @@ fn a_shading_and_what_it_asks_give_the_picture_of_their_references() {
         words.into_iter().map(f32::from_bits).collect::<Vec<_>>()
     };
     for asked in ["spine", "spine view.occlusion=1", "spine view.bounces=1", "spine view.bounces=1 view.transparency=1", "spine-transparency view.transparency=1 view.textures=1"] {
-        let g = mr_testing::pipeline(&format!("{asked} {SEEN}"));
+        let g = mr_testing::pipeline_fed(&format!("{asked} {SEEN}"));
         let mut plain = g.clone();
         let mut placed = 0;
         for id in ["shade", "surface", "direct", "side", "arriving"] {

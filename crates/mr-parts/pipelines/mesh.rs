@@ -3,7 +3,8 @@
 //! (where the view asks for textures on meshes), primary rays, shading.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    FaintestLights, MappedQuery, QueryHits, Shading, TrianglesQuery, ViewCamera, ViewReaches,
+    FaintestLights, LightsOfDay, MappedQuery, QueryHits, Shading, TrianglesQuery, ViewCamera,
+    ViewReaches, WorldSource,
 };
 
 /// The renderer.
@@ -26,7 +27,8 @@ impl Build for Renderer {
             .field("cy", 7)
             .field("cz", 14)
             .field("material", 6);
-        let world = s.input("world").named("world");
+        let world = s.add(WorldSource::Forest).named("world");
+        let day = s.add(LightsOfDay::SunAtHour).named("day");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
         let mapped = s.add(MappedQuery::MappedByWeights).named("mapped");
@@ -35,6 +37,7 @@ impl Build for Renderer {
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
+        day.lights(world.lights);
         tris.triangles(mesh);
         mapped.inner(tris.query);
         mapped.triangles(mesh);
@@ -42,9 +45,9 @@ impl Build for Renderer {
         prim.camera(cam.camera);
         prim.query(mapped.query);
         shade.hits(prim.hits);
-        shade.materials(world);
-        shade.sky(world);
-        shade.lights(world);
+        shade.materials(world.colours);
+        shade.sky(world.sky);
+        shade.lights(day.lights);
         prim.view(view);
         prim.view_reach(view_reach.view_reach);
         shade.view(view);

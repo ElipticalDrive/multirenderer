@@ -45,7 +45,7 @@ impl Run {
 
     /// [`Run::new`] compiled with `options`, skipping what did not change on or off.
     fn with(pipeline: &str, options: Options, skips: bool) -> Option<Run> {
-        let g = asking(&mr_testing::pipeline(pipeline), &mr_testing::library(), skips);
+        let g = asking(&mr_testing::pipeline_fed(pipeline), &mr_testing::library(), skips);
         // Built code in place from the first run: no build swapped in between runs.
         let wait = Options { ..options };
         let mut p = match CompiledPipeline::compile_with(&g, &mr_testing::library(), wait) {
@@ -88,7 +88,7 @@ const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
 
 /// The first world's volume the pipeline's world source gives (all of it, as changes).
 fn first_world(pipeline: &str) -> World {
-    let g = mr_testing::pipeline(pipeline);
+    let g = mr_testing::pipeline_fed(pipeline);
     let inputs = mr_parts::inputs_of(&g);
     let (_, _, w) = mr_testing::feeder(&inputs).values(&[]).into_iter().find(|v| v.0 == "world.volume").unwrap();
     w.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect()
@@ -202,7 +202,7 @@ fn the_knob_switched_while_running_changes_no_run() {
     for pipeline in ["spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
         let world = first_world(pipeline);
         let (Some(mut still), Some(mut switched)) = (Run::new(pipeline), Run::new(pipeline)) else { continue };
-        let g = mr_testing::pipeline(pipeline);
+        let g = mr_testing::pipeline_fed(pipeline);
         let view = mr_testing::input_of(&g, "camera data");
         // A pipeline's first run calls everything (an open function compiled into its callers is
         // no call of its own).

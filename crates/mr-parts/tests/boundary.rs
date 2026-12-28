@@ -1,7 +1,7 @@
 //! The boundary: input nodes set by the caller, output nodes handed to it. Names no part: a
 //! planted pass-through node is made for each stored type of the library; the pipelines
 //! with a pose are the shipped ones and their input found by what the pipeline's code says of it.
-use mr_testing::{run_at, pipeline};
+use mr_testing::{run_at, pipeline_fed};
 use mr_parts::image::Image;
 use std::{
     env,
@@ -335,7 +335,7 @@ fn moved(g: &BuiltPipeline, lib: &Library, v: f64) -> InputValue {
 fn a_pose_set_by_the_caller_equals_one_given_in_the_pipeline() {
     let lib = mr_parts::library();
     let wait = Options::default();
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let (name, element, words) = moved(&g, &lib, 3.0);
     let mut text = g.clone();
     let f = input::stored_type(&lib, &g.inputs[0].ty).unwrap().stored.unwrap().fields[0];
@@ -361,7 +361,7 @@ fn child() {
         return;
     }
     worker::serve(|name| {
-        CompiledPipeline::compile(&pipeline(name), &mr_parts::library()).map_err(|e| format!("{e:?}"))
+        CompiledPipeline::compile(&pipeline_fed(name), &mr_parts::library()).map_err(|e| format!("{e:?}"))
     })
     .unwrap();
 }
@@ -371,7 +371,7 @@ fn child() {
 #[test]
 fn an_input_set_in_a_worker_equals_one_set_on_a_thread() {
     let lib = mr_parts::library();
-    let g = pipeline("spine");
+    let g = pipeline_fed("spine");
     let (name, element, words) = moved(&g, &lib, 3.0);
     let source = g.clone();
     let thread = RendererThread::start("thread", move || {
@@ -408,7 +408,7 @@ fn an_input_set_in_a_worker_equals_one_set_on_a_thread() {
 #[test]
 fn two_cameras_of_two_sizes_feed_two_outputs() {
     let lib = mr_parts::library();
-    let spine = pipeline("plain");
+    let spine = pipeline_fed("plain");
     let two = built(|s| {
         let view = |name: &str, w: i32, h: i32| {
             s.input("camera data").named(name).field("w", w).field("h", h).field("lighting", 1)
@@ -480,7 +480,7 @@ fn kept(name: &str) -> (u32, u32, Vec<[u8; 3]>) {
 /// (`tests/fixtures/world/`); the edits change the image.
 #[test]
 fn a_world_given_through_the_input_equals_the_node_it_replaced() {
-    let mut p = mr_testing::fed(CompiledPipeline::compile(&pipeline("plain"), &mr_parts::library()).unwrap());
+    let mut p = mr_testing::fed(CompiledPipeline::compile(&pipeline_fed("plain"), &mr_parts::library()).unwrap());
     p.feeder.set("world", "edits", 24.0).unwrap();
     let mut images = vec![];
     for k in 0..4 {
@@ -504,7 +504,7 @@ fn the_view_s_height_is_said_with_the_view_whatever_camera_reads_it() {
         run_at(&mut p, [64, 40]).unwrap().remove(0).1
     };
     let with = |node: &str, height: Option<f64>| {
-        let mut g = pipeline("spine");
+        let mut g = pipeline_fed("spine");
         let view = g.inputs.iter_mut().find(|i| i.name == "view").expect("a view");
         view.fields.extend(height.map(|h| ("height".into(), h)));
         g.instances.iter_mut().find(|n| n.id == "cam").expect("a camera").node = node.into();
@@ -525,11 +525,11 @@ fn the_view_s_height_is_said_with_the_view_whatever_camera_reads_it() {
 #[test]
 fn the_size_changes_between_runs() {
     let lib = mr_parts::library();
-    let mut p = mr_testing::fed(CompiledPipeline::compile(&pipeline("spine"), &lib).unwrap());
+    let mut p = mr_testing::fed(CompiledPipeline::compile(&pipeline_fed("spine"), &lib).unwrap());
     for s in [[40, 30], [16, 8], [16, 8], [40, 30], [7, 5]] {
         let got = run_at(&mut p, s).unwrap().remove(0).1;
         assert_eq!([got.w, got.h], s);
-        let mut fresh = mr_testing::fed(CompiledPipeline::compile(&pipeline("spine"), &lib).unwrap());
+        let mut fresh = mr_testing::fed(CompiledPipeline::compile(&pipeline_fed("spine"), &lib).unwrap());
         assert!(run_at(&mut fresh, s).unwrap().remove(0).1 == got, "at {s:?}");
     }
 }
@@ -544,7 +544,7 @@ fn the_look_the_world_feeds_shades_the_run() {
     let (colours, sky) = ("world.materials.colours", "world.lighting.sky");
     let changed: &[(&str, &str, f64)] = &[(colours, "r", 0.0), (colours, "b", 1.0), (sky, "r", 1.0), (sky, "yp", 0.5)];
     let shot = |name: &str, set: &[(&str, &str, f64)]| {
-        let made = mr_testing::compiled(&pipeline(name), &lib, Options::default())?;
+        let made = mr_testing::compiled(&pipeline_fed(name), &lib, Options::default())?;
         let mut p = mr_testing::fed(made.unwrap());
         mr_parts::set_size(&mut p, s).unwrap();
         // What the world gives is set as a run begins: its fields are set over it after that.
@@ -569,7 +569,7 @@ fn the_look_the_world_feeds_shades_the_run() {
 /// colour lack.
 #[test]
 fn a_pipeline_without_the_look_cannot_shade() {
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     g.edges.retain(|e| e.from.instance != "world" || !["shade", "surface"].contains(&e.to.instance.as_str()));
     let err = CompiledPipeline::compile(&g, &mr_parts::library()).err().expect("refused");
     let missing = |instance: &str, input: &str| err.iter().any(|e| *e == (Why::MissingInput, instance) && e.reason.contains(&format!("`{input}`")));
@@ -584,7 +584,7 @@ fn an_output_goes_to_every_sink_named() {
     let bin = mr_testing::binary().expect("the binary multirenderer beside the test");
     let run = |to: &[String]| {
         let mut c = Command::new(&bin);
-        c.args(["run", "spine", "64x40", "view.media=0"]).arg(dir.join("bin")).args(to).arg(format!("--world={}", mr_testing::tests_world())).env_remove("LD_LIBRARY_PATH");
+        c.args(["run", "spine", "64x40", "view.media=0"]).arg(dir.join("bin")).args(to).arg(format!("world={}", mr_testing::tests_world())).env_remove("LD_LIBRARY_PATH");
         c.output().unwrap()
     };
     let (words, image) = (dir.join("a.words"), dir.join("a.ppm"));
@@ -604,7 +604,7 @@ fn an_output_goes_to_every_sink_named() {
 #[test]
 fn an_output_empty_for_an_input_never_given_a_size_says_so_once() {
     let lib = mr_parts::library();
-    let mut g = pipeline("spine");
+    let mut g = pipeline_fed("spine");
     let (name, d) = mr_parts::dimensioned(&mr_parts::inputs_of(&g)).remove(0);
     let [w, h] = d.fields;
     let at = g.inputs.iter().position(|i| i.name == name).unwrap();
@@ -652,7 +652,7 @@ fn the_same_pipeline_runs_headless_to_a_file_and_to_a_window() {
     use mr_parts::sink::{self, Sink};
     let lib = mr_parts::library();
     let path = "spine";
-    let g = mr_testing::pipeline(path);
+    let g = mr_testing::pipeline_fed(path);
     let size = [64, 40];
     let run = || {
         let mut p = mr_testing::fed(CompiledPipeline::compile(&g, &lib).unwrap());
@@ -703,7 +703,7 @@ fn the_same_pipeline_runs_headless_to_a_file_and_to_a_window() {
     let out = |connection: &str, display: bool| {
         let mut c = Command::new(&bin);
         // Its own libraries, found beside it, not those cargo points this test at.
-        c.args(["run", path, "64x40", "view.media=0"]).arg(dir.join("bin")).arg(connection).arg(format!("--world={}", mr_testing::tests_world())).env("MR_FLY_SECONDS", "1.5").env_remove("LD_LIBRARY_PATH");
+        c.args(["run", path, "64x40", "view.media=0"]).arg(dir.join("bin")).arg(connection).arg(format!("world={}", mr_testing::tests_world())).env("MR_FLY_SECONDS", "1.5").env_remove("LD_LIBRARY_PATH");
         if !display {
             c.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
         }
@@ -725,7 +725,7 @@ fn the_same_pipeline_runs_headless_to_a_file_and_to_a_window() {
     out(if always { &to_image } else { "--option=fuse=off" }, false);
     assert!(std::fs::read(dir.join("bin/image.ppm")).unwrap() == ppm, "the binary's image file");
     // A window is drawn on an adapter: told by a pipeline whose nodes run on one.
-    let gpu = mr_testing::pipeline("plain walk.place=gpu prim.place=gpu shade.place=gpu");
+    let gpu = mr_testing::pipeline_fed("plain walk.place=gpu prim.place=gpu shade.place=gpu");
     let adapter = mr_testing::compiled(&gpu, &lib, Default::default()).is_some();
     if !adapter {
         eprintln!("SKIPPED: no GPU adapter draws a window: the window connection left out, 1 of the sinks");

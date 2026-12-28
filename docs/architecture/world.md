@@ -21,7 +21,9 @@ What its parts hold: [lights, media, textures](world-parts.md).
   own: volume, meshes, materials and lighting. A pipeline has at most one world input, the world's
   changes arriving with it; a node states which parts it reads, as with any type's parts given on
   demand, and a part no node reads costs nothing. What the world uses of each part it states itself,
-  by the rule of features.
+  by the rule of features; made inside, its node states it by its knobs, and each view that says
+  nothing of a feature so used asks for it (as decided by the agent, not by the architect,
+  2026-12-28).
 - A world's storage follows the features the view requests and need do nothing that is not
   requested. It states what it supports, which meets or exceeds what the view requests.
 
