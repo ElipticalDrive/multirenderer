@@ -141,6 +141,8 @@ states as default ([G12]). A synchronous one may say another run than the same: 
   2026-11-30). By default it is one: a reader has room once it took the last.
 - **◇** A section none of whose functions must run though nothing it reads changed has a next value
   only once something it reads is new. Until then it does not run, and its readers hold its last.
+  A node waiting for the call it asked for ([N1]) runs when that is due or something it reads is
+  new, not because a reader has room (architect, 2026-12-28).
 - A slow reader never holds a section up: of several readers, one wanting is enough (owner,
   2026-12-26).
 - What a slow reader has not taken is kept by the kind of value. Of a type of changes the values add

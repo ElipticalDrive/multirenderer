@@ -8,7 +8,8 @@ use std::{
 };
 
 /// What a node instance asked last of the time of its calls: one thing at once, the newest in the
-/// place of the one before. A run for any other reason calls it too, and leaves what is not due yet.
+/// place of the one before. Until that is due the node instance is called for something new it reads
+/// alone, which leaves what it asked for as it is.
 #[derive(Debug, Default)]
 pub struct Timer(Mutex<Option<Due>>);
 
@@ -41,14 +42,12 @@ impl Timer {
     }
 
     /// The call it asked for is made, where it is due at `now` (none: whenever that is): what it
-    /// asks for from now on.
-    pub(crate) fn called(&self, now: Option<Instant>) {
+    /// asks for from now on. Whether one is.
+    pub(crate) fn called(&self, now: Option<Instant>) -> bool {
         let mut due = self.lock();
-        if let Some(d) = *due
-            && now.is_none_or(|now| d.at <= now)
-        {
-            *due = d.every.and_then(|every| next(d.at, every, now.unwrap_or(d.at))).map(|at| Due { at, ..d });
-        }
+        let Some(d) = due.filter(|d| now.is_none_or(|now| d.at <= now)) else { return false };
+        *due = d.every.and_then(|every| next(d.at, every, now.unwrap_or(d.at))).map(|at| Due { at, ..d });
+        true
     }
 
     /// It is as `other` was, which asks for nothing any more.

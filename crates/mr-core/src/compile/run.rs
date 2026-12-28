@@ -215,7 +215,7 @@ impl CompiledPipeline {
             self.part("read what is kept on disk", CompiledPipeline::read_kept);
             let out = self.contained(|p| {
                 p.hear(holds);
-                p.run();
+                p.run(holds);
                 p.part("give to the producers", CompiledPipeline::give);
                 if !matches!(p.source, Source::Part) {
                     p.news = Default::default();
@@ -715,9 +715,9 @@ impl CompiledPipeline {
         }
     }
 
-    /// Runs one run: every function of the schedule.
-    fn run(&mut self) {
-        self.timers.called(self.options.deterministic);
+    /// Runs one run: every function of the schedule; `holds`: on what it holds alone.
+    fn run(&mut self, holds: bool) {
+        self.timers.called(self.options.deterministic, holds);
         // The last run's values stay in `last` while this run goes: a late edge gives them, a
         // writer not run gives them again, and a new value may take their memory.
         for (s, l) in self.slots.iter_mut().zip(&mut self.last) {
@@ -794,7 +794,7 @@ impl CompiledPipeline {
         while i < span.end {
             let (n, f) = self.schedule[i];
             i += 1;
-            if self.stands_now((n, f)) {
+            if self.stands_now((n, f)) || self.waits_now((n, f)) {
                 continue;
             }
             if let Some(e) = self.engine_of_run(n, f) {
@@ -810,7 +810,7 @@ impl CompiledPipeline {
                     }
                     i += 1;
                 }
-                calls.retain(|&(m, g)| !self.stands_now((m, g)) && self.runs_now(m, g));
+                calls.retain(|&(m, g)| !self.stands_now((m, g)) && !self.waits_now((m, g)) && self.runs_now(m, g));
                 if calls.is_empty() {
                     continue;
                 }

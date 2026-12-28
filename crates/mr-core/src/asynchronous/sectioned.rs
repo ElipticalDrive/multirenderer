@@ -69,7 +69,15 @@ impl Section {
             return Runs::OnArrival;
         }
         let late = |e: &EdgeSpec| e.timing == Timing::Late || e.timing.is_asynchronous() && !arrives(&e.from.instance);
-        if !self.pipeline.edges.iter().any(late) && own().all(|n| whole.keeps_nothing(n)) { Runs::OnNews } else { Runs::Always }
+        if self.pipeline.edges.iter().any(late) {
+            Runs::Always
+        } else if own().all(|n| whole.keeps_nothing(n)) {
+            Runs::OnNews
+        } else if own().all(|n| whole.keeps_nothing(n) || whole.takes_timer(n)) {
+            Runs::Timed
+        } else {
+            Runs::Always
+        }
     }
 }
 

@@ -157,6 +157,7 @@ impl CompiledPipeline {
     /// be left yet ([`CompiledPipeline::leave_given`]).
     pub(super) fn made_to_its_end(&mut self) {
         let stood = std::mem::take(&mut self.stands);
+        self.timers.made();
         self.caller.once.clear();
         if self.runs_for_a_caller() && let Some(began) = &mut self.began {
             began.stood = stood;

@@ -1,6 +1,8 @@
 //! When a section's node instances asked to be called ([`crate::Timer`]). The scheduler calls a
 //! producer's section then ([`crate::scheduler`]); the caller's section is the caller's to run, who
-//! is told when ([`CompiledPipeline::next_due`]). A run is the call of all that is due as it begins.
+//! is told when ([`CompiledPipeline::next_due`]). A run is the call of all that is due as it begins;
+//! made for another reason, it calls a node instance that waits for something new it reads alone
+//! ([`CompiledPipeline::waits_now`]).
 //! What a node instance asked for stays with its state: it goes on where that does, into a
 //! pipeline compiled anew too, and is gone where the state begins again.
 //!
@@ -9,7 +11,10 @@
 //!
 //! Deterministic, no time is measured: what was asked for is due in the next run there may be, one
 //! each time the caller asks.
-use std::{collections::HashMap, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
 
 use crate::{DynInstance, Timer, backend::Plan, far::Running};
 use super::CompiledPipeline;
@@ -17,6 +22,11 @@ use super::CompiledPipeline;
 /// The timers of a section's node instances: of those a function of which takes one, by index.
 pub(super) struct Timers {
     own: HashMap<usize, Timer>,
+    /// Those whose call was due as a run began that has not come to its end yet: one left is gone on
+    /// with, and makes it then.
+    due: HashSet<usize>,
+    /// Those that wait for a call not due in the run under way.
+    waiting: HashSet<usize>,
     /// The far machines' runs with such node instances.
     far: Vec<usize>,
 }
@@ -24,9 +34,9 @@ pub(super) struct Timers {
 impl Timers {
     /// Of the node instances of `plan`, `dynamic` their objects: nothing asked for yet.
     pub(super) fn new(plan: &Plan, dynamic: &[Box<dyn DynInstance>]) -> Timers {
-        let own = (0..plan.instances.len()).filter(|&n| plan.instances[n].decl.takes_timer());
+        let own = (0..plan.instances.len()).filter(|&n| plan.instances[n].decl.takes_timer() && !plan.shadow.contains_key(&n));
         let far = |n: &usize| dynamic[*n].as_any().downcast_ref::<Running>().is_some_and(Running::takes_timer);
-        Timers { own: own.map(|n| (n, Timer::default())).collect(), far: (0..dynamic.len()).filter(far).collect() }
+        Timers { own: own.map(|n| (n, Timer::default())).collect(), due: HashSet::new(), waiting: HashSet::new(), far: (0..dynamic.len()).filter(far).collect() }
     }
 
     /// Whether no node instance ever asks.
@@ -39,18 +49,46 @@ impl Timers {
         self.own.get(&n)
     }
 
-    /// A run begins, the call of all that is due: `deterministic`, of all asked for.
-    pub(super) fn called(&self, deterministic: bool) {
-        if !self.own.is_empty() {
-            let now = (!deterministic).then(Instant::now);
-            self.own.values().for_each(|t| t.called(now));
+    /// Whether a node instance of this section, not of a far machine's run, may ask.
+    pub(super) fn any_here(&self) -> bool {
+        !self.own.is_empty()
+    }
+
+    /// A run begins, the call of all that is due: `deterministic`, of all asked for; made on what is
+    /// held (`holds`), of none.
+    pub(super) fn called(&mut self, deterministic: bool, holds: bool) {
+        self.waiting.clear();
+        if self.own.is_empty() {
+            return;
+        }
+        let now = (!deterministic).then(Instant::now);
+        for (&n, timer) in &self.own {
+            if !holds && timer.called(now) {
+                self.due.insert(n);
+            }
+            if timer.due().is_some() && !self.due.contains(&n) {
+                self.waiting.insert(n);
+            }
         }
     }
 
+    /// The run came to its end: its calls are made.
+    pub(super) fn made(&mut self) {
+        self.due.clear();
+    }
+
+    /// Whether node instance `n` waits for a call not due in the run under way.
+    pub(super) fn waits(&self, n: usize) -> bool {
+        self.waiting.contains(&n)
+    }
+
     /// Node instance `n` goes on with the state of node instance `m`, whose timer is of `old`.
-    pub(super) fn goes_on(&self, n: usize, old: &Timers, m: usize) {
-        if let (Some(own), Some(was)) = (self.of(n), old.of(m)) {
+    pub(super) fn goes_on(&mut self, n: usize, old: &Timers, m: usize) {
+        if let (Some(own), Some(was)) = (self.own.get(&n), old.of(m)) {
             own.goes_on(was);
+            if old.due.contains(&m) {
+                self.due.insert(n);
+            }
         }
     }
 
@@ -69,6 +107,11 @@ impl CompiledPipeline {
     /// Whether a node instance of this section may ask for calls.
     pub(crate) fn takes_timer(&self) -> bool {
         !self.timers.is_empty()
+    }
+
+    /// Whether each of its node instances that may ask for calls waits for one.
+    pub(crate) fn awaits_calls(&self) -> bool {
+        self.timers.any_here() && self.timers.own.values().all(|t| t.due().is_some())
     }
 
     /// When a node instance of the caller's section asked to be called next ([`crate::Timer`]):

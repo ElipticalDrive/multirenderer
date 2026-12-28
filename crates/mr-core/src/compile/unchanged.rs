@@ -30,9 +30,15 @@
 //! gates, at late or copied slots, in node instances made again for others' state. Built code
 //! swapped in and knobs set run everything once again.
 //!
+//! A node instance waiting for a call it asked for ([`crate::Timer`]) is held by the same counts: a
+//! function of it that is called one at a time does not run before that is due, but where a count of
+//! an input it reads is another than as it last ran ([`CompiledPipeline::waits_now`]). What it gave
+//! stands; of changes it gives none. An input the counts do not reach is new in every run.
+//!
 //! All of it is one knob of the system at a view ([`SKIP_UNCHANGED`], [`crate::of_system`]), on or
 //! off as a run begins. Off, every function runs in every run, and nothing is counted, marked,
-//! compared or kept for it. Set on while running, the counts begin with that
+//! compared or kept for it, but where a node instance may ask for calls: when that is called is no
+//! matter of a knob, so there all is counted, and what needed not to run runs uncounted. Set on while running, the counts begin with that
 //! run, which finds no mark and so runs everything there is to run (a function run once per item
 //! of nothing has none). No value rests on it: what must not happen twice (a change that arrived
 //! handed on, [`crate::asynchronous`]) is its giver's to see to, in either setting.
@@ -56,8 +62,11 @@ pub const SKIP_UNCHANGED: SystemKnob = SystemKnob {
 /// What a run did of what it could leave, and what says so.
 #[derive(Default)]
 pub(super) struct Unchanged {
-    /// The counts and marks, while the knob is on ([`SKIP_UNCHANGED`]).
+    /// The counts and marks, while the knob is on ([`SKIP_UNCHANGED`]) or a node instance may ask
+    /// for calls.
     kept: Option<Counts>,
+    /// Whether the knob is on.
+    skips: bool,
     /// Whether every function runs now, whatever its mark (in rounds).
     pub(super) all: bool,
     /// The functions this run called, in order.
@@ -81,6 +90,9 @@ struct Counts {
     others: HashMap<(usize, usize), Vec<u64>>,
     /// Per function writing its node instance's state, that state's count as it left it.
     left: HashMap<(usize, usize), u64>,
+    /// Per function of a node instance that may ask for calls, the counts of its inputs when it last
+    /// ran, and those without its inputs of changes.
+    read: HashMap<(usize, usize), [Vec<u64>; 2]>,
     /// The slots given the last run's values again this run, their writer not run.
     kept_slots: Vec<usize>,
 }
@@ -112,7 +124,8 @@ impl CompiledPipeline {
     pub(super) fn follow_requests(&mut self) {
         self.unchanged.ran.clear();
         self.unchanged.kept_runs.clear();
-        match (self.requests.ask(&SKIP_UNCHANGED), &mut self.unchanged.kept) {
+        self.unchanged.skips = self.requests.ask(&SKIP_UNCHANGED);
+        match (self.unchanged.skips || self.timers.any_here(), &mut self.unchanged.kept) {
             (true, Some(counts)) => counts.kept_slots.clear(),
             (true, none) => {
                 *none = Some(Counts::default());
@@ -123,9 +136,42 @@ impl CompiledPipeline {
         }
     }
 
-    /// The counts, while the knob is on.
+    /// The counts, where they are kept.
     fn counts(&mut self) -> &mut Counts {
         self.unchanged.kept.as_mut().expect("counted")
+    }
+
+    /// Whether function `f` of node instance `n` does not run now, as its node instance waits for a
+    /// call and nothing it reads is new: its outputs are then the last run's, those of changes empty.
+    pub(super) fn waits_now(&mut self, (n, f): (usize, usize)) -> bool {
+        if self.unchanged.all || !self.timers.waits(n) {
+            return false;
+        }
+        let instance = &self.plan.instances[n];
+        let decl = &instance.decl.functions[f];
+        if decl.domain == Domain::Open || decl.pure && !decl.writes_state() {
+            return false;
+        }
+        let same = match self.unchanged.kept.as_ref().expect("counted").read.get(&(n, f)) {
+            Some([all, others]) => *all == self.inputs_mark(n, f, 0, true) || *others == self.inputs_mark(n, f, 0, false) && self.no_changes(n, f),
+            // Not run in this compiled pipeline yet: all it reads is new.
+            None => !instance.bound.iter().enumerate().any(|(input, slot)| slot.is_some() && decl.reads_input(input)),
+        };
+        let written = super::bind::written(instance, f);
+        if !same || !written.iter().all(|&s| self.of_changes(s) || self.last[s].native.is_some() || !self.last[s].held.is_empty()) {
+            return false;
+        }
+        for s in written {
+            self.slots[s] = std::mem::take(&mut self.last[s]);
+            if self.of_changes(s) && !self.holds_none(s) {
+                self.slots[s] = self.slot_of(s, &[]);
+                *self.counts().slot.entry(s).or_default() += 1;
+            } else {
+                self.counts().kept_slots.push(s);
+            }
+        }
+        self.unchanged.kept_runs.push((n, f));
+        true
     }
 
     /// Whether function `f` of node instance `n` runs now. If not, its outputs take the last run's
@@ -147,8 +193,7 @@ impl CompiledPipeline {
             && decl.writes == [Write::State]
             && self.plan.instances[n].bound[input].is_some_and(|s| self.holds_none(s))
         {
-            self.unchanged.kept_runs.push((n, f));
-            return false;
+            return self.runs_uncounted(n, f);
         }
         let mark = self.mark(n, f, 0, true);
         let written = super::bind::written(&self.plan.instances[n], f);
@@ -163,6 +208,9 @@ impl CompiledPipeline {
             || folds && counts.others.get(&(n, f)) == Some(&self.mark(n, f, 0, false)) && self.no_changes(n, f);
         let as_left = !writes_state || counts.left.get(&(n, f)) == Some(&self.state_count(n));
         if free && kept && same && as_left {
+            if !self.unchanged.skips {
+                return self.runs_uncounted(n, f);
+            }
             for s in written {
                 self.slots[s] = std::mem::take(&mut self.last[s]);
                 self.counts().kept_slots.push(s);
@@ -184,8 +232,19 @@ impl CompiledPipeline {
             let others = self.mark(n, f, 0, false);
             self.counts().others.insert((n, f), others);
         }
+        if self.timers.of(n).is_some() {
+            let read = [true, false].map(|changes| self.inputs_mark(n, f, 0, changes));
+            self.counts().read.insert((n, f), read);
+        }
         self.unchanged.ran.push((n, f));
         true
+    }
+
+    /// Whether function `f` of node instance `n`, which needs not to run, does: the knob is off.
+    fn runs_uncounted(&mut self, n: usize, f: usize) -> bool {
+        let Unchanged { ran, kept_runs, skips, .. } = &mut self.unchanged;
+        if *skips { kept_runs } else { ran }.push((n, f));
+        !*skips
     }
 
     /// Slot `s`'s writer's runs, if this run gave it the last run's value again (its writer
@@ -259,15 +318,22 @@ impl CompiledPipeline {
     /// What function `f` of node instance `n` reads, as counts (see the module's documentation);
     /// its inputs of changes too, or not (`changes`).
     fn mark(&self, n: usize, f: usize, depth: usize, changes: bool) -> Vec<u64> {
+        let mut mark = self.inputs_mark(n, f, depth, changes);
+        mark.push(self.unchanged.kept.as_ref().map_or(0, |c| c.epoch));
+        if self.plan.instances[n].decl.functions[f].reads.contains(&Read::State) {
+            mark.push(self.state_count(n));
+        }
+        mark
+    }
+
+    /// [`CompiledPipeline::mark`] of its inputs alone.
+    fn inputs_mark(&self, n: usize, f: usize, depth: usize, changes: bool) -> Vec<u64> {
         let decl = &self.plan.instances[n].decl.functions[f];
-        let mut mark = vec![self.unchanged.kept.as_ref().map_or(0, |c| c.epoch)];
+        let mut mark = vec![];
         for (input, slot) in self.plan.instances[n].bound.iter().enumerate() {
             if decl.reads_input(input) && (changes || !slot.is_some_and(|s| self.of_changes(s))) {
                 mark.push(slot.map_or(0, |s| self.slot_count(s, depth)));
             }
-        }
-        if decl.reads.contains(&Read::State) {
-            mark.push(self.state_count(n));
         }
         mark
     }

@@ -52,6 +52,12 @@ impl<'a> Whole<'a> {
         }
     }
 
+    /// Whether node instance `n` may ask for calls ([`Node::takes_timer`]). Of a far machine's run
+    /// only the first time asked for is known here, not whether all there wait for one: no.
+    pub(super) fn takes_timer(&self, n: usize) -> bool {
+        self.node(&self.pipeline.instances[n]).is_some_and(|c| c.takes_timer())
+    }
+
     /// Whether an ordinary edge from `a` to `b` makes them one section's. An input node joins no
     /// sections by being read: whoever reads it, at whatever time, reads the value the caller set
     /// (the gates of its edge are that edge, so its section).

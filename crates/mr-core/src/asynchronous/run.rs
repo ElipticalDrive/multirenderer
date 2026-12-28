@@ -100,7 +100,7 @@ impl Shared {
             let out = change(r);
             // It began anew, or may have: what is asked of it is heard again. Of functions all pure
             // it holds what follows from that already.
-            r.compiled.hear_again(r.runs == Runs::Always);
+            r.compiled.hear_again(matches!(r.runs, Runs::Always | Runs::Timed));
             out
         });
         let mut line = self.lock();
@@ -238,6 +238,9 @@ pub(super) type Finished = (String, Vec<Words>, Mark);
 pub(super) enum Runs {
     /// Always: a function of it keeps something from run to run, or states no purity.
     Always,
+    /// As [`Runs::OnNews`] while every node instance of it that keeps something waits for a call it
+    /// asked for ([`crate::Timer`]), else always.
+    Timed,
     /// Once something it reads is new, all it reads being so before its first run: what it gives
     /// follows from what it reads.
     OnNews,
@@ -277,7 +280,9 @@ impl SectionPipeline {
     /// reading it wants that ([`Line::is_wanted`]) or another section asks it for something it has
     /// not heard yet ([`crate::asking`]), or it only says what a node instance wants
     /// ([`Line::says`]) and something it says that by is new, or it goes on with a run left, wanted
-    /// as that was, or a node instance asked to be called by now ([`crate::Timer`]), whoever has room;
+    /// as that was, or a node instance asked to be called by now ([`crate::Timer`]), whoever has room
+    /// (while all that keep something wait for such a call, room alone makes it run for none:
+    /// [`Runs::Timed`]);
     /// what it finished given at once. Its pipeline reads the producers it takes
     /// values from as the caller's does.
     ///
@@ -285,19 +290,24 @@ impl SectionPipeline {
     /// ([`Line::owes`]), on what it holds and taking nothing: that section alone is given what it
     /// gave last, under the number that had. Gates, which hold none, are owed it themselves.
     fn step(&mut self, shared: &Shared) -> Step {
+        let runs = match self.runs {
+            Runs::Timed if self.compiled.awaits_calls() => Runs::OnNews,
+            Runs::Timed => Runs::Always,
+            runs => runs,
+        };
         // Seen with its own line free. What is asked after this wakes it again.
         let asked = self.compiled.is_asked() || self.compiled.feeds().iter().any(|f| f.any(Queue::own_waits));
         let asked_anew = self.compiled.is_asked_anew();
         // The producers it reads start once it is started, no value of theirs waited for by a run.
         let start = {
             let line = shared.lock();
-            line.started && (self.runs != Runs::Always || line.waits_first)
+            line.started && (runs != Runs::Always || line.waits_first)
         };
         if start {
             self.compiled.start_producers();
         }
         let heard = self.compiled.has_news();
-        let news = self.runs == Runs::Always || heard;
+        let news = runs == Runs::Always || heard;
         let line = shared.lock();
         if line.held() {
             return Step::Waits;
@@ -311,15 +321,15 @@ impl SectionPipeline {
             return Step::Waits;
         }
         let mut line = line;
-        let otherwise = self.runs == Runs::OnNews && (self.anew || asked_anew || !line.set.is_empty());
+        let otherwise = runs == Runs::OnNews && (self.anew || asked_anew || !line.set.is_empty());
         // What a node instance wants goes by all the section reads, whichever pace that comes at.
         let asked = asked || line.says && (heard || self.anew);
         let next = self.compiled.goes_on_with_a_run() || asked || self.compiled.is_due() || (news || otherwise) && line.is_wanted();
-        let again = !next && !otherwise && self.runs != Runs::Always && line.owes();
+        let again = !next && !otherwise && runs != Runs::Always && line.owes();
         if line.failed.is_some() || !(next || again) {
             return Step::Waits;
         }
-        if again && self.runs == Runs::OnArrival {
+        if again && runs == Runs::OnArrival {
             let owed = line.owed();
             drop(line);
             self.compiled.feeds().iter().for_each(|f| f.owe(&owed));

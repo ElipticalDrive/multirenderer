@@ -11,7 +11,9 @@
 //! that crashes fails the pipeline naming its node, deterministic at the same ask each time.
 //! Dropping a pipeline whose producers never have to wait ends the run under way and starts no
 //! other. A node may ask to be called ([`mr_core::Timer`]): it is, with nothing new for it and nobody
-//! wanting its value, one call at a time, also once a pipeline handed took over; dropped or started
+//! wanting its value, one call at a time, also once a pipeline handed took over; and while it waits
+//! for that call it is called for something new to read alone, never because its reader has room or
+//! another node of its section runs; dropped or started
 //! over, a pipeline calls for nothing asked before; the caller is told what its own section asks;
 //! and where no node asks no thread waits by the clock.
 use std::collections::HashSet;
@@ -27,12 +29,24 @@ use mr_core::{
 use mr_core::pipeline::{Gate, Pipeline};
 use mr_testing::built;
 
-mr_core::roles! { in { a, b, r#in } out { out } }
+mr_core::roles! { in { a, b, r#in, steps } out { out, steps } }
 
-mr_core::parts! { Planted { Source = "source", One = "one", Two = "two", Clock = "clock" } }
+mr_core::parts! { Planted { Source = "source", One = "one", Two = "two", Clock = "clock", Hears = "hears", Steps = "steps", Sums = "sums" } }
 
 impl mr_core::GivesEdge<{ Out::out as usize }> for Out {
     type Edge = Vec<u32>;
+}
+
+impl mr_core::GivesEdge<{ Out::steps as usize }> for Out {
+    type Edge = Steps;
+}
+
+impl mr_core::TakesEdge<{ In::r#in as usize }> for In {
+    type Edge = Vec<u32>;
+}
+
+impl mr_core::TakesEdge<{ In::steps as usize }> for In {
+    type Edge = Steps;
 }
 
 /// What the planted nodes of a pipeline did, and what holds them.
@@ -417,11 +431,13 @@ struct Told {
     asking: AtomicBool,
     calls: AtomicUsize,
     under_way: AtomicUsize,
+    /// What a node reading something read, per call.
+    heard: Mutex<Vec<u32>>,
 }
 
 impl Told {
     fn new(asks: Asks) -> Arc<Told> {
-        Arc::new(Told { asks, asking: AtomicBool::new(true), calls: AtomicUsize::new(0), under_way: AtomicUsize::new(0) })
+        Arc::new(Told { asks, asking: AtomicBool::new(true), calls: AtomicUsize::new(0), under_way: AtomicUsize::new(0), heard: Mutex::default() })
     }
 
     fn calls(&self) -> usize {
@@ -465,14 +481,66 @@ impl Clock {
     }
 }
 
+/// Notes what it reads in each call, and asks once for a call an hour from then on.
+struct Hears(Arc<Told>, u32);
+
+#[mr_macros::functions]
+impl Hears {
+    #[function(gives = Out::out)]
+    #[allow(clippy::ptr_arg)] // The value the edge carries.
+    pub fn hear(&mut self, r#in: &Vec<u32>, timer: &Timer) -> Vec<u32> {
+        self.1 += 1;
+        timer.every(HOUR);
+        self.0.heard.lock().unwrap().push(r#in.first().copied().unwrap_or(0));
+        self.0.calls.fetch_add(1, Ordering::SeqCst);
+        vec![self.1]
+    }
+}
+
+/// Changes: numbers to add.
+pub struct Steps(Vec<u32>);
+
+fn steps(name: &'static str) -> Port {
+    let words = |v: &mr_core::Value| v.downcast_ref::<Steps>().expect("steps").0.clone();
+    Port::of::<Steps>(name).stored(Stored::new(1, words, |w, _, _| Box::new(Steps(w.to_vec())))).changes(mr_core::end_to_end)
+}
+
+/// Gives the change of one in each call, asking for the next an hour later.
+struct Stepping(Arc<Told>);
+
+#[mr_macros::functions]
+impl Stepping {
+    #[function(gives = Out::steps)]
+    pub fn step(&mut self, timer: &Timer) -> Steps {
+        timer.every(HOUR);
+        self.0.calls.fetch_add(1, Ordering::SeqCst);
+        Steps(vec![1])
+    }
+}
+
+/// Adds up the changes it reads.
+#[derive(Default)]
+struct Sums(u32);
+
+#[mr_macros::functions]
+impl Sums {
+    #[function(gives = Out::out)]
+    pub fn sum(&mut self, steps: &Steps) -> Vec<u32> {
+        self.0 += steps.0.iter().sum::<u32>();
+        vec![self.0]
+    }
+}
+
+const HOUR: Duration = Duration::from_secs(3600);
+
 const BEAT: Duration = Duration::from_millis(4);
 
 fn clocked(told: &Arc<Told>) -> Library {
     let mut lib = mr_parts::library();
     let native = lib.native_apis()[0];
-    let told = told.clone();
+    let of = told.clone();
     let clock = mr_core::node_maker(move || {
-        let told = told.clone();
+        let told = of.clone();
         let node = Node {
             outputs: vec![numbers("out")],
             doc: "A planted clock.",
@@ -480,7 +548,39 @@ fn clocked(told: &Arc<Told>) -> Library {
         };
         node.formed(Clock::forms(), native, None)
     });
-    lib.nodes_mut().extend([("clock", clock), ("one", step(&Seen::new(0), &["in"])), ("source", step(&Seen::new(0), &[]))]);
+    let of = told.clone();
+    let hears = mr_core::node_maker(move || {
+        let told = of.clone();
+        let node = Node {
+            inputs: vec![numbers("in")],
+            outputs: vec![numbers("out")],
+            doc: "A planted node waiting for a call as it reads.",
+            ..Node::new(mr_core::instance_maker(move |_| Box::new(Hears(told.clone(), 0))))
+        };
+        node.formed(Hears::forms(), native, None)
+    });
+    let of = told.clone();
+    let stepping = mr_core::node_maker(move || {
+        let told = of.clone();
+        let node = Node {
+            outputs: vec![steps("steps")],
+            doc: "A planted giver of changes.",
+            ..Node::new(mr_core::instance_maker(move |_| Box::new(Stepping(told.clone()))))
+        };
+        node.formed(Stepping::forms(), native, None)
+    });
+    let sums = mr_core::node_maker(move || {
+        let node = Node {
+            inputs: vec![steps("steps")],
+            outputs: vec![numbers("out")],
+            doc: "A planted reader of changes.",
+            ..Node::new(mr_core::instance_maker(|_| Box::new(Sums::default())))
+        };
+        node.formed(Sums::forms(), native, None)
+    });
+    let seen = Seen::new(0);
+    lib.nodes_mut().extend([("clock", clock), ("hears", hears), ("steps", stepping), ("sums", sums)]);
+    lib.nodes_mut().extend([("one", step(&seen, &["in"])), ("two", step(&seen, &["a", "b"])), ("source", step(&seen, &[]))]);
     lib
 }
 
@@ -542,6 +642,129 @@ fn a_node_is_called_at_its_interval_with_nothing_new() {
         }
     }
     told.until(told.calls() + 20);
+}
+
+/// Its reader takes each value at once and has room for the next: the clock is called for each time
+/// due and for nothing else, however quick the reader or slow the machine.
+#[test]
+fn a_node_waiting_for_its_time_is_not_called_for_a_reader_with_room() {
+    let told = Told::new(Asks::Every(HOUR));
+    let mut p = compiled(&read_from(Planted::Clock, false), &told, Options::default());
+    for _ in 0..50 {
+        values(&mut p).unwrap();
+        rests(&p);
+    }
+    assert_eq!(told.calls(), 1, "nothing was due");
+    // Handed another pipeline, which goes on with it, as nothing it reads is new.
+    p.take_pipeline(&read_from(Planted::Clock, true));
+    let start = Instant::now();
+    loop {
+        values(&mut p).unwrap();
+        match p.took_pipeline() {
+            Some(took) => break took.unwrap(),
+            None => assert!(start.elapsed() < Duration::from_secs(60), "it never took over"),
+        }
+    }
+    for _ in 0..50 {
+        values(&mut p).unwrap();
+        rests(&p);
+    }
+    assert_eq!(told.calls(), 1, "nothing was due after the pipeline handed took over");
+    let told = Told::new(Asks::Every(BEAT));
+    let start = Instant::now();
+    let mut p = compiled(&read_from(Planted::Clock, false), &told, Options::default());
+    while told.calls() < 20 {
+        values(&mut p).unwrap();
+        let calls = told.calls();
+        // The first asked; since, no more beats were due than the time holds.
+        assert!(calls <= 1 + (start.elapsed().as_nanos() / BEAT.as_nanos()) as usize, "{calls} calls in {:?}", start.elapsed());
+        assert!(start.elapsed() < Duration::from_secs(60), "{calls} calls");
+    }
+}
+
+/// Beside it in its section a node that never asked runs as its reader has room; the one waiting is
+/// not called with it, and what it gave stands. So with unchanged work done again too, and in the
+/// caller's own section.
+#[test]
+fn a_node_waiting_for_its_time_is_not_called_for_another_of_its_section() {
+    for (apart, skips) in [(true, true), (true, false), (false, true), (false, false)] {
+        let told = Told::new(Asks::Every(HOUR));
+        let pipeline = built(|s| {
+            let own = s.unit(&["cpu"]).cores(1).named("own");
+            let both = s.add(Planted::Two).named("both");
+            both.read(In::a, s.add(Planted::Clock).named("t").out(Out::out));
+            both.read(In::b, s.add(Planted::Source).named("source").out(Out::out));
+            let mut out = both.out(Out::out);
+            if apart {
+                let r = s.add(Planted::One).named("r");
+                r.read(In::r#in, out).asynchronous();
+                out = r.out(Out::out);
+                both.within(own);
+            }
+            s.output(out).named("r");
+        });
+        let lib = clocked(&told);
+        let pipeline = if skips { pipeline } else { mr_testing::without(&pipeline, &lib, mr_core::compile::SKIP_UNCHANGED.name) };
+        let mut p = CompiledPipeline::compile_with(&pipeline, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut last = 0;
+        for _ in 0..20 {
+            last = values(&mut p).unwrap()[0];
+            rests(&p);
+        }
+        assert_eq!(told.calls(), 1, "apart {apart}, skips {skips}");
+        if !apart {
+            // Read ten times: the clock's one, and the 20 runs of the source.
+            assert_eq!(last, (10 + 20) * 1000 + 20, "skips {skips}");
+        } else {
+            assert!(last / 1000 > 5, "the node beside it stood: {last}");
+        }
+    }
+}
+
+/// Its time an hour off, a node is called once for each value that arrives, and not again for one
+/// it has read.
+#[test]
+fn a_node_waiting_for_its_time_is_called_for_what_is_new() {
+    let told = Told::new(Asks::Every(HOUR));
+    let pipeline = built(|s| {
+        let hears = s.add(Planted::Hears).named("hears");
+        hears.read(In::r#in, s.add(Planted::Source).named("source").out(Out::out)).asynchronous();
+        let r = s.add(Planted::One).named("r");
+        r.read(In::r#in, hears.out(Out::out)).asynchronous();
+        s.output(r.out(Out::out)).named("r");
+    });
+    let mut p = compiled(&pipeline, &told, Options::default());
+    for _ in 0..30 {
+        values(&mut p).unwrap();
+        rests(&p);
+    }
+    let heard = told.heard.lock().unwrap().clone();
+    assert!(heard.len() > 5, "{heard:?}");
+    assert!(heard.windows(2).all(|w| w[1] == w[0] + 1), "each once, in order: {heard:?}");
+}
+
+/// The changes a node gave are given once: while it waits, its reader in the same section, run for
+/// another node there, reads none.
+#[test]
+fn a_node_waiting_for_its_time_gives_its_changes_once() {
+    for skips in [true, false] {
+        let told = Told::new(Asks::Every(HOUR));
+        let pipeline = built(|s| {
+            let both = s.add(Planted::Two).named("both");
+            let sums = s.add(Planted::Sums).named("sums");
+            sums.read(In::steps, s.add(Planted::Steps).named("steps").out(Out::steps));
+            both.read(In::a, sums.out(Out::out));
+            both.read(In::b, s.add(Planted::Source).named("source").out(Out::out));
+            s.output(both.out(Out::out)).named("r");
+        });
+        let lib = clocked(&told);
+        let pipeline = if skips { pipeline } else { mr_testing::without(&pipeline, &lib, mr_core::compile::SKIP_UNCHANGED.name) };
+        let mut p = CompiledPipeline::compile_with(&pipeline, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+        for run in 1..=10 {
+            assert_eq!(values(&mut p).unwrap(), [(10 + run) * 1000 + run], "skips {skips}");
+        }
+        assert_eq!(told.calls(), 1);
+    }
 }
 
 #[test]
