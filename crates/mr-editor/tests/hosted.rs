@@ -29,7 +29,7 @@ use mr_editor::{
 #[path = "../../mr-parts/tests/sources/own.rs"]
 mod own;
 use crate::common;
-use common::{Hand, Replaced, until};
+use common::{Hand, Replaced, rested, until};
 
 const SIZE: [u32; 2] = [48, 30];
 
@@ -53,10 +53,12 @@ fn words(s: &Session, name: &str) -> Vec<u32> {
     s.outputs().iter().find(|o| o.name == name).unwrap_or_else(|| panic!("no output `{name}`")).words.to_vec()
 }
 
-/// `toned` is `image` taken along the curve of the source's own code that brings `white` to 1.
+/// `toned` is `image` taken along the curve of the source's own code that brings `white` to 1, and
+/// `image` is not black all over, as it is before its world arrives.
 fn toned(s: &Session, white: f64) -> bool {
+    let black = words(s, "image").iter().all(|w| *w == 0);
     let want: Vec<u32> = words(s, "image").iter().map(|w| own::curved(f32::from_bits(*w), white).to_bits()).collect();
-    words(s, "toned") == want
+    !black && words(s, "toned") == want
 }
 
 /// Writes `file` anew, `from` replaced by `to` in it; its time of change is later than before.
@@ -132,8 +134,7 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     assert_eq!(doc.text(), text);
 
     // Run in its host's worker, it shows what the same pipeline shows run here.
-    // Paused, each gives the first frame of its pipeline's code and one asked for, of the size
-    // shown, alone: the same frames.
+    // Paused, each comes to rest at a frame made of all its world, of the size shown: the same.
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     let paused = Drive { paused: true, ..drive };
     let leaving = Leaving::default();
@@ -142,9 +143,11 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     let mut direct = Session::with_library("here", &here.pipeline, here.library.clone(), &around, &paused, leaving.clone());
     for s in [&mut s, &mut direct] {
         s.shown_at(SIZE);
-        until(s, &paused, "a frame", |s| s.counts().1 == 1);
+        until(s, &paused, "a frame", |s| s.counts().1 > 0);
+        // Paused, one of the size shown is given when asked for.
         s.jump(None);
-        until(s, &paused, "a frame of its size", |s| s.counts().1 == 2);
+        until(s, &paused, "a frame of its size", |s| s.outputs()[0].extent == Some(SIZE));
+        rested(s, &paused, SIZE);
         assert_eq!(s.outputs()[0].extent, Some(SIZE));
     }
     assert_eq!((words(&s, "image"), words(&s, "toned")), (words(&direct, "image"), words(&direct, "toned")));
@@ -978,7 +981,8 @@ fn darkened(count: usize, more: &str) -> impl Fn(String) -> String {
 /// its call.
 fn looped(count: usize, more: &str) -> (Hand, u32) {
     let mut h = Hand::own_changed("plain", darkened(count, more), "collapse left on\ncollapse right on\ncollapse bottom on");
-    h.size = egui::vec2(2000.0, 900.0);
+    // High enough for the rows of what the loop makes: what is scrolled out is not painted.
+    h.size = egui::vec2(2000.0, 2400.0);
     h.settle();
     let made = line(&h.app.editor.shown().unwrap().doc.text(), "s.add(Tone::Vignette)");
     (h, made)
@@ -1161,7 +1165,7 @@ fn a_count_that_is_a_knob_of_the_pipeline_is_set_at_its_group() {
     let knob = "mr_core::KnobDecl { name: \"layers\", default: Some(3.0), doc: \"how many\", range: Some((1.0, 8.0)), step: 1.0, ..mr_core::KnobDecl::NONE }";
     let change = darkened(3, "dark.view(view);");
     let mut h = Hand::own_changed("plain", |text| change(text).replaced("        for k in 0..3 {", &format!("        let layers = {knob};\n        for k in s.times(layers) {{")), "collapse left on\ncollapse right on\ncollapse bottom on");
-    h.size = egui::vec2(2000.0, 900.0);
+    h.size = egui::vec2(2000.0, 2400.0); // as in `looped`
     h.settle();
     let text = h.app.editor.shown().unwrap().doc.text();
     let (stated, made) = (line(&text, "s.times(layers)"), line(&text, "s.add(Tone::Vignette)"));

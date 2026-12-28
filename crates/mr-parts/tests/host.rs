@@ -10,6 +10,7 @@
 //! kept (under `target/hosts/`): a run after the first builds nothing.
 use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use mr_core::pipeline::BuildsIn as _;
 use mr_core::{
@@ -19,7 +20,7 @@ use mr_core::{
     source::Places,
     pipeline::{Build, Settings, Pipeline},
 };
-use mr_testing::{outputs_at, sized};
+use mr_testing::{outputs_at, settled_at, sized};
 
 #[path = "sources/small.rs"]
 mod small;
@@ -149,7 +150,7 @@ fn a_node_of_the_pipeline_runs_among_the_library_s_here_and_through_its_host() {
     let here = mr_parts::assembled(|s| own::Renderer.build(s)).unwrap();
     assert_eq!(here.own, ["own_curve"]);
     let mut compiled = CompiledPipeline::compile_with(&here.pipeline, &here.library, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
-    let outputs = outputs_at(&mut compiled, SIZE).unwrap();
+    let outputs = settled_at(&mut compiled, SIZE).unwrap();
     toned_by_its_code(&outputs);
 
     let host = mr_parts::host::build(&source("own.rs")).unwrap_or_else(|d| panic!("{d:?}"));
@@ -167,7 +168,13 @@ fn a_node_of_the_pipeline_runs_among_the_library_s_here_and_through_its_host() {
     let mine = own::node();
     let ports = |c: &Node| c.inputs.iter().chain(&c.outputs).map(|p| (p.name, p.ty)).collect::<Vec<_>>();
     assert_eq!((ports(&held), held.knobs, held.meta, held.tested), (ports(&mine), mine.knobs, mine.meta, mine.tested));
-    let shot = worker.shoot_with(vec![], sized(&here.pipeline, SIZE), true).wait().unwrap();
+    // Its world, made inside, arrives some runs after the first: the worker says when all is in.
+    let mut shot = worker.shoot_with(vec![], sized(&here.pipeline, SIZE), true).wait().unwrap();
+    let began = Instant::now();
+    while !worker.status().wait().unwrap().holds_all {
+        assert!(began.elapsed() < CompiledPipeline::MOST, "no run was made of everything given");
+        shot = worker.shoot(vec![], true).wait().unwrap();
+    }
     let there = shot.outputs.unwrap();
     toned_by_its_code(&there);
     assert_eq!(words(&there, "toned"), words(&outputs, "toned"));

@@ -245,10 +245,9 @@ fn every_edge_of_the_spine_is_seen() {
     for l in shipped_lines("plain") {
         assert!(make(&mut e, &l).is_empty(), "{l}");
     }
-    until_shown(&mut e, SIZE, "a frame", |e| e.compiled() && named(e, "image").is_some_and(|o| o.extent == Some(SIZE)));
-    let n = e.shown().unwrap().session.counts().1;
-    until_shown(&mut e, SIZE, "more", |e| e.shown().unwrap().session.counts().1 > n + 1);
-    let image = named(&e, "image").unwrap().words.clone();
+    // All its world in it, which arrives some frames after the first.
+    let image = common::settled(&mut e, SIZE);
+    assert_eq!(named(&e, "image").unwrap().words, image);
     let g = e.shown().unwrap().doc.graph().clone();
     let (mut seen, mut open) = (0, 0);
     for edge in &g.edges {
@@ -264,8 +263,7 @@ fn every_edge_of_the_spine_is_seen() {
         let name = name.unwrap();
         assert!(name.contains(&edge.to.instance) && name.contains(&edge.from.instance), "{name}");
         until_shown(&mut e, SIZE, &line, |e| e.compiled() && !observed(e, &name).is_empty());
-        let n = e.shown().unwrap().session.counts().1;
-        until_shown(&mut e, SIZE, &line, |e| e.shown().unwrap().session.counts().1 > n + 1);
+        common::settled(&mut e, SIZE);
         assert_eq!(named(&e, "image").unwrap().words, image, "{line}: the frame is another");
         assert_eq!(e.shown().unwrap().doc.around().goes(&name), [mr_parts::sink::Sink::Window]);
         seen += 1;
