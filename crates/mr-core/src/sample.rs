@@ -500,16 +500,16 @@ impl Feeds {
             let gives = |c: &Node| c.outputs.iter().find(|o| o.typed() == port.ty).cloned();
             let free = port.generators.iter().filter_map(|g| made.part(g)).filter(|p| p.meaning == Some(Meaning::Generator) && p.node.inputs.is_empty());
             let (part, out) = free.filter_map(|p| Some((p, gives(&p.node)?))).next().ok_or(format!("`{ty}` lists no generator giving it"))?;
-            let mut fed = crate::feed::Generated::new(BuiltPipeline::default());
-            fed.instance(instance("g", part.name, &part.node, None, None, seed as u32), true);
-            fed.output(lib, "value".into(), End { instance: "g".into(), port: out.name.into() });
+            let mut fed = BuiltPipeline::default();
+            fed.instances.push(instance("g", part.name, &part.node, None, None, seed as u32));
+            fed.outputs.push(("value".into(), End { instance: "g".into(), port: out.name.into() }));
             // Of a member it gives, that member is asked holding the input's parts.
             let asked = match out.standing().and(out.gives.first()) {
                 Some(path) => std::iter::once(path.to_string()).chain(element.parts.iter().map(|p| format!("{path}.{p}"))).collect(),
                 None => element.parts.clone(),
             };
-            fed.pipeline.asked.push(("value".into(), asked));
-            let run = CompiledPipeline::compile_fed(&fed, lib, crate::Options::default()).map_err(|e| format!("{input}: {e:?}"))?;
+            fed.asked.push(("value".into(), asked));
+            let run = CompiledPipeline::compile_with(&fed, lib, crate::Options::default()).map_err(|e| format!("{input}: {e:?}"))?;
             runs.push((input, element, run));
         }
         Ok(Feeds { runs })

@@ -4,8 +4,8 @@
 //! an end of the reach within them may be missed, as the computed t rounds). Rounded barycentric
 //! coordinates put such points outside (before: 7 rays of 12288 on the CPU, 11 on the GPU).
 use mr_testing::exact::{compare, met};
-use mr_testing::{built, fed_by, placed};
-use mr_parts::parts::{QuerySamples, TrianglesQuery};
+use mr_testing::{built, placed};
+use mr_parts::parts::{QuerySamples, TrianglesQuery, TrianglesSource};
 
 const SIZE: [u32; 2] = [32, 32];
 
@@ -21,18 +21,17 @@ fn run(gpu: bool) -> Option<Vec<Run>> {
             let gpu = gpu.then(|| s.unit(&["gpu"]));
             let view = s.input("camera data").named("view");
             view.field("w", f64::from(SIZE[0])).field("h", f64::from(SIZE[1]));
-            let m = s.input("triangles").named("m");
+            let m = s.add(TrianglesSource::RandomTriangles).named("m").knob("count", 24).knob("touch", 1).knob("seed", f64::from(seed));
             let q = s.add(TrianglesQuery::TriangleQuery).named("q");
-            q.triangles(m);
-            s.output(m).named("m");
+            q.triangles(m.triangles);
+            s.output(m.triangles).named("m");
             let p = placed(s.add(QuerySamples::QueryProbe).named("p"), gpu).knob("aim", 1).knob("seed", f64::from(seed));
             p.query(q.query);
             p.view(view);
             s.output(p.hits).named("h");
         });
         let lib = mr_parts::library();
-        let g = fed_by(&lib, &g, &[("m", "random_triangles", &[("count", 24.0), ("touch", 1.0), ("seed", f64::from(seed))])]);
-        let p = match mr_core::CompiledPipeline::compile_fed(&g, &lib, Default::default()) {
+        let p = match mr_core::CompiledPipeline::compile_with(&g, &lib, Default::default()) {
             Err(e) if mr_testing::unopened(&e) => return None,
             made => made,
         };

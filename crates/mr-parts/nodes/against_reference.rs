@@ -26,8 +26,8 @@ use mr_testing::{compiled, pipeline};
 use crate::nodes::Tested;
 
 /// What the compiler says of a pipeline no check may make: a node placed where one of its functions
-/// (an open one that runs where its callers do, say) has no code, and a generator within it.
-pub const MADE_WRONG: [&str; 2] = ["has no `", "belongs outside the pipeline"];
+/// (an open one that runs where its callers do, say) has no code.
+pub const MADE_WRONG: &str = "has no `";
 
 pub fn test(of: &Tested, name: &str) {
     let lib = &of.lib;
@@ -130,7 +130,7 @@ pub fn its_rules(lib: &Library, name: &str, scores: &[Score]) -> Vec<String> {
     if !of.iter().any(|s| s.outcome.is_ok()) {
         broken.push(format!("{name} was not scored anywhere: {:?}", of.iter().map(ToString::to_string).collect::<Vec<_>>()));
     }
-    let wrong = |s: &&&Score| s.outcome.as_ref().is_err_and(|e| MADE_WRONG.iter().any(|w| e.why.contains(w)));
+    let wrong = |s: &&&Score| s.outcome.as_ref().is_err_and(|e| e.why.contains(MADE_WRONG));
     broken.extend(of.iter().filter(wrong).map(|s| format!("{name}: its check made a pipeline none may: {s}")));
     for k in swept(&c) {
         for m in k.modes {

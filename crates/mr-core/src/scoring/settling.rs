@@ -188,7 +188,7 @@ impl Settling<'_> {
         let failed = |what: &str, why: &dyn std::fmt::Display| Unscored::failed(format!("settling over {} runs, {what}: {why}", self.runs));
         let own = own_earlier(&self.lib.made(), self.c).map_err(|why| failed("its inputs", &why))?;
         let fed = self.standing_still(candidates, &own, ranks);
-        let mut p = CompiledPipeline::compile_fed(&fed, self.lib, self.options).map_err(|e| refused(&[e]))?;
+        let mut p = CompiledPipeline::compile_with(&fed, self.lib, self.options).map_err(|e| refused(&[e]))?;
         let contract = probes_contract(self.c, self.r);
         // Every run is kept, its words shared: the last says the settled result.
         let mut run = vec![];
@@ -236,8 +236,8 @@ impl Settling<'_> {
 
     /// Sets each generator of `fed` declaring a knob `seed` to its next one in its pipeline `p`:
     /// one may give the same value every run, and another only at another seed.
-    fn next_seeds(&self, fed: &Generated, p: &mut CompiledPipeline) -> Result<(), String> {
-        for (_, n) in &fed.generators {
+    fn next_seeds(&self, fed: &BuiltPipeline, p: &mut CompiledPipeline) -> Result<(), String> {
+        for n in fed.instances.iter().filter(|n| generator(self.lib, &n.node)) {
             let declared = self.lib.node(&n.node).and_then(|c| c.knobs.iter().find(|k| k.name == "seed").map(|k| k.default_value()));
             if let Some(default) = declared {
                 let seed = n.knobs.iter().rev().find(|(k, _)| k == "seed").map_or(default, |(_, v)| *v);
@@ -251,24 +251,24 @@ impl Settling<'_> {
 
     /// The pipeline of its check fed so: each value entering it stands still, and each input of
     /// `own` is fed the output it is, late, at the checked node and at each of the reference's.
-    fn standing_still(&self, candidates: &Candidates, own: &[(usize, usize)], ranks: usize) -> Generated {
+    fn standing_still(&self, candidates: &Candidates, own: &[(usize, usize)], ranks: usize) -> BuiltPipeline {
         let unfed: Vec<usize> = own.iter().map(|(i, _)| *i).collect();
         let mut g = candidates.pipeline_but(self.lib, self.at, &unfed);
-        for e in g.pipeline.edges.iter_mut().filter(|e| g.feeds.iter().any(|(input, _)| *input == e.from.instance)) {
+        let entering: Vec<bool> = g.edges.iter().map(|e| enters(self.lib, &g, e)).collect();
+        for (e, _) in g.edges.iter_mut().zip(entering).filter(|(_, enters)| *enters) {
             e.gates.insert(0, GateSpec::holding(Kept::Still));
         }
         let late = |id: &str, from: &crate::Port, to: &crate::Port| EdgeSpec { timing: Timing::Late, ..edge((id, from.name), (id, to.name)) };
         for &(i, o) in own {
             let (input, output) = (&self.c.inputs[i], &self.c.outputs[o]);
-            g.edge(self.lib, late("c", output, input));
+            g.edges.push(late("c", output, input));
             if let (Some(ri), Some(ro)) = (pairing(input, &self.r.inputs), pairing(output, &self.r.outputs)) {
                 for k in 0..ranks {
-                    g.edge(self.lib, late(&ref_id(k), &self.r.outputs[ro], &self.r.inputs[ri]));
+                    g.edges.push(late(&ref_id(k), &self.r.outputs[ro], &self.r.inputs[ri]));
                 }
             }
         }
-        g.pipeline = left_out(self.lib, self.c, self.modes, g.pipeline);
-        g
+        left_out(self.lib, self.c, self.modes, g)
     }
 }
 

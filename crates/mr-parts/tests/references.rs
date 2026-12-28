@@ -122,14 +122,11 @@ fn a_pipeline_no_check_may_make_breaks_the_rules() {
     let name = mr_parts::planted::changing::KEPT;
     let mut scores = check(&lib, name, &Sampling { seeds: vec![1], runs: 1, ways: 1 });
     assert_eq!(its_rules(&lib, name, &scores), Vec::<String>::new());
-    for said in MADE_WRONG {
-        let mut planted = scores[0].clone();
-        planted.outcome = Err(mr_core::scoring::Unscored { why: format!("runs on `cpu` and {said}"), unreachable: true });
-        scores.push(planted);
-        let broken = its_rules(&lib, name, &scores);
-        assert!(broken.len() == 1 && broken[0].contains(said), "{broken:?}");
-        scores.pop();
-    }
+    let mut planted = scores[0].clone();
+    planted.outcome = Err(mr_core::scoring::Unscored { why: format!("runs on `cpu` and {MADE_WRONG}"), unreachable: true });
+    scores.push(planted);
+    let broken = its_rules(&lib, name, &scores);
+    assert!(broken.len() == 1 && broken[0].contains(MADE_WRONG), "{broken:?}");
 }
 
 /// A technique giving another answer to a corner case than the one it states, on values made for
@@ -383,13 +380,13 @@ fn probed(
     (unit, nth): (&str, usize),
 ) -> Option<Vec<Shown>> {
     let mut g = on_device(unit);
-    g.instance(instance_of("g", generator), true);
-    g.instance(in_k("p", name), false);
-    g.edge(lib, link(&format!("g.{port}"), &format!("p.{}", probe.inputs[at].name)));
+    g.instances.push(instance_of("g", generator));
+    g.instances.push(in_k("p", name));
+    g.edges.push(link(&format!("g.{port}"), &format!("p.{}", probe.inputs[at].name)));
     // A generator made from other types' values (a ray query of a volume) is fed by theirs.
     fed(&mut g, lib, "g", made, None, nth);
     fed(&mut g, lib, "p", probe, Some(at), 0);
-    g.output(lib, "out".into(), end(&format!("p.{}", probe.outputs[0].name)));
+    g.outputs.push(("out".into(), end(&format!("p.{}", probe.outputs[0].name))));
     three_runs(lib, &g)
 }
 
@@ -458,22 +455,22 @@ fn elements(lib: &Library, (name, c, port): (&str, &Node, &Port), seeds: impl It
     let made = lib.made();
     let mut all = BTreeSet::new();
     for seed in seeds {
-        let mut g = Generated::new(BuiltPipeline::default());
+        let mut g = BuiltPipeline::default();
         let mut generator = instance_of("g", name);
         if c.knobs.iter().any(|k| k.name == "seed") {
             generator.knobs.push(("seed".into(), seed.into()));
         }
-        g.instance(generator, true);
+        g.instances.push(generator);
         fed(&mut g, lib, "g", c, None, 0);
         if port.stored_form().is_some() {
-            g.output(lib, "out".into(), end(&format!("g.{}", port.name)));
+            g.outputs.push(("out".into(), end(&format!("g.{}", port.name))));
         } else {
             let (probe, at) = mr_core::scoring::probe_of(&made, port.typed()).expect("a probe of an open type");
-            g.instance(instance_of("p", probe.name), false);
-            g.edge(lib, link(&format!("g.{}", port.name), &format!("p.{}", probe.node.inputs[at].name)));
+            g.instances.push(instance_of("p", probe.name));
+            g.edges.push(link(&format!("g.{}", port.name), &format!("p.{}", probe.node.inputs[at].name)));
             // What asks it is the same at every seed, but for the view's number.
             fed(&mut g, lib, "p", &probe.node, Some(at), 0);
-            g.output(lib, "out".into(), end(&format!("p.{}", probe.node.outputs[0].name)));
+            g.outputs.push(("out".into(), end(&format!("p.{}", probe.node.outputs[0].name))));
         }
         for (words, stored) in all_runs(lib, &g, Sampling::RUNS).expect("the CPU") {
             all.extend(words.chunks(stored.words.max(1)).map(<[u32]>::to_vec));
@@ -609,13 +606,13 @@ fn a_generator_giving_otherwise_on_the_gpu_is_found() {
 fn probed_inside(probe: (&str, &Node), feeds: &[Feed], unit: &str) -> Option<Vec<Shown>> {
     let ((name, c), lib) = (probe, mr_parts::library());
     let mut g = on_device(unit);
-    g.instance(in_k("p", name), false);
+    g.instances.push(in_k("p", name));
     for (i, (generator, port, knobs)) in feeds.iter().enumerate() {
         let knobs = knobs.iter().map(|&(k, v)| (k.to_string(), v)).collect();
-        g.instance(InstanceSpec { knobs, ..instance_of(&format!("g{i}"), generator) }, true);
-        g.edge(&lib, link(&format!("g{i}.{port}"), &format!("p.{}", c.inputs[i].name)));
+        g.instances.push(InstanceSpec { knobs, ..instance_of(&format!("g{i}"), generator) });
+        g.edges.push(link(&format!("g{i}.{port}"), &format!("p.{}", c.inputs[i].name)));
     }
-    g.output(&lib, "out".into(), end(&format!("p.{}", c.outputs[0].name)));
+    g.outputs.push(("out".into(), end(&format!("p.{}", c.outputs[0].name))));
     three_runs(&lib, &g)
 }
 
@@ -1608,11 +1605,11 @@ fn a_planted_region_is_respected() {
         let own = |w: &&mr_core::Within| w.when.iter().any(|&(k, v)| default(k) != v);
         let first = |p: &mr_core::Port| {
             let stored = p.stored_form()?;
-            let mut g = Generated::new(BuiltPipeline::default());
-            g.instance(instance_of("g", n), true);
-            g.output(&lib, "out".into(), end(&format!("g.{}", p.name)));
-            let mut compiled_pipeline = mr_core::CompiledPipeline::compile_fed(&g, &lib, Default::default()).ok()?;
-            Some((stored.download)(&compiled_pipeline.next_values().unwrap_or_else(|f| panic!("{}{f}", g.joined())).remove(0).words, None, stored.held))
+            let mut g = BuiltPipeline::default();
+            g.instances.push(instance_of("g", n));
+            g.outputs.push(("out".into(), end(&format!("g.{}", p.name))));
+            let mut compiled_pipeline = mr_core::CompiledPipeline::compile_with(&g, &lib, Default::default()).ok()?;
+            Some((stored.download)(&compiled_pipeline.next_values().unwrap_or_else(|f| panic!("{g}{f}")).remove(0).words, None, stored.held))
         };
         c.outputs.iter().flat_map(|p| {
             let value = first(p);

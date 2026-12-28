@@ -1,9 +1,7 @@
-//! Feeding a pipeline from outside. A generator ([`crate::Meaning::Generator`]) makes values for
-//! the input nodes of a pipeline; it is no node instance of the pipeline it feeds. A [`Generated`]
-//! is a pipeline whose sources are input nodes, with the generators feeding them, generators
-//! reading only generators: what is shown and counted is the pipeline; what is compiled and run is
-//! the two joined ([`Generated::joined`]), so a generator may run where the pipeline does, on any
-//! device.
+//! A pipeline kept apart from the generators ([`crate::Meaning::Generator`]) feeding it: a
+//! [`Generated`] is a pipeline whose sources are input nodes, with the generators feeding them,
+//! generators reading only generators. What is compiled and run is the one pipeline of both
+//! ([`Generated::joined`]), as whoever puts the generators into the pipeline has at once.
 
 use crate::pipeline::{EdgeSpec, End, BuiltPipeline, GroupSpec, INPUT_PORT, InputSpec, InstanceSpec};
 use crate::Library;
@@ -86,30 +84,6 @@ impl Generated {
             self.feeds.push((name.clone(), from.clone()));
         }
         End { instance: name, port: INPUT_PORT.into() }
-    }
-
-    /// Copies `way`'s node instances and edges (as joined) into this, their ids prefixed with
-    /// `prefix`, each generator staying one; gives the id of its node instance `id`.
-    pub(crate) fn splice(&mut self, lib: &Library, way: &Generated, prefix: &str, id: &str) -> String {
-        let renamed = |s: &str| format!("{prefix}{s}");
-        let joined = way.joined();
-        for n in &joined.instances {
-            let generator = way.is_generator(&n.id);
-            self.instance(InstanceSpec { id: renamed(&n.id), ..n.clone() }, generator);
-        }
-        for g in &joined.groups {
-            let mut g = g.clone();
-            g.name = renamed(&g.name);
-            g.members.iter_mut().for_each(|(_, from)| from.instance = renamed(&from.instance));
-            self.group(lib, g);
-        }
-        for e in &joined.edges {
-            let mut e = e.clone();
-            e.from.instance = renamed(&e.from.instance);
-            e.to.instance = renamed(&e.to.instance);
-            self.edge(lib, e);
-        }
-        renamed(id)
     }
 
     /// The pipeline and its generators as one, as compiled and run: each input node fed so gone,

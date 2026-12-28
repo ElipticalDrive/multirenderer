@@ -460,11 +460,8 @@ fn a_state_made_of_a_value_given_whole_is_not_made_again_while_it_stands() {
     assert!(shown > 0, "no node makes its state of a value given whole");
 }
 
-/// `lib` with `c` in the place of its node `name`. A generator belongs outside a pipeline:
-/// its functions stand in one as those of a node stating nothing.
+/// `lib` with `c` in the place of its node `name`.
 fn with(lib: &Library, name: &str, c: Node) -> Library {
-    let meta = if c.meta.contains(&("is", "generator")) { &[] } else { c.meta };
-    let c = Node { meta, ..c };
     let mut lib = lib.clone();
     mr_testing::remade(&mut lib, name, mr_core::node_maker(move || c.clone()));
     lib

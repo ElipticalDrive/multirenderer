@@ -258,7 +258,7 @@ impl<'g> Table<'g> {
                 out.insert((first + k, 0), bits);
             }
         }
-        // A generator's output states what the input node it feeds would.
+        // An output standing for an input node states what that would.
         for (end, fields) in &self.pipeline.stated {
             let Some(o) = self.output_at(end) else { continue };
             let Some(parts) = self.out_port(o).parts.as_ref() else { continue };

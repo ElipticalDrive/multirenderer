@@ -77,7 +77,7 @@ impl Requests {
         let (out, mut refused) = (Requests::default(), vec![]);
         let views = pipeline.inputs.iter().filter(|i| !crate::features::stated_by(lib, &i.ty).is_empty());
         let given = views.map(|i| (i.name.clone(), &i.fields));
-        // A generator's output states what the input node it feeds would.
+        // An output standing for an input node states what that would.
         for (view, fields) in given.chain(pipeline.stated.iter().map(|(end, fields)| (end.to_string(), fields))) {
             out.views().push((view.clone(), OF_SYSTEM.iter().map(|f| f.default).collect()));
             for (name, value) in fields {

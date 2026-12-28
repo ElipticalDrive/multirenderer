@@ -45,7 +45,6 @@ pub mod shows;
 use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
 
-use crate::feed::Generated;
 use crate::guard::Lacking;
 
 use crate::{
@@ -1480,7 +1479,7 @@ pub(crate) fn unplaced(lib: &Library, c: &Node) -> String {
 }
 
 /// A fragment of pipeline providing a value: its nodes and edges, and the node and port giving it.
-type Way = (Generated, String, &'static str);
+type Way = (BuiltPipeline, String, &'static str);
 
 /// Per edge type stating its splits and each split stated of it, by the type or by a node's
 /// port of it, once each and
@@ -1543,8 +1542,8 @@ fn values_of(lib: &Library, port: &crate::Port, place: &Place) -> Result<(Vec<Va
         return Ok((out, 1));
     }
     for (k, ((mut fed, id, given), _)) in ways.into_iter().enumerate() {
-        fed.output(lib, "value".into(), crate::pipeline::End { instance: id, port: given.into() });
-        let mut p = CompiledPipeline::compile_fed(&fed, lib, Options::default()).map_err(|e| format!("way {k}: {e:?}"))?;
+        fed.outputs.push(("value".into(), crate::pipeline::End { instance: id, port: given.into() }));
+        let mut p = CompiledPipeline::compile_with(&fed, lib, Options::default()).map_err(|e| format!("way {k}: {e:?}"))?;
         let outputs = p.settled_stored().map_err(|f| format!("way {k}: a run failed: {f}"))?;
         let (_, words, form) = &outputs[0];
         out.push((format!("way {k}"), *form, words.to_vec()));
@@ -1855,14 +1854,14 @@ fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region]
         let at_place = lib.has_code(c, place.api).then_some((unit, Some(place.api)));
         for (j, (k, api)) in [(None, None)].into_iter().chain(at_place).enumerate() {
             let fed_by = |picks: &[usize]| -> Way {
-                let mut g = Generated::new(check_pipeline());
+                let mut g = check_pipeline();
                 let mut n = instance("p", p.name, c, k, api, seed);
                 n.knobs.extend(stay.iter().cloned());
-                g.instance(n, true);
+                g.instances.push(n);
                 for ((i, ways), &w) in inputs.iter().zip(picks) {
                     let ((way, id, out), _) = &ways[w];
-                    let from = g.splice(lib, way, &way_prefix(*i, w), id);
-                    g.edge(lib, edge((&from, out), ("p", c.inputs[*i].name)));
+                    let from = splice(&mut g, way, &way_prefix(*i, w), id);
+                    g.edges.push(edge((&from, out), ("p", c.inputs[*i].name)));
                 }
                 (g, "p".to_string(), c.outputs[o].name)
             };
@@ -1917,13 +1916,13 @@ type Source = (String, Vec<(String, u64)>);
 /// from, as it or its type states ([`Node::data_of`]; every input where it states none), the
 /// nodes fed at none of them. What a node is asked by, a camera or a box of cells, is none.
 fn sources(lib: &Library, way: &Way) -> Vec<Source> {
-    let joined = way.0.joined();
+    let pipeline = &way.0;
     let made = lib.made();
     let into = |id: &str, port: &str| -> Vec<(&str, &str)> {
-        let c = joined.instances.iter().find(|n| n.id == id).and_then(|n| made.part(&n.node)).map(|p| &p.node);
+        let c = pipeline.instances.iter().find(|n| n.id == id).and_then(|n| made.part(&n.node)).map(|p| &p.node);
         let of = c.and_then(|c| c.data_of(&made.types[made.type_at(c)?].1, port));
         let comes = |to: &str| of.as_ref().is_none_or(|of| of.iter().any(|i| crate::identity::enters(to, i)));
-        joined.edges.iter().filter(|e| e.to.instance == id && comes(&e.to.port)).map(|e| (e.from.instance.as_str(), e.from.port.as_str())).collect()
+        pipeline.edges.iter().filter(|e| e.to.instance == id && comes(&e.to.port)).map(|e| (e.from.instance.as_str(), e.from.port.as_str())).collect()
     };
     let (mut todo, mut seen, mut ends) = (vec![(way.1.as_str(), way.2)], vec![], vec![]);
     while let Some(at) = todo.pop() {
@@ -1937,7 +1936,7 @@ fn sources(lib: &Library, way: &Way) -> Vec<Source> {
         }
         todo.extend(from);
     }
-    let found = joined.instances.iter().filter(|n| ends.contains(&n.id.as_str())).map(|n| {
+    let found = pipeline.instances.iter().filter(|n| ends.contains(&n.id.as_str())).map(|n| {
         let mut knobs: Vec<(String, u64)> = n.knobs.iter().map(|(k, v)| (k.clone(), v.to_bits())).collect();
         knobs.sort();
         (n.node.clone(), knobs)
@@ -2034,8 +2033,7 @@ impl Together {
     }
 }
 
-/// Whether node `name` is a generator: fed only by generators, feeding a pipeline from
-/// outside ([`Generated`]).
+/// Whether node `name` is a generator: made to give the checks their values.
 fn generator(lib: &Library, name: &str) -> bool {
     lib.made().part(name).is_some_and(|p| p.meaning == Some(Meaning::Generator))
 }
@@ -2050,8 +2048,8 @@ fn deep(c: &Node, made: &[Region]) -> Vec<Region> {
 /// from where it is made, or open functions with code at `place`, as all those they call.
 fn runs_at(lib: &Library, way: &Way, place: &Place) -> bool {
     fn at(lib: &Library, way: &Way, place: &Place, id: &str, port: &str) -> bool {
-        let joined = way.0.joined();
-        let Some(n) = joined.instances.iter().find(|n| n.id == id) else { return false };
+        let pipeline = &way.0;
+        let Some(n) = pipeline.instances.iter().find(|n| n.id == id) else { return false };
         let made = lib.made();
         let Some(c) = made.part(&n.node).map(|p| &p.node) else { return false };
         // A stored value is made where it can be and carried here.
@@ -2059,14 +2057,14 @@ fn runs_at(lib: &Library, way: &Way, place: &Place) -> bool {
             return true;
         }
         let open = |e: &&crate::pipeline::EdgeSpec| e.to.instance == id && c.inputs.iter().any(|i| i.name == e.to.port && i.stored_form().is_none());
-        lib.has_code(c, place.api) && joined.edges.iter().filter(open).all(|e| at(lib, way, place, &e.from.instance, &e.from.port))
+        lib.has_code(c, place.api) && pipeline.edges.iter().filter(open).all(|e| at(lib, way, place, &e.from.instance, &e.from.port))
     }
     at(lib, way, place, &way.1, way.2)
 }
 
 /// Whether the way holds a value of each type `made` has regions of: then they lie inside.
 fn makes(lib: &Library, way: &Way, made: &[Region]) -> bool {
-    made.iter().all(|m| way.0.joined().instances.iter().any(|n| lib.made().part(&n.node).is_some_and(|p| p.node.outputs.iter().any(|o| o.typed() == (m.ty)()))))
+    made.iter().all(|m| way.0.instances.iter().any(|n| lib.made().part(&n.node).is_some_and(|p| p.node.outputs.iter().any(|o| o.typed() == (m.ty)()))))
 }
 
 /// The knobs a provider's output `port` is set with to stay inside each of `inside` (their
@@ -2147,6 +2145,27 @@ fn check_pipeline() -> BuiltPipeline {
     BuiltPipeline { checked: true, ..BuiltPipeline::default() }
 }
 
+/// Adds the node instances and edges of `way` to `g`, their ids prefixed with `prefix`; gives the
+/// id there of its node instance `id`.
+fn splice(g: &mut BuiltPipeline, way: &BuiltPipeline, prefix: &str, id: &str) -> String {
+    let renamed = |s: &str| format!("{prefix}{s}");
+    let end = |e: &End| End { instance: renamed(&e.instance), ..e.clone() };
+    g.instances.extend(way.instances.iter().map(|n| InstanceSpec { id: renamed(&n.id), ..n.clone() }));
+    g.edges.extend(way.edges.iter().map(|e| EdgeSpec { from: end(&e.from), to: end(&e.to), ..e.clone() }));
+    renamed(id)
+}
+
+/// Whether node instance `id` of the check's pipeline `g` is a generator.
+fn generates(lib: &Library, g: &BuiltPipeline, id: &str) -> bool {
+    g.instances.iter().find(|n| n.id == id).is_some_and(|n| generator(lib, &n.node))
+}
+
+/// Whether edge `e` of the check's pipeline `g` carries a value made for the check into a node
+/// instance that is there for another reason: from a generator to none.
+fn enters(lib: &Library, g: &BuiltPipeline, e: &EdgeSpec) -> bool {
+    generates(lib, g, &e.from.instance) && !generates(lib, g, &e.to.instance)
+}
+
 /// The pipelines comparing `name` (node instance `c`) with `reference` (node instances `r`, `r1`,
 /// ..., one per rank) at `place` for one seed, in the order to try; outputs named `PORT` and
 /// `PORT~reference` (`PORT~reference~K` for rank `K`). With `whole` the node is placed there;
@@ -2160,20 +2179,20 @@ fn pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, pla
         return Ok(Candidates { sets, shown: vec![], alike: vec![] });
     }
     let unit = place.unit.as_ref().map(|(k, _)| k.as_str());
-    let mut base = Generated::new(check_pipeline());
+    let mut base = check_pipeline();
     if let Some((k, d)) = &place.unit {
-        base.pipeline.topology.units.push(UnitSpec::on(k, &[d]));
+        base.topology.units.push(UnitSpec::on(k, &[d]));
     }
     let mut n = if whole { instance("c", name, c, unit, Some(place.api), seed) } else { instance("c", name, c, None, None, seed) };
     n.knobs.extend(knob_modes(c, modes));
-    base.instance(n, generator(lib, name));
+    base.instances.push(n);
     let refs: Vec<String> = (0..setup.ranks).map(ref_id).collect();
     for (k, id) in refs.iter().enumerate() {
         let mut n = instance(id, reference, r, None, None, seed);
         n.knobs.extend(followed(c, r, modes));
         n.knobs.extend(setup.setting.iter().map(|(knob, v)| (knob.to_string(), *v)));
         n.knobs.extend(setup.rank.map(|rank| (rank.knob.to_string(), k as f64)));
-        base.instance(n, generator(lib, reference));
+        base.instances.push(n);
     }
     // Each node's own iterated edges closed: run to the end of the rounds, what they leave is
     // compared; the outputs fed back are each round's work, the node's own choice, not compared.
@@ -2183,7 +2202,7 @@ fn pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, pla
         for &(o, i) in pairs {
             let mut e = edge((who, n.outputs[o].name), (who, n.inputs[i].name));
             e.timing = Timing::Iterated;
-            base.edge(lib, e);
+            base.edges.push(e);
         }
     }
     // Outputs: through a probe of their type at each node where the library has one (open
@@ -2217,18 +2236,18 @@ fn pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, pla
         // A probe of the type: one input of it; its other inputs fed by providers.
         let probe = probe_of(&lib.made(), port.typed()).map(|(p, at)| (p.name, p.node.clone(), at));
         if port.stored_form().is_some() && probe.is_none() {
-            base.output(lib, port.name.into(), End { instance: "c".into(), port: port.name.into() });
+            base.outputs.push((port.name.into(), End { instance: "c".into(), port: port.name.into() }));
             let mut names = vec![(port.name.to_string(), parts(port))];
             for (k, id) in refs.iter().enumerate() {
-                base.output(lib, ref_output(port.name, k), End { instance: id.clone(), port: ro.into() });
+                base.outputs.push((ref_output(port.name, k), End { instance: id.clone(), port: ro.into() }));
                 names.push((ref_output(port.name, k), parts(&r.outputs[rk])));
             }
             if let (Some(truth), Some(id)) = (r.outputs.iter().find(|t| t.truth_of == Some(ro)), refs.first()) {
-                base.output(lib, truth_output(port.name), End { instance: id.clone(), port: truth.name.into() });
+                base.outputs.push((truth_output(port.name), End { instance: id.clone(), port: truth.name.into() }));
                 names.push((truth_output(port.name), parts(truth)));
             }
             if !unasked.is_empty() {
-                base.pipeline.asked.extend(names.iter().cloned().map(|(n, q)| (n, q.into_iter().map(str::to_string).collect())));
+                base.asked.extend(names.iter().cloned().map(|(n, q)| (n, q.into_iter().map(str::to_string).collect())));
             }
             shown.push((o, names));
             alike.extend(alike_inputs(port, &now).map(|i| (port.name, i)));
@@ -2251,15 +2270,15 @@ fn pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, pla
             let id = format!("probe_{who}_{o}");
             let mut n = instance(&id, probe, &pc, unit, api, seed);
             n.knobs.extend(stay.iter().cloned());
-            base.instance(n, generator(lib, probe));
-            base.edge(lib, edge((instance_id, from), (&id, pc.inputs[probed].name)));
+            base.instances.push(n);
+            base.edges.push(edge((instance_id, from), (&id, pc.inputs[probed].name)));
             for (i, input) in pc.inputs.iter().enumerate().filter(|&(i, _)| i != probed) {
                 let Some(((way, at, port), _)) = providers(lib, input, &[], &[], place, seed, cap, false)?.into_iter().next() else {
                     unfed(lib, &format!("probe `{probe}`"), &pc, &[], input, &[])?;
                     continue;
                 };
-                let from = base.splice(lib, &way, &format!("q{o}{who}_{i}_"), &at);
-                base.edge(lib, edge((&from, port), (&id, input.name)));
+                let from = splice(&mut base, &way, &format!("q{o}{who}_{i}_"), &at);
+                base.edges.push(edge((&from, port), (&id, input.name)));
             }
             for out in &pc.outputs {
                 let name = format!("{}.{}", port.name, out.name);
@@ -2269,11 +2288,11 @@ fn pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, pla
                     None => truth_output(&name),
                 };
                 names.push((shown.clone(), parts(out)));
-                base.output(lib, shown, End { instance: id.clone(), port: out.name.into() });
+                base.outputs.push((shown, End { instance: id.clone(), port: out.name.into() }));
             }
         }
         if !unasked.is_empty() {
-            base.pipeline.asked.extend(names.iter().cloned().map(|(n, q)| (n, q.into_iter().map(str::to_string).collect())));
+            base.asked.extend(names.iter().cloned().map(|(n, q)| (n, q.into_iter().map(str::to_string).collect())));
         }
         shown.push((o, names));
     }
@@ -2360,10 +2379,10 @@ fn pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, pla
         for o in stated.filter(|o| generator(lib, o.name(name))) {
             let giver = lib.node(o.name(name)).expect("listed");
             let Some(stay) = staying(&giver.outputs[0], &inside) else { continue };
-            let mut g = Generated::new(check_pipeline());
+            let mut g = check_pipeline();
             let mut n = instance("p", o.name(name), &giver, None, None, seed);
             n.knobs.extend(stay);
-            g.instance(n, true);
+            g.instances.push(n);
             cases = Some((ways.len(), o.whys.clone()));
             ways.push((g, "p".into(), giver.outputs[0].name));
             own.push(true);
@@ -2438,7 +2457,7 @@ impl At {
 /// of ways of feeding several inputs is too many to hold): per base pipeline, each combination of
 /// its feeds' ways, the last feed's way changing fastest.
 struct Candidates {
-    sets: Vec<(Generated, Vec<Feed>, Together)>,
+    sets: Vec<(BuiltPipeline, Vec<Feed>, Together)>,
     /// Per output of the checked node shown by pipeline outputs (its index), those outputs
     /// (theirs and the reference's, directly or through a probe), each with the parts its
     /// type states, by name.
@@ -2520,7 +2539,7 @@ impl Candidates {
         let feeds = self.sets[s].1.iter().zip(&picks).enumerate();
         let by = |f: usize, feed: &Feed, w: usize| {
             let (way, id, _) = &feed.ways[w];
-            let instances = way.joined().instances;
+            let instances = &way.instances;
             let of = |n: &InstanceSpec| {
                 let knobs: Vec<String> = n.knobs.iter().filter(|(k, _)| k != "seed").map(|(k, v)| format!(" {k}={v}")).collect();
                 n.node.clone() + &n.api.as_ref().map_or(String::new(), |a| format!(" ({a})")) + &knobs.concat()
@@ -2623,41 +2642,39 @@ impl Candidates {
 
     /// The pipeline `at`, its outputs showing each output of the checked node listed in `leave`
     /// asking every part but those listed with it (none listed: every part).
-    fn pipeline_leaving(&self, lib: &Library, at: At, leave: &[(usize, Vec<&'static str>)]) -> Generated {
+    fn pipeline_leaving(&self, lib: &Library, at: At, leave: &[(usize, Vec<&'static str>)]) -> BuiltPipeline {
         let mut g = self.pipeline(lib, at);
         for (o, out) in leave {
             for (name, parts) in self.shown.iter().filter(|(p, _)| p == o).flat_map(|(_, n)| n) {
-                g.pipeline.asked.retain(|(n, _)| n != name);
-                g.pipeline.asked.push((name.clone(), parts.iter().filter(|p| !out.contains(p)).map(|p| p.to_string()).collect()));
+                g.asked.retain(|(n, _)| n != name);
+                g.asked.push((name.clone(), parts.iter().filter(|p| !out.contains(p)).map(|p| p.to_string()).collect()));
             }
         }
         g
     }
 
     /// [`Candidates::pipeline_leaving`] as compiled and run for checked node instance `c` (with
-    /// `modes`): its pipeline's inputs requested what `c` reads of them ([`left_out`]).
-    fn fed_leaving(&self, lib: &Library, c: &Node, modes: &[(&'static str, Mode)], at: At, leave: &[(usize, Vec<&'static str>)]) -> Generated {
-        let mut fed = self.pipeline_leaving(lib, at, leave);
-        fed.pipeline = left_out(lib, c, modes, fed.pipeline);
-        fed
+    /// `modes`): the values made for it requested what `c` reads of them ([`left_out`]).
+    fn fed_leaving(&self, lib: &Library, c: &Node, modes: &[(&'static str, Mode)], at: At, leave: &[(usize, Vec<&'static str>)]) -> BuiltPipeline {
+        left_out(lib, c, modes, self.pipeline_leaving(lib, at, leave))
     }
 
     /// [`Candidates::fed_leaving`] leaving nothing, input `hides` of the checked node given none
     /// of its provider's optional functions.
-    fn fed_hiding(&self, lib: &Library, c: &Node, modes: &[(&'static str, Mode)], at: At, hides: Option<&str>) -> Generated {
+    fn fed_hiding(&self, lib: &Library, c: &Node, modes: &[(&'static str, Mode)], at: At, hides: Option<&str>) -> BuiltPipeline {
         let mut fed = self.fed_leaving(lib, c, modes, at, &[]);
-        fed.pipeline.unoffered.extend(hides.map(|i| End { instance: "c".into(), port: i.into() }));
+        fed.unoffered.extend(hides.map(|i| End { instance: "c".into(), port: i.into() }));
         fed
     }
 
     /// The pipeline `at`.
-    fn pipeline(&self, lib: &Library, at: At) -> Generated {
+    fn pipeline(&self, lib: &Library, at: At) -> BuiltPipeline {
         self.pipeline_but(lib, at, &[])
     }
 
     /// The pipeline `at`, the inputs `unfed` of the checked node (by index), and the reference's
     /// paired with them, fed nothing.
-    fn pipeline_but(&self, lib: &Library, at: At, unfed: &[usize]) -> Generated {
+    fn pipeline_but(&self, lib: &Library, at: At, unfed: &[usize]) -> BuiltPipeline {
         let (s, picks) = self.locate(at.k);
         let (base, feeds, _) = &self.sets[s];
         let mut g = base.clone();
@@ -2670,31 +2687,31 @@ impl Candidates {
                 continue;
             }
             let (way, id, port) = &feed.ways[w];
-            let from = g.splice(lib, way, &way_prefix(feed.input, w), id);
+            let from = splice(&mut g, way, &way_prefix(feed.input, w), id);
             for t in then {
                 for to in std::iter::once(("c", t.c)).chain(t.refs.iter().map(|(id, r)| (id.as_str(), *r))) {
-                    g.edge(lib, EdgeSpec { gates: vec![GateSpec::holding(Kept::Behind)], ..edge((&from, port), to) });
+                    g.edges.push(EdgeSpec { gates: vec![GateSpec::holding(Kept::Behind)], ..edge((&from, port), to) });
                 }
             }
             if left(f) {
                 continue;
             }
-            g.edge(lib, edge((&from, port), ("c", feed.c)));
+            g.edges.push(edge((&from, port), ("c", feed.c)));
             if self.alike.iter().any(|&(_, i)| i == feed.c) {
                 // Asking no part of its own: the feed holds what the nodes read, as without it
                 // (of a feed standing as one member, that member).
-                g.output(lib, fed_output(feed.c), End { instance: from.clone(), port: port.to_string() });
-                g.pipeline.asked.push((fed_output(feed.c), feed.member.iter().cloned().collect()));
+                g.outputs.push((fed_output(feed.c), End { instance: from.clone(), port: port.to_string() }));
+                g.asked.push((fed_output(feed.c), feed.member.iter().cloned().collect()));
                 // The truth of it, where what feeds it gives that.
                 let made = lib.made();
-                let giver = g.joined().instances.iter().find(|n| n.id == from).and_then(|n| made.part(&n.node));
+                let giver = g.instances.iter().find(|n| n.id == from).and_then(|n| made.part(&n.node));
                 if let Some(truth) = giver.and_then(|p| truth_given(&p.node, port)) {
-                    g.output(lib, truth_output(&fed_output(feed.c)), End { instance: from.clone(), port: truth.to_string() });
-                    g.pipeline.asked.push((truth_output(&fed_output(feed.c)), feed.member.iter().cloned().collect()));
+                    g.outputs.push((truth_output(&fed_output(feed.c)), End { instance: from.clone(), port: truth.to_string() }));
+                    g.asked.push((truth_output(&fed_output(feed.c)), feed.member.iter().cloned().collect()));
                 }
             }
             for (id, r) in &feed.refs {
-                g.edge(lib, edge((&from, port), (id, r)));
+                g.edges.push(edge((&from, port), (id, r)));
             }
         }
         g
@@ -2709,29 +2726,29 @@ impl Candidates {
 /// compiler puts it; without, only `r` is placed there (so open functions run there). A source
 /// declaring a knob `seed` (a generator) is set to `seed`, as where it feeds another's check.
 #[allow(clippy::too_many_arguments)]
-fn contract_pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, place: &Place, seed: u32, whole: bool, modes: &[(&'static str, Mode)]) -> Vec<Generated> {
+fn contract_pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, place: &Place, seed: u32, whole: bool, modes: &[(&'static str, Mode)]) -> Vec<BuiltPipeline> {
     let unit = place.unit.as_ref().map(|(k, _)| k.as_str());
     let at = (unit, Some(place.api));
     let ways = if whole { vec![(at, at), (at, (None, None))] } else { vec![((None, None), at)] };
     ways.into_iter()
         .map(|((ck, ca), (rk, ra))| {
-            let mut g = Generated::new(check_pipeline());
+            let mut g = check_pipeline();
             if let Some((k, d)) = &place.unit {
-                g.pipeline.topology.units.push(UnitSpec::on(k, &[d]));
+                g.topology.units.push(UnitSpec::on(k, &[d]));
             }
             let mut n = instance("c", name, c, ck, ca, seed);
             n.knobs.extend(knob_modes(c, modes));
-            g.instance(n, generator(lib, name));
+            g.instances.push(n);
             let mut n = instance("r", reference, r, rk, ra, 0);
             n.knobs.extend(followed(c, r, modes));
-            g.instance(n, generator(lib, reference));
+            g.instances.push(n);
             let given = crate::meta::given_by_all(&lib.made(), c);
             for &o in &given {
                 let k = contract_pairing(c, &given, o, &r.inputs).expect("every output paired, as `unpaired` found");
-                g.edge(lib, edge(("c", c.outputs[o].name), ("r", r.inputs[k].name)));
+                g.edges.push(edge(("c", c.outputs[o].name), ("r", r.inputs[k].name)));
             }
             for port in &r.outputs {
-                g.output(lib, port.name.into(), End { instance: "r".into(), port: port.name.into() });
+                g.outputs.push((port.name.into(), End { instance: "r".into(), port: port.name.into() }));
             }
             g
         })
@@ -3083,20 +3100,31 @@ fn ends(c: &Node, r: &Node) -> Vec<Vec<(&'static str, Mode)>> {
 }
 
 /// `g` with every feature `c` takes from an input stating it
-/// ([`crate::Parts::stated`](field@crate::Parts::stated)) requested at each input node of that
-/// input's type, but those among `modes` that are no knob of `c` (left out: not requested).
+/// ([`crate::Parts::stated`](field@crate::Parts::stated)) requested of each value of that input's
+/// type made for the check ([`enters`]) or shown as made, but those among `modes` that are no knob
+/// of `c` (left out: not requested).
 fn left_out(lib: &Library, c: &Node, modes: &[(&'static str, Mode)], mut g: BuiltPipeline) -> BuiltPipeline {
     let off: Vec<&str> = modes.iter().filter(|(k, _)| !c.knobs.iter().any(|d| d.name == *k)).map(|(k, _)| *k).collect();
-    for spec in &mut g.inputs {
-        let Ok(port) = crate::input::stored_type(lib, &spec.ty) else { continue };
-        let Some(parts) = &port.parts else { continue };
-        for &f in parts.stated.iter().filter(|f| !off.contains(f)) {
-            let read = c.inputs.iter().any(|p| p.typed() == port.typed() && p.reads.iter().any(|(r, _)| *r == f));
-            if read && !spec.fields.iter().any(|(n, _)| n == f) {
-                spec.fields.push((f.to_string(), 1.0));
-            }
+    let read = g.edges.iter().filter(|e| enters(lib, &g, e)).map(|e| &e.from);
+    let shown = g.outputs.iter().map(|(_, end)| end).filter(|end| generates(lib, &g, &end.instance));
+    let mut given: Vec<&End> = vec![];
+    for end in read.chain(shown) {
+        if !given.contains(&end) {
+            given.push(end);
         }
     }
+    let made = lib.made();
+    let requested = |end: &End| -> Option<(End, Vec<(String, f64)>)> {
+        let node = made.part(&g.instances.iter().find(|n| n.id == end.instance)?.node)?;
+        let output = node.node.outputs.iter().find(|o| o.name == end.port)?;
+        let port = crate::input::stored_type(lib, &output.category_name()).ok()?;
+        let read = |f: &str| c.inputs.iter().any(|p| p.typed() == port.typed() && p.reads.iter().any(|(r, _)| *r == f));
+        let stated = port.parts.as_ref()?.stated.iter().filter(|f| !off.contains(f) && read(f));
+        let fields: Vec<(String, f64)> = stated.map(|f| (f.to_string(), 1.0)).collect();
+        (!fields.is_empty()).then(|| (end.clone(), fields))
+    };
+    let stated: Vec<_> = given.into_iter().filter_map(requested).collect();
+    g.stated.extend(stated);
     g
 }
 
@@ -3355,7 +3383,7 @@ fn ways(lib: &Library, c: &Node, modes: &[(&'static str, Mode)], candidates: &Ca
             return Err(vec![]);
         }
         compiled.set(compiled.get() + 1);
-        CompiledPipeline::compile_fed(&candidates.fed_leaving(lib, c, modes, at, leave), lib, options).inspect_err(|e| refusals.push(e.clone()))
+        CompiledPipeline::compile_with(&candidates.fed_leaving(lib, c, modes, at, leave), lib, options).inspect_err(|e| refusals.push(e.clone()))
     };
     let mut kept: Vec<Run> = vec![];
     // A way is kept where its variant is new.
@@ -3443,7 +3471,7 @@ fn ways(lib: &Library, c: &Node, modes: &[(&'static str, Mode)], candidates: &Ca
         let ways = kept.len();
         for w in 0..ways {
             compiled.set(compiled.get() + 1);
-            let Ok(p) = CompiledPipeline::compile_fed(&candidates.fed_hiding(lib, c, modes, kept[w].at, Some(f.c)), lib, options) else { continue };
+            let Ok(p) = CompiledPipeline::compile_with(&candidates.fed_hiding(lib, c, modes, kept[w].at, Some(f.c)), lib, options) else { continue };
             let choices = p.choices_of("c");
             if !kept.iter().any(|r| r.choices == choices) {
                 kept.push(Run { at: kept[w].at, choices, compiled_pipeline: Some(p), withheld: vec![], hides: Some((f.c, w)) });
@@ -3652,8 +3680,7 @@ fn run_way(c: &Node, contract: bool, mut way: Run, sampling: &Sampling, setup: &
             return Err(refused(&[]));
         }
         let fed = candidates.fed_hiding(lib, c, modes, way.at, way.hides.map(|(i, _)| i));
-        let g = &fed.joined();
-        let compiled = |fed: &Generated| CompiledPipeline::compile_fed(fed, lib, options).map_err(|e| refused(&[e]));
+        let compiled = |fed: &BuiltPipeline| CompiledPipeline::compile_with(fed, lib, options).map_err(|e| refused(&[e]));
         let mut p = match way.compiled_pipeline.take() {
             Some(p) => p,
             None => compiled(&fed)?,
@@ -3677,7 +3704,7 @@ fn run_way(c: &Node, contract: bool, mut way: Run, sampling: &Sampling, setup: &
         };
         // Providers' ids start with their input's prefix, `i`.
         ideal.fed = vec![
-            g.instances
+            fed.instances
                 .iter()
                 .filter(|n| n.id.starts_with('i'))
                 .map(|n| match &n.api {
@@ -3817,7 +3844,7 @@ fn remains(ours: &[u32], held: &Stored, full: &[u32], whole: &Stored) -> Option<
 
 /// The pipeline of the checks of node `name` as its first check makes it (its first modes,
 /// placement and policy, the first seed, the node instance whole, the node instance `c`), compiled
-/// unfused, with the generators feeding its input nodes: the pipeline holds the plan its node
+/// unfused, the generators feeding it among its node instances: the pipeline holds the plan its node
 /// instance is built from. An error says why the node has no such pipeline (the reasons a check
 /// leaves it unscored for).
 pub fn check_compiled(lib: &Library, name: &str) -> Result<crate::CompiledPipeline, String> {
@@ -3830,13 +3857,13 @@ pub fn check_compiled(lib: &Library, name: &str) -> Result<crate::CompiledPipeli
 pub fn fused_check_plan(lib: &Library, name: &str) -> Result<crate::backend::Plan, String> {
     let (_, fed) = first_way(lib, name, true)?;
     let fed = fed.expect("made for a fused pipeline");
-    let compiled_pipeline = CompiledPipeline::compile_fed(&fed, lib, Options::default()).map_err(|e| e.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))?;
+    let compiled_pipeline = CompiledPipeline::compile_with(&fed, lib, Options::default()).map_err(|e| e.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))?;
     Ok(compiled_pipeline.plan().clone())
 }
 
 /// The first way of the check of `name` ([`check_compiled`]) compiled unfused, and where `fed`
 /// the pipeline it was made from.
-fn first_way(lib: &Library, name: &str, fed: bool) -> Result<(crate::CompiledPipeline, Option<Generated>), String> {
+fn first_way(lib: &Library, name: &str, fed: bool) -> Result<(crate::CompiledPipeline, Option<BuiltPipeline>), String> {
     let c = lib.node(name).ok_or_else(|| format!("no node `{name}`"))?;
     if let Some(why) = crate::meta::refusal(lib, name, &c) {
         return Err(why);

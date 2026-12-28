@@ -1,7 +1,6 @@
 //! What a generator promises whoever reads it: each stored output runs natively and gives the same
 //! three runs when made again (the same seed: its knobs at their defaults), and in every GPU API its
 //! code offers what it gives natively. An output of open functions is skipped, saying so.
-use mr_core::feed::Generated;
 use mr_core::meta::meaning;
 use mr_core::pipeline::InstanceSpec;
 use mr_core::{BuiltPipeline, CompiledPipeline, FnDecl, Library, Meaning, Node, Port, Topology, UnitSpec, Write};
@@ -54,19 +53,19 @@ pub fn listed_at(lib: &Library, input: &Port, nth: usize) -> Option<(&'static st
 /// Feeds each input of node instance `into` of `g` (node `c`) but `but` from the generator of number
 /// `nth` of those its type lists ([`listed_at`]), node instance `INTO_i{K}` for input K, and so on,
 /// each input of a generator (a ray query reads a volume) fed alike.
-pub fn fed(g: &mut Generated, lib: &Library, into: &str, c: &Node, but: Option<usize>, nth: usize) {
+pub fn fed(g: &mut BuiltPipeline, lib: &Library, into: &str, c: &Node, but: Option<usize>, nth: usize) {
     for (i, input) in c.inputs.iter().enumerate().filter(|&(i, _)| Some(i) != but) {
         let (from, made, port) = listed_at(lib, input, nth).unwrap_or_else(|| panic!("no generator gives input `{}` of `{into}`", input.name));
         let id = format!("{into}_i{i}");
-        g.instance(instance_of(&id, from), true);
-        g.edge(lib, link(&format!("{id}.{port}"), &format!("{into}.{}", input.name)));
+        g.instances.push(instance_of(&id, from));
+        g.edges.push(link(&format!("{id}.{port}"), &format!("{into}.{}", input.name)));
         fed(g, lib, &id, &made, None, nth);
     }
 }
 
 /// A pipeline of the one unit `k`, on the device `device`.
-pub fn on_device(device: &str) -> Generated {
-    Generated::new(BuiltPipeline { topology: Topology { units: vec![UnitSpec::on("k", &[device])], ..Topology::default() }, ..BuiltPipeline::default() })
+pub fn on_device(device: &str) -> BuiltPipeline {
+    BuiltPipeline { topology: Topology { units: vec![UnitSpec::on("k", &[device])], ..Topology::default() }, ..BuiltPipeline::default() }
 }
 
 /// The node instance `id` of `node`, in the unit `k`.
@@ -75,21 +74,21 @@ pub fn in_k(id: &str, node: &str) -> InstanceSpec {
 }
 
 /// Three runs of the first output of `g`; `None` where the device does not open.
-pub fn three_runs(lib: &Library, g: &Generated) -> Option<Vec<Shown>> {
+pub fn three_runs(lib: &Library, g: &BuiltPipeline) -> Option<Vec<Shown>> {
     all_runs(lib, g, 3)
 }
 
 /// The first `n` runs of the first output of `g`, each taken settled
 /// ([`CompiledPipeline::settled_stored`]), so that run K shows the value K of what feeds
 /// it; `None` where the device does not open.
-pub fn all_runs(lib: &Library, g: &Generated, n: usize) -> Option<Vec<Shown>> {
-    let mut p = match CompiledPipeline::compile_fed(g, lib, Default::default()) {
+pub fn all_runs(lib: &Library, g: &BuiltPipeline, n: usize) -> Option<Vec<Shown>> {
+    let mut p = match CompiledPipeline::compile_with(g, lib, Default::default()) {
         Ok(p) => p,
         Err(e) if unopened(&e) => return None,
-        Err(e) => panic!("{}{e:?}", g.joined()),
+        Err(e) => panic!("{g}{e:?}"),
     };
     let mut one_run = || {
-        p.settled_stored().unwrap_or_else(|f| panic!("{}{f}", g.joined())).remove(0)
+        p.settled_stored().unwrap_or_else(|f| panic!("{g}{f}")).remove(0)
     };
     Some((0..n).map(|_| one_run()).map(|(_, words, stored)| (words.to_vec(), stored)).collect())
 }
@@ -121,15 +120,15 @@ pub fn stored_runs(lib: &Library, generator: &str, port: &str, api: Option<&str>
 
 /// The pipeline showing `generator`'s stored output `port`, natively or, where one is given, in the
 /// GPU API `api`, what it reads made by the generators listed first.
-pub fn stored_made(lib: &Library, generator: &str, port: &str, api: Option<&str>) -> Generated {
+pub fn stored_made(lib: &Library, generator: &str, port: &str, api: Option<&str>) -> BuiltPipeline {
     let (mut g, instance) = match api {
-        None => (Generated::new(BuiltPipeline::default()), instance_of("g", generator)),
+        None => (BuiltPipeline::default(), instance_of("g", generator)),
         Some(api) => (on_device("gpu"), InstanceSpec { api: Some(api.into()), ..in_k("g", generator) }),
     };
-    g.instance(instance, true);
+    g.instances.push(instance);
     let c = lib.node(generator).expect("a node");
     fed(&mut g, lib, "g", &c, None, 0);
-    g.output(lib, "out".into(), end(&format!("g.{port}")));
+    g.outputs.push(("out".into(), end(&format!("g.{port}"))));
     g
 }
 

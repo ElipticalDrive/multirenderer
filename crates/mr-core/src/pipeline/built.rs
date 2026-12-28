@@ -401,9 +401,9 @@ pub struct BuiltPipeline {
     /// Of a far machine's part of a pipeline: the open functions entering and leaving it
     /// ([`Opened`]); set by the system.
     pub opened: Vec<Opened>,
-    /// Per generator's output feeding an input node of a pipeline compiled with its generators
-    /// ([`crate::feed::Generated::joined`]), the fields that input node was given (the parts of its
-    /// type it states held, as the input node would); set by the system.
+    /// Per node instance's output giving what an input node would, the fields such an input node
+    /// is given (the parts of its type it states held); set by the checks for the values made for
+    /// them.
     pub stated: Vec<(End, Vec<(String, f64)>)>,
     /// What receivers say back to an input node ([`crate::asking`]): the input node, and the output
     /// each says it by, no output of the pipeline's; set by the compiler.
