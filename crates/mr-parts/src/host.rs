@@ -357,7 +357,7 @@ fn build_of(of: &Path, sources: &[PathBuf]) -> Result<Vec<Host>, Vec<Diagnostic>
         fs::copy(root.join("Cargo.lock"), &lock).map_err(|e| said(format!("{}: {e}", lock.display())))?;
     }
     let cargo = std::env::var_os("CARGO").unwrap_or("cargo".into());
-    let mut child = Command::new(cargo)
+    let mut child = Command::new(&cargo)
         .args(["build", "--message-format=json", "--profile", &profile, "--manifest-path"])
         .arg(dir.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", target.join("hosts").join(hosts_target(&features)))
@@ -365,7 +365,7 @@ fn build_of(of: &Path, sources: &[PathBuf]) -> Result<Vec<Host>, Vec<Diagnostic>
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| said(format!("cargo cannot be started: {e}")))?;
+        .map_err(|e| said(crate::libraries::unstarted(Path::new(&cargo), &e)))?;
     let mut stderr = child.stderr.take().expect("piped");
     let cargo_said = std::thread::spawn(move || {
         let mut text = String::new();

@@ -45,17 +45,17 @@
 
 ### C13–C18 Builds
 
-- A pipeline runs once its builds are done; no other form of a function stands in for one until
-  then.
+- A node's function exists in one form. A function generic in nothing is compiled with its crate
+  and called as it is; every other is built when the pipeline fixes what it is generic in, and the
+  pipeline runs once its builds are done.
 - A loop several components share is written once, with their type.
 - While a changed pipeline is built, the one before the change runs on; the new one takes over
   between two runs when every build is ready. **◇** A failed build is shown: the pipeline before
   the change runs on, and one with none before it does not run.
-- Builds are made for the user's machine and cached. A build of native code is loaded into the
-  running program, without a restart (owner, 2026-11-29): the core and the parts are themselves
-  shared libraries, and the build is linked against those very files. **◇** A machine that cannot
-  make a build runs what needs none and what it finds built; what it cannot run it refuses, saying
-  what is missing.
+- Every build is made on the machine it runs on, and cached. The Rust toolchain is a requirement
+  of the system, installed with it (`install.py`). A build of native code is loaded into the running
+  program, without a restart (owner, 2026-11-29): the core and the parts are themselves shared
+  libraries, and the build is linked against those very files.
 - A build for the machine uses the machine's own instruction set, as a compile option that is on by
   default. The builds kept on disk have a size limit the user sets (4 GB by default), and a command
   clears them (owner, 2026-11-30). The limit is one for all builds on disk, whichever API keeps

@@ -12,6 +12,18 @@ pub fn rustc() -> &'static Path {
     Path::new(include_str!(concat!(env!("OUT_DIR"), "/rustc.txt")))
 }
 
+/// Why the program `tool` of the Rust toolchain was not run, `e` being what starting it said: in
+/// one line, that the toolchain is not there and what installs it, where there is no such program.
+pub fn unstarted(tool: &Path, e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => {
+            let tool = tool.display();
+            format!("the Rust toolchain is not found: `{tool}` is missing; `install.py` installs it")
+        }
+        _ => format!("running {}: {e}", tool.display()),
+    }
+}
+
 /// A library this process runs: where it was loaded from, and which file that was.
 #[derive(Debug)]
 pub struct Running {

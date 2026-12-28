@@ -44,7 +44,7 @@
   libraries and any other code in it (owner, 2026-12-22). **◇** A program is a cargo package (a lone
   `.rs` file is a package of one file), built by cargo against the library of this checkout and run
   in a worker process (see [The program](program.md)). Opening it runs its code, as `cargo run`
-  does, and needs the Rust toolchain at run time.
+  does.
 - **◇** A choice made beside a line is written into the source where the structure recorded its
   place: a node made by a plain call is changed in its line; for one made in a loop, by a helper or
   from data the place is shown and the source is edited by hand. Knobs stay live without a rebuild.

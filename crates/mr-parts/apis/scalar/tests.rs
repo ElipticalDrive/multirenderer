@@ -74,6 +74,20 @@ fn stand_in(script: &std::path::Path, text: &str) -> &'static std::path::Path {
     Box::leak(script.to_path_buf().into_boxed_path())
 }
 
+/// A build where no compiler is at its path says in one line what is missing and what installs it.
+#[test]
+fn a_build_without_a_toolchain_says_what_installs_it() {
+    use super::{Running, Toolchain, compile};
+    let dir = mr_seeded::Scratch::new("toolless");
+    let [core, rustc, lib] = ["core", "no/rustc", "lib.built"].map(|n| dir.join(n));
+    std::fs::write(&core, b"core").unwrap();
+    let rustc: &'static std::path::Path = Box::leak(rustc.into_boxed_path());
+    let t = Toolchain { rustc, core: Running::of(&core), parts: Running::of(&core), deps: vec![], key: 0 };
+    let said = compile(&t, "", false, &lib, 1).expect_err("no compiler");
+    assert_eq!(said, format!("the Rust toolchain is not found: `{}` is missing; `install.py` installs it", rustc.display()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A library this process runs replaced on disk while the compiler runs, after it was found
 /// unchanged: what was compiled may be linked against the other, so it is refused as replaced and
 /// removed. A script stands in for the compiler, writing what it is asked for and, where it is told

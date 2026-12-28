@@ -95,7 +95,7 @@ use mr_core::{
     trim_kept, Why,
 };
 
-use crate::libraries::{Running, running, rustc};
+use crate::libraries::{Running, running, rustc, unstarted};
 
 struct Scalar;
 
@@ -785,7 +785,7 @@ fn toolchain() -> Result<&'static Toolchain, String> {
         let version = std::process::Command::new(rustc)
             .arg("-vV")
             .output()
-            .map_err(|e| format!("running {}: {e}", rustc.display()))?;
+            .map_err(|e| unstarted(rustc, &e))?;
         let mut h = DefaultHasher::new();
         version.stdout.hash(&mut h);
         for lib in [&core, &parts] {
@@ -811,7 +811,7 @@ fn machine(rustc: &Path) -> Result<&'static [u8], String> {
         let out = std::process::Command::new(rustc)
             .args(["-C", "target-cpu=native", "--print", "cfg", "--print", "target-cpus"])
             .output()
-            .map_err(|e| format!("running {}: {e}", rustc.display()))?;
+            .map_err(|e| unstarted(rustc, &e))?;
         match out.status.success() {
             true => Ok(out.stdout),
             false => Err(format!("rustc cannot tell this machine: {}", String::from_utf8_lossy(&out.stderr))),
@@ -992,7 +992,7 @@ fn compile(t: &Toolchain, text: &str, for_machine: bool, lib: &Path, key: u64) -
         .arg("-o")
         .arg(&tmp)
         .arg(&src);
-    let out = cmd.output().map_err(|e| format!("running {}: {e}", t.rustc.display()))?;
+    let out = cmd.output().map_err(|e| unstarted(t.rustc, &e))?;
     // The source, and what a linker writes beside the library to link others against it.
     let made = tmp.file_stem().expect("a file");
     for entry in std::fs::read_dir(tmp.parent().expect("a file")).into_iter().flatten().flatten() {
@@ -1223,7 +1223,7 @@ fn type_checked(units: &[(String, String)]) -> Vec<(String, String)> {
     let _ = std::fs::remove_dir_all(&dir);
     let out = match out {
         Ok(o) => o,
-        Err(e) => return vec![("crate".into(), e.to_string())],
+        Err(e) => return vec![("toolchain".into(), unstarted(t.rustc, &e))],
     };
     if out.status.success() {
         return vec![];

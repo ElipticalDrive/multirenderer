@@ -42,9 +42,7 @@ other instruction sets or platforms without a technical reason.
 - use as a rendering library behind a simple interface (secondary: fine if it never happens);
 - a model that learns the user's own machine, exploring it for as long as the user allows, stoppable
   and schedulable, and picking pipelines from what it learned;
-- every pipeline compiled on the user's machine (the compiler ships with the product), a common
-  subset shipped precompiled, and a user-started mode that spends as long as it needs on the best
-  build;
+- a user-started mode that spends as long as it needs on the best build;
 - one node's work split over several devices.
 
 ## Values
