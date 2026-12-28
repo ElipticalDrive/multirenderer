@@ -309,10 +309,11 @@ def available_gb():
         return 0.0
 
 
-def place(names, waits_for, at=None, available=available_gb, say=print):
+def place(names, waits_for, at=None, available=available_gb, say=print, shared=False):
     """Holds a place among all checkouts of the machine until the file returned is closed: the first
     of the lock files `names` (each with the GB of memory that must be available to take it) that is
-    free. Who waits 5 s says so once, and for what (`waits_for`)."""
+    free, or held by others `shared` as this one is. Who waits 5 s says so once, and for what
+    (`waits_for`). No process started inherits the file: a run killed holds nothing."""
     import fcntl
     at = pathlib.Path(at or os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
     began, said = time.monotonic(), False
@@ -323,7 +324,7 @@ def place(names, waits_for, at=None, available=available_gb, say=print):
                     continue
                 f = open(at / name, "w")
                 try:
-                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(f, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
                     return f
                 except OSError:
                     f.close()
@@ -331,6 +332,25 @@ def place(names, waits_for, at=None, available=available_gb, say=print):
                 said = True
                 say(f"waiting for {waits_for}")
             time.sleep(1)
+
+
+# `target/verify` holds one library of a name, whatever features it was built with: the program's own
+# build puts the one without the parts planted for tests there, and a test process started then
+# dies of an undefined symbol. All else built there is of the whole workspace: one library.
+LIBRARY = [("library.lock", 0)]
+
+
+def library_kept():
+    """Keeps the tests' library in `target/verify` until closed; any number of runs at once."""
+    return place(LIBRARY, "this tree's build of the program without the planted parts", ROOT / "target", shared=True)
+
+
+def program_left():
+    """Leaves the program without the parts planted for tests in `target/verify`, once no test of
+    this tree runs. Not in a worktree: the tests' build left a program there that starts."""
+    if (ROOT / ".git").is_dir():
+        with place(LIBRARY, "the tests running in this tree, whose library the program's build replaces", ROOT / "target"):
+            cargo(["build", "-q", *PROGRAM, "--profile", "verify"], logs / "test-rebuild.log")
 
 
 def builder(args):
@@ -487,7 +507,9 @@ def hang_watch(pid, limit, stop, log=None, poll=5.0, held=HELD, say=print, most=
 def place_self_check():
     """Of two planted runs wanting one place ([`place`]) the second begins only once the first has
     ended, and one lacking its memory only once that is available; each waiting is marked as
-    queued meanwhile and says so once. A node's check holding much is said by its name."""
+    queued meanwhile and says so once. Two sharing a place hold it at once, and one wanting it alone
+    waits for the last, a run killed, though what it started lives on. A node's check holding much
+    is said by its name."""
     import tempfile
     at = pathlib.Path(tempfile.mkdtemp())
     (at / "queued").mkdir()
@@ -507,6 +529,21 @@ def place_self_check():
                 run.result(timeout=10).close()
                 ok &= len(said) == 1 and not any((at / "queued").iterdir())
                 free[0] = 2.0
+            said.clear()
+            share = lambda: place([("shared.lock", 0)], "a planted share", at, say=said.append, shared=True)
+            share().close()
+            holds = ("import fcntl, subprocess, sys, time; f = open(sys.argv[1]); fcntl.flock(f, fcntl.LOCK_SH); "
+                     "print(subprocess.Popen(['sleep', '60'], stdout=subprocess.DEVNULL).pid, flush=True); time.sleep(60)")
+            other = subprocess.Popen([sys.executable, "-c", holds, str(at / "shared.lock")], stdout=subprocess.PIPE, text=True)
+            left = int(other.stdout.readline())
+            share().close()
+            run = pool.submit(place, [("shared.lock", 0)], "the planted shares", at, say=said.append)
+            time.sleep(7)
+            ok &= not run.done() and said == ["waiting for the planted shares"]
+            other.kill()
+            other.wait()
+            run.result(timeout=10).close()
+            os.kill(left, 9)
     finally:
         os.environ.pop("MR_QUEUED")
         if was is not None:
@@ -577,7 +614,7 @@ if sys.argv[1:] == ["hang", "--self-check"]:
 
 def cargo(args, log, env=None, most=checktimes.UNKNOWN):
     """Runs cargo; its tests are stopped as hung after `most` s ([`hang_watch`])."""
-    with builder(args):
+    with builder(args), library_kept() if args[0] == "test" and "--no-run" not in args else contextlib.nullcontext():
         return cargo_now(args, log, env, most)
 
 
@@ -662,8 +699,9 @@ def listed(flags, targets):
     target's name."""
     out = collections.defaultdict(list)
     for target in targets:
-        r = subprocess.run(["cargo", "test", "-q", *flags, "--test", target, "--", "--list"],
-                           cwd=ROOT, capture_output=True, text=True)
+        with library_kept():
+            r = subprocess.run(["cargo", "test", "-q", *flags, "--test", target, "--", "--list"],
+                               cwd=ROOT, capture_output=True, text=True)
         if r.returncode:
             sys.exit(f"the tests of {target} could not be listed:\n{r.stderr[-3000:]}")
         for l in r.stdout.splitlines():
@@ -883,14 +921,11 @@ def run_tests(files):
         if alone in wanted and tests[alone] and PART[0] == 0:
             done.append(one((0, alone, args(alone, tests[alone], more))))
     if (not files or "units" in files) and PART[0] == 0:
-        done += dylib_examples(flags)
+        with library_kept():
+            done += dylib_examples(flags)
     text = "\n".join(d[1] for d in done)
     (logs / "test.log").write_text(text)
-    # The plain dylib must be the one left in `target/verify`: the tests' build, with the
-    # `planted` feature, replaced it, and the binary would not start. Not in a worktree: nobody
-    # starts its binary, and the build waits its turn among the checkouts for nothing it judges.
-    if (ROOT / ".git").is_dir():
-        cargo(["build", "-q", *PROGRAM, "--profile", "verify"], logs / "test-rebuild.log")
+    program_left()
     return max((d[0] for d in done), default=0), text
 
 
@@ -991,8 +1026,8 @@ def compiled(name, s, t):
 
 def one(names, alone=True, record=False, judged=False):
     """`one NAME...` (see the doc): prints what the test printed and the totals; whether it
-    failed, and what the test printed. `alone`: the plain library built again after (what the
-    binary needs); else, a stage of `node`, of its lines only scores below 100 % and
+    failed, and what the test printed. `alone`: the program built again after, as a test
+    run does ([`program_left`]); else, a stage of `node`, of its lines only scores below 100 % and
     verdicts other than equal or new at 100 % printed (`judged`: of the scores the verdicts
     alone). `record`: the scores made their record."""
     log = logs / ("test-judged.log" if judged else "test-one.log")
@@ -1020,9 +1055,8 @@ def one(names, alone=True, record=False, judged=False):
     # Said though it was killed for it.
     if much := says_much(names, PEAKS[log.name]):
         print(much)
-    # As after a test run: the plain dylib left in `target/verify`.
     if alone:
-        cargo(["build", "-q", *PROGRAM, "--profile", "verify"], logs / "test-rebuild.log")
+        program_left()
     return failed, said
 
 
@@ -1120,9 +1154,10 @@ def scan_self_check():
 
 def records_scan():
     """`records` (see the doc); the exit status."""
-    if planted():
-        return 1
-    r = subprocess.run([str(ROOT / "target/verify/multirenderer"), "scores"], cwd=ROOT, capture_output=True, text=True)
+    with library_kept():
+        if planted():
+            return 1
+        r = subprocess.run([str(ROOT / "target/verify/multirenderer"), "scores"], cwd=ROOT, capture_output=True, text=True)
     (logs / "records-scan.log").write_text(r.stdout + r.stderr)
     found = scanned(r.stdout)
     for c in sorted(found):
