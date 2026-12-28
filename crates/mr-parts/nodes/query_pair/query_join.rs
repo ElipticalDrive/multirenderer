@@ -1,21 +1,22 @@
 //! Several ray queries as one: each ray asked of all, the nearest hit kept (so a world of voxels
 //! and a mesh, or any others, are asked as one world by every place that casts rays).
 
-use crate::edges::ray_query::{self, Finds, Hit, Members, Reach, listed::Queries};
+use crate::edges::ray_query::{self, Finds, Hit, Members, Reach};
 use crate::nodes::query_pair::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, PortRole, Ray};
+use mr_core::{Node, Ray};
 
-pub struct Join<L>(L);
+/// The queries joined.
+pub struct Join<Q>(Vec<Q>);
 
-impl<L: Queries> Finds for Join<L> {
+impl<Q: Finds> Finds for Join<Q> {
     #[inline]
     fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let mut near: Option<Hit<O>> = None;
-        self.0.each(ray, reach, none, &mut |h| {
+        for h in self.0.iter().filter_map(|q| q.find(ray, reach, none)) {
             if near.is_none_or(|n| h.t < n.t) {
                 near = Some(h);
             }
-        });
+        }
         near
     }
 }
@@ -31,35 +32,25 @@ $end
 }
 ";
 
-/// The join's node: the queries it reads.
-pub struct NodeInstance(Vec<PortRole>);
+/// The join's node.
+pub struct NodeInstance;
 
-/// Its query, for scalar code built together (each query compiled in where the build gives it
-/// as its provider's own value) and its node's own `call` alike.
-#[inline]
-pub fn cast<L>(_: &NodeInstance, queries: L) -> Join<L> {
-    Join(queries)
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let queries: Vec<_> = self.0.iter().map(|q| ray_query::input(io, *q)).collect();
-        ray_query::put(io, Out::query, cast(self, queries));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its query.
+    #[function(gives = Out::query)]
+    #[inline]
+    pub fn cast<Q: Finds>(&self, query: impl IntoIterator<Item = Q>) -> Join<Q> {
+        Join(query.into_iter().collect())
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![ray_query::port(In::query).list()],
         outputs: vec![ray_query::port(Out::query).carries(In::query)],
-        functions: vec![FnDecl {
-            reads: vec![In::query.read(Access::Calls)],
-            writes: vec![Out::query.write(mr_core::Out::Callable)],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("cast", Domain::Open)
-        }],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{cast}"))],
+        code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases { keeps: vec![mr_core::Keeps { case: "queries_at_one_distance", mode: "hit_of_first", ..Default::default() }], ..Default::default() },
-        ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance(k.members_read(In::query)))))
-    }
+        ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
+    })
 }

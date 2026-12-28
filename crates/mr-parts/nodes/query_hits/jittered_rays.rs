@@ -15,16 +15,13 @@ use crate::edges::{
     camera::{self, Camera, Cast},
     camera_data,
     field,
-    ray_query::{self, Finds, Hit, Members, Reach, laid},
+    ray_query::{self, Finds, Hit, Members, Reach},
 };
 use crate::through::Through;
 use crate::setting;
 use crate::nodes::query_hits::{In, Out};
-use mr_core::{
-    Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, Read, Samplings, Vec3,
-    Write,
-};
 use crate::random::{self, hash};
+use mr_core::{InputRole, Node, Samplings, Vec3};
 
 pub struct NodeInstance {
     seed: u32,
@@ -42,12 +39,6 @@ impl NodeInstance {
         let s = random::of_run(self.seed, self.run);
         [s % self.grid, hash(s) % self.grid]
     }
-}
-
-/// A new run begins: its jitter drawn.
-#[inline]
-pub fn advance(instance: &mut NodeInstance) {
-    instance.run = instance.run.wrapping_add(1);
 }
 
 /// The camera whose rays through the pixels' centres are `cam`'s through the image's sub-pixel
@@ -93,85 +84,55 @@ impl<C: Camera> Camera for Moved<C> {
     }
 }
 
-/// The run's camera, for scalar code built together (the camera moved compiled in where the
-/// build gives it as its provider's own value) and its node's own `call` alike.
-#[inline]
-pub fn camera<C: Camera>(instance: &NodeInstance, cam: C) -> Moved<C> {
-    Moved { cam, grid: instance.grid, jitter: instance.jitter() }
+impl mr_core::HoldsParts for NodeInstance {
+    fn held(&self) -> mr_core::PartBits {
+        self.held
+    }
 }
 
-/// `hits` per pixel, for scalar code built together (camera and query compiled in where the
-/// build gives them as their providers' own values) and its node's own `call` alike.
-#[inline]
-pub fn hits<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
-    instance: &NodeInstance,
-    px: [u32; 2],
-    extent: [u32; 2],
-    cam: &C,
-    query: &Q,
-    (asks, gives): (I, O),
-) -> Hit<O> {
-    let moved = camera(instance, cam);
-    // Its footprint asked of the camera only where the hits hold it.
-    let ray = if gives.holds::<ray_query::Footprint>() { moved.ray(px, extent) } else { moved.fine(px, extent) };
-    ray_query::cast_placed(query, &ray, Reach::to(instance.tmax), (asks, gives))
-}
-ray_query::holdings!(hits<C: Camera, Q: Finds>(instance: &NodeInstance, px: [u32; 2], extent: [u32; 2],
-    cam: &C, query: &Q) -> Hit<O>; sets);
+#[mr_macros::functions]
+impl NodeInstance {
+    /// A new run begins: its jitter drawn.
+    #[function(chooses = Samplings { spread: 0.03 })]
+    #[inline]
+    pub fn advance(&mut self) {
+        self.run = self.run.wrapping_add(1);
+    }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        if f == 0 {
-            advance(self);
-        } else if f == 2 {
-            let cam = io.read::<camera::Value>(In::camera).clone();
-            camera::give(io, Out::camera, camera(self, cam));
-        } else {
-            let cam = io.read::<camera::Value>(In::camera).clone();
-            let query = ray_query::input(io, In::query);
-            laid::run(io, Out::hits, self.held, |px, screen, held| {
-                hits(self, px, screen, &*cam, &query, (held, held))
-            });
+    /// `hits` per pixel.
+    #[function(gives = Out::hits)]
+    #[inline]
+    pub fn hits<O: Members>(&self, held: O, extent: [u32; 2], camera: impl Camera, query: impl Finds) -> impl Fn([u32; 2]) -> Hit<O> {
+        let moved = self.camera(camera);
+        move |px| {
+            // Its footprint asked of the camera only where the hits hold it.
+            let ray = if held.holds::<ray_query::Footprint>() { moved.ray(px, extent) } else { moved.fine(px, extent) };
+            ray_query::cast_placed(&query, &ray, Reach::to(self.tmax), held)
         }
+    }
+
+    /// The run's camera.
+    #[function(gives = Out::camera)]
+    #[inline]
+    pub fn camera<C: Camera>(&self, camera: C) -> Moved<C> {
+        Moved { cam: camera, grid: self.grid, jitter: self.jitter() }
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera::port(In::camera), ray_query::port(In::query), camera_data::port(In::view)],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query)), camera::port(Out::camera)],
+        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query)).sized(In::view.extent(&camera_data::PIXELS)), camera::port(Out::camera)],
         knobs: vec![
             setting::seed(1.0, "which jitters"),
             setting::size("grid", 4.0, (1.0, 16.0), "sub-pixels along each axis a jitter chooses among (below 1 taken as 1: the centres, no jitter)"),
         ],
-        functions: vec![
-            FnDecl {
-                reads: vec![Read::State],
-                writes: vec![Write::State],
-                apis: vec!["scalar"],
-                chooses: Some(Samplings { spread: 0.03 }),
-                ..FnDecl::new("advance", Domain::Once)
-            },
-            FnDecl {
-                reads: vec![Read::State, In::camera.read(Access::Calls), In::query.read(Access::Calls)],
-                writes: vec![Out::hits.write(mr_core::Out::One)],
-                apis: vec!["scalar"],
-                ..FnDecl::new("hits", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-            },
-            FnDecl {
-                reads: vec![Read::State, In::camera.read(Access::Calls)],
-                writes: vec![Out::camera.write(mr_core::Out::Callable)],
-                apis: vec!["scalar"],
-                ..FnDecl::new("camera", Domain::Open)
-            },
-        ],
-        code: vec![("scalar", ray_query::holdings_code!("hits", ["advance", "camera"], "hits", "query"))],
         cases: mr_core::Cases { keeps: vec![camera::AS_CAST], ..Default::default() },
         ..Node::new(mr_core::instance_maker(|k| {
             let grid = (k.get("grid") as u32).max(1);
             Box::new(NodeInstance { seed: k.get("seed") as u32, grid, tmax: camera_data::far(k), run: 0, held: ray_query::held_out(k, Out::hits) })
         }))
-    }
+    })
 }
 
 #[cfg(test)]

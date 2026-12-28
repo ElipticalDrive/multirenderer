@@ -1,16 +1,7 @@
 //! The probe of sets a ray can meet, written once: one ray per sample from outside the box of
 //! the whole set (where all is empty), aimed at a random point inside it; the nearest element
-//! the ray meets, ties broken by the elements' tie keys, gives the sample. An edge type whose
-//! elements a ray can meet implements [`Meet`] (in Rust; probes run on the CPU), and its probe
-//! is [`node`] given its ports, how a value becomes the elements met and how the samples,
-//! row by row, become the output's value.
-use std::any::Any;
-
-use mr_core::{
-    Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, Out, OutputRole, Port, PortRole,
-};
-
-
+//! the ray meets, ties broken by the elements' tie keys, gives the sample ([`Probed`]). An edge
+//! type whose elements a ray can meet implements [`Meet`] (in Rust; probes run on the CPU).
 use crate::random::{hash, unit};
 
 /// An element a ray can meet.
@@ -157,59 +148,23 @@ pub fn nearest<E: Meet>(set: &[E], o: [f32; 3], d: [f32; 3]) -> E::Hit {
     best.map_or_else(Default::default, |(t, e)| e.hit(t))
 }
 
-/// The samples of `set` at the indices `at` of a grid, in order, rays chosen by `seed`.
-pub fn samples<E: Meet>(set: &[E], at: impl Iterator<Item = u32>, seed: u32) -> Vec<E::Hit> {
-    let (lo, hi) = bounds(set);
-    at.map(|i| {
-        let (o, d) = ray(lo, hi, i, seed);
-        nearest(set, o, d)
-    })
-    .collect()
-}
-
-struct NodeInstance<V, E: Meet, W> {
+/// A set of what a ray can meet, and the rays of a seed into its box.
+pub struct Probed<E> {
+    set: Vec<E>,
+    bounds: ([f32; 3], [f32; 3]),
     seed: u32,
-    /// The input of what it probes, the output of the samples.
-    set: PortRole,
-    samples: PortRole,
-    elements: fn(&V) -> Vec<E>,
-    value: fn(Vec<E::Hit>) -> W,
 }
 
-impl<V: Any, E: Meet + 'static, W: Any + Send + Sync> DynInstance for NodeInstance<V, E, W> {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let set = (self.elements)(io.read::<V>(self.set));
-        let out = (self.value)(samples(&set, io.indices(), self.seed));
-        io.write::<W>(self.samples, out);
+impl<E: Meet> Probed<E> {
+    /// The elements `set`, probed by the rays of `seed`.
+    pub fn of(set: Vec<E>, seed: u32) -> Probed<E> {
+        Probed { bounds: bounds(&set), set, seed }
     }
-}
 
-/// A probe of values `V` of the port `set`, its code for the API `api`: `elements` gives what
-/// a ray meets of a value; one sample per sample of `view` (`shape` gives the grid of its
-/// words), `value` makes them the value `W` of the port `samples`; knob `seed`,
-/// `seed` its default, chooses the rays.
-pub fn node<V: Any, E: Meet + 'static, W: Any + Send + Sync>(
-    [set, view, samples]: [Port; 3],
-    (shape, api): (&'static mr_core::Shape, &'static str),
-    seed: f64,
-    elements: fn(&V) -> Vec<E>,
-    value: fn(Vec<E::Hit>) -> W,
-) -> Node {
-    let (from, to) = (set.role(), samples.role());
-    Node {
-        knobs: vec![crate::setting::seed(seed, "which rays")],
-        functions: vec![FnDecl {
-            reads: vec![set.role().read(Access::AtAny)],
-            writes: vec![samples.role().write(Out::One)],
-            apis: vec![api],
-            ..FnDecl::new("samples", Domain::Grid(view.role().extent(shape)))
-        }],
-        inputs: vec![set, view],
-        outputs: vec![samples],
-        probes: Some(0),
-        ..Node::new(mr_core::instance_maker(move |k| {
-            Box::new(NodeInstance { seed: k.get("seed") as u32, set: from, samples: to, elements, value })
-        }))
+    /// The sample of ray `i`.
+    pub fn sample(&self, i: u32) -> E::Hit {
+        let (o, d) = ray(self.bounds.0, self.bounds.1, i, self.seed);
+        nearest(&self.set, o, d)
     }
 }
 
@@ -218,7 +173,7 @@ mod tests {
     use super::*;
 
     /// A planted set a ray can meet, known to nothing else: balls of radius 1/2 at cells'
-    /// centres. Its probe is the shared one, given only its [`Meet`].
+    /// centres. It is probed as every set is, given only its [`Meet`].
     struct Ball([f32; 3]);
 
     impl Meet for Ball {
@@ -244,26 +199,19 @@ mod tests {
 
     #[test]
     fn a_planted_set_a_ray_can_meet_is_probed_by_the_shared_loop() {
-        const EIGHT: mr_core::Shape = mr_core::Shape::new("eight", |_| [8, 8]);
-        let one = samples(&[Ball([0.5; 3])], 0..64, 1);
+        let samples = |set: Vec<Ball>, at: std::ops::Range<u32>, seed| {
+            let probed = Probed::of(set, seed);
+            at.map(|i| probed.sample(i)).collect::<Vec<_>>()
+        };
+        let one = samples(vec![Ball([0.5; 3])], 0..64, 1);
         assert_eq!(one.len(), 64);
         // Every ray aims at a point inside the box of the one ball; those its sphere meets
         // show it, the others nothing.
         assert!(one.iter().all(|&h| h <= 1) && one.contains(&1) && one.contains(&0), "{one:?}");
         // The nearest of two shows: the far ball is hidden where the near one is met.
-        let two = samples(&[Ball([0.5; 3]), Ball([5.5, 0.5, 0.5])], 0..256, 2);
+        let two = samples(vec![Ball([0.5; 3]), Ball([5.5, 0.5, 0.5])], 0..256, 2);
         assert!(two.contains(&1) && two.contains(&6));
         // The indices asked for are those of the whole grid.
-        assert_eq!(samples(&[Ball([0.5; 3])], 16..32, 1), one[16..32]);
-        // Its probe is a node with the ports given and a knob for the rays.
-        let c = node(
-            [Port::of::<Vec<[f32; 3]>>("balls"), Port::of::<u32>("view"), Port::of::<Vec<u32>>("hits")],
-            (&EIGHT, "planted_api"),
-            1.0,
-            |v: &Vec<[f32; 3]>| v.iter().map(|&c| Ball(c)).collect(),
-            |values: Vec<u32>| values,
-        );
-        assert_eq!((c.inputs.len(), c.outputs.len(), c.knobs[0].name), (2, 1, "seed"));
-        assert_eq!(c.functions[0].apis, ["planted_api"]);
+        assert_eq!(samples(vec![Ball([0.5; 3])], 16..32, 1), one[16..32]);
     }
 }

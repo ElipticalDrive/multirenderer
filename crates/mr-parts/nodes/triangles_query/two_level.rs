@@ -16,7 +16,7 @@ use crate::edges::{
 };
 use super::{In, Out};
 use crate::tree_mesh::{self, Items, Meets, Mesh, Nearest, Rule, never_empty};
-use mr_core::{Node, DynInstance, Element, Io, Ray};
+use mr_core::{Element, Node, Ray};
 
 /// The copies of a mesh: where each stands, and the tree over their boxes.
 #[derive(Clone)]
@@ -103,23 +103,7 @@ pub struct NodeInstance {
 
 impl NodeInstance {
     fn new(rule: fn(&[tree_mesh::Corners], &mr_core::Knobs) -> Tree, k: &mr_core::Knobs) -> NodeInstance {
-        NodeInstance { mesh: trees::instance(rule, k), copies: None, version: 0, meshed: 0 }
-    }
-
-    /// Takes the mesh and its instances, a tree built anew only over what changed: the mesh's
-    /// over the mesh, the copies' over either.
-    fn update(&mut self, mesh: &Value, list: Option<&instances::Value>) {
-        let was = self.mesh.version;
-        self.mesh.update(mesh);
-        let same = match (&self.copies, list) {
-            (Some(c), Some(l)) => instances::same(&c.list, l),
-            (None, None) => true,
-            _ => false,
-        };
-        let meshed = self.mesh.version != was;
-        if !same || meshed {
-            self.place(list.cloned(), meshed);
-        }
+        NodeInstance { mesh: tree_mesh::NodeInstance::new(rule, k, ray_query::held_out(k, Out::query), ray_query::BEHIND), copies: None, version: 0, meshed: 0 }
     }
 
     /// Takes the instances of the mesh held (`meshed`: held anew), the tree over the copies built
@@ -147,23 +131,44 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        if f == 0 {
-            self.update(&triangles::input(io, In::triangles), io.read_if::<instances::Value>(In::instances));
-        } else {
-            ray_query::put(io, Out::query, query(self));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Takes the mesh and its instances, a tree built anew only over what changed: the mesh's
+    /// over the mesh, the copies' over either.
+    #[function(afresh)]
+    fn update(&mut self, triangles: &Value, instances: Option<&instances::Value>) {
+        let was = self.mesh.version;
+        self.mesh.update(&triangles.narrowed(0));
+        let same = match (&self.copies, instances) {
+            (Some(c), Some(l)) => instances::same(&c.list, l),
+            (None, None) => true,
+            _ => false,
+        };
+        let meshed = self.mesh.version != was;
+        if !same || meshed {
+            self.place(instances.cloned(), meshed);
         }
     }
+
+    /// Its query.
+    #[function(gives = Out::query)]
+    #[inline]
+    pub fn query(&self) -> Query {
+        Query { mesh: self.mesh.query(), copies: self.copies.clone() }
+    }
+
+    #[state]
     fn words_version(&self) -> u64 {
         self.version
     }
+    #[state]
     fn words(&self) -> Vec<Vec<u32>> {
         let mut words = self.mesh.words();
         words.extend(self.copies_words());
         words
     }
     /// The mesh's only where it changed: a copy moved, they are not made again.
+    #[state]
     fn words_since(&self, since: u64) -> Vec<Option<Vec<u32>>> {
         if since < self.meshed {
             return self.words().into_iter().map(Some).collect();
@@ -171,9 +176,11 @@ impl DynInstance for NodeInstance {
         const MESH: usize = 3;
         [const { None }; MESH].into_iter().chain(self.copies_words().into_iter().map(Some)).collect()
     }
+    #[state]
     fn takes_words(&self) -> bool {
         true
     }
+    #[state]
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         self.mesh.take(Items::read(&words[0]));
         let list = || Arc::new(words[3].as_chunks::<{ Instance::WORDS }>().0.iter().map(|w| Instance::read(w)).collect());
@@ -181,18 +188,24 @@ impl DynInstance for NodeInstance {
     }
 }
 
-/// Its query, the element function of scalar code built together.
-#[inline]
-pub fn query(instance: &NodeInstance) -> Query {
-    Query { mesh: instance.mesh.query(), copies: instance.copies.clone() }
-}
-
-/// The node `doc` whose tree over the mesh `rule` builds.
+/// The node whose tree over the mesh `rule` builds.
 pub fn node(rule: Rule<Tree>) -> Node {
-    let inputs = vec![triangles::port(In::triangles), instances::port(In::instances).optional()];
     let build = rule.build;
-    let scalar = concat!(module_path!(), "::{query}");
-    trees::declared(inputs, (WGSL, scalar), rule.knobs, move |k| Box::new(NodeInstance::new(build, k)))
+    NodeInstance::node("scalar", Node {
+        inputs: vec![triangles::port(In::triangles), instances::port(In::instances).optional()],
+        outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION).gives(ray_query::WEIGHTS).gives(ray_query::EXIT)],
+        knobs: rule.knobs,
+        code: vec![("wgsl", WGSL)],
+        cases: mr_core::Cases {
+            // Of items met at one distance the one whose computed t rounds lower is hit (of
+            // equal ones the first listed).
+            keeps: [("point_on_triangle_edge", "hit"), ("triangles_at_one_distance", "any_of_them"), ("ray_in_triangle_plane", "missed"), ("ray_starts_on_triangle", "hit")]
+                .map(|(case, mode)| mr_core::Keeps { case, mode, ..Default::default() })
+                .to_vec(),
+            ..Default::default()
+        },
+        ..Node::new(mr_core::instance_maker(move |k| Box::new(NodeInstance::new(build, k))))
+    })
 }
 
 /// The same in WGSL. Bindings: 0 the triangles, ten words each (their stored form); 1 the

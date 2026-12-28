@@ -8,13 +8,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::reach::Reach;
 use mr_core::{
-    Access, Node, Domain, DynInstance, ElementPart, FnDecl, InputRole, Io, KnobDecl, Number,
-    OutputRole, Ray, TypePart,
+    Access, Node, DynInstance, ElementPart, FnDecl, InputRole, Io, KnobDecl, Number, OutputRole, Ray,
+    TypePart,
 };
 
-use super::{Asked, Finds, Full, Held, Hit, Members, RayQuery, Set};
+use super::{Finds, Full, Held, Hit, Members, RayQuery, Set};
 
-mr_core::roles! { in { marked, rays, query } out { query, rays, met } }
+mr_core::roles! {
+    in { marked: super::Value, rays: super::batch::Value, query: super::Value }
+    out { query: super::Value, rays: super::batch::Value, met: super::batch::Value }
+}
 
 /// The planted part's name.
 pub const MARK: &str = "mark";
@@ -67,15 +70,13 @@ impl Finds for Plane {
 /// The plane's node.
 pub struct PlaneInstance;
 
-/// Its query, for scalar code built together and its node alike.
-#[inline]
-pub fn cast(_: &PlaneInstance) -> Plane {
-    Plane
-}
-
-impl DynInstance for PlaneInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        super::put(io, Out::query, cast(self));
+#[mr_macros::functions]
+impl PlaneInstance {
+    /// Its query.
+    #[function(gives = Out::query)]
+    #[inline]
+    pub fn cast(&self) -> Plane {
+        Plane
     }
 }
 
@@ -99,24 +100,19 @@ $end
 
 /// The planted query: the plane, giving the orientation and the mark.
 pub fn plane() -> Node {
-    Node {
+    PlaneInstance::node("scalar", Node {
         outputs: vec![super::port(Out::query).gives(super::ORIENTATION).gives(MARK)],
-        functions: vec![FnDecl {
-            writes: vec![Out::query.write(mr_core::Out::Callable)],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("cast", Domain::Open)
-        }],
-        code: vec![("wgsl", PLANE_WGSL), ("scalar", concat!(module_path!(), "::{cast}"))],
+        code: vec![("wgsl", PLANE_WGSL)],
         doc: "Planted: the plane y = 0, its hits marked.",
         ..Node::new(mr_core::instance_maker(|_| Box::new(PlaneInstance)))
-    }
+    })
 }
 
 /// The hits of a query that hold the mark [`GIVEN`] (asked of it beside what its reader asks), as
 /// hits holding what the reader asks; the others missed.
-struct Marked(Asked);
+struct Marked<Q>(Q);
 
-impl Finds for Marked {
+impl<Q: Finds> Finds for Marked<Q> {
     fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let mark = Full::position::<Mark>().expect("the mark declared");
         let asked = Held::new(none.bits() | 1 << mark);
@@ -127,10 +123,12 @@ impl Finds for Marked {
 /// The reader's node.
 struct ReaderInstance;
 
-impl DynInstance for ReaderInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let q = super::input(io, In::marked);
-        super::put(io, Out::query, Marked(q));
+#[mr_macros::functions]
+impl ReaderInstance {
+    /// Its query.
+    #[function(gives = Out::query)]
+    fn cast<Q: Finds>(&self, marked: Q) -> Marked<Q> {
+        Marked(marked)
     }
 }
 
@@ -146,45 +144,36 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
 /// The planted reader: a query of the hits of the one it reads that hold the mark [`GIVEN`]
 /// (carrying every other part).
 pub fn reader() -> Node {
-    Node {
+    ReaderInstance::node("scalar", Node {
         inputs: vec![super::port(In::marked).reads(MARK)],
         outputs: vec![super::port(Out::query).carries(In::marked)],
-        functions: vec![FnDecl {
-            reads: vec![In::marked.read(Access::Calls)],
-            writes: vec![Out::query.write(mr_core::Out::Callable)],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("cast", Domain::Open)
-        }],
         code: vec![("wgsl", READER_WGSL)],
         doc: "Planted: the hits of its query marked as the plane marks them.",
         ..Node::new(mr_core::instance_maker(|_| Box::new(ReaderInstance)))
-    }
+    })
 }
 
 /// Gives the batch of `count` rays [`crate::random::ray`] draws, starting and aimed within 24
 /// cells of the origin.
 struct BatchInstance(u32);
 
-impl DynInstance for BatchInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let rays = (0..self.0).map(|i| crate::random::ray(i, 7, 24, false).0).collect();
-        io.write::<super::batch::Value>(Out::rays, std::sync::Arc::new(rays));
+#[mr_macros::functions]
+impl BatchInstance {
+    /// Its rays.
+    #[function(gives = Out::rays)]
+    fn give(&self) -> super::batch::Value {
+        std::sync::Arc::new((0..self.0).map(|i| crate::random::ray(i, 7, 24, false).0).collect())
     }
 }
 
 /// The planted batch of rays.
 pub fn batch() -> Node {
-    Node {
+    BatchInstance::node("scalar", Node {
         outputs: vec![super::batch::port(Out::rays)],
         knobs: vec![KnobDecl { name: "count", default: Some(100.0), step: 1.0, ..Default::default() }],
-        functions: vec![FnDecl {
-            writes: vec![Out::rays.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("give", Domain::Once)
-        }],
         doc: "Planted: a batch of rays.",
         ..Node::new(mr_core::instance_maker(|k| Box::new(BatchInstance(k.get("count") as u32))))
-    }
+    })
 }
 
 /// Casts every ray of its batch.
@@ -192,7 +181,7 @@ struct CastInstance;
 
 impl DynInstance for CastInstance {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let query = super::input(io, In::query);
+        let query = io.read::<super::Value>(In::query);
         let met = |r: &Ray| {
             let h: Hit = query.cast(r, Reach::to(1000.0)).unwrap_or(Hit::MISS);
             Ray { origin: [h.t, h.material.into(), r.dir[0]], dir: h.cell.map(|c| c as f32) }

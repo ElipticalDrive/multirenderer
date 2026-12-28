@@ -16,8 +16,8 @@
 //! stating its own place in the map says how far its coordinates go per unit at most
 //! ([`crate::spot::Spot`]). Of columns and rows the more texels count.
 //!
-//! Where the view lets a read take more than one sample (its knob `anisotropy`, the value of
-//! [`Mipped`]), a surface seen aslant is read along the long side of the ray's footprint: an
+//! Where the view lets a read take more than one sample (its knob `anisotropy`,
+//! [`most`]), a surface seen aslant is read along the long side of the ray's footprint: an
 //! ellipse on it, as wide as the ray across the way the ray goes over it and longer along that way by
 //! the slope ([`sides`]; on a block's face [`axes`]). Of its two sides, each in texels, `n` is how many times the longer
 //! holds the shorter, rounded up, at most the knob's ([`samples`]); the mean of `n` samples evenly
@@ -38,7 +38,7 @@
 //! height; the texels, each three items (the `f32` bits of red, green, blue), rows from the top.
 use std::sync::Arc;
 
-use mr_core::{ApiType, Category, ElementPart, Field, Number, Port, Role, Stored, TypePart, Vec3};
+use mr_core::{ApiType, Category, Field, Number, Port, Role, Stored, Vec3};
 
 use super::pictures::{Picture, Rect, Shown, Textures};
 use crate::cone::Cone;
@@ -49,20 +49,6 @@ use crate::spot::Strides;
 mod tests;
 
 pub use crate::featured::MIP_LEVELS;
-
-/// [`MIP_LEVELS`] as a member of the set of features a node is made with (`crate::featured`):
-/// the levels are passed beside the set, by reference; its value the most samples a read takes, the
-/// knob `anisotropy` of the view.
-pub struct Mipped;
-
-impl ElementPart for Mipped {
-    const PART: TypePart = crate::featured::part(MIP_LEVELS);
-    type Value = i64;
-    const NONE: i64 = 1;
-    fn made(k: &mr_core::Knobs) -> i64 {
-        most(k)
-    }
-}
 
 /// The most samples a read of a node made with `k` takes: the knob `anisotropy` of the view.
 pub fn most(k: &mr_core::Knobs) -> i64 {

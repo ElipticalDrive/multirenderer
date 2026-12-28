@@ -16,13 +16,16 @@
 //! - **The inputs.** A parameter is the input of the role it is named as (`colour` is
 //!   `In::colour`; a name that is no role fails in rustc at the parameter). `impl Trait` asks the
 //!   input through its edge type's functions, whatever is given and however long it is held;
-//!   `&T` takes its finished value; `Option` of either is an input that need not be there. `extent: [u32; 2]`
+//!   `&T` takes its finished value; `Option` of either is an input that need not be there (one that
+//!   is only with a feature: not there without it). `impl IntoIterator<Item = impl Trait>` asks
+//!   each member of a list, in their order. `extent: [u32; 2]`
 //!   is the extent of what the function gives, `choices` the choices its inputs' offers make,
+//!   `held: O` the parts what it gives holds, a set (`mr_core::Members`), as its readers read
+//!   them (its node instance says which: `mr_core::HoldsParts`),
 //!   `timer: &Timer` what a function called one at a time asks for calls by (`mr_core::Timer`).
-//!   `#[features]` marks the set of features the node is made with, `#[group]` a value made of
-//!   several inputs, which its type names (`mr_core::Grouped`).
 //! - **The code.** A function that is `pub` is code others are built together with; one that is
-//!   not runs by its node instance alone.
+//!   not runs by its node instance alone. A signature alone, `;` in place of a body, is a function
+//!   with code in other APIs alone: rustc checks its types, and nothing calls it natively.
 //! - **What a node's state is to the system** (`words`, `take_words` and the like) stands beside
 //!   the functions, each method marked `#[state]`: they are `mr_core::DynInstance`'s own.
 //! - **What it writes:** `forms()`, the list the node's declaration is made from
@@ -30,7 +33,7 @@
 //!   code in the native API named; and the stand-alone form, `mr_core::DynInstance::call`, which takes each
 //!   parameter from its role as its edge type says (`mr_parts::formed`) and calls the one function
 //!   the author wrote: a closure run over every cell into a buffer, a finished buffer read by a
-//!   closure. `#[mr_macros::functions(call = by_hand)]` leaves that last to the author.
+//!   closure.
 //!
 //! The crate's other macro, [`Wire`](macro@Wire), is a derive ([`wire`]).
 //!
@@ -48,6 +51,8 @@ use syn::{Error, FnArg, GenericArgument, GenericParam, ImplItem, ImplItemFn, Ite
 enum Takes {
     /// Asked through its edge type's functions (`impl Trait`, or a generic of the function).
     Asked,
+    /// Each member of a list asked so (`impl IntoIterator<Item = ..>`).
+    Each,
     /// Its finished value, of this type (`&T`).
     Value(Box<Type>),
 }
@@ -60,12 +65,10 @@ enum Param {
     Extent,
     /// The choices its inputs' offers make.
     Choices,
+    /// The parts what the function gives holds.
+    Held,
     /// The timer its node instance asks for calls by.
     Timer,
-    /// The set of features its node is made with.
-    Features,
-    /// Several inputs as one value of this type, which names them.
-    Group(Box<Type>),
 }
 
 /// One function as read from its signature.
@@ -77,8 +80,17 @@ struct Function {
     writes: bool,
     /// Whether others are built together with it (`pub`).
     code: bool,
+    /// Whether it has a body: else it has code in other APIs alone.
+    native: bool,
     said: Said,
     params: Vec<Param>,
+}
+
+impl Function {
+    /// Whether it is told the parts what it gives holds.
+    fn holds(&self) -> bool {
+        self.params.iter().any(|p| matches!(p, Param::Held))
+    }
 }
 
 /// What the attribute on a function says beside its signature.
@@ -149,14 +161,20 @@ fn bare(ty: &Type) -> &Type {
     }
 }
 
+/// Whether `of` is an `impl IntoIterator<..>`.
+fn iterates(of: &syn::TypeImplTrait) -> bool {
+    of.bounds.iter().any(|b| matches!(b, syn::TypeParamBound::Trait(t) if t.path.segments.last().is_some_and(|s| s.ident == "IntoIterator")))
+}
+
 /// How a parameter of type `ty` takes its input, `generics` the function's own type parameters.
 fn takes(ty: &Type, generics: &[syn::Ident]) -> Result<Takes, Error> {
     match bare(ty) {
+        Type::ImplTrait(of) if iterates(of) => Ok(Takes::Each),
         Type::ImplTrait(_) => Ok(Takes::Asked),
         Type::Path(p) if p.path.get_ident().is_some_and(|i| generics.contains(i)) => Ok(Takes::Asked),
         Type::Reference(r) if r.mutability.is_none() => match bare(&r.elem) {
             Type::ImplTrait(_) => Err(Error::new(ty.span(), "an input that is asked is taken by value, `impl Trait`: what is given may be a reference to one")),
-            Type::Slice(_) => Err(Error::new(ty.span(), "a role that is a list is taken as a slice, which this attribute does not write yet")),
+            Type::Slice(_) => Err(Error::new(ty.span(), "the members of a list are asked: `impl IntoIterator<Item = impl Trait>`")),
             inner => Ok(Takes::Value(Box::new(inner.clone()))),
         },
         _ => Err(Error::new(
@@ -195,24 +213,21 @@ fn read(f: &mut ImplItemFn) -> Result<Option<Function>, Error> {
         return Err(Error::new(attr.span(), why));
     }
     let mut params = vec![];
-    let mut marks = vec![];
     for arg in args {
         let FnArg::Typed(arg) = arg else { unreachable!("a receiver stands first") };
-        let mark = |name: &str| arg.attrs.iter().any(|a| a.path().is_ident(name));
-        marks.push((mark("features"), mark("group")));
         let Pat::Ident(name) = &*arg.pat else {
             return Err(Error::new(arg.pat.span(), "a parameter is named as the role of its input"));
         };
         let name = &name.ident;
-        let (features, group) = marks.pop().expect("pushed");
-        params.push(if features {
-            Param::Features
-        } else if group {
-            Param::Group(arg.ty.clone())
-        } else if name == "extent" {
+        params.push(if name == "extent" {
             Param::Extent
         } else if name == "choices" {
             Param::Choices
+        } else if name == "held" {
+            if said.gives.is_none() {
+                return Err(Error::new(name.span(), "the parts what it gives holds, of a function giving nothing"));
+            }
+            Param::Held
         } else if name == "timer" {
             if !writes {
                 return Err(Error::new(name.span(), "what writes nothing asks for no call: `&mut self` takes a timer"));
@@ -220,30 +235,44 @@ fn read(f: &mut ImplItemFn) -> Result<Option<Function>, Error> {
             Param::Timer
         } else {
             let (ty, optional) = optional(&arg.ty).map_or((&*arg.ty, false), |inner| (inner, true));
-            Param::Input { role: name.clone(), takes: takes(ty, &generics)?, optional }
+            let takes = takes(ty, &generics)?;
+            if optional && matches!(takes, Takes::Each) {
+                return Err(Error::new(arg.ty.span(), "a list may have no members: `impl IntoIterator<..>` without an `Option`"));
+            }
+            Param::Input { role: name.clone(), takes, optional }
         });
     }
     // Code built together hands them in this order.
     let first = |p: &Param| match p {
         Param::Choices => 0,
-        Param::Extent => 1,
-        _ => 2,
+        Param::Held => 1,
+        Param::Extent => 2,
+        _ => 3,
     };
     if !params.is_sorted_by_key(first) {
-        return Err(Error::new(f.sig.paren_token.span.join(), "`choices` first, then `extent`, then the inputs"));
+        return Err(Error::new(f.sig.paren_token.span.join(), "`choices` first, then `held`, then `extent`, then the inputs"));
     }
-    unmarked(f);
     let code = matches!(f.vis, syn::Visibility::Public(_));
-    Ok(Some(Function { name: f.sig.ident.clone(), closure, writes, code, said, params }))
+    Ok(Some(Function { name: f.sig.ident.clone(), closure, writes, code, native: true, said, params }))
 }
 
-/// `f` without the marks on its parameters, which rustc knows none of.
-fn unmarked(f: &mut ImplItemFn) {
-    for arg in &mut f.sig.inputs {
-        if let FnArg::Typed(arg) = arg {
-            arg.attrs.retain(|a| !a.path().is_ident("features") && !a.path().is_ident("group"));
-        }
+/// The function a signature without a body states, and that signature, for rustc to check its types
+/// (as a trait's); none where the item `of` of the block is no such signature.
+fn stated(of: &Tokens) -> Result<Option<(Function, syn::TraitItemFn)>, Error> {
+    use syn::parse::Parser;
+    let parsed = |input: syn::parse::ParseStream| Ok((input.call(syn::Attribute::parse_outer)?, input.parse::<syn::Visibility>()?, input.parse::<syn::TraitItemFn>()?));
+    let Ok((attrs, vis, mut f)) = parsed.parse2(of.clone()) else { return Ok(None) };
+    if !attrs.iter().any(|a| a.path().is_ident("function")) {
+        return Ok(None);
     }
+    if let syn::Visibility::Public(at) = vis {
+        return Err(Error::new(at.span(), "a signature without a body has no code others are built together with: not `pub`"));
+    }
+    let sig = f.sig.clone();
+    let mut whole = ImplItemFn { attrs, vis, defaultness: None, sig, block: syn::parse_quote!({}) };
+    let read = read(&mut whole)?;
+    f.attrs = whole.attrs;
+    Ok(read.map(|read| (Function { native: false, ..read }, f)))
 }
 
 /// The edge type of the input of role `role`, as its node type states it.
@@ -262,37 +291,39 @@ fn given(gives: &syn::Path) -> Tokens {
 
 /// The entry of `forms()` for `f`.
 fn form(f: &Function) -> Tokens {
-    let name = f.name.to_string();
+    let name = syn::ext::IdentExt::unraw(&f.name).to_string();
     let called = if f.closure { quote!(Closure) } else { quote!(Plain) };
     let takes = f.params.iter().filter_map(|p| match p {
         Param::Input { role, takes, .. } => {
             let asked = if matches!(takes, Takes::Value(_)) { quote!(Value) } else { quote!(Functions) };
-            Some(quote_spanned!(role.span()=> vec![(::mr_core::Role::name(In::#role), ::mr_core::Asked::#asked)]))
+            Some(quote_spanned!(role.span()=> (::mr_core::Role::name(In::#role), ::mr_core::Asked::#asked)))
         }
-        Param::Group(ty) => Some(quote_spanned!(ty.span()=> <#ty as ::mr_core::Grouped>::takes())),
         _ => None,
     });
     let extent = f.params.iter().any(|p| matches!(p, Param::Extent));
     let choices = f.params.iter().any(|p| matches!(p, Param::Choices));
+    let held = f.holds();
     let timer = f.params.iter().any(|p| matches!(p, Param::Timer));
     let gives = match (&f.said.gives, f.said.truth) {
         (None, _) => quote!(None),
         (Some(_), true) => quote!(Some(::mr_core::Role::name(::mr_parts::truth::Out::truth))),
         (Some(gives), false) => quote!(Some(::mr_core::Role::name(#gives))),
     };
-    let (writes, afresh) = (f.writes, f.said.afresh);
+    let (writes, afresh, native) = (f.writes, f.said.afresh, f.native);
     let chooses = f.said.chooses.as_ref().map_or(quote!(None), |c| quote!(Some(#c)));
     quote! {
         ::mr_core::Signature {
             name: #name,
             called: ::mr_core::Called::#called,
-            takes: ::std::iter::empty::<(&'static str, ::mr_core::Asked)>()#(.chain(#takes))*.collect(),
+            takes: vec![#(#takes),*],
             gives: #gives,
             writes: #writes,
             afresh: #afresh,
             chooses: #chooses,
             extent: #extent,
             choices: #choices,
+            held: #held,
+            native: #native,
             timer: #timer,
         }
     }
@@ -301,20 +332,25 @@ fn form(f: &Function) -> Tokens {
 /// The arm of the stand-alone form calling `f`: each parameter taken from its role, the one
 /// function called, what it gives written.
 fn arm(f: &Function) -> Tokens {
+    if !f.native {
+        let why = format!("`{}` has code in other APIs alone", f.name);
+        return quote!(unreachable!(#why));
+    }
     let (mut lets, mut args) = (vec![], vec![]);
     for (k, p) in f.params.iter().enumerate() {
         let local = syn::Ident::new(&format!("taken_{k}"), Span::mixed_site());
         match p {
             Param::Extent => args.push(quote!(io.extent)),
             Param::Choices => args.push(quote!(::mr_core::Chooses::choices(&*self))),
+            Param::Held => args.push(quote!(held)),
             Param::Timer => args.push(quote!(io.timer())),
-            Param::Features | Param::Group(_) => unreachable!("refused by `written`"),
             Param::Input { role, takes, optional } => {
                 let edge = taken(role);
                 let role = quote_spanned!(role.span()=> In::#role);
                 let (get, arg) = match (takes, optional) {
                     (Takes::Asked, false) => (quote!(::mr_parts::formed::taken::<#edge>(io, #role)), quote!(#local)),
                     (Takes::Asked, true) => (quote!(::mr_parts::formed::taken_if::<#edge>(io, #role)), quote!(#local)),
+                    (Takes::Each, _) => (quote!(::mr_parts::formed::members::<#edge>(io, #role)), quote!(#local)),
                     (Takes::Value(ty), false) => (quote!(io.read::<#ty>(#role)), quote!(#local)),
                     (Takes::Value(ty), true) => (quote!(io.read_if::<#ty>(#role)), quote!(#local)),
                 };
@@ -332,31 +368,26 @@ fn arm(f: &Function) -> Tokens {
     };
     let edge = given(gives);
     let port = if f.said.truth { quote!(::mr_parts::truth::Out::truth) } else { quote!(#gives) };
+    // What it gives, beside the parts that holds where it is told them.
+    let (held, given) = match f.holds() {
+        true => (Some(quote!(let held = <#edge as ::mr_parts::formed::OfParts>::held(::mr_core::HoldsParts::held(&*self));)), quote!((held, Self::#name(self, #(#args),*)))),
+        false => (None, quote!(Self::#name(self, #(#args),*))),
+    };
     quote! {{
         let made: #edge = {
+            #held
             #(#lets)*
-            <#edge as ::mr_parts::formed::Given<_, _>>::made(io, Self::#name(self, #(#args),*))
+            <#edge as ::mr_parts::formed::Given<_, _>>::made(io, #given)
         };
         io.write::<#edge>(#port, made);
     }}
 }
 
-/// Whether the attribute's own arguments leave the stand-alone form to the author
-/// (`call = by_hand`).
-fn by_hand(args: Tokens) -> Result<bool, Error> {
-    if args.is_empty() {
-        return Ok(false);
-    }
-    let said = args.to_string().replace(' ', "");
-    match said == "call=by_hand" {
-        true => Ok(true),
-        false => Err(Error::new(args.span(), "`call = by_hand` (the author writes the stand-alone form) or nothing")),
-    }
-}
-
 /// What stands beside the `impl` block `item`: its forms, its declaration and its stand-alone form.
 fn written(args: Tokens, item: &mut ItemImpl) -> Result<Tokens, Error> {
-    let by_hand = by_hand(args)?;
+    if !args.is_empty() {
+        return Err(Error::new(args.span(), "it takes nothing: each function says what its signature does not"));
+    }
     if let Some((_, of, _)) = &item.trait_ {
         return Err(Error::new(of.span(), "the functions of a node stand in an `impl` block of its own"));
     }
@@ -368,29 +399,32 @@ fn written(args: Tokens, item: &mut ItemImpl) -> Result<Tokens, Error> {
         }
         i
     }).collect();
-    if let (true, Some(i)) = (by_hand, state.first()) {
-        return Err(Error::new(i.span(), "with `call = by_hand` what the state is stands in the author's own `impl DynInstance`"));
-    }
     let mut functions = vec![];
+    let mut signatures = vec![];
     let mut errors: Option<Error> = None;
-    for i in &mut item.items {
-        let ImplItem::Fn(f) = i else { continue };
-        match read(f) {
-            Ok(Some(f)) => functions.push(f),
-            Ok(None) => {}
-            Err(e) => match &mut errors {
-                Some(all) => all.combine(e),
-                None => errors = Some(e),
-            },
+    let mut wrong = |e: Error| match &mut errors {
+        Some(all) => all.combine(e),
+        None => errors = Some(e),
+    };
+    item.items.retain_mut(|i| {
+        let read = match i {
+            ImplItem::Fn(f) => read(f),
+            ImplItem::Verbatim(of) => stated(of).map(|s| s.map(|(f, signature)| {
+                signatures.push(signature);
+                f
+            })),
+            _ => return true,
+        };
+        // A signature without a body is no item rustc takes in such a block.
+        let keeps = matches!(i, ImplItem::Fn(_)) || matches!(read, Ok(None));
+        match read {
+            Ok(f) => functions.extend(f),
+            Err(e) => wrong(e),
         }
-    }
+        keeps
+    });
     if let Some(e) = errors {
         return Err(e);
-    }
-    let own = |f: &Function| f.params.iter().any(|p| matches!(p, Param::Features | Param::Group(_)));
-    if let Some(f) = functions.iter().find(|f| !by_hand && own(f)) {
-        let why = "the stand-alone form of a function taking features or a group is its author's: `#[mr_macros::functions(call = by_hand)]`";
-        return Err(Error::new(f.name.span(), why));
     }
     if functions.is_empty() {
         return Err(Error::new(item.self_ty.span(), "no function of it is marked `#[function(gives = Out::ROLE)]`"));
@@ -417,22 +451,18 @@ fn written(args: Tokens, item: &mut ItemImpl) -> Result<Tokens, Error> {
             }
         }
     });
-    let call = (!by_hand).then(|| {
-        let arms = functions.iter().enumerate().map(|(k, f)| {
-            let arm = arm(f);
-            quote!(#k => #arm)
-        });
-        quote! {
-            impl #of ::mr_core::DynInstance for #ty #bounds {
-                fn call(&mut self, function: usize, io: &mut ::mr_core::Io) {
-                    match function {
-                        #(#arms)*
-                        _ => unreachable!("it has no further function"),
-                    }
-                }
-                #(#state)*
+    let arms = functions.iter().enumerate().map(|(k, f)| {
+        let arm = arm(f);
+        quote!(#k => #arm,)
+    });
+    let signatures = (!signatures.is_empty()).then(|| quote! {
+        const _: () = {
+            /// The signatures without a body, their types as rustc knows them.
+            #[allow(dead_code)]
+            trait Stated {
+                #(#signatures)*
             }
-        }
+        };
     });
     Ok(quote! {
         impl #of #ty #bounds {
@@ -442,7 +472,16 @@ fn written(args: Tokens, item: &mut ItemImpl) -> Result<Tokens, Error> {
             }
             #node
         }
-        #call
+        impl #of ::mr_core::DynInstance for #ty #bounds {
+            fn call(&mut self, function: usize, io: &mut ::mr_core::Io) {
+                match function {
+                    #(#arms)*
+                    _ => unreachable!("it has no further function"),
+                }
+            }
+            #(#state)*
+        }
+        #signatures
     })
 }
 
@@ -460,7 +499,6 @@ pub fn functions(args: TokenStream, item: TokenStream) -> TokenStream {
         for i in &mut item.items {
             if let ImplItem::Fn(f) = i {
                 f.attrs.retain(|a| !a.path().is_ident("function") && !a.path().is_ident("state"));
-                unmarked(f);
             }
         }
         e.to_compile_error()

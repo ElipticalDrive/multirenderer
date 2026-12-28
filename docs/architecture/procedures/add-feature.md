@@ -12,7 +12,7 @@ is [a node](add-node.md).
 2. If it needs data, the world gives it: a part of [an edge type](change-a-part.md), or a new one.
 3. The reference of each node type that is to support it, then its techniques: a port that exists
    only with it (`only_with`), or a part read only with it (`reads_with`); the node takes it
-   from the view (`featured::by_view`), and the code asks for it once (`featured!`, `made_with`). A
+   from the view (`featured::by_view`), and its function takes that port as an `Option`. A
    known answer that shows it, worked by hand.
 4. `scripts/check.py node NAME` for each: it is scored with the feature on, which adds keys to
    its record.

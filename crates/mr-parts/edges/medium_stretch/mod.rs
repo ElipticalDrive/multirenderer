@@ -12,23 +12,13 @@
 //! technique may keep what it finds once a run by the pixel and the distance.
 use std::sync::Arc;
 
-use crate::featured::{LIGHT_SCATTERED, LIGHT_SEEN, MEDIA_BETWEEN_SURFACES};
+use crate::featured::{LIGHT_SCATTERED, LIGHT_SEEN};
 use crate::indirect::Indirect;
 use crate::passed;
 use mr_core::{
-    ApiType, Category, Difference, EdgeFn, Element, ElementPart, Field, Io, Number, OutputRole, Passed, Port, Ray,
-    Role, TypePart, Vec3, math::rounding_steps,
+    ApiType, Category, Difference, EdgeFn, Element, Field, Io, Number, OutputRole, Passed, Port, Ray,
+    Role, Vec3, math::rounding_steps,
 };
-
-/// [`MEDIA_BETWEEN_SURFACES`] as a member of the set of features a node is made with
-/// (`crate::featured`).
-pub struct Between;
-
-impl ElementPart for Between {
-    const PART: TypePart = crate::featured::part(MEDIA_BETWEEN_SURFACES);
-    type Value = ();
-    const NONE: () = ();
-}
 
 /// What a medium does to the light over a stretch, per colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -9,8 +9,7 @@
 //! are asked, and what the light then meets, is another node's (`nodes::medium`), so any medium goes
 //! with any walk.
 //!
-//! Its nodes share their inputs ([`ports`], [`ports_lit`]), their open function ([`function`]),
-//! which medium a question names ([`found`], in WGSL [`found_wgsl!`]), what a reference may render
+//! Its nodes share their inputs ([`ports`], [`ports_lit`]), which medium a question names ([`found`], in WGSL [`found_wgsl!`]), what a reference may render
 //! of one ([`renders`]) and, those that march the lights' shafts, the march ([`through`],
 //! [`steps`]), told the share of a light seen from a point.
 
@@ -24,7 +23,7 @@ use crate::edges::{
 use crate::edges::ray_query::{RayQuery, Reach, Set};
 use crate::featured::{COLOURED_SHADOWS, LIGHTING};
 use crate::list;
-use mr_core::{Access, Domain, FnDecl, InputRole, MetaField, OutputRole, Port, Ray, Read};
+use mr_core::{MetaField, Port, Ray};
 
 /// The subtype: how the light is taken away and scattered in.
 const SCATTERING: MetaField = MetaField {
@@ -70,21 +69,6 @@ pub(crate) fn ports_lit() -> Vec<Port> {
 /// support (`Port::carries`): a light's extent, say, its shafts show too.
 pub(crate) fn stretch() -> Port {
     medium_stretch::port(Out::stretch)
-}
-
-/// The open function `stretch` of a node, in `apis`, reading the media and `reads`.
-pub(crate) fn function(apis: Vec<&'static str>, reads: impl IntoIterator<Item = Read>) -> FnDecl {
-    FnDecl {
-        reads: [In::media.read(Access::AtAny)].into_iter().chain(reads).collect(),
-        writes: vec![Out::stretch.write(mr_core::Out::Callable)],
-        apis,
-        ..FnDecl::new("stretch", Domain::Open)
-    }
-}
-
-/// What the function of a node marching the lights' shafts reads beside the media.
-pub(crate) fn lit() -> [Read; 3] {
-    [In::lights.read(Access::AtAny), In::light_textures.read(Access::AtAny), In::share.read(Access::Calls)]
 }
 
 /// Medium `which` of the world's list `media` where a stretch of `length` holds some of it that

@@ -3,11 +3,9 @@
 use std::sync::Arc;
 
 use super::{PINHOLE_WGSL, Pinhole};
-use mr_core::{
-    Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Knobs, OutputRole, Port, Read, Write,
-};
+use mr_core::{KnobDecl, Knobs, Node, Port};
 
-mr_core::roles! { out { camera } }
+mr_core::roles! { out { camera: super::Value } }
 
 /// The camera of a run, by its number (0 the first).
 pub(crate) type Poses = Box<dyn Fn(u32) -> Pinhole + Send>;
@@ -18,33 +16,38 @@ pub struct NodeInstance {
     camera: Arc<Pinhole>,
 }
 
-/// Its camera, for scalar code built together and its node's own `call` alike.
-#[inline]
-pub fn camera(instance: &NodeInstance) -> Arc<Pinhole> {
-    instance.camera.clone()
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        if f == 0 {
-            self.camera = Arc::new((self.poses)(self.run));
-            self.run += 1;
-        } else {
-            super::give(io, Out::camera, camera(self));
-        }
+#[mr_macros::functions]
+impl NodeInstance {
+    /// A new run begins: its camera posed.
+    #[function]
+    fn r#move(&mut self) {
+        self.camera = Arc::new((self.poses)(self.run));
+        self.run += 1;
     }
+
+    /// Its camera.
+    #[function(gives = Out::camera)]
+    #[inline]
+    pub fn camera(&self) -> Arc<Pinhole> {
+        self.camera.clone()
+    }
+
+    #[state]
     fn words_version(&self) -> u64 {
         self.run as u64
     }
     /// The camera, then the run (which the code does not read).
+    #[state]
     fn words(&self) -> Vec<Vec<u32>> {
         let mut words = self.camera.words();
         words.push(self.run);
         vec![words]
     }
+    #[state]
     fn takes_words(&self) -> bool {
         true
     }
+    #[state]
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         let mut words = words.into_iter().next().expect("the camera's binding");
         self.run = words.pop().expect("the run");
@@ -55,28 +58,14 @@ impl DynInstance for NodeInstance {
 /// The generator giving on `output`, its output `camera`, the camera `poses` makes of its knobs, a
 /// new one each run.
 pub(crate) fn node(output: Port, knobs: Vec<KnobDecl>, poses: fn(&Knobs) -> Poses) -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![output],
         knobs,
-        functions: vec![
-            FnDecl {
-                reads: vec![Read::State],
-                writes: vec![Write::State],
-                apis: vec!["scalar"],
-                ..FnDecl::new("move", Domain::Once)
-            },
-            FnDecl {
-                reads: vec![Read::State],
-                writes: vec![Out::camera.write(mr_core::Out::Callable)],
-                apis: vec!["scalar", "wgsl"],
-                ..FnDecl::new("camera", Domain::Open)
-            },
-        ],
-        code: vec![("wgsl", PINHOLE_WGSL), ("scalar", concat!(module_path!(), "::{camera}"))],
+        code: vec![("wgsl", PINHOLE_WGSL)],
         ..Node::new(mr_core::instance_maker(move |k| {
             let poses = poses(k);
             let camera = Arc::new(poses(0));
             Box::new(NodeInstance { poses, run: 0, camera })
         }))
-    }
+    })
 }

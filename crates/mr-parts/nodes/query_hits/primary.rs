@@ -5,23 +5,10 @@ use crate::edges::{
     camera_data,
     camera::{self, Camera},
     field,
-    ray_query::{self, Finds, Hit, Members, Reach, laid},
+    ray_query::{self, Finds, Hit, Members, Reach},
 };
 use crate::nodes::query_hits::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
-
-/// The function per pixel.
-#[inline]
-fn hit<C: Camera + ?Sized, I: Members, O: Members, Q: Finds + ?Sized>(
-    cam: &C,
-    query: &Q,
-    px: [u32; 2],
-    screen: [u32; 2],
-    tmax: f32,
-    sets: (I, O),
-) -> Hit<O> {
-    ray_query::cast_placed(query, &cam.ray(px, screen), Reach::to(tmax), sets)
-}
+use mr_core::{InputRole, Node};
 
 const WGSL: &str = concat!("
 fn $self.hits(px: vec2<u32>, screen: vec2<u32>) -> $type.hits {
@@ -39,50 +26,31 @@ pub struct NodeInstance {
     held: mr_core::PartBits,
 }
 
-/// `hits` per pixel, for scalar code built together (one function per holding of its query
-/// and its hits, so the build names the types: [`holds`]); generic over the camera and the
-/// query, so either is compiled in where the build gives it as its provider's own value.
-#[inline]
-pub fn hits<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
-    instance: &NodeInstance,
-    px: [u32; 2],
-    extent: [u32; 2],
-    cam: &C,
-    query: &Q,
-    sets: (I, O),
-) -> Hit<O> {
-    hit(cam, query, px, extent, instance.tmax, sets)
+impl mr_core::HoldsParts for NodeInstance {
+    fn held(&self) -> mr_core::PartBits {
+        self.held
+    }
 }
-ray_query::holdings!(hits<C: Camera, Q: Finds>(instance: &NodeInstance, px: [u32; 2], extent: [u32; 2], cam: &C,
-    query: &Q) -> Hit<O>; sets);
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let cam = io.read::<camera::Value>(In::camera).clone();
-        let query = ray_query::input(io, In::query);
-        laid::run(io, Out::hits, self.held, |px, screen, held| {
-            hit(&*cam, &query, px, screen, self.tmax, (held, held))
-        });
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The query's answer along each pixel's ray of the camera.
+    #[function(gives = Out::hits)]
+    #[inline]
+    pub fn hits<O: Members>(&self, held: O, extent: [u32; 2], camera: impl Camera, query: impl Finds) -> impl Fn([u32; 2]) -> Hit<O> {
+        let reach = Reach::to(self.tmax);
+        move |px| ray_query::cast_placed(&query, &camera.ray(px, extent), reach, held)
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera::port(In::camera), ray_query::port(In::query), camera_data::port(In::view)],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query))],
-        functions: vec![FnDecl {
-            reads: vec![In::camera.read(Access::Calls), In::query.read(Access::Calls)],
-            writes: vec![Out::hits.write(mr_core::Out::One)],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("hits", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
-        code: vec![
-            ("wgsl", WGSL),
-            ("scalar", ray_query::holdings_code!("hits", "hits", "query")),
-        ],
+        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query)).sized(In::view.extent(&camera_data::PIXELS))],
+        code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { tmax: camera_data::far(k), held: ray_query::held_out(k, Out::hits) })),
         )
-    }
+    })
 }

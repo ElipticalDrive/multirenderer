@@ -6,7 +6,7 @@
 //! read: what a provider keeps per light is found by it. An index past the list names no light: none
 //! of it is seen, 0.
 //!
-//! A share is one number. With the feature [`COLOURED_SHADOWS`] a reader takes one per colour, the
+//! A share is one number. With the feature `coloured_shadows` a reader takes one per colour, the
 //! part [`COLOUR`] of the value. How the open function gives both is stated here, once:
 //!
 //! - in Rust the function is generic over how many numbers are asked, `N` ([`Shares::share`]): 1 or
@@ -22,11 +22,11 @@
 //! through their mean, and a ray brings the product of the means.
 use std::sync::Arc;
 
-use crate::featured::{COLOURED_SHADOWS, LIGHT_SEEN};
+use crate::featured::LIGHT_SEEN;
 use crate::indirect::Indirect;
 use crate::passed;
 use mr_core::{
-    ApiType, Category, Difference, EdgeFn, Element, ElementPart, Field, Io, Number, OutputRole, Parts, Passed, Port,
+    ApiType, Category, Difference, EdgeFn, Element, Field, Number, Parts, Passed, Port,
     Role, Stored, TypePart, math::rounding_steps,
 };
 
@@ -34,16 +34,6 @@ use mr_core::{
 pub const COLOUR: &str = "colour";
 
 const PARTS: &[TypePart] = &[TypePart { name: COLOUR, doc: "the share of each colour of the light: what each surface on the way lets through, followed per colour", needs: &[] }];
-
-/// [`COLOURED_SHADOWS`] as a member of the set of features a node is made with
-/// (`crate::featured`).
-pub struct Coloured;
-
-impl ElementPart for Coloured {
-    const PART: TypePart = crate::featured::part(COLOURED_SHADOWS);
-    type Value = ();
-    const NONE: () = ();
-}
 
 /// What a share edge answers, as a provider writes it.
 pub trait Shares {
@@ -145,13 +135,6 @@ pub fn open(v: &Value) -> &(dyn Native + 'static) {
 }
 
 crate::formed::called!(Value, Shares);
-
-/// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
-/// its dynamic code.
-#[inline]
-pub fn put<T: Shares + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole, v: T) {
-    io.write::<Value>(port, Arc::new(Indirect(v, io.open_calls().clone())));
-}
 
 /// The share `v` for built code whose reader takes fewer parts than it holds: itself, asked for
 /// what its reader asks.

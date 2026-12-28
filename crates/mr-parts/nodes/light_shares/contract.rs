@@ -7,9 +7,9 @@
 //! seen (a map fitted to it); one casting its rays where it is asked reads none of them, and what
 //! no function reads is not made for it.
 //!
-//! Its nodes casting rays share their inputs ([`ports`], [`ports_through`]), the function's
-//! reads ([`function`]), what a point's share is found from ([`Around`]) and the rays towards a light
-//! ([`panes`]); the references the same as plainly as it is stated ([`exact`]).
+//! Its nodes casting rays share their inputs ([`ports`], [`ports_through`]), what a point's share
+//! is found from ([`Around`]) and the rays towards a light ([`panes`]); the references the same as
+//! plainly as it is stated ([`exact`]).
 
 pub(crate) use super::panes::seen_wgsl;
 
@@ -19,11 +19,11 @@ use crate::edges::{
     ray_query::{self, Finds, laid, panes::{Panes, Passes}},
     the_world::{
         lighting::lights::{self, Light},
-        materials::{self, Kept, transmission::{self, Transparent}},
+        materials::{self, Kept, transmission},
     },
 };
 use crate::featured::{COLOURED_SHADOWS, TRANSPARENCY};
-use mr_core::{Access, Domain, FnDecl, InputRole, Io, Members, MetaField, OutputRole, Port};
+use mr_core::{MetaField, Port};
 
 mr_core::node_type! {
     LightShares: "The share of each of the world's lights seen from any point: of the rays from it towards the light, across its extent, what nothing in between stops.";
@@ -59,29 +59,11 @@ pub(crate) fn ports_through() -> Vec<Port> {
     inputs
 }
 
-/// The open function `share` of a node taking [`ports`], in `apis`: what it reads.
-pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
-    FnDecl {
-        reads: vec![In::lights.read(Access::AtAny), In::query.read(Access::Calls)],
-        writes: vec![Out::share.write(mr_core::Out::Callable)],
-        apis,
-        ..FnDecl::new("share", Domain::Open)
-    }
-}
-
-/// [`function`] of a node taking [`ports_through`].
-pub(crate) fn function_through(apis: Vec<&'static str>) -> FnDecl {
-    let mut f = function(apis);
-    f.reads.extend([In::pictures, In::transmission].map(|role| role.read(Access::AtAny)));
-    f
-}
-
 /// What a point's share is found from: the world's lights, the query between a point and each and,
-/// as the features `F` say, what its rays go on through.
-pub struct Around<Q, F> {
+/// where it is given the light surfaces let through, what its rays go on through.
+pub struct Around<Q> {
     lights: lights::Value,
     pub query: Q,
-    pub features: F,
     pictures: Kept,
     transmission: Option<transmission::Value>,
     layers: u32,
@@ -89,15 +71,19 @@ pub struct Around<Q, F> {
     pub far: f32,
 }
 
-impl<Q: Finds, F: Members> Around<Q, F> {
-    /// Of the inputs of [`ports_through`] its function reads, those existing only with a feature
-    /// given with it; its rays meeting at most `layers` surfaces and going as `far` as its lights
-    /// reach.
+impl<Q: Finds> Around<Q> {
+    /// Of `lights`, those with a direction alone reaching as far as `far`, and `query`, every
+    /// surface stopping a ray.
     #[inline]
-    pub fn of(
-        lights: &lights::Value, query: Q, features: F, pictures: Kept, transmission: Option<&transmission::Value>, (layers, far): (u32, f32),
-    ) -> Around<Q, F> {
-        Around { lights: lights.clone(), query, features, pictures, transmission: transmission.cloned(), layers, far }
+    pub fn of(lights: &lights::Value, query: Q, far: f32) -> Around<Q> {
+        Around { lights: lights.clone(), query, pictures: Kept::default(), transmission: None, layers: 1, far }
+    }
+
+    /// Its rays going on through at most `layers` surfaces as `transmission`, refined by `pictures`,
+    /// says they let light through; given none, every surface stops them.
+    #[inline]
+    pub fn through(self, pictures: Kept, transmission: Option<&transmission::Value>, layers: u32) -> Around<Q> {
+        Around { pictures, transmission: transmission.cloned(), layers, ..self }
     }
 
     /// Light `which` of the world's list; past it, none.
@@ -106,32 +92,10 @@ impl<Q: Finds, F: Members> Around<Q, F> {
         self.lights.get(which).copied()
     }
 
-    /// What its rays go on through: only with transparency.
+    /// What its rays go on through.
     #[inline]
     pub fn panes(&self) -> Option<Panes<'_, Q, impl Passes>> {
-        if !self.features.holds::<Transparent>() {
-            return None;
-        }
         let (list, pics) = (self.transmission.as_ref()?, self.pictures.seen().textures());
         Some(Panes::new(&self.query, self.layers, transmission::lets(list, pics)))
     }
-}
-
-/// The run of a node made with the features `f`: what `share` (its element function) makes of the
-/// inputs [`ports_through`], handed over as its dynamic code.
-pub fn run<F: Members, S: light_share::Shares + Send + Sync + 'static>(
-    io: &mut Io, f: F, share: impl Fn(&lights::Value, ray_query::Asked, Kept, Option<&transmission::Value>) -> S,
-) {
-    run_into(io, Out::share, f, share);
-}
-
-/// [`run`], handed over on the output `port`.
-pub fn run_into<F: Members, S: light_share::Shares + Send + Sync + 'static>(
-    io: &mut Io, port: impl OutputRole, f: F, share: impl Fn(&lights::Value, ray_query::Asked, Kept, Option<&transmission::Value>) -> S,
-) {
-    let query = ray_query::input(io, In::query);
-    let pictures = Kept::read(io, &f, In::pictures);
-    let transmission = f.holds::<Transparent>().then(|| io.read_if::<transmission::Value>(In::transmission)).flatten();
-    let made = share(io.read(In::lights), query, pictures, transmission);
-    light_share::put(io, port, made);
 }

@@ -14,7 +14,7 @@ use crate::edges::{
     the_world::{volume, world_state},
 };
 use crate::nodes::changes_volume::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, Read, Write};
+use mr_core::Node;
 
 #[derive(Clone, Default)]
 pub struct Cells(BTreeMap<[i32; 3], u16>);
@@ -31,12 +31,6 @@ impl VoxelVolume for Cells {
 #[derive(Default)]
 pub struct NodeInstance(Arc<Cells>);
 
-/// Its volume, for scalar code built together and its node's own `call` alike.
-#[inline]
-pub fn volume(instance: &NodeInstance) -> Arc<Cells> {
-    instance.0.clone()
-}
-
 fn inside(c: &[i32; 3], (lo, hi): Cuboid) -> bool {
     (0..3).all(|a| lo[a] <= c[a] && c[a] < hi[a])
 }
@@ -50,59 +44,52 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        if f == 0 {
-            let changes: &volume::Value = io.read(In::changes);
-            let cells = Arc::make_mut(&mut self.0);
-            volume::Cells::apply(&mut cells.0, changes);
-        } else if f == 1 {
-            voxel_volume::give(io, Out::volume, volume(self));
-        } else if f == 3 {
-            let said = io.read_if::<world_state::Value>(In::asked);
-            let asked = <volume::Value as kept::Changes>::asked(said);
-            let first = |b, passed: &dyn Fn(Cuboid) -> bool| self.first(&asked, b, passed);
-            io.write(Out::state, world_state::answered(said, &asked.left(first), asked.next(first)));
-        } else {
-            let asked = <volume::Value as kept::Changes>::asked(io.read_if(In::asked));
-            let left = asked.left(|b, passed| self.first(&asked, b, passed));
-            let held = |b| self.0.0.iter().filter(|(c, _)| inside(c, b)).map(|(&c, &m)| (c, m)).collect();
-            let changes = io.read::<volume::Value>(In::changes);
-            let given = asked.given(&left, held, changes.iter().map(|c| (c.cell, c.material)));
-            io.write::<volume::Value>(Out::held, Arc::new(given.into_iter().map(volume::Change::from).collect()));
-        }
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its cells, as the changes make them.
+    #[function]
+    fn update(&mut self, changes: &volume::Value) {
+        let cells = Arc::make_mut(&mut self.0);
+        volume::Cells::apply(&mut cells.0, changes);
+    }
+
+    /// Its volume.
+    #[function(gives = Out::volume)]
+    #[inline]
+    pub fn volume(&self) -> Arc<Cells> {
+        self.0.clone()
+    }
+
+    /// Of what it holds, what is asked of it and this run's changes to that.
+    #[function(gives = Out::held)]
+    fn held(&self, asked: Option<&world_state::Value>, changes: &volume::Value) -> volume::Value {
+        let asked = <volume::Value as kept::Changes>::asked(asked);
+        let left = asked.left(|b, passed| self.first(&asked, b, passed));
+        let held = |b| self.0.0.iter().filter(|(c, _)| inside(c, b)).map(|(&c, &m)| (c, m)).collect();
+        let given = asked.given(&left, held, changes.iter().map(|c| (c.cell, c.material)));
+        Arc::new(given.into_iter().map(volume::Change::from).collect())
+    }
+
+    /// Which boxes that is of, and what is left.
+    #[function(gives = Out::state)]
+    fn state(&self, asked: Option<&world_state::Value>) -> world_state::Value {
+        let boxes = <volume::Value as kept::Changes>::asked(asked);
+        let first = |b, passed: &dyn Fn(Cuboid) -> bool| self.first(&boxes, b, passed);
+        world_state::answered(asked, &boxes.left(first), boxes.next(first))
     }
 }
 
 /// The reference, as the node of its node type declares it.
 pub fn reference() -> Node {
     let changes = crate::edges::the_world::port(In::changes).reads("volume").strategies(crate::edges::the_world::strategy::stated());
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![voxel_volume::port(Out::volume), voxel_volume::kept::held_port(&changes), voxel_volume::kept::state_port(&changes)],
         inputs: vec![changes.clone(), voxel_volume::kept::asked_port(&changes)],
         own: kept::own_facts(),
-        functions: [
-            FnDecl {
-                reads: vec![In::changes.read(Access::AtAny), Read::State],
-                writes: vec![Write::State],
-                apis: vec!["scalar"],
-                ..FnDecl::new("update", Domain::Once)
-            },
-            FnDecl {
-                reads: vec![Read::State],
-                writes: vec![Out::volume.write(mr_core::Out::Callable)],
-                apis: vec!["scalar"],
-                ..FnDecl::new("volume", Domain::Open)
-            },
-        ]
-        .into_iter()
-        .chain(voxel_volume::kept::giving_held(vec!["scalar"]))
-        .collect(),
-        code: vec![("scalar", concat!(module_path!(), "::{volume}"))],
         known: mr_core::known_maker(known::answers),
         asks: kept::asking(&changes),
         ..Node::new(mr_core::instance_maker(|_| Box::<NodeInstance>::default()))
-    }
+    })
 }
 
 /// The generator the type lists: the reference itself, so that its known answers vouch for what

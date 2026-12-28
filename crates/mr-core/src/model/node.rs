@@ -685,7 +685,7 @@ mod tests {
         const ON: crate::Feature = crate::Feature { name: "on", doc: "", concerns: &[] };
         let form = || crate::Signature {
             name: "f", called: Called::Plain, takes: vec![], gives: Some("o"), writes: false, afresh: false, chooses: None,
-            extent: false, choices: false, timer: false,
+            extent: false, choices: false, held: false, native: true, timer: false,
         };
         let ports = || Node {
             inputs: vec![Port::of::<u32>("i").only_with(ON).optional()],

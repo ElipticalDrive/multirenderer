@@ -12,11 +12,11 @@ use crate::random::{at_an_end, ray};
 use crate::edges::{
     camera_data,
     field,
-    ray_query::{self, Finds, Hit, Members, laid},
+    ray_query::{self, Finds, Hit, Members},
 };
 use crate::setting;
 use crate::nodes::query_samples::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{InputRole, Node};
 
 const WGSL: &str = concat!(
     "
@@ -120,50 +120,39 @@ pub struct NodeInstance {
     held: mr_core::PartBits,
 }
 
-/// The query's answer along the ray of pixel `px`, for scalar code built together (the query
-/// compiled in where the build gives it as its provider's own value) and its node's own `call`
-/// alike.
-#[inline]
-pub fn hits<I: Members, O: Members, Q: Finds + ?Sized>(
-    instance: &NodeInstance,
-    px: [u32; 2],
-    extent: [u32; 2],
-    query: &Q,
-    (asks, gives): (I, O),
-) -> Hit<O> {
-    let i = px[1] * extent[0] + px[0];
-    let mut drawn = ray(i, instance.seed, instance.range, instance.aim);
-    if instance.ends {
-        drawn = at_an_end(i, instance.seed, instance.range, drawn, |ray, reach| query.find(ray, reach, asks).map(|h| h.t));
+impl mr_core::HoldsParts for NodeInstance {
+    fn held(&self) -> mr_core::PartBits {
+        self.held
     }
-    let (ray, reach) = drawn;
-    query.find(&ray, reach, asks).map_or(Hit::miss(gives), |h| h.kept_in(gives))
 }
-ray_query::holdings!(hits<Q: Finds>(instance: &NodeInstance, px: [u32; 2], extent: [u32; 2], query: &Q)
-    -> Hit<O>; sets);
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let q = ray_query::input(io, In::query);
-        laid::run(io, Out::hits, self.held, |px, screen, held| hits(self, px, screen, &q, (held, held)));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The query's answer along the ray of each pixel.
+    #[function(gives = Out::hits)]
+    #[inline]
+    pub fn hits<O: Members>(&self, held: O, extent: [u32; 2], query: impl Finds) -> impl Fn([u32; 2]) -> Hit<O> {
+        move |px| {
+            let i = px[1] * extent[0] + px[0];
+            let mut drawn = ray(i, self.seed, self.range, self.aim);
+            if self.ends {
+                drawn = at_an_end(i, self.seed, self.range, drawn, |ray, reach| query.find(ray, reach, held).map(|h| h.t));
+            }
+            let (ray, reach) = drawn;
+            query.find(&ray, reach, held).unwrap_or(Hit::miss(held))
+        }
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![ray_query::port(In::query).within(ray_query::CONTACTS, &[("aim", 1.0), ("ends", 1.0)]), camera_data::port(In::view)],
-        outputs: vec![field::parted::<ray_query::Hits>(Out::hits).carries(In::query)],
+        outputs: vec![field::parted::<ray_query::Hits>(Out::hits).carries(In::query).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![setting::seed(1.0, "which rays"), setting::size("range", 12.0, (1.0, 65536.0), "rays start and aim within this many cells of the origin"), setting::count("aim", 0.0, (0.0, 1.0), "1: rays meet cells where they touch (on faces, through edges and corners)"), setting::count("ends", 0.0, (0.0, 1.0), "1: one ray in four ends exactly at what it meets, one in four starts exactly on something, one in four is asked from exactly where it meets something")],
-        functions: vec![FnDecl {
-            reads: vec![In::query.read(Access::Calls)],
-            writes: vec![Out::hits.write(mr_core::Out::One)],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("hits", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
-        code: vec![("wgsl", WGSL), ("scalar", ray_query::holdings_code!("hits", "hits", "query"))],
+        code: vec![("wgsl", WGSL)],
         probes: Some(0),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { seed: k.get("seed") as u32, range: (k.get("range") as u32).max(1), aim: k.get("aim") == 1.0, ends: k.get("ends") == 1.0, held: ray_query::held_out(k, Out::hits) })),
         )
-    }
+    })
 }

@@ -1,4 +1,5 @@
 use super::*;
+use mr_core::DynInstance;
 
 /// Through the trees `rule` builds the query answers as trying every triangle in turn does: over
 /// random meshes in place ([`trees::answers_as_every_item_tried`]), and over random copies of
@@ -6,8 +7,8 @@ use super::*;
 /// each other, or none.
 pub(crate) fn answers_as_every_triangle_tried(rule: fn() -> Rule<Tree>) {
     use ray_query::{BEHIND, Full, RayQuery, Set};
-    trees::answers_as_every_item_tried::<Value, _>(rule());
     let knobs = mr_core::Knobs::checked(&node(rule()));
+    trees::answers_as_every_item_tried::<Value, _>(rule().build, &knobs);
     let mut s = 29u64;
     let (mut met, mut flat) = (0, 0);
     for round in 0..300 {
@@ -18,11 +19,11 @@ pub(crate) fn answers_as_every_triangle_tried(rule: fn() -> Rule<Tree>) {
         let listed: Value = instances::each(&mesh, Some(&list), |i, t| t.moved(|p| instances::placed(i, p))).collect::<Vec<_>>().into();
         let mut instance = NodeInstance::new(rule().build, &knobs);
         instance.update(&mesh, Some(&list));
-        let q = query(&instance);
+        let q = instance.query();
         // The state carried as words answers alike.
         let mut carried = NodeInstance::new(rule().build, &knobs);
         carried.take_words(instance.words());
-        let carried = query(&carried);
+        let carried = carried.query();
         for _ in 0..200 {
             let Some(ray) = trees::random_ray(&mut r) else { continue };
             let reach = trees::random_reach(&mut r);

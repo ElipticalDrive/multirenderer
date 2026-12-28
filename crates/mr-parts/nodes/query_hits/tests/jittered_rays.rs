@@ -21,19 +21,19 @@ fn each_run_one_sub_pixel_for_every_pixel_and_grid_one_gives_the_centres() {
     for (seed, grid) in [(1, 4), (7, 3), (3, 1)] {
         let mut instance = NodeInstance { seed, grid, tmax: 1000.0, run: 0, held: 0 };
         for _ in 0..200 {
-            advance(&mut instance);
+            instance.advance();
             let j = instance.jitter();
             assert!(j[0] < grid && j[1] < grid);
             seen.insert((grid, j));
             for (px, screen) in [([0, 0], [7, 5]), ([6, 4], [7, 5]), ([3, 9], [16, 10])] {
-                let got: Hit<Full> = hits(&instance, px, screen, &cam, &ray_query::Kept(Echo), (Full::NONE, Full::NONE));
+                let got: Hit<Full> = instance.hits(Full::NONE, screen, &cam, ray_query::Kept(Echo))(px);
                 // The finer grid's ray, the footprint its pixel's.
                 let fine = cam.ray([px[0] * grid + j[0], px[1] * grid + j[1]], [screen[0] * grid, screen[1] * grid]);
                 let want = crate::cone::Cast { cone: cam.ray(px, screen).cone, ..fine };
                 assert_eq!(got, Echo.cast(&want, Reach::to(1000.0)).expect("a hit").placed(&want));
                 // The camera given is the one cast by: its ray that ray, and the place it
                 // sees a point of it at that pixel.
-                let given = camera(&instance, &cam);
+                let given = instance.camera(&cam);
                 assert_eq!(given.ray(px, screen), want);
                 let on = [0, 1, 2].map(|k| want.origin[k] + 3.0 * want.dir[k]);
                 let at = given.pixel(on, screen).expect("in front");

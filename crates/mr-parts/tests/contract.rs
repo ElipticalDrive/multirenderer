@@ -107,7 +107,7 @@ const NODE: ThingKind = ThingKind {
     dir: "",
     made_of: &[
         "FnDecl", "Shape", "KnobShape", "Samplings", "StatedSteps", "OwnFacts", "DynInstance", "AsAny", "Io", "InstanceRef", "Group",
-        "Choices", "AtRun", "No", "On", "Off", "Signature", "Formed", "Chooses", "Grouped", "Timer",
+        "Choices", "AtRun", "No", "On", "Off", "Signature", "Formed", "Chooses", "HoldsParts", "Timer",
         "Nearest", "Unique", "Combined", "Emitted", "InGrid",
         "Defined", "Held", "OpenCalls",
     ],
@@ -441,7 +441,7 @@ const EDGE_TYPE: ThingKind = ThingKind {
     made_of: &[
         "Port", "Category", "InformationKind", "Stored", "DataCheck", "Meets", "ApiType", "Element", "Form", "Combining", "Difference", "Field", "Empty",
         "TypeFn", "EdgeFn", "Region", "Within", "Cursor", "CursorValue", "Parts", "TypePart", "Follows", "Family",
-        "ElementPart", "Members", "Set", "Laid", "Nil", "Has", "Not", "Valued", "Chosen", "AskedBy",
+        "ElementPart", "Members", "Set", "Laid", "Nil", "Has", "Not", "Chosen", "AskedBy",
         "Modes", "Cells", "Split", "Splitting", "Joins", "Way", "Streaming", "Stream",
     ],
     all: |seen| edge_types(seen).into_iter().map(|p| Thing::new(p.category_name(), p)).collect(),

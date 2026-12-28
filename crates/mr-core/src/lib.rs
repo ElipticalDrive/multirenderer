@@ -63,8 +63,8 @@ pub use model::{
 };
 pub use model::{Combined, Emitted, InGrid, Nearest, Unique};
 pub use model::{AtRun, Choices, No, Off, On, offers_chosen};
-pub use model::{Asked, Chooses, Formed, GivesEdge, Grouped, Signature, TakesEdge, Timer};
-pub use model::{Chosen, ElementPart, Has, Laid, Members, Nil, Not, Set, Valued, made_with, named};
+pub use model::{Asked, Chooses, Formed, GivesEdge, HoldsParts, Signature, TakesEdge, Timer};
+pub use model::{Chosen, ElementPart, Has, Laid, Members, Nil, Not, Set, named};
 pub use asynchronous::{AskedInRuns, Paused};
 pub use input::InputElement;
 pub use renderer::{InputValue, Isolated, Knob, InstanceTime, RendererThread, Reply, Restarted, Shot, Status, Unmade};

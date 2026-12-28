@@ -1,5 +1,6 @@
 use mr_seeded::next;
 use super::*;
+use mr_core::DynInstance;
 use std::collections::BTreeMap;
 
 /// After random changes the kept words hold every solid cell once, its box and material

@@ -225,6 +225,12 @@ impl Io<'_> {
     pub fn read_if<T: Any>(&self, role: impl InputRole) -> Option<&T> {
         self.input_if(self.placed(0, "input", role))
     }
+    /// The roles of the inputs that are the members of the list input of the role `role`
+    /// ([`crate::Port::list`](fn@crate::Port::list)), in the order of their numbers.
+    pub fn members(&self, role: impl InputRole) -> Vec<PortRole> {
+        let all = self.ports[0];
+        all[super::list::members(all, role.name())].iter().map(Port::role).collect()
+    }
     /// The value on the input of the role `role` as the system holds it, if connected.
     pub fn read_value(&self, role: impl InputRole) -> Option<&Value> {
         self.value(self.placed(0, "input", role))

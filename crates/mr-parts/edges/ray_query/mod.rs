@@ -14,9 +14,9 @@
 //! orientation, the footprint from the camera's cast ([`cast_placed`], [`placed_wgsl`]), and
 //! never asked of a query.
 //!
-//! Code per set held: scalar element functions by [`holdings`] (one generic type over the sets of
-//! the declared parts, [`holdings_code`] naming the one the ports' holdings choose), node objects
-//! by [`run`] or [`put`] over the held bits; in WGSL the hit's struct is the port's element
+//! Code per set held: a function takes the set its hits hold as a value, `held` (its node
+//! instance's own at run time, [`Held`], in code built together a constant, `laid::read_by`), one
+//! called per item by [`holdings`]; in WGSL the hit's struct is the port's element
 //! (`$type.PORT`, fields by name: `t`, `cx`, `cy`, `cz`, each part's, `material`; a part not
 //! given is zero), and `$as.PORT.FROM(h)` keeps of a hit what PORT's holds.
 use std::collections::HashMap;
@@ -28,7 +28,7 @@ use crate::indirect::Indirect;
 use crate::passed;
 
 use mr_core::{
-    ApiType, Category, Difference, EdgeFn, Element, ElementPart, Family, Field, InputRole, Io, Knobs,
+    ApiType, Category, Difference, EdgeFn, Element, ElementPart, Family, Field, Io, Knobs,
     Number, OutputRole, Parts, Passed, Port, Ray, Role, Said, Stored, TypePart,
     math::{self, rounding_steps},
 };
@@ -57,8 +57,8 @@ pub(crate) const STRETCH: &str = "stretch";
 /// The part of a hit given on demand: how far they go along the ray's way over the surface and
 /// across it ([`Steps`]).
 pub(crate) const STEPS: &str = "steps";
-/// The parts whoever casts the rays gives itself ([`Hit::placed`], [`placed_wgsl`]), never asked
-/// of the query it casts them into.
+/// The parts whoever casts the rays gives itself ([`Hit::placed`], [`placed_wgsl`]), whatever the
+/// query it casts them into says of them.
 const CAST: [&str; 3] = [PLACE, DIRECTION, FOOTPRINT];
 /// The kind of difference of a hit of another cell or material, or a hit for a miss.
 pub(crate) const WRONG_CELL: &str = "wrong cell";
@@ -223,16 +223,6 @@ impl ElementPart for Steps {
         });
         steps.max().map(|steps| Difference { kind: STEPS, steps: Some(steps) })
     }
-}
-
-/// [`crate::featured::MESH_TEXTURES`] as a member of the set of features a node is made with
-/// (`crate::featured`): its hits, or those it reads, hold their place in the texture map.
-pub struct MeshTextured;
-
-impl ElementPart for MeshTextured {
-    const PART: TypePart = crate::featured::part(crate::featured::MESH_TEXTURES);
-    type Value = ();
-    const NONE: () = ();
 }
 
 /// What a query is asked with by one weighing what a triangle's corners hold: the parts of `none`
@@ -721,10 +711,11 @@ pub(crate) fn placed_along<S: Set>(hits: Vec<Hit<S>>, rays: &[Ray]) -> Vec<Hit<S
 }
 
 /// What a caster's hits hold of `query`'s first hit along `ray` (a miss: none), giving what the
-/// caster gives where held ([`Hit::placed`]): every caster of rays the same way.
+/// caster gives where held ([`Hit::placed`]): every caster of rays the same way. Of the parts
+/// `held` the query is asked those it gives; what it says of the others the caster says over.
 #[inline]
-pub(crate) fn cast_placed<I: Members, O: Members, Q: Finds + ?Sized>(query: &Q, ray: &Cast, reach: Reach, (asks, gives): (I, O)) -> Hit<O> {
-    query.find(ray, reach, asks).map_or(Hit::miss(gives), |h| h.kept_in(gives).placed(ray))
+pub(crate) fn cast_placed<O: Members, Q: Finds + ?Sized>(query: &Q, ray: &Cast, reach: Reach, held: O) -> Hit<O> {
+    query.find(ray, reach, held).map_or(Hit::miss(held), |h| h.placed(ray))
 }
 
 /// The output of hits `hits` of a caster: stating it gives what every caster gives itself
@@ -1340,40 +1331,29 @@ pub fn put<Q: Finds + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole,
 
 crate::formed::called!(Value, Finds);
 
-/// Element functions of a caller per set held by the query it calls (`I`, its hits' parts) and
-/// by the hits it writes (`O`), for scalar code built together, which names its types:
-/// `holdings!(NAME<GENERICS>(ARGS) -> R);` makes a module `holds` holding the node's other
-/// public functions, a module `parts` naming each declared part by its type's own name and a
-/// type `Holds<I, O>` whose `NAME` calls the node's generic `NAME` with `I` and `O` fixed
-/// (ARGS, R and the bounds of GENERICS name them; each generic may be unsized): one function
-/// however many parts are declared. [`holdings_code`] names the one its ports' holdings choose.
-/// `holdings!(NAME<GENERICS>(ARGS) -> R; [FEATURES])`: the features it supports inside itself
-/// stated as `featured!` states them (`crate::featured`), and `Holds<I, O, F>` the set `F` of
-/// them fixed too, the generic `NAME` given the set of features last.
-/// `holdings!(NAME<GENERICS>(ARGS) -> R; sets)`: of a function making hits, the generic `NAME`
-/// given the sets as values last (`(I::NONE, O::NONE)`; a node instance's own `call` gives the sets
-/// its knobs hold, [`Held`]), so its code is one instance for every set where the set is known at
-/// run time and each choice a constant where built.
+/// The function of a node called per item of a list, per set its hits hold, for scalar code built
+/// together, which names its types: `holdings!(NAME<GENERICS>(ARGS) -> R);` makes a module `holds`
+/// holding the node's other public functions, a module `parts` naming each declared part by its
+/// type's own name and a type `Holds<O>` whose `NAME` calls the node's generic `NAME` with ARGS and,
+/// last, the set `O::NONE` (a node instance's own `call` gives the set its knobs hold, [`Held`]):
+/// one instance for every set where the set is known at run time and each choice a constant where
+/// built. [`holdings_code`] names the one its output holds.
 macro_rules! holdings {
-    ($f:ident <$($g:ident: $b:path),*> ($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?; sets) => {
-        pub mod holds {
-            $crate::edges::ray_query::declared!(holdings_names);
-            $crate::edges::ray_query::holdings_leaf!([super::] { $f <$($g: $b),*> ($($a: $t),*) $(-> $r)? } sets);
-        }
-    };
     ($f:ident <$($g:ident: $b:path),*> ($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?) => {
         pub mod holds {
             $crate::edges::ray_query::declared!(holdings_names);
-            $crate::edges::ray_query::holdings_leaf!([super::] { $f <$($g: $b),*> ($($a: $t),*) $(-> $r)? });
-        }
-    };
-    ($f:ident <$($g:ident: $b:path),*> ($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?; [$($feat:tt)*]) => {
-        pub mod holds {
-            /// The features stated, every one held.
-            pub(crate) type Features = $crate::featured::features!([$($feat)*]);
-            $crate::edges::ray_query::declared!(holdings_names);
-            $crate::featured::featured_set!(@level [$($feat)*] [] [] [] [] [$crate::edges::ray_query::holdings_parts]
-                { $f <$($g: $b),*> ($($a: $t),*) $(-> $r)? });
+            #[allow(unused_imports)]
+            pub use super::*;
+            /// The element function with its hits holding `O`.
+            #[allow(dead_code)]
+            pub struct Holds<O>(std::marker::PhantomData<O>);
+            impl<O: mr_core::Set> Holds<O> {
+                #[inline]
+                #[allow(clippy::too_many_arguments)]
+                pub fn $f<$($g: $b + ?Sized),*>($($a: $t),*) $(-> $r)? {
+                    super::$f($($a,)* <O as mr_core::Set>::NONE)
+                }
+            }
         }
     };
 }
@@ -1421,112 +1401,46 @@ macro_rules! before {
 pub(crate) use before;
 declared!(before);
 
-/// The `Holds` of [`holdings`] stating features, after them.
-macro_rules! holdings_parts {
-    (@features [$($fargs:tt)*] [$($v:tt)*] [$($rf:tt)*] $sig:tt) => {
-        $crate::edges::ray_query::holdings_leaf!([super::] $sig { [$($fargs)*] [$($v)*] [$($rf)*] });
-    };
-}
-pub(crate) use holdings_parts;
-
-/// The type `Holds<I, O>` of [`holdings`] and what its module re-exports.
-macro_rules! holdings_leaf {
-    // Making hits: the generic given the sets as values last, `(I::NONE, O::NONE)`.
-    ([$($up:tt)*] { $f:ident <$($g:ident: $b:path),*> ($($a:ident: $t:ty),*) $(-> $r:ty)? } sets) => {
-        #[allow(unused_imports)]
-        pub use $($up)* *;
-        /// The element function with the query's hits holding `I` and its own `O`.
-        #[allow(dead_code)]
-        pub struct Holds<I, O>(std::marker::PhantomData<(I, O)>);
-        impl<I: mr_core::Set, O: mr_core::Set> Holds<I, O> {
-            #[inline]
-            #[allow(clippy::too_many_arguments)]
-            pub fn $f<$($g: $b + ?Sized),*>($($a: $t),*) $(-> $r)? {
-                $($up)* $f($($a,)* (<I as mr_core::Set>::NONE, <O as mr_core::Set>::NONE))
-            }
-        }
-    };
-    // With features: `F` fixed too, the generic given the set of features last.
-    ([$($up:tt)*] { $f:ident <$($g:ident: $b:path),*> ($($a:ident: $t:ty),*) $(-> $r:ty)? }
-        { [$($fargs:tt)*] [$($v:tt)*] [$($rf:tt)*] }) => {
-        #[allow(unused_imports)]
-        pub use $($up)* *;
-        /// The element function with the query's hits holding `I`, its own `O` and the features `F`.
-        #[allow(dead_code)]
-        pub struct Holds<I, O, F>(std::marker::PhantomData<(I, O, F)>);
-        impl<I: mr_core::Set, O: mr_core::Set, F: mr_core::Set> Holds<I, O, F> {
-            #[inline]
-            #[allow(clippy::too_many_arguments)]
-            pub fn $f<$($g: $b + ?Sized),*>($($a: $t),* $($fargs)*) $(-> $r)? {
-                $($up)* $f($($a,)* <F as mr_core::Set>::NONE $($v)* $($rf)*)
-            }
-        }
-    };
-    ([$($up:tt)*] { $f:ident <$($g:ident: $b:path),*> ($($a:ident: $t:ty),*) $(-> $r:ty)? }) => {
-        #[allow(unused_imports)]
-        pub use $($up)* *;
-        /// The element function with the query's hits holding `I` and its own `O`.
-        #[allow(dead_code)]
-        pub struct Holds<I, O>(std::marker::PhantomData<(I, O)>);
-        impl<I: mr_core::Set, O: mr_core::Set> Holds<I, O> {
-            #[inline]
-            #[allow(clippy::too_many_arguments)]
-            pub fn $f<$($g: $b + ?Sized),*>($($a: $t),*) $(-> $r)? {
-                $($up)* $f($($a),*)
-            }
-        }
-    };
-}
-pub(crate) use holdings_leaf;
-
-/// The scalar code naming the element functions of the modules [`holdings`] makes:
+/// The scalar code naming the element function of the module [`holdings`] makes:
 /// `holdings_code!("NAME", "hits")` or `holdings_code!("NAME", ["OTHER", ..], "hits")` (the
-/// node's other functions it names), `NAME` of the `Holds` the holdings of output `hits`
-/// and of input `query` (if it calls one: `.., "hits", "query"`) choose, its `I` and `O` chosen
-/// part by part. `holdings_code!(..; [FEATURE NAMES])`: of [`holdings`] stating features, `F`
-/// the set the node instance's features choose (`featured_code!` alike).
+/// node's other functions it names), `NAME` of the `Holds` what output `hits` holds chooses, part by
+/// part.
 macro_rules! holdings_code {
-    ($f:literal, [$($m:literal),*], $hits:literal $(, $q:literal)? $(; [$($n:tt)*])?) => {
-        $crate::edges::ray_query::declared!(holdings_lines, [$f [$($m),*] [$($($n)*)?]], $hits $(, $q)?)
+    ($f:literal, [$($m:literal),*], $hits:literal) => {
+        $crate::edges::ray_query::declared!(holdings_lines, [$f [$($m),*]], $hits)
     };
-    ($f:literal, $hits:literal $(, $q:literal)? $(; $feat:tt)?) => {
-        $crate::edges::ray_query::holdings_code!($f, [], $hits $(, $q)? $(; $feat)?)
+    ($f:literal, $hits:literal) => {
+        $crate::edges::ray_query::holdings_code!($f, [], $hits)
     };
 }
 pub(crate) use holdings_code;
 
-/// The lines of [`holdings_code`]: `I` and `O` of the `Holds` named each a choice per part, by
-/// input `query` and output `hits`, or both by `hits` where it calls no query; `F`, where it
-/// states features, a choice per feature.
+/// The lines of [`holdings_code`]: the set held by output `hits`, each part `Has` where it holds it,
+/// else `Skip` (`Not`, unnamed).
 macro_rules! holdings_lines {
-    ([$(($x:ty, $n:literal, $id:ident)),*], $names:tt, $hits:literal) => {
-        $crate::edges::ray_query::holdings_lines!(@lines [$(($n, $id)),*] $names $hits, $hits)
-    };
-    ([$(($x:ty, $n:literal, $id:ident)),*], $names:tt, $hits:literal, $q:literal) => {
-        $crate::edges::ray_query::holdings_lines!(@lines [$(($n, $id)),*] $names $q, $hits)
-    };
-    (@lines $parts:tt [$f:literal [$($m:literal),*] $feat:tt] $i:literal, $o:literal) => {
+    ([$(($x:ty, $n:literal, $id:ident)),*], [$f:literal [$($m:literal),*]], $hits:literal) => {
         concat!(
             module_path!(), "::holds::{Holds::<\n",
-            $crate::edges::ray_query::holdings_lines!(@set $parts $i), ",\n",
-            $crate::edges::ray_query::holdings_lines!(@set $parts $o), "\n",
-            $crate::edges::ray_query::holdings_lines!(@features $feat),
-            ">::", $f, $(", ", $m,)* "}\n"
-        )
-    };
-    // The set held by `PORT`: each part `Has` where it holds it, else `Skip` (`Not`, unnamed).
-    (@set [$(($n:literal, $id:ident)),*] $port:literal) => {
-        concat!(
-            $("$holds ", $port, ".", $n, "\n::mr_core::Has<::", module_path!(), "::holds::parts::", stringify!($id),
+            $("$holds ", $hits, ".", $n, "\n::mr_core::Has<::", module_path!(), "::holds::parts::", stringify!($id),
                 ",\n$else\n::", module_path!(), "::holds::parts::Skip<\n$end\n",)*
             "::mr_core::Nil", $($crate::edges::ray_query::holdings_lines!(@close $id),)*
+            "\n>::", $f, $(", ", $m,)* "}\n"
         )
     };
     (@close $id:ident) => { ">" };
-    (@features []) => { "" };
-    (@features [$($feat:tt)+]) => { concat!(",\n", $crate::featured::featured_lines!([$($feat)+])) };
 }
 pub(crate) use holdings_lines;
+
+/// One of two queries asks the one it is ([`crate::formed::Among`]).
+impl<A: Finds, B: Finds> Finds for crate::formed::Among<A, B> {
+    #[inline]
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
+        match self {
+            Self::This(a) => a.find(ray, reach, none),
+            Self::Rest(b) => b.find(ray, reach, none),
+        }
+    }
+}
 
 /// The empty ray query: nothing to hit.
 struct Misses;
@@ -1581,28 +1495,6 @@ impl<Q: RayQuery<Full>> Finds for Kept<Q> {
     fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
         self.0.cast(ray, reach).map(|h| h.kept_in(none))
     }
-}
-
-/// A query asked without what a caster's hits give themselves ([`CAST`]): never asked of it.
-pub struct Asked(Value, mr_core::PartBits);
-
-impl Finds for Asked {
-    #[inline]
-    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
-        self.0.find_held(ray, reach, Held::new(none.bits() & !self.1)).map(|h| h.kept_in(none))
-    }
-}
-
-/// The query on the input `from`, as [`asked`].
-pub fn input(io: &Io, from: impl InputRole) -> Asked {
-    asked(io.read(from))
-}
-
-/// The query `v`, asked with the parts its reader asks but those a caster's hits give themselves
-/// ([`CAST`]).
-pub fn asked(v: &Value) -> Asked {
-    let cast = PARTS.iter().enumerate().filter(|(_, p)| CAST.contains(&p.name)).fold(0, |a, (b, _)| a | 1 << b);
-    Asked(v.clone(), cast)
 }
 
 /// The query `v` for built code whose reader takes fewer parts than the query holds: the query
@@ -2173,7 +2065,6 @@ pub(crate) mod mixed;
 pub(crate) mod batch;
 pub mod trees;
 pub mod laid;
-pub mod listed;
 pub mod beside;
 pub mod bodies;
 pub mod panes;
@@ -2425,23 +2316,6 @@ mod tests {
                     assert_eq!(cell_behind(&ray, t as f32, [-sign, 0.0, 0.0], BEHIND), want, "{ray:?}");
                 }
             }
-        }
-    }
-
-    /// Each feature a `holdings_code!` chooses by adds as many lines to its code, and as many
-    /// choices, as the one before it: one feature more never doubles them.
-    #[test]
-    fn a_feature_adds_as_much_holdings_code_as_the_one_before() {
-        let choice = |l: &str| ["$if ", "$with ", "$holds "].iter().any(|c| l.trim().starts_with(c));
-        let count = |code: &str| [code.lines().count(), code.lines().filter(|l| choice(l)).count()];
-        let [one, two, three] = [
-            holdings_code!("hits", "hits"; [first]),
-            holdings_code!("hits", "hits"; [first, second]),
-            holdings_code!("hits", "hits"; [first, second, third]),
-        ]
-        .map(count);
-        for (k, what) in ["lines", "choices"].iter().enumerate() {
-            assert_eq!(three[k] - two[k], two[k] - one[k], "{what} of one, two and three features: {}, {}, {}", one[k], two[k], three[k]);
         }
     }
 

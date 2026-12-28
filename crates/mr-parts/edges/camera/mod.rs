@@ -11,7 +11,7 @@ use crate::indirect::Indirect;
 use crate::passed;
 
 use mr_core::{
-    ApiType, Category, Difference, EdgeFn, Element, Field, Keeps, Number, OutputRole, Port, Ray, Region,
+    ApiType, Category, Difference, EdgeFn, Element, Field, Keeps, Number, Port, Ray, Region,
     Role, Takes, Vec3, math,
 };
 
@@ -128,13 +128,6 @@ impl<T: Camera> Camera for Indirect<T> {
 }
 
 crate::formed::called!(Value, Camera);
-
-/// Hands `value`, a provider's own camera (what its element function makes), over on output
-/// `port` as its dynamic code.
-#[inline]
-pub fn give<T: Camera + Send + Sync + 'static>(io: &mut mr_core::Io, port: impl OutputRole, value: T) {
-    io.write::<Value>(port, crate::indirect::shared(value, io.open_calls()));
-}
 
 /// The camera carried, as its dynamic code (scalar code calling it at run time).
 #[inline]

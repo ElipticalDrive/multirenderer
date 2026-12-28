@@ -1,14 +1,12 @@
 //! A shader reading pictures, stated once for every shader (as `ray_query::casting` is for
 //! casters): its ports after its own ([`seen_ports`]: `pictures`, only with textures, then
-//! what the filters read), its function's reads ([`seen_reads`]), the read of a surface's colour
-//! ([`Seen::surface`] of a [`Spot`], which a hit gives; in WGSL [`seen_wgsl!`]) and the arguments
-//! of its scalar code built together ([`seen_holdings!`], [`seen_code!`]). What the read takes of
-//! a hit, its hits read by `ray_query::seeing`.
+//! what the filters read), how the features it is made with have it read them ([`Reading`]) and the
+//! read of a surface's colour ([`Seen::surface`] of a [`Spot`], which a hit gives; in WGSL
+//! [`seen_wgsl!`]). What the read takes of a hit, its hits read by `ray_query::seeing`.
 //!
-//! A node handing over an open function keeps what it reads ([`Kept`], stated by [`kept_featured!`]
-//! and [`kept_code!`]); both read a picture through its mapping by the one value [`Shown`], which
-//! holds whether the coordinates the corners state count (the feature `fractional_coordinates`,
-//! declared by [`pictures_port`]): no shader names it.
+//! A node handing over an open function keeps what it reads ([`Kept`]); both read a picture through
+//! its mapping by the one value [`Shown`], which holds whether the coordinates the corners state
+//! count (the feature `fractional_coordinates`, declared by [`pictures_port`]).
 //!
 //! The read chooses the filter by the features the node is made with: with mip levels (levels
 //! fed on the port `levels`) the texel of the level the ray's footprint at the hit chooses
@@ -19,10 +17,10 @@
 //! a point, level 0. So no shader names a filter: a filter added later is its feature, its ports
 //! and its arm of the read here, in Rust and in WGSL, and a shader added later reads through
 //! this whatever the filters.
-use super::{levels::{self, Levels, Mipped}, pictures::{self, Fractional, Shown, Textured}};
+use super::{levels::{self, Levels}, pictures::{self, Shown}};
 use crate::cone::Cone;
 use crate::spot::Spot;
-use mr_core::{Access, Has, InputRole, Io, Members, Port, Read, Vec3};
+use mr_core::{Knobs, Port, Vec3};
 
 // What every shader names the pictures it reads, and their levels.
 mr_core::roles! { in { pictures, levels } }
@@ -45,21 +43,38 @@ pub(crate) fn pictures_port() -> Port {
         .code("wgsl", crate::spot::WGSL)
 }
 
-/// The reads of [`seen_ports`] for a function, in that order.
-pub(crate) fn seen_reads() -> Vec<Read> {
-    [In::pictures, In::levels].map(|role| role.read(Access::AtAny)).to_vec()
+/// How a node reads the inputs of [`seen_ports`], as the features it is made with say.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Reading {
+    /// How it reads the pictures ([`refining`]).
+    pictures: Option<bool>,
+    /// The most samples a read of levels takes ([`levels::most`]), of a node reading any.
+    most: Option<i64>,
 }
 
-/// The inputs [`Seen`] is made of, as a function taking one names them: those of [`seen_reads`].
-impl mr_core::Grouped for Seen<'_> {
-    fn takes() -> Vec<(&'static str, mr_core::Asked)> {
-        [In::pictures, In::levels].map(|role| (mr_core::Role::name(role), mr_core::Asked::Value)).to_vec()
+/// Whether a node made with `k` reads pictures, and then whether at the coordinates stated.
+pub(crate) fn refining(k: &Knobs) -> Option<bool> {
+    k.with(crate::featured::TEXTURES.name).then(|| k.with(pictures::FRACTIONAL_COORDINATES.name))
+}
+
+impl Reading {
+    /// Of a node made with `k`.
+    pub fn of(k: &Knobs) -> Reading {
+        Reading { pictures: refining(k), most: k.with(levels::MIP_LEVELS.name).then(|| levels::most(k)) }
+    }
+
+    /// The pictures and their levels given, to be read while its function runs.
+    #[inline]
+    pub fn seen<'a>(self, pictures: Option<&'a pictures::Value>, levels: Option<&'a levels::Value>) -> Seen<'a> {
+        Seen { pictures: Shown::asked(pictures, self.pictures), levels: levels.zip(self.most).map(|(l, most)| (&**l, most)) }
+    }
+
+    /// The same, to be kept.
+    #[inline]
+    pub fn kept(self, pictures: Option<&pictures::Value>, levels: Option<&levels::Value>) -> Kept {
+        Kept { levels: levels.cloned().zip(self.most), ..Kept::asked(pictures, self.pictures) }
     }
 }
-
-/// The features of the read of pictures, every one held, before those of `R`: for a node stating its
-/// set itself.
-pub(crate) type Features<R> = Has<Textured, Has<Fractional, Has<Mipped, R>>>;
 
 /// What a shader reads of pictures, as its features chose: the textures (with textures) and
 /// their levels (with mip levels); none of either, every surface its material's colour.
@@ -75,14 +90,6 @@ impl<'a> Seen<'a> {
     #[inline]
     pub fn of(pictures: Option<&'a pictures::Value>, fractional: bool, levels: Option<(&'a levels::Value, i64)>) -> Seen<'a> {
         Seen { pictures: pictures.map(|p| Shown::of(p, fractional)), levels: levels.map(|(l, most)| (&**l, most)) }
-    }
-
-    /// Of the inputs of [`seen_ports`] of `io`, each read where the node is made with its feature
-    /// (`f`).
-    pub fn read(io: &'a Io, f: &impl Members) -> Seen<'a> {
-        let pictures = f.holds::<Textured>().then(|| io.read::<pictures::Value>(In::pictures));
-        let levels = f.get::<Mipped>().and_then(|most| Some((io.read_if::<levels::Value>(In::levels)?, most)));
-        Seen::of(pictures, f.holds::<Fractional>(), levels)
     }
 
     /// The textures, for a read of them as data (none without textures).
@@ -128,7 +135,7 @@ impl<'a> Seen<'a> {
 }
 
 /// What an open function keeps of pictures, as its node's features chose: the textures (with
-/// textures), and their levels (with mip levels: [`Kept::levelled`]), without which they are read at
+/// textures), and their levels (with mip levels: [`Reading::kept`]), without which they are read at
 /// a point.
 #[derive(Clone, Debug, Default)]
 pub struct Kept {
@@ -145,17 +152,10 @@ impl Kept {
         Kept { pictures: pictures.cloned(), fractional, levels: None }
     }
 
-    /// With the value of `levels::port`, given with mip levels, a read taking at most `most` samples
-    /// ([`levels::most`]).
+    /// The same of a node reading pictures as `asked` says ([`refining`]).
     #[inline]
-    pub fn levelled(self, levels: Option<&levels::Value>, most: i64) -> Kept {
-        Kept { levels: levels.map(|l| (l.clone(), most)), ..self }
-    }
-
-    /// Of the input `from` of `io` ([`pictures_port`]), read where the node is made with
-    /// textures (`f`).
-    pub fn read(io: &Io, f: &impl Members, from: impl InputRole) -> Kept {
-        Kept::of(f.holds::<Textured>().then(|| io.read_if::<pictures::Value>(from)).flatten(), f.holds::<Fractional>())
+    pub(crate) fn asked(pictures: Option<&pictures::Value>, asked: Option<bool>) -> Kept {
+        asked.map_or_else(Kept::default, |fractional| Kept::of(pictures, fractional))
     }
 
     /// The pictures kept, as a shader reads them.
@@ -164,67 +164,6 @@ impl Kept {
         Seen::of(self.pictures.as_ref(), self.fractional, self.levels.as_ref().map(|(l, most)| (l, *most)))
     }
 }
-
-/// `seen_holdings!([HOLDINGS] NAME<GENERICS>(ARGS) -> R; [FEATURES BEFORE] $(; [FEATURES AFTER])?)`: the
-/// modules of `holdings!` (named by the caller, `[ray_query::holdings]`) for a shader reading
-/// pictures, the read's features between
-/// the two lists (their arguments those of [`seen_ports`], in that order), its generic `NAME` taking
-/// one [`Seen`] in their place, after the arguments of the features before.
-macro_rules! seen_holdings {
-    ([$($m:tt)*] $f:ident <$($g:ident: $b:path),*> ($($a:ident: $t:ty),* $(,)?) -> $r:ty; [] $(; [$($post:tt)+])?) => {
-        $crate::edges::the_world::materials::seen_holdings!(@group [$($m)*] [] [$(, $($post)+)?] $f<$($g: $b),*>($($a: $t),*) -> $r);
-    };
-    ([$($m:tt)*] $f:ident <$($g:ident: $b:path),*> ($($a:ident: $t:ty),* $(,)?) -> $r:ty; [$($pre:tt)+] $(; [$($post:tt)+])?) => {
-        $crate::edges::the_world::materials::seen_holdings!(@group [$($m)*] [$($pre)+,] [$(, $($post)+)?] $f<$($g: $b),*>($($a: $t),*) -> $r);
-    };
-    (@group [$($m:tt)*] [$($pre:tt)*] [$($post:tt)*] $f:ident <$($g:ident: $b:path),*> ($($a:ident: $t:ty),*) -> $r:ty) => {
-        $($m)*!($f<$($g: $b),*>($($a: $t),*) -> $r; [$($pre)*
-            group $crate::edges::the_world::materials::Seen::of {
-                textures: $crate::edges::the_world::materials::pictures::Textured
-                    => pics: Option<&$crate::edges::the_world::materials::pictures::Value>,
-                fractional_coordinates: $crate::edges::the_world::materials::pictures::Fractional,
-                mip_levels: $crate::edges::the_world::materials::levels::Mipped
-                    => with mips: Option<&$crate::edges::the_world::materials::levels::Value>
-            }
-            $($post)*]);
-    };
-}
-pub(crate) use seen_holdings;
-
-/// `seen_code!([HOLDINGS_CODE] (HEAD); [FEATURES BEFORE] $(; [FEATURES AFTER])?)`: the code
-/// naming the modules of [`seen_holdings!`] by `holdings_code!` (named by the caller,
-/// `[ray_query::holdings_code]`; `HEAD` as it takes it before its features).
-macro_rules! seen_code {
-    ([$($m:tt)*] ($($head:tt)*); [$($pre:ident),*] $(; [$($post:ident),*])?) => {
-        $($m)*!($($head)*; [$($pre,)* textures, fractional_coordinates, mip_levels(anisotropy) $($(, $post)*)?])
-    };
-}
-pub(crate) use seen_code;
-
-/// `kept_featured!(NAME<GENERICS>(ARGS) -> R; [FEATURES BEFORE]; [FEATURES AFTER])`: the module of
-/// `featured!(..; open)` for a node keeping pictures for its open function, the read's
-/// features between the two lists, its generic `NAME` taking one [`Kept`] in their place.
-macro_rules! kept_featured {
-    ($($f:ident),+ <$($g:ident: $b:path),*> ($($a:ident: $t:ty),* $(,)?) -> $r:ty; [$($($pre:tt)+)?]; [$($($post:tt)+)?]) => {
-        $crate::featured::featured!($($f),+ <$($g: $b),*>($($a: $t),*) -> $r; [$($($pre)+,)?
-            group $crate::edges::the_world::materials::Kept::of {
-                textures: $crate::edges::the_world::materials::pictures::Textured
-                    => pics: Option<&$crate::edges::the_world::materials::pictures::Value>,
-                fractional_coordinates: $crate::edges::the_world::materials::pictures::Fractional
-            }
-            $(, $($post)+)?]; open);
-    };
-}
-pub(crate) use kept_featured;
-
-/// `kept_code!("NAMES"; [FEATURES BEFORE]; [FEATURES AFTER])`: the code naming the module of
-/// [`kept_featured!`] (`featured_code!`, its names as there).
-macro_rules! kept_code {
-    ($f:literal $(and $more:literal)*; [$($pre:ident),*]; [$($post:ident),*]) => {
-        $crate::featured::featured_code!($f $(and $more)*; [$($pre,)* textures, fractional_coordinates $(, $post)*])
-    };
-}
-pub(crate) use kept_code;
 
 /// WGSL naming the features of the read of pictures in a function they change nothing of, for
 /// `concat!`: `WHY` says why.

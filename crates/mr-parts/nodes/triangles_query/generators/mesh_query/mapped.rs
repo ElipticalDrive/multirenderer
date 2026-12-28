@@ -92,9 +92,3 @@ impl<Q: Finds> Finds for Exact<Q> {
         Some(h.kept_in(none).with::<Mapped>(|| place).with::<Stretch>(|| most).with::<Steps>(|| way))
     }
 }
-
-/// The generator's query, as [`super::query`], each hit holding its place in the texture map.
-#[inline]
-pub fn query(instance: &super::Mapping, triangles: &triangles::Value) -> Exact<super::Mesh> {
-    Exact::of(super::query(&instance.0, triangles), Some(triangles), None)
-}

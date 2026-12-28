@@ -3,12 +3,10 @@
 //! times that colour, beside the light it takes from the lights and the sky's side. An open
 //! function, asked at any point (already off the face it lies on) with the orientation of the
 //! surface there.
-use std::sync::Arc;
 
 use crate::featured::LIGHT_ARRIVING;
-use crate::indirect::Indirect;
 use mr_core::{
-    ApiType, Category, Difference, Element, Field, Io, Number, OutputRole, Port, Role,
+    ApiType, Category, Difference, Element, Field, Number, Port, Role,
     math::rounding_steps,
 };
 
@@ -19,13 +17,6 @@ crate::formed::closure! {
         /// technique drawing its rays draws them by).
         fn arriving(p: [f32; 3] => TRIPLE, n: [f32; 3] => TRIPLE, px: [u32; 2] => PIXEL) -> [f32; 3] => TRIPLE;
     }
-}
-
-/// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
-/// its dynamic code.
-#[inline]
-pub fn put<T: Arriving + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole, v: T) {
-    io.write::<Value>(port, Arc::new(Indirect(v, io.open_calls().clone())));
 }
 
 /// A port carrying the light arriving from other surfaces. It states no empty value: light nobody

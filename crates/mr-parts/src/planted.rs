@@ -1545,64 +1545,38 @@ pub mod relay {
 /// and, made with `gleam`, 100 times its input `gleam` (each input existing only with its
 /// feature, read at the pixel's own index).
 pub mod glint {
-    use mr_core::{Chosen, DynInstance, ElementPart, Io, Knobs, Members, TypePart};
+    use mr_core::{DynInstance, Io, Knobs};
 
     mr_core::roles! { in { x, glow, gleam } out { out } }
 
-    /// The feature `shine`: its value the pixel's `glow`.
-    pub struct Shine;
-
-    impl ElementPart for Shine {
-        const PART: TypePart = TypePart { name: "shine", doc: "planted", needs: &[] };
-        type Value = u32;
-        const NONE: u32 = 0;
+    /// The node, made with `shine` and with `gleam` or not.
+    pub struct Glint {
+        shine: bool,
+        gleam: bool,
     }
 
-    /// The feature `gleam`: its value the pixel's `gleam`.
-    pub struct Gleam;
-
-    impl ElementPart for Gleam {
-        const PART: TypePart = TypePart { name: "gleam", doc: "planted", needs: &[] };
-        type Value = u32;
-        const NONE: u32 = 0;
-    }
-
-    /// The node, made with the features it holds.
-    pub struct Glint(Chosen<holds::Features>);
-
-    /// Its value at a pixel of input `x`, made with the features `F` at their values there.
+    /// Its value at a pixel of input `x`, the two others given with their features.
     #[inline]
-    pub fn glint<F: Members>(_: &Glint, _: [u32; 2], _: [u32; 2], x: &u32, f: F) -> u32 {
-        x + f.get::<Shine>().map_or(0, |g| 2 * g) + f.get::<Gleam>().map_or(0, |g| 100 * g)
+    pub fn glint(_: &Glint, _: [u32; 2], _: [u32; 2], x: &u32, glow: Option<&u32>, gleam: Option<&u32>) -> u32 {
+        x + glow.map_or(0, |g| 2 * g) + gleam.map_or(0, |g| 100 * g)
     }
-    crate::featured::featured!(glint<>(instance: &Glint, px: [u32; 2], extent: [u32; 2], x: &u32)
-        -> u32; [shine: Shine => glow: &u32, gleam: Gleam => gleam: &u32]);
 
-    /// Its scalar code: the element function its node's features choose.
-    pub const CODE: &str = crate::featured::featured_code!("glint"; [shine, gleam]);
-
-    /// Scalar code choosing by one, two and three features, as `featured_code!` writes it
-    /// (`tests/features.rs`): each feature adds as much as the one before it.
-    pub const GROWN: [&str; 3] = [
-        crate::featured::featured_code!("glint"; [shine]),
-        crate::featured::featured_code!("glint"; [shine, gleam]),
-        crate::featured::featured_code!("glint"; [shine, gleam, glare]),
-    ];
+    /// Its scalar code, supporting both features by the inputs existing with them.
+    pub const CODE: &str = concat!("$with shine\n$end\n$with gleam\n$end\n", module_path!(), "::{glint}");
 
     impl DynInstance for Glint {
         fn call(&mut self, _: usize, io: &mut Io) {
             let x: &Vec<u32> = io.read(In::x);
-            let glow = self.0.holds::<Shine>().then(|| io.read::<Vec<u32>>(In::glow));
-            let gleam = self.0.holds::<Gleam>().then(|| io.read::<Vec<u32>>(In::gleam));
-            let at = |i: usize| self.0.with::<Shine>(|| glow.expect("held")[i]).with::<Gleam>(|| gleam.expect("held")[i]);
-            let out: Vec<u32> = (0..x.len()).map(|i| glint(self, [0; 2], [0; 2], &x[i], at(i))).collect();
+            let glow = self.shine.then(|| io.read::<Vec<u32>>(In::glow));
+            let gleam = self.gleam.then(|| io.read::<Vec<u32>>(In::gleam));
+            let out: Vec<u32> = (0..x.len()).map(|i| glint(self, [0; 2], [0; 2], &x[i], glow.map(|g| &g[i]), gleam.map(|g| &g[i]))).collect();
             io.write(Out::out, out);
         }
     }
 
     /// Its node, made with the features its knobs say.
     pub fn new(k: &Knobs) -> Box<dyn DynInstance> {
-        Box::new(Glint(mr_core::made_with::<holds::Features>(k)))
+        Box::new(Glint { shine: k.with("shine"), gleam: k.with("gleam") })
     }
 }
 
@@ -2172,7 +2146,11 @@ pub mod changing {
 
     use super::{ApiType, PLANTED, apis, elements};
 
-    mr_core::roles! { in { readings, last, amounts } out { readings, levels, sums, amounts, near } }
+    // Two node types' inputs of the run before share the name `last`, of a list each.
+    mr_core::roles! {
+        in { readings: Vec<Reading>, last, amounts: Vec<Amount> }
+        out { readings: Vec<Reading>, levels: Vec<Level>, sums: Vec<Reading>, amounts: Vec<Amount>, near: Vec<Amount> }
+    }
 
     pub const SOURCE: &str = "planted_source";
     pub const WHOLE: &str = "planted_whole";
@@ -2251,8 +2229,10 @@ pub mod changing {
         readings: Vec<u32>,
     }
 
-    impl DynInstance for Source {
-        fn call(&mut self, _: usize, io: &mut Io) {
+    #[mr_macros::functions]
+    impl Source {
+        #[function(gives = Out::readings)]
+        fn read(&mut self) -> Vec<Reading> {
             for (i, r) in self.readings.iter_mut().enumerate() {
                 let drawn = crate::random::hash3(self.seed, i as i32, self.run, 0);
                 if self.run == 0 || drawn & 1 == 0 {
@@ -2260,16 +2240,17 @@ pub mod changing {
                 }
             }
             self.run += 1;
-            io.write(Out::readings, self.readings.iter().map(|r| Reading(*r)).collect::<Vec<_>>());
+            self.readings.iter().map(|r| Reading(*r)).collect()
         }
     }
 
     struct Whole;
 
-    impl DynInstance for Whole {
-        fn call(&mut self, _: usize, io: &mut Io) {
-            let levels: Vec<Level> = io.read::<Vec<Reading>>(In::readings).iter().map(|r| level(r.0, 0)).collect();
-            io.write(Out::levels, levels);
+    #[mr_macros::functions]
+    impl Whole {
+        #[function(gives = Out::levels)]
+        fn give(&self, readings: &Vec<Reading>) -> Vec<Level> {
+            readings.iter().map(|r| level(r.0, 0)).collect()
         }
     }
 
@@ -2342,16 +2323,15 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
 
     /// The generator [`SOURCE`].
     pub fn source() -> Node {
-        Node {
+        Source::node(apis(&crate::library()).0, Node {
             outputs: vec![readings()],
             knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which readings", ..Default::default() }],
-            functions: vec![once("read", vec![Read::State], vec![Write::State, one(Out::readings)])],
             meta: &[("is", "generator")],
             doc: "Planted: readings, about half of them changed each run.",
             ..Node::new(
                 mr_core::instance_maker(|k| Box::new(Source { seed: k.get("seed") as u32, run: 0, readings: vec![0; MANY] })),
             )
-        }
+        })
     }
 
     fn whole() -> Node {
@@ -2363,15 +2343,14 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             let three = |name, r, l| Known { name, at: vec![], runs: vec![one_run(r, l)] };
             vec![three("quarters", [4, 6, 1], [1.0, 1.5, 0.25]), three("others", [2, 8, 3], [0.5, 2.0, 0.75])]
         };
-        Node {
+        Whole::node(apis(&crate::library()).0, Node {
             inputs: vec![readings()],
             outputs: vec![levels()],
-            functions: vec![once("give", vec![all(In::readings)], vec![one(Out::levels)])],
             meta: &[("is", "reference")],
             known: mr_core::known_maker(known),
             doc: "Planted: each reading's level.",
             ..Node::new(mr_core::instance_maker(|_| Box::new(Whole)))
-        }
+        })
     }
 
     /// The technique [`KEPT`], or with levels `off` by its `code`, stated as `loss`, [`ROUNDED`].
@@ -2418,26 +2397,26 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
         stayed: u32,
     }
 
-    impl DynInstance for Timed {
-        fn call(&mut self, _: usize, io: &mut Io) {
-            let readings = io.read::<Vec<Reading>>(In::readings).clone();
+    #[mr_macros::functions]
+    impl Timed {
+        #[function(gives = Out::levels)]
+        fn give(&mut self, readings: &Vec<Reading>) -> Vec<Level> {
             self.run += 1;
-            self.stayed = if readings == self.last { self.stayed + 1 } else { 0 };
+            self.stayed = if *readings == self.last { self.stayed + 1 } else { 0 };
             let off = match self.tires {
                 true => u32::from(self.run >= TIRED),
                 false => EXCITED.checked_shr(self.stayed).unwrap_or(0),
             };
-            io.write(Out::levels, readings.iter().map(|r| level(r.0, off)).collect::<Vec<_>>());
-            self.last = readings;
+            self.last.clone_from(readings);
+            readings.iter().map(|r| level(r.0, off)).collect()
         }
     }
 
     /// The technique [`TIRING`], or [`CALMING`].
     fn timed(tires: bool) -> Node {
-        Node {
+        Timed::node(apis(&crate::library()).0, Node {
             inputs: vec![readings()],
             outputs: vec![levels()],
-            functions: vec![once("give", vec![Read::State, all(In::readings)], vec![Write::State, one(Out::levels)])],
             tested: Some(WHOLE),
             loss: Loss::Design,
             settles: Some(128),
@@ -2445,15 +2424,16 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             ..Node::new(
                 mr_core::instance_maker(move |_| Box::new(Timed { tires, ..Timed::default() })),
             )
-        }
+        })
     }
 
     struct Sums(fn(u32, u32) -> u32);
 
-    impl DynInstance for Sums {
-        fn call(&mut self, _: usize, io: &mut Io) {
-            let sums: Vec<Reading> = io.read::<Vec<Reading>>(In::readings).iter().zip(io.read::<Vec<Reading>>(In::last)).map(|(r, s)| Reading(self.0(r.0, s.0))).collect();
-            io.write(Out::sums, sums);
+    #[mr_macros::functions]
+    impl Sums {
+        #[function(gives = Out::sums)]
+        fn add(&self, readings: &Vec<Reading>, last: &Vec<Reading>) -> Vec<Reading> {
+            readings.iter().zip(last).map(|(r, s)| Reading(self.0(r.0, s.0))).collect()
         }
     }
 
@@ -2475,19 +2455,18 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             };
             vec![three("small", [4, 6, 1], [1, 0, 9], [5, 6, 10]), three("past 2^24", [1, 2, 3], [1 << 24, 0, 1 << 25], [(1 << 24) + 1, 2, (1 << 25) + 3])]
         };
-                let mut sums = readings();
+        let mut sums = readings();
         sums.name = "sums";
-        let c = Node {
+        let c = Sums::node(apis(&crate::library()).0, Node {
             inputs: vec![readings(), { let mut last = readings().starts_as(In::readings); last.name = "last"; last }],
             outputs: vec![sums],
-            functions: vec![once("add", vec![all(In::readings), all(In::last)], vec![one(Out::sums)])],
             meta: if reference { &[("is", "reference")] } else { &[] },
             tested: (!reference).then_some(SUMS),
             doc: "Planted: the readings added to the sums of the run before.",
             ..Node::new(
                 mr_core::instance_maker(move |_| Box::new(Sums(if reference { Sums::exact } else { Sums::narrow }))),
             )
-        };
+        });
         if reference { Node { known: mr_core::known_maker(known), ..c } } else { Node { loss: Loss::Design, settles: Some(32), ..c } }
     }
 
@@ -2499,31 +2478,33 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
 
     struct Rising(u32);
 
-    impl DynInstance for Rising {
-        fn call(&mut self, _: usize, io: &mut Io) {
-            io.write(Out::amounts, (0..4).map(|i| Amount(i + self.0 * STEP)).collect::<Vec<_>>());
+    #[mr_macros::functions]
+    impl Rising {
+        #[function(gives = Out::amounts)]
+        fn rise(&self) -> Vec<Amount> {
+            (0..4).map(|i| Amount(i + self.0 * STEP)).collect()
         }
     }
 
     /// The generator [`AMOUNTS`].
     fn rising() -> Node {
-        Node {
+        Rising::node(apis(&crate::library()).0, Node {
             outputs: vec![amounts("amounts")],
             knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "how many steps high", ..Default::default() }],
-            functions: vec![once("rise", vec![], vec![one(Out::amounts)])],
             meta: &[("is", "generator")],
             doc: "Planted: amounts, the same every run, a step higher at the next seed.",
             ..Node::new(mr_core::instance_maker(|k| Box::new(Rising(k.get("seed") as u32 % 64))))
-        }
+        })
     }
 
     struct Nearing;
 
-    impl DynInstance for Nearing {
-        fn call(&mut self, _: usize, io: &mut Io) {
+    #[mr_macros::functions]
+    impl Nearing {
+        #[function(gives = Out::near)]
+        fn near(&self, amounts: &Vec<Amount>, last: &Vec<Amount>) -> Vec<Amount> {
             let near = |(a, l): (&Amount, &Amount)| Amount((i64::from(l.0) + (i64::from(a.0) - i64::from(l.0)) / 8) as u32);
-            let all: Vec<Amount> = io.read::<Vec<Amount>>(In::amounts).iter().zip(io.read::<Vec<Amount>>(In::last)).map(near).collect();
-            io.write(Out::near, all);
+            amounts.iter().zip(last).map(near).collect()
         }
     }
 
@@ -2536,15 +2517,14 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             };
             vec![two("up", [8, 80], [0, 0], [1, 10]), two("down", [0, 5], [64, 5], [56, 5])]
         };
-                let c = Node {
+        let c = Nearing::node(apis(&crate::library()).0, Node {
             inputs: vec![amounts("amounts"), amounts("last").starts_as(In::amounts)],
             outputs: vec![amounts("near")],
-            functions: vec![once("near", vec![all(In::amounts), all(In::last)], vec![one(Out::near)])],
             meta: if reference { &[("is", "reference")] } else { &[] },
             tested: (!reference).then_some(NEARED),
             doc: "Planted: an eighth of the way from its last amounts to those given.",
             ..Node::new(mr_core::instance_maker(|_| Box::new(Nearing)))
-        };
+        });
         if reference { Node { known: mr_core::known_maker(known), ..c } } else { Node { settles: Some(8), ..c } }
     }
 

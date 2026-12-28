@@ -8,51 +8,59 @@
 mod known;
 
 use crate::edges::{
-    field,
-    the_world::lighting::{lights::{self, Light}, sky},
-    the_world::materials,
+    the_world::lighting::{lights::{self, Light}, sky::{self, Lights}},
+    the_world::materials::{self, levels, pictures},
     ray_query::{Hit, Orientation},
 };
-use crate::nodes::shading::Out;
-use crate::nodes::shading::In;
-use mr_core::{Members, Node, DynInstance, Has, Io, Nil};
+use crate::featured::LIGHTING;
+use crate::formed::Each;
 use crate::image::Rgb;
-use crate::nodes::shading;
+use crate::nodes::shading::{self, In, Out};
+use mr_core::{Members, Node};
 
-/// The features it supports, every one held.
-type Features = Has<sky::Lit, materials::Features<Nil>>;
-
-/// The colour of a hit, made with the features `F`: lit, the sky on a miss and the colour times
-/// the light on the face's side; unlit, black and the colour as it is. With levels, the texel of
-/// the level the ray's footprint chooses.
-fn colour<S: Members, F: Members>(h: &Hit<S>, list: &[materials::Material], lights: &[Light], faintest: f32, f: &F, seen: materials::Seen) -> Rgb {
-    let surface = || seen.surface(h, list);
-    let n = || h.part::<Orientation>();
-    let lit = f.get::<sky::Lit>();
-    sky::lit::colour(h.material, lit, lights, faintest, |sky| sky, surface, n, |c, _| c)
-}
-
-/// The node: how strong an ambient light counts (`lights::faintest`) and the features it is made
-/// with.
-struct NodeInstance {
+/// The node: how strong an ambient light counts (`lights::faintest`) and how it reads pictures.
+pub struct NodeInstance {
     faintest: f32,
-    features: mr_core::Chosen<Features>,
+    reading: materials::Reading,
+    lighting: bool,
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        shading::run(io, self.features, |_, h, list, lights, f, seen| colour::<_, _>(h, list, lights, self.faintest, f, seen))
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour: lit, the sky on a miss and the colour times the light on the face's
+    /// side and of the ambient lights; unlit (then neither the lights nor the sky are given), black
+    /// and the colour as it is. With levels, the texel of the level the ray's footprint
+    /// chooses.
+    #[function(gives = Out::colour)]
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    pub fn colour<O: Members>(
+        &self,
+        hits: impl Each<Hit<O>>,
+        materials: &materials::Value,
+        lights: Option<&lights::Value>,
+        sky: Option<&Lights>,
+        pictures: Option<&pictures::Value>,
+        levels: Option<&levels::Value>,
+    ) -> impl Fn([u32; 2]) -> Rgb {
+        let hit = hits.own();
+        let lights: &[Light] = lights.filter(|_| self.lighting).map_or(&[], |l| l);
+        let sky = sky.copied().filter(|_| self.lighting);
+        move |px| {
+            let (h, seen) = (&hit(px), self.reading.seen(pictures, levels));
+            let (surface, n) = (|| seen.surface(h, materials), || h.part::<Orientation>());
+            sky::lit::colour(h.material, sky, lights, self.faintest, |sky| sky, surface, n, |c, _| c)
+        }
     }
 }
 
 pub fn node() -> Node {
-    crate::featured::by_view(Node {
+    crate::featured::by_view(NodeInstance::node("scalar", Node {
         inputs: shading::ports(crate::edges::the_world::port(In::sky).reads("lighting.sky")),
-        outputs: vec![field::port::<Rgb>(Out::colour)],
-        functions: vec![shading::function(vec!["scalar"])],
+        outputs: vec![shading::colour()],
         known: mr_core::known_maker(known::answers),
         ..Node::new(
-            mr_core::instance_maker(|k| Box::new(NodeInstance { faintest: lights::faintest(k), features: mr_core::made_with::<Features>(k) })),
+            mr_core::instance_maker(|k| Box::new(NodeInstance { faintest: lights::faintest(k), reading: materials::Reading::of(k), lighting: k.with(LIGHTING.name) })),
         )
-    })
+    }))
 }

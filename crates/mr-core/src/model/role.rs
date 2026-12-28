@@ -97,7 +97,9 @@ impl Port {
 }
 
 /// The roles of a part of no node type: its inputs' the values of an enum `In`, its outputs' those of
-/// an enum `Out`, as [`node_type!`](crate::node_type) makes them of a node type's.
+/// an enum `Out`, as [`node_type!`](crate::node_type) makes them of a node type's; each with the type
+/// its edge carries where the node's functions are read from their signatures
+/// ([`TakesEdge`], [`GivesEdge`]): `volume: voxel_volume::Value`.
 ///
 /// ```
 /// mr_core::roles! { in { changes, r#in } out { volume } }
@@ -108,9 +110,11 @@ impl Port {
 /// ```
 #[macro_export]
 macro_rules! roles {
-    ($(in { $($input:ident),* $(,)? })? $(out { $($output:ident),* $(,)? })?) => {
+    ($(in { $($input:ident $(: $takes:ty)?),* $(,)? })? $(out { $($output:ident $(: $gives:ty)?),* $(,)? })?) => {
         $($crate::roles!(@side In InputRole "an input" $($input)*);)?
         $($crate::roles!(@side Out OutputRole "an output" $($output)*);)?
+        $($($(impl $crate::TakesEdge<{ In::$input as usize }> for In { type Edge = $takes; })?)*)?
+        $($($(impl $crate::GivesEdge<{ Out::$output as usize }> for Out { type Edge = $gives; })?)*)?
     };
     (@side $of:ident $side:ident $what:literal $($role:ident)*) => {
         #[doc = concat!("What a node names ", $what, " by.")]

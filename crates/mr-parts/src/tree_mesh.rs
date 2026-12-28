@@ -30,9 +30,6 @@ pub trait Meets {
 /// Items a node holds, a tree built over them.
 pub trait Items: Meets + Clone + Default + Send + Sync + 'static {
     fn corners(&self) -> Vec<Corners>;
-    /// The items on the input of `io` that takes them (the type's own reading of it, where a value
-    /// may hold parts the query does not read).
-    fn input(io: &mr_core::Io) -> Self;
     /// Whether they are `other` word for word (-0 is not 0, a NaN is itself): what is made of
     /// the one is then made of the other.
     fn same(&self, other: &Self) -> bool;

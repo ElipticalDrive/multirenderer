@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use mr_core::pipeline::{EdgeSpec, End, InstanceSpec, Part as _};
 use mr_core::{
-    Access, Node, Cursor, Domain, DynInstance, FnDecl, BuiltPipeline, InputRole, Io, Library,
+    Access, Node, Cursor, Domain, DynInstance, FnDecl, BuiltPipeline, InputRole, Library,
     Options, OutputRole,
 };
 use mr_core::{Port, CompiledPipeline, Stored};
@@ -20,7 +20,7 @@ use mr_parts::edges::voxel_volume::{Value, VoxelVolume, planted, port};
 use mr_parts::nodes::changes_volume::generators::cells_volume;
 use mr_parts::planted as shapes;
 
-mr_core::roles! { in { r#in, v, volume, size, changes } out { out, v, size, volume } }
+mr_core::roles! { in { r#in: Value, v, volume, size, changes } out { out: Value, v, size, volume } }
 
 mr_core::parts! {
     Planted {
@@ -37,16 +37,16 @@ const SCREEN: [u32; 2] = [64, 40];
 struct Counts(AtomicU64);
 
 /// A volume whose every call is counted, then asked of the volume it holds.
-struct Counted(Value, Arc<Counts>);
+struct Counted<V>(V, Arc<Counts>);
 
-impl Counted {
+impl<V> Counted<V> {
     fn tick(&self) {
         self.1.0.fetch_add(1, Ordering::Relaxed);
     }
 
 }
 
-impl VoxelVolume for Counted {
+impl<V: VoxelVolume> VoxelVolume for Counted<V> {
     fn bounds(&self) -> ([i32; 3], [i32; 3]) {
         self.tick();
         self.0.bounds()
@@ -72,10 +72,12 @@ impl VoxelVolume for Counted {
 /// The planted pass-through's node: hands its input on, counted.
 struct Pass(Arc<Counts>);
 
-impl DynInstance for Pass {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let volume: Value = io.read::<Value>(In::r#in).clone();
-        io.write::<Value>(Out::out, Arc::new(Counted(volume, self.0.clone())));
+#[mr_macros::functions]
+impl Pass {
+    /// Its input, counted.
+    #[function(gives = Out::out)]
+    fn pass<V: VoxelVolume>(&self, r#in: V) -> Counted<V> {
+        Counted(r#in, self.0.clone())
     }
 }
 
@@ -83,18 +85,12 @@ impl DynInstance for Pass {
 /// port `ty` (its offers too).
 fn pass(ty: Port, counts: Arc<Counts>) -> Node {
     let port = |name| Port { name, within: vec![], carries: vec![], ..ty.clone() };
-    Node {
+    Pass::node("scalar", Node {
         inputs: vec![port("in")],
         outputs: vec![port("out")],
-        functions: vec![FnDecl {
-            reads: vec![In::r#in.read(Access::Calls)],
-            writes: vec![Out::out.write(mr_core::Out::Callable)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("pass", Domain::Open)
-        }],
         doc: "Passes its volume on, each call counted.",
         ..Node::new(mr_core::instance_maker(move |_| Box::new(Pass(counts.clone()))))
-    }
+    })
 }
 
 /// The tests' plain pipeline, the unlit spine, cut to its hits (camera, storage, walk, rays),

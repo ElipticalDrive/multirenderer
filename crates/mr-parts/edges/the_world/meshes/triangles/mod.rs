@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::spot::Strides;
 use mr_core::{
     Across, ApiType, Category, Chosen, DataCheck, Difference, Element, ElementPart, Field, Has,
-    InputRole, Io, Members, Nil, Not, Number, OutputRole, Parts, Port, Role, Set, Stored, TypePart,
+    Members, Nil, Not, Number, OutputRole, Parts, Port, Role, Set, Stored, TypePart,
     math::rounding_steps,
 };
 
@@ -850,17 +850,6 @@ pub(crate) fn holding(held: mr_core::PartBits, plain: Vec<Triangle>, coordinates
     Value { triangles: Arc::new(plain), held, parts: Arc::new(parts) }
 }
 
-/// Writes the mesh [`holding`] makes to output `output` of `io`.
-pub fn give(io: &mut Io, output: impl OutputRole, held: mr_core::PartBits, plain: Vec<Triangle>, coordinates: impl Fn(usize, &Triangle) -> Option<Cornered>) {
-    io.write(output, holding(held, plain, coordinates));
-}
-
-/// The triangles on the input `from` of `io` as declared, holding no part (a reader not reading a part
-/// another reader of the same value asks for): the triangles given, not copied.
-pub fn input(io: &Io, from: impl InputRole) -> Value {
-    io.read::<Value>(from).narrowed(0)
-}
-
 /// Triangle `e` as one holding the parts of `B`, the parts both hold kept, for built code whose
 /// reader takes fewer parts than an element computed in place holds.
 pub fn to<A: Set, B: Set>(e: &Triangle<A>) -> Triangle<B> {
@@ -868,7 +857,7 @@ pub fn to<A: Set, B: Set>(e: &Triangle<A>) -> Triangle<B> {
 }
 
 /// The triangles `v` holding the parts set in `held` alone, for built code whose reader takes
-/// fewer parts than the value holds ([`input`] for its node's own code).
+/// fewer parts than the value holds.
 pub fn narrow(v: &mr_core::Value, held: mr_core::PartBits) -> mr_core::Value {
     Box::new(v.downcast_ref::<Value>().expect("triangles").narrowed(held))
 }

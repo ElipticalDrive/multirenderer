@@ -7,16 +7,16 @@ mod known;
 
 use crate::edges::{
     camera_data,
-    camera::{self, Camera, EDGE},
+    camera::{self, Camera, Cast, EDGE},
     faces::{self, Face},
     field,
     ray_query::{self, Equal, Hit, Members, laid},
 };
 use crate::nodes::face_hits;
 use crate::{sides::Turned, through::Through};
-use mr_core::{Access, Node, Covers, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Covers, InputRole, Node};
 
-mr_core::roles! { in { camera, faces, view } out { hits } }
+mr_core::roles! { in { camera: camera::Value, faces: faces::Value, view } out { hits: laid::Value } }
 
 pub struct NodeInstance {
     tmax: f32,
@@ -29,14 +29,6 @@ pub struct NodeInstance {
     held: mr_core::PartBits,
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let cam = io.read::<camera::Value>(In::camera).clone();
-        let set = io.read::<faces::Value>(In::faces).clone();
-        laid::run(io, Out::hits, self.held, |px, screen, held| hits(self, px, screen, &*cam, &set, (held, held)));
-    }
-}
-
 /// Whether a ray that is `through` without rounding passes `f` a cell or more beside it: it meets
 /// it neither rounded nor on an edge, which is known of most faces at once.
 #[inline]
@@ -46,61 +38,57 @@ fn passes(f: &Face, through: &Through) -> bool {
     [(a + 1) % 3, (a + 2) % 3].into_iter().any(|b| (through.about((a, plane), b) - f64::from(f.cell[b]) - 0.5).abs() > 1.5)
 }
 
-/// The nearest face along pixel `px`'s ray, for scalar code built together (the camera
-/// compiled in where the build gives it as its provider's own value) and its node's own `call`
-/// alike.
-#[inline]
-pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(
-    instance: &NodeInstance,
-    px: [u32; 2],
-    screen: [u32; 2],
-    cam: &C,
-    set: &faces::Value,
-    (_, gives): (I, O),
-) -> Hit<O> {
-    let ray = cam.ray(px, screen);
-    let answers = |near: Vec<(f32, Face)>| {
-        let near = instance.tie.nearest(near.into_iter(), faces::tie_key).into_iter();
-        ray_query::or_miss(near.map(|(t, f)| Hit::of(gives, t, f.cell, f.material).orientation(|| f.normal.map(f32::from)).placed(&ray)).collect())
-    };
-    let cast = |f: &Face| Some((faces::meet(f, ray.origin, ray.dir).filter(|&t| t <= instance.tmax)?, *f));
-    let through = cam.exact(px, screen).filter(|_| instance.any_side);
-    let all = match &through {
-        None => ray_query::allowed(answers(set.iter().filter_map(cast).collect()), std::iter::empty()),
-        Some(through) => {
-            let about: Vec<Face> = set.iter().filter(|f| !passes(f, through)).copied().collect();
-            let own = answers(about.iter().filter_map(cast).collect());
-            let edge = through.meets_an_edge(instance.tmax);
-            ray_query::allowed(own, Turned::each(through).filter(|_| edge).map(|side| {
-                let met = about.iter().filter_map(|f| {
-                    let e = side.crosses(f.cell, [1; 3], f.axis())?;
-                    (e.normal == f.normal).then_some((*f, e.plane))
-                });
-                answers(side.nearest(met, &ray, instance.tmax))
-            }))
-        }
-    };
-    ray_query::ranked(&all, instance.rank).flatten().unwrap_or(Hit::miss(gives))
+impl mr_core::HoldsParts for NodeInstance {
+    fn held(&self) -> mr_core::PartBits {
+        self.held
+    }
 }
-ray_query::holdings!(hits<C: Camera>(instance: &NodeInstance, px: [u32; 2], screen: [u32; 2], cam: &C,
-    set: &faces::Value) -> Hit<O>; sets);
+
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The nearest face along each pixel's ray.
+    #[function(gives = Out::hits)]
+    #[inline]
+    pub fn hits<O: Members>(&self, held: O, extent: [u32; 2], camera: impl Camera, faces: &faces::Value) -> impl Fn([u32; 2]) -> Hit<O> {
+        move |px| self.nearest(held, &camera.ray(px, extent), camera.exact(px, extent), faces)
+    }
+
+    /// The nearest of `faces` along `ray`, which is `exact` without rounding, its hit holding `held`.
+    fn nearest<O: Members>(&self, held: O, ray: &Cast, exact: Option<Through>, faces: &[Face]) -> Hit<O> {
+        let answers = |near: Vec<(f32, Face)>| {
+            let near = self.tie.nearest(near.into_iter(), faces::tie_key).into_iter();
+            ray_query::or_miss(near.map(|(t, f)| Hit::of(held, t, f.cell, f.material).orientation(|| f.normal.map(f32::from)).placed(ray)).collect())
+        };
+        let cast = |f: &Face| Some((faces::meet(f, ray.origin, ray.dir).filter(|&t| t <= self.tmax)?, *f));
+        let through = exact.filter(|_| self.any_side);
+        let all = match &through {
+            None => ray_query::allowed(answers(faces.iter().filter_map(cast).collect()), std::iter::empty()),
+            Some(through) => {
+                let about: Vec<Face> = faces.iter().filter(|f| !passes(f, through)).copied().collect();
+                let own = answers(about.iter().filter_map(cast).collect());
+                let edge = through.meets_an_edge(self.tmax);
+                ray_query::allowed(own, Turned::each(through).filter(|_| edge).map(|side| {
+                    let met = about.iter().filter_map(|f| {
+                        let e = side.crosses(f.cell, [1; 3], f.axis())?;
+                        (e.normal == f.normal).then_some((*f, e.plane))
+                    });
+                    answers(side.nearest(met, ray, self.tmax))
+                }))
+            }
+        };
+        ray_query::ranked(&all, self.rank).flatten().unwrap_or(Hit::miss(held))
+    }
+}
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera::port(In::camera), faces::port(In::faces), camera_data::port(In::view)],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION))],
+        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION)).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![
             face_hits::TIE.knob(0.0),
             EDGE.knob(0.0),
             ray_query::rank_knob(0.0),
         ],
-        functions: vec![FnDecl {
-            reads: vec![In::camera.read(Access::Calls), In::faces.read(Access::AtAny)],
-            writes: vec![Out::hits.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("hits", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
-        code: vec![("scalar", ray_query::holdings_code!("hits", "hits"))],
         known: mr_core::known_maker(known::answers),
         cases: mr_core::Cases {
             covers: vec![Covers::of(face_hits::TIE), Covers::of(EDGE)],
@@ -111,5 +99,5 @@ pub fn node() -> Node {
             let (tie, any_side) = (Equal::of(&face_hits::TIE, k.get("hits_at_one_distance")), k.get("ray_through_cell_edge") > 0.0);
             Box::new(NodeInstance { tmax: camera_data::far(k), tie, any_side, rank: k.get("rank") as usize, held: ray_query::held_out(k, Out::hits) })
         }))
-    }
+    })
 }

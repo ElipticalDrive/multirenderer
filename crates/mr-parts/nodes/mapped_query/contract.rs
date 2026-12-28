@@ -7,13 +7,13 @@
 //! hit, and any technique meeting triangles goes with it. Without the feature `mesh_textures` the
 //! query as it is.
 //!
-//! Its nodes share their ports ([`ports`], [`query`]), their function ([`function`]) and how a
-//! hit names its triangle and its copy ([`Mesh::hit`]).
+//! Its nodes share their ports ([`ports`], [`query`]) and how a hit names its triangle and its copy
+//! ([`Mesh::hit`]).
 pub(crate) use crate::nodes::triangles_query::generators::mesh_query::mapped::{Mesh, asked};
 
 use crate::edges::{camera_data, the_world::meshes::instances, ray_query, the_world::meshes::triangles};
 use crate::featured::MESH_TEXTURES;
-use mr_core::{Access, Domain, FnDecl, InputRole, Io, Knobs, MetaField, OutputRole, OwnFacts, Port};
+use mr_core::{Knobs, MetaField, OwnFacts, Port};
 
 mr_core::node_type! {
     MappedQuery: "A mesh's ray query whose hits hold their place in the texture map: of a hit on triangle (id - 1) mod n of the mesh of n, the texture its corners name and their coordinates weighted by the hit's weights; any other hit as it is.";
@@ -50,24 +50,8 @@ pub(crate) fn query() -> Port {
     ray_query::port(Out::query).carries(In::inner).gives(ray_query::MAPPED).gives(ray_query::STRETCH).gives(ray_query::STEPS)
 }
 
-/// The function giving the output, in `apis`.
-pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
-    FnDecl {
-        reads: vec![In::inner.read(Access::Calls), In::triangles.read(Access::AtAny), In::instances.read(Access::AtAny)],
-        writes: vec![Out::query.write(mr_core::Out::Callable)],
-        apis,
-        ..FnDecl::new("cast", Domain::Open)
-    }
-}
-
 /// Whether a node made as `k` says is given what the mesh's corners hold: where it is made with
 /// textures on meshes. Asked as the node is made, so code built together is given it.
 pub(crate) fn holds_corners(k: &Knobs) -> bool {
-    k.holds(In::triangles, triangles::COORDINATES)
-}
-
-/// The triangles and the instances on the inputs [`ports`] of a node made with textures on meshes
-/// where `textured`.
-pub(crate) fn mesh<'a>(io: &'a Io, textured: bool) -> (Option<&'a triangles::Value>, Option<&'a instances::Value>) {
-    if textured { (io.read_if(In::triangles), io.read_if(In::instances)) } else { (None, None) }
+    k.holds(In::triangles, triangles::COORDINATES) && k.with(MESH_TEXTURES.name)
 }

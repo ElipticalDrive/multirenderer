@@ -11,7 +11,7 @@ use crate::edges::{
 use crate::nodes::light_shares::{self, Around};
 use crate::nodes::light_shares::Out;
 use crate::nodes::light_shares::In;
-use mr_core::{Node, KnobDecl, Nil, Ray};
+use mr_core::{Node, KnobDecl, Ray};
 
 /// What a surface of an even material lets through of each colour: three numbers of which none is
 /// another nor their mean, the one number, 0.5.
@@ -34,7 +34,7 @@ $end
 ";
 
 /// The same natively, asked at any point.
-pub struct Hard<Q>(Around<Q, Nil>, bool);
+pub struct Hard<Q>(Around<Q>, bool);
 
 impl<Q: Finds> Shares for Hard<Q> {
     fn share<const N: usize>(&self, p: [f32; 3], which: usize, _: [u32; 2]) -> [f32; N] {
@@ -62,7 +62,7 @@ impl NodeInstance {
     #[function(gives = Out::share)]
     #[inline]
     pub fn share<Q: Finds>(&self, lights: &lights::Value, query: Q) -> Hard<Q> {
-        Hard(Around::of(lights, query, Nil, Default::default(), None, (1, self.0)), self.1)
+        Hard(Around::of(lights, query, self.0), self.1)
     }
 }
 

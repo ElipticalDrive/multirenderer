@@ -6,70 +6,64 @@
 //! side hit where its material has a picture there, in place of the flat colour, lit alike.
 
 use crate::edges::{
-    field,
     the_world::lighting::{lights::{self, Light}, sky::{self, Lights}},
-    the_world::materials,
-    ray_query::{self, Hit, Orientation},
+    the_world::materials::{self, levels, pictures},
+    ray_query::{Hit, Orientation},
 };
-use crate::nodes::shading::Out;
-use crate::nodes::shading::In;
-use mr_core::{Members, Node, DynInstance, Io};
+use crate::featured::LIGHTING;
+use crate::formed::Each;
 use crate::image::Rgb;
-use crate::nodes::shading;
+use crate::nodes::shading::{self, In, Out};
+use mr_core::{Members, Node};
 
-/// The function per pixel, made with the features `F`: lit, the sky on a miss and the colour
-/// times the light on the face's side and of the ambient lights; unlit, black and the colour as it
-/// is.
-#[inline]
-fn shade<O: Members, F: Members>(h: &Hit<O>, list: &[materials::Material], lights: &[Light], faintest: f32, f: &F, seen: materials::Seen) -> Rgb {
-    let surface = || seen.surface(h, list);
-    let n = || h.part::<Orientation>();
-    let lit = f.get::<sky::Lit>();
-    sky::lit::colour(h.material, lit, lights, faintest, |sky| sky, surface, n, |c, _| c)
-}
-
-/// The same per pixel, in WGSL.
+/// The colour per pixel, in WGSL.
 const WGSL: &str = shading::wgsl!(
     "vec3<f32>(l.r, l.g, l.b)",
     "c"
 );
 
-/// The node: how strong an ambient light counts (`lights::faintest`) and the features it is made
-/// with.
+/// The node: how strong an ambient light counts (`lights::faintest`) and how it reads pictures.
 pub struct NodeInstance {
     faintest: f32,
-    features: mr_core::Chosen<holds::Features>,
+    reading: materials::Reading,
+    lighting: bool,
 }
 
-/// `colour` per pixel, for scalar code built together, its hits holding `O`, made with the
-/// features `F` (given last).
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub fn colour<O: Members, F: Members>(
-    instance: &NodeInstance, _: [u32; 2], _: [u32; 2], h: &Hit<O>, list: &materials::Value, ls: Option<&lights::Value>, f: F, seen: materials::Seen,
-) -> Rgb {
-    shade::<_, _>(h, list, ls.map_or(&[], |l| l), instance.faintest, &f, seen)
-}
-materials::seen_holdings!([ray_query::holdings] colour<>(instance: &NodeInstance, px: [u32; 2], extent: [u32; 2], h: &Hit<O>, list: &materials::Value,
-    ls: Option<&lights::Value>) -> Rgb; [lighting: sky::Lit => l: &Lights]);
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        shading::run(io, self.features, |_, h, list, lights, f, seen| shade::<_, _>(h, list, lights, self.faintest, f, seen))
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour: lit, the sky on a miss and the colour times the light on the face's
+    /// side and of the ambient lights; unlit (then neither the lights nor the sky are given), black
+    /// and the colour as it is.
+    #[function(gives = Out::colour)]
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    pub fn colour<O: Members>(
+        &self,
+        hits: impl Each<Hit<O>>,
+        materials: &materials::Value,
+        lights: Option<&lights::Value>,
+        sky: Option<&Lights>,
+        pictures: Option<&pictures::Value>,
+        levels: Option<&levels::Value>,
+    ) -> impl Fn([u32; 2]) -> Rgb {
+        let hit = hits.own();
+        let lights: &[Light] = lights.filter(|_| self.lighting).map_or(&[], |l| l);
+        let sky = sky.copied().filter(|_| self.lighting);
+        move |px| {
+            let (h, seen) = (&hit(px), self.reading.seen(pictures, levels));
+            let (surface, n) = (|| seen.surface(h, materials), || h.part::<Orientation>());
+            sky::lit::colour(h.material, sky, lights, self.faintest, |sky| sky, surface, n, |c, _| c)
+        }
     }
 }
 
 pub fn node() -> Node {
-    crate::featured::by_view(Node {
+    crate::featured::by_view(NodeInstance::node("scalar", Node {
         inputs: shading::ports(sky::lit::port(In::sky)),
-        outputs: vec![field::port::<Rgb>(Out::colour)],
-        functions: vec![shading::function(vec!["scalar", "wgsl"])],
-        code: vec![
-            ("wgsl", WGSL),
-            ("scalar", materials::seen_code!([ray_query::holdings_code] ("colour", "hits"); [lighting])),
-        ],
+        outputs: vec![shading::colour()],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(
-            mr_core::instance_maker(|k| Box::new(NodeInstance { faintest: lights::faintest(k), features: mr_core::made_with::<holds::Features>(k) })),
+            mr_core::instance_maker(|k| Box::new(NodeInstance { faintest: lights::faintest(k), reading: materials::Reading::of(k), lighting: k.with(LIGHTING.name) })),
         )
-    })
+    }))
 }

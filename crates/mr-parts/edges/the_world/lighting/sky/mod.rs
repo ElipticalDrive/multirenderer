@@ -8,29 +8,9 @@ pub mod direct;
 pub mod knobs;
 pub mod lit;
 
-use mr_core::{ApiType, Category, Difference, ElementPart, Field, Number, Port, Role, Stored, TypePart, Value, Vec3, math::rounding_steps};
+use mr_core::{ApiType, Category, Difference, Field, Number, Port, Role, Stored, Value, Vec3, math::rounding_steps};
 
 pub use crate::featured::LIGHTING;
-
-/// [`LIGHTING`] as a member of the set of features a node is made with (`crate::featured`):
-/// its value the lights.
-pub struct Lit;
-
-impl ElementPart for Lit {
-    const PART: TypePart = crate::featured::part(LIGHTING);
-    type Value = Lights;
-    const NONE: Lights = Lights { sky: [0.0; 3], sides: [0.0; 6] };
-}
-
-/// [`LIGHTING`] as a member of the set of a node taking what lights it as inputs of its own, given
-/// only with it.
-pub struct Lighted;
-
-impl ElementPart for Lighted {
-    const PART: TypePart = crate::featured::part(LIGHTING);
-    type Value = ();
-    const NONE: () = ();
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Lights {

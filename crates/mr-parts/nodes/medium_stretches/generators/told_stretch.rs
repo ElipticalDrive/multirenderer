@@ -11,13 +11,13 @@
 //! with the ray, which a device rounds otherwise. It tells the same lit and unlit.
 use crate::edges::{
     light_share,
-    medium_stretch::{self, Seen, Stretches},
+    medium_stretch::{Seen, Stretches},
     the_world,
 };
 use crate::featured::LIGHTING;
 use crate::nodes::medium_stretches;
 use crate::nodes::medium_stretches::{In, Out};
-use mr_core::{Node, DynInstance, FnDecl, Io, Ray};
+use mr_core::{Node, Ray};
 
 const WGSL: &str = "
 $with lighting
@@ -55,29 +55,25 @@ impl Stretches for Told {
 
 pub struct NodeInstance;
 
-/// Its media, for scalar code built together and its node's own `call` alike.
-#[inline]
-pub fn stretch(_: &NodeInstance) -> Told {
-    Told
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        medium_stretch::put(io, Out::stretch, stretch(self));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its media.
+    #[function(gives = Out::stretch)]
+    #[inline]
+    pub fn stretch(&self) -> Told {
+        Told
     }
 }
 
 pub fn node() -> Node {
-    let told = medium_stretches::function(vec!["scalar", "wgsl"], []);
     let mut inputs = medium_stretches::ports(the_world::port(In::sky).reads("lighting.sky"));
     inputs.push(light_share::port(In::share).only_with(LIGHTING));
-    crate::featured::by_view(Node {
+    crate::featured::by_view(NodeInstance::node("scalar", Node {
         inputs,
         outputs: vec![medium_stretches::stretch().carries(In::share)],
-        functions: vec![FnDecl { reads: vec![], ..told }],
-        code: vec![("wgsl", WGSL), ("scalar", concat!("$with lighting\n$end\n", module_path!(), "::{stretch}"))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
-    })
+    }))
 }
 
 #[cfg(test)]

@@ -13,9 +13,10 @@ use crate::edges::{
     ray_query::{Finds, bodies::Walk, panes::{Passes, joined_wgsl, leaving}},
     the_world::materials::{pictures, transmission},
 };
+use crate::formed::Each;
 use crate::image::Rgb;
-use crate::nodes::medium::{self, Follows};
-use mr_core::{Node, DynInstance, Io, Members, Ray};
+use crate::nodes::medium::{self, Follows, In, Out};
+use mr_core::{Node, Ray};
 
 const WGSL: &str = concat!("
 $with media
@@ -99,10 +100,9 @@ $end
 }
 ");
 
-/// The node: how it follows a ray, and the features it is made with.
+/// The node: how it follows a ray.
 pub struct NodeInstance {
     follows: Follows,
-    features: mr_core::Chosen<holds::Features>,
 }
 
 impl NodeInstance {
@@ -131,39 +131,43 @@ impl NodeInstance {
     }
 }
 
-/// `through` per pixel, for scalar code built together: the colour given seen along the camera's
-/// ray through the world's media where the node is made with them (then what they do over a stretch
-/// is given, and the light the materials let through and the textures refining it), else as it is;
-/// generic over the camera, the query and the media, each compiled in where the build gives it as
-/// its provider's own value.
-#[allow(clippy::too_many_arguments)]
-#[inline]
-pub fn through<C: Camera + ?Sized, Q: Finds + ?Sized, M: Stretches + ?Sized, F: Members>(
-    instance: &NodeInstance, px: [u32; 2], extent: [u32; 2], c: &Rgb, cam: &C, query: &Q, stretch: Option<&M>, pictures: Option<&pictures::Value>, _: F,
-    transmission: Option<&transmission::Value>,
-) -> Rgb {
-    stretch.zip(transmission).map_or(*c, |(m, list)| instance.walked(px, *c, &cam.ray(px, extent), query, m, &instance.follows.lets(list, pictures)))
-}
-crate::featured::featured!(through<C: Camera, Q: Finds, M: Stretches>(instance: &NodeInstance, px: [u32; 2], extent: [u32; 2], c: &Rgb,
-    cam: &C, query: &Q, stretch: Option<&M>, pictures: Option<&pictures::Value>) -> Rgb; [media: medium::Mediated => ref transmission: &transmission::Value]);
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        medium::run(io, self.features, |px, c, ray, i| self.walked(px, c, ray, i.query, i.stretch, &self.follows.lets(i.list, i.pictures)));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour: the one given, seen along the camera's ray through the world's media where
+    /// the node is made with them (then what they do over a stretch is given, and the light the
+    /// materials let through and the textures refining it), else as it is.
+    #[function(gives = Out::colour)]
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    pub fn through(
+        &self,
+        extent: [u32; 2],
+        colour: impl Each<Rgb>,
+        camera: impl Camera,
+        query: impl Finds,
+        stretch: Option<impl Stretches>,
+        pictures: Option<&pictures::Value>,
+        transmission: Option<&transmission::Value>,
+    ) -> impl Fn([u32; 2]) -> Rgb {
+        let colour = colour.own();
+        let media = stretch.zip(transmission).filter(|_| self.follows.media);
+        move |px| {
+            let c = colour(px);
+            media.as_ref().map_or(c, |(m, list)| self.walked(px, c, &camera.ray(px, extent), &query, m, &self.follows.lets(list, pictures)))
+        }
     }
 }
 
 pub fn node() -> Node {
-    crate::featured::by_view(Node {
+    crate::featured::by_view(NodeInstance::node("scalar", Node {
         inputs: medium::ports(),
         outputs: vec![medium::colour()],
         own: medium::own(),
         knobs: vec![medium::cells_knob(64.0)],
-        functions: vec![medium::function(vec!["scalar", "wgsl"])],
-        code: vec![("wgsl", WGSL), ("scalar", crate::featured::featured_code!("through"; [media]))],
+        code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases { keeps: crate::edges::camera::AS_ROUNDED.to_vec(), ..Default::default() },
         ..Node::new(
-            mr_core::instance_maker(|k| Box::new(NodeInstance { follows: Follows::of(k), features: mr_core::made_with::<holds::Features>(k) })),
+            mr_core::instance_maker(|k| Box::new(NodeInstance { follows: Follows::of(k) })),
         )
-    })
+    }))
 }

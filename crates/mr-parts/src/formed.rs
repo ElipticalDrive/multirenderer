@@ -33,6 +33,25 @@ pub struct PerCell;
 /// Given as what answers the functions called over the type's edges.
 pub struct Called;
 
+/// An edge type whose values hold what their readers read of each element's parts.
+pub trait OfParts {
+    /// The set of parts an element holds, as native code knows it, at run time.
+    type Held: mr_core::Members;
+    /// That of the bits `bits`.
+    fn held(bits: mr_core::PartBits) -> Self::Held;
+}
+
+/// One of two, both answering what is asked: how code built together hands on the members of a
+/// list, each a provider of a type of its own, as items of one type (`This` the first, the others
+/// in `Rest`, the last bare). What implements the edge type's trait for it calls the one it is.
+#[derive(Clone, Copy)]
+pub enum Among<A, B> {
+    /// The first of them.
+    This(A),
+    /// One of the others.
+    Rest(B),
+}
+
 impl<T> Given<T, Finished> for T {
     #[inline]
     fn made(_: &Io, given: T) -> T {
@@ -126,6 +145,12 @@ pub fn taken<'a, T: Taken>(io: &'a Io, role: impl InputRole) -> T::As<'a> {
 #[inline]
 pub fn taken_if<'a, T: Taken>(io: &'a Io, role: impl InputRole) -> Option<T::As<'a>> {
     io.read_if::<T>(role).map(|v| T::taken(io, v))
+}
+
+/// The members of the list input of the role `role`, in their order, each as its reader asks it.
+#[inline]
+pub fn members<'a, T: Taken>(io: &'a Io, role: impl InputRole) -> impl Iterator<Item = T::As<'a>> {
+    io.members(role).into_iter().map(|member| taken::<T>(io, member))
 }
 
 /// What is asked over an edge carrying a value per cell of a grid: the value of each.

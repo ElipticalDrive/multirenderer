@@ -35,25 +35,23 @@ pub(crate) fn met(at: &Spot, mesh_textures: bool) -> Spot {
     Spot { mapped: if mesh_textures { at.mapped } else { InPicture::NONE }, ..*at }
 }
 
-/// How a node of this type reads pictures, by its view: whether at the coordinates stated, whether at
-/// the place a mesh states, and the most samples a read takes.
+/// How a node of this type reads pictures, by its view: as every reader does, and whether at the
+/// place a mesh states.
 #[derive(Clone, Copy)]
 pub(crate) struct Reading {
-    fractional: bool,
+    pictures: materials::Reading,
     pub mesh_textures: bool,
-    most: i64,
 }
 
 impl Reading {
     /// Of a node made with `k`.
     pub fn of(k: &Knobs) -> Reading {
-        let most = if k.with(levels::MIP_LEVELS.name) { levels::most(k) } else { 1 };
-        Reading { fractional: k.with(pictures::FRACTIONAL_COORDINATES.name), mesh_textures: k.with(MESH_TEXTURES.name), most }
+        Reading { pictures: materials::Reading::of(k), mesh_textures: k.with(MESH_TEXTURES.name) }
     }
 
     /// What it keeps of the pictures and their levels given.
     #[inline]
     pub fn kept(self, pictures: Option<&pictures::Value>, levels: Option<&levels::Value>) -> Kept {
-        Kept::of(pictures, self.fractional).levelled(levels, self.most)
+        self.pictures.kept(pictures, levels)
     }
 }

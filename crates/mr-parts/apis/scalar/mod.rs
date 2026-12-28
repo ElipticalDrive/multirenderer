@@ -327,48 +327,55 @@ fn described(plan: &Plan, n: usize, f: usize) -> String {
 }
 
 /// The arguments `args`, each of one of `inputs`, with those of a list's members as one, in their
-/// order: pairs of a member's and the rest, `()` after the last, so code over any number of them
-/// is compiled for those there are.
-fn listed(inputs: &[mr_core::Port], args: Vec<(usize, String)>) -> Vec<String> {
-    let list = |i: usize| {
+/// order, as `list` makes it of the argument the list itself has and of its members'.
+fn listed(inputs: &[mr_core::Port], args: Vec<(usize, String)>, list: fn(String, Vec<String>) -> String) -> Vec<String> {
+    let of_list = |i: usize| {
         let of = mr_core::lists::member(inputs[i].name).map_or(inputs[i].name, |m| m.0);
         inputs.iter().position(|p| p.list && p.name == of)
     };
     let mut all: Vec<String> = vec![];
-    // The list the last argument is, and how many of its members it holds.
-    let mut open: Option<(usize, usize)> = None;
-    let close = |all: &mut Vec<String>, open: Option<(usize, usize)>| {
-        if let (Some((_, held)), Some(last)) = (open, all.last_mut()) {
-            *last += &format!("(){}", ")".repeat(held));
-        }
-    };
+    // The list the last arguments are of: the argument it has itself, and its members' so far.
+    let mut open: Option<(usize, String, Vec<String>)> = None;
     for (i, arg) in args {
-        let of = list(i);
-        if of.is_none() || open.map(|o| o.0) != of {
-            close(&mut all, open.take());
-            all.push(String::new());
-            open = of.map(|l| (l, 0));
+        let of = of_list(i);
+        if open.as_ref().map(|o| o.0) != of {
+            all.extend(open.take().map(|(_, own, members)| list(own, members)));
+            open = of.map(|l| (l, String::new(), vec![]));
         }
-        let last = all.last_mut().expect("pushed");
         match &mut open {
-            // The list itself is read where it has no member.
-            Some((l, _)) if *l == i => {}
-            Some((_, held)) => {
-                *last += &format!("({arg}, ");
-                *held += 1;
-            }
-            None => *last = arg,
+            Some((l, own, _)) if *l == i => *own = arg,
+            Some((_, _, members)) => members.push(arg),
+            None => all.push(arg),
         }
     }
-    close(&mut all, open);
+    all.extend(open.map(|(_, own, members)| list(own, members)));
     all
+}
+
+/// A list's members as code written per index takes them: pairs of a member's and the rest, `()`
+/// after the last, so code over any number of them is compiled for those there are.
+fn pairs(_: String, members: Vec<String>) -> String {
+    members.iter().rev().fold("()".to_string(), |rest, member| format!("({member}, {rest})"))
+}
+
+/// A list's members as a function written in one of the two forms takes them, items of one type
+/// ([`crate::formed::Among`]); without a member the list's own argument `own`, none.
+fn among(own: String, members: Vec<String>) -> String {
+    let Some(last) = members.len().checked_sub(1) else { return own };
+    let library = module_path!().split("::").next().expect("the crate's own name, first");
+    let of = format!("::{library}::formed::Among");
+    let item = |(k, member): (usize, &String)| {
+        let first = if k == last { member.clone() } else { format!("{of}::This({member})") };
+        (0..k).fold(first, |rest, _| format!("{of}::Rest({rest})"))
+    };
+    format!("[{}]", members.iter().enumerate().map(item).collect::<Vec<_>>().join(", "))
 }
 
 /// The call of `call`, the element function of function `f` of node instance `n`, with its node
 /// instance `me`, its index `index` (none: empty) and its arguments `args`. One written per index
 /// takes its choices, its node instance, its index and its arguments; one written in one of the
-/// two forms ([`mr_core::Signature`]) its node instance, its choices and the extent where it takes
-/// them and its arguments, and over a grid gives a closure, asked at the cell.
+/// two forms ([`mr_core::Signature`]) its node instance, its choices, the parts what it gives holds
+/// and the extent where it takes them and its arguments, and over a grid gives a closure, asked at the cell.
 fn called(plan: &Plan, n: usize, f: usize, call: &str, me: String, index: &str, args: Vec<String>) -> String {
     let decl = &plan.instances[n].decl.functions[f];
     let chosen = choices(plan, n);
@@ -383,7 +390,12 @@ fn called(plan: &Plan, n: usize, f: usize, call: &str, me: String, index: &str, 
             // Taking them where its node chooses by nothing, it is given none.
             let chosen = form.choices.then(|| some(chosen).unwrap_or("::mr_core::No".to_string()));
             let extent = form.extent.then(|| "extent".to_string());
-            let args = [me].into_iter().chain(chosen).chain(extent).chain(args).collect::<Vec<_>>().join(", ");
+            // A constant set, by the type of the output it gives holding what that holds.
+            let held = form.held.then(|| {
+                let gives = decl.writes.iter().find_map(|w| w.output()).expect("told what it gives holds, it gives an output");
+                format!("{}()", port_fn(plan, plan.instances[n].slots[gives.0], "none").unwrap_or_else(|why| panic!("{why}")))
+            });
+            let args = [me].into_iter().chain(chosen).chain(held).chain(extent).chain(args).collect::<Vec<_>>().join(", ");
             let at = if matches!(decl.domain, Domain::Grid(_)) { "(px)" } else { "" };
             format!("{call}({args}){at}")
         }
@@ -558,7 +570,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                 };
                 args.push((input, if feature { format!("Some({arg})") } else { arg }));
             }
-            Ok(listed(&instance.decl.inputs, args))
+            Ok(listed(&instance.decl.inputs, args, if decl.formed.is_some() { among } else { pairs }))
         }
         /// A local holding the value writer function `f` of node instance `n` gives at the index,
         /// made by statements pushed onto `body`.

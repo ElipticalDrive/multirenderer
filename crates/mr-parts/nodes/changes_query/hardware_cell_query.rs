@@ -6,9 +6,9 @@
 //! the last); the device's pipeline is built anew over all boxes after any change.
 use std::collections::HashMap;
 
-use crate::edges::{ray_query, the_world::volume};
+use crate::edges::{ray_query::{self, Finds}, the_world::volume};
 use crate::nodes::changes_query::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, Read, Write};
+use mr_core::Node;
 
 /// The query in WGSL. Bindings: the boxes (six floats per cell), the cells (x, y, z, material
 /// per box) and the pipeline over the boxes.
@@ -127,10 +127,11 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        assert_eq!(f, 0, "its query's only API is wgsl");
-        let changes: &volume::Value = io.read(In::changes);
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its cells, as the changes make them.
+    #[function]
+    fn update(&mut self, changes: &volume::Value) {
         for c in changes.iter() {
             self.apply(c.cell, c.material);
         }
@@ -138,15 +139,24 @@ impl DynInstance for NodeInstance {
             self.version += 1;
         }
     }
+
+    /// The query, by the device's own.
+    #[function(gives = Out::query)]
+    fn query(&self) -> impl Finds;
+
+    #[state]
     fn words_version(&self) -> u64 {
         self.version
     }
+    #[state]
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.boxes.clone(), self.cells.clone()]
     }
+    #[state]
     fn takes_words(&self) -> bool {
         true
     }
+    #[state]
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         // Past the last cell, a buffer may hold words of none: a cell kept is of some material.
         let cells = words[1].as_chunks::<4>().0.iter().take_while(|c| c[3] != 0);
@@ -158,29 +168,15 @@ impl DynInstance for NodeInstance {
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![crate::edges::the_world::port(In::changes).reads("volume").passive()],
         outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION)],
-        functions: vec![
-            FnDecl {
-                reads: vec![In::changes.read(Access::AtAny), Read::State],
-                writes: vec![Write::State],
-                apis: vec!["scalar"],
-                ..FnDecl::new("update", Domain::Once)
-            },
-            FnDecl {
-                reads: vec![Read::State],
-                writes: vec![Out::query.write(mr_core::Out::Callable)],
-                apis: vec!["wgsl"],
-                ..FnDecl::new("query", Domain::Open)
-            },
-        ],
         code: vec![("wgsl", WGSL)],
         // It meets cells as closed boxes by distances the device's division rounds, so a cell
         // only touched is hit or not, and of faces met at once any is crossed first.
         cases: ray_query::Rules::boxes(),
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance::default())))
-    }
+    })
 }
 
 #[cfg(test)]

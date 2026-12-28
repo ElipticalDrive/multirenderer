@@ -11,23 +11,18 @@
 //! its texture at the place met, of a cell within a body its number alone. Its output is a colour in the form, as every
 //! shading's.
 //!
-//! Its nodes share their inputs ([`ports`]), their element function ([`function`]), how a ray
-//! is followed ([`Follows`], [`cells_knob`]).
-use std::sync::Arc;
-
+//! Its nodes share their inputs ([`ports`]) and how a ray is followed ([`Follows`],
+//! [`cells_knob`]).
 use crate::edges::{
     camera, camera_data,
-    field::{self, Field},
+    field,
     medium_stretch,
-    ray_query::{self, Asked, Finds, Full, Hit, RayQuery, Reach, bodies, panes::Passes},
+    ray_query::{self, Finds, Full, Hit, RayQuery, Reach, bodies, panes::Passes},
     the_world::{self, materials::{pictures::{self, Shown}, transmission::{self, Transmission}}},
 };
 use crate::featured::{FRACTIONAL_COORDINATES, MEDIA, MEDIA_BETWEEN_SURFACES, TEXTURES, TRANSPARENCY};
 use crate::image::Rgb;
-use mr_core::{
-    Access, Domain, ElementPart, FnDecl, InputRole, Io, Members, MetaField, OutputRole, OwnFacts, Port,
-    Ray, Said, TypePart,
-};
+use mr_core::{InputRole, MetaField, OwnFacts, Port, Ray, Said};
 
 mr_core::node_type! {
     Medium: "Sees a view's shaded colours through the world's media: the colour changed along the camera's ray up to what the query meets, by what another node instance says a medium does over each stretch of it.";
@@ -87,28 +82,7 @@ const REFINED: &[Said] = &[
 
 /// The output of a node of this type: what the colour given supports, it does too.
 pub(crate) fn colour() -> Port {
-    field::port::<Rgb>(Out::colour).carries(In::colour)
-}
-
-/// The element function `through` of a node of this type, per pixel of the view, in `apis`.
-pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
-    let called = [In::camera, In::query, In::stretch].map(|role| role.read(Access::Calls));
-    let reads = [In::colour.read(Access::AtOwn)].into_iter().chain(called).chain([In::pictures, In::transmission].map(|role| role.read(Access::AtAny)));
-    FnDecl {
-        reads: reads.collect(),
-        writes: vec![Out::colour.write(mr_core::Out::One)],
-        apis,
-        ..FnDecl::new("through", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-    }
-}
-
-/// [`MEDIA`] as a member of the set of features a node is made with (`crate::featured`).
-pub struct Mediated;
-
-impl ElementPart for Mediated {
-    const PART: TypePart = crate::featured::part(MEDIA);
-    type Value = ();
-    const NONE: () = ();
+    field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))
 }
 
 /// The knob `cells` of a node of this type ([`Follows`]), its default left to each.
@@ -135,6 +109,8 @@ pub(crate) fn cells_knob(default: f64) -> mr_core::KnobDecl {
 pub struct Follows {
     pub cells: u32,
     pub far: f32,
+    /// Whether media are seen at all.
+    pub media: bool,
     on: bool,
     /// Whether textures refine what is let through, and then whether at the coordinates stated.
     textures: Option<bool>,
@@ -146,7 +122,7 @@ impl Follows {
         let asks = |f: mr_core::Feature| k.holds(In::view, f.name);
         let on = asks(TRANSPARENCY) && !asks(MEDIA_BETWEEN_SURFACES);
         let textures = asks(TEXTURES).then(|| asks(FRACTIONAL_COORDINATES));
-        Follows { cells: (k.get("cells") as u32).max(1), far: bodies::far(k), on, textures }
+        Follows { cells: (k.get("cells") as u32).max(1), far: bodies::far(k), media: k.with(MEDIA.name), on, textures }
     }
 
     /// What the cells met let through, of the numbers `list` and, where the view asks for them, the
@@ -171,34 +147,4 @@ impl Follows {
     pub fn goes_on(&self, lets: &impl Passes, ray: &Ray, before: Option<&Hit<Full>>, h: &Hit<Full>) -> bool {
         self.on && lets.goes_on(before, h, ray)
     }
-}
-
-/// What a node of this type asks for a pixel besides its colour and its ray.
-pub struct Inputs<'a> {
-    pub query: &'a Asked,
-    pub stretch: &'a (dyn medium_stretch::Stretches + Send + Sync),
-    pub pictures: Option<&'a pictures::Value>,
-    pub list: &'a [Transmission],
-    /// The camera, and the size of the image its rays are cast for.
-    pub camera: &'a camera::Value,
-    pub extent: [u32; 2],
-}
-
-/// Runs a node made with the features `f`: per pixel `see(px, colour, ray, inputs)` (the ray the
-/// camera's for the pixel) where the set holds [`Mediated`], else the colour as it is.
-pub fn run(io: &mut Io, f: impl Members, see: impl Fn([u32; 2], Rgb, &Ray, &Inputs) -> Rgb) {
-    let colours: field::Value<Rgb> = io.read::<field::Value<Rgb>>(In::colour).clone();
-    let extent = io.extent;
-    let at = |px: [u32; 2]| colours.values[(px[1] * extent[0] + px[0]) as usize];
-    let given = io.read_if::<medium_stretch::Value>(In::stretch).zip(io.read_if::<transmission::Value>(In::transmission));
-    let out = match given.filter(|_| f.holds::<Mediated>()) {
-        Some((stretch, list)) => {
-            let cam: &camera::Value = io.read(In::camera);
-            let query = ray_query::input(io, In::query);
-            let inputs = Inputs { query: &query, stretch: medium_stretch::open(stretch), pictures: io.read_if(In::pictures), list, camera: cam, extent };
-            Field::from_fn(io, |px| see(px, at(px), &cam.ray(px, extent), &inputs))
-        }
-        None => Field::from_fn(io, at),
-    };
-    io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
 }

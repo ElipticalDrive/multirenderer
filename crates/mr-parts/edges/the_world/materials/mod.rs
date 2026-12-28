@@ -8,9 +8,10 @@ pub mod media;
 pub mod pictures;
 mod seen;
 pub(crate) mod seen_through;
+pub(crate) use seen::{Reading, refining};
 pub use seen::{Kept, Seen};
 pub(crate) use seen::{
-    Features, kept_code, kept_featured, level_texel_wgsl, pictures_port, stated_level_texel_wgsl, seen_code, seen_holdings, seen_ports, seen_reads, seen_wgsl, unread_wgsl,
+    level_texel_wgsl, pictures_port, stated_level_texel_wgsl, seen_ports, seen_wgsl, unread_wgsl,
 };
 pub(crate) mod sheet;
 pub mod transmission;

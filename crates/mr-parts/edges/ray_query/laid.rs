@@ -85,6 +85,21 @@ impl crate::formed::Taken for Value {
     }
 }
 
+impl crate::formed::OfParts for Value {
+    type Held = Held;
+    fn held(bits: mr_core::PartBits) -> Held {
+        Held::new(bits)
+    }
+}
+
+/// A closure run over every cell of the grid a call covers, each hit holding `held`.
+impl<C: Fn([u32; 2]) -> Hit<Held>> crate::formed::Given<(Held, C), crate::formed::PerCell> for Value {
+    #[inline]
+    fn made(io: &Io, (held, closure): (Held, C)) -> Value {
+        Arc::new(HitField::from_fn(held, io, closure))
+    }
+}
+
 /// A hit as a function written per cell asks its field at it.
 pub use crate::formed::own;
 
@@ -317,6 +332,11 @@ impl<S: Set> Of<S> {
     pub fn at(v: &[Hit<S>], i: usize) -> &Hit<S> {
         &v[i]
     }
+    /// The set, each part at its value of none: what a function giving hits is told they hold.
+    #[inline]
+    pub fn none() -> S {
+        S::NONE
+    }
 }
 
 /// The parts hits declare, each by its type's own name, for the paths [`read_by`] writes.
@@ -337,7 +357,7 @@ pub fn read_by(bits: mr_core::PartBits) -> &'static str {
                 _ => format!("::mr_core::Has<::{}::named::parts::{name},{rest}>", module_path!()),
             }
         });
-        String::leak(format!("{}::Of::<{set}>::{{view, at}}", module_path!()))
+        String::leak(format!("{}::Of::<{set}>::{{view, at, none}}", module_path!()))
     })
 }
 

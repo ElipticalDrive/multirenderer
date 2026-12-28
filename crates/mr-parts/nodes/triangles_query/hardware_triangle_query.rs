@@ -10,11 +10,11 @@
 //! corners. The triangles are kept as the node's state, given to the device as words. WGSL
 //! alone: the query is the device's.
 use crate::edges::{
-    ray_query,
+    ray_query::{self, Finds},
     the_world::meshes::triangles::{self, kept::Kept},
 };
 use crate::nodes::triangles_query::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, Read, Write};
+use mr_core::Node;
 
 /// The query in WGSL. Bindings: 0 the triangles, ten words each (their stored form), and the
 /// pipeline over their corners (words 1).
@@ -77,44 +77,41 @@ fn corners(tris: &triangles::Value) -> Vec<u32> {
     tris.iter().flat_map(|t| t.corners.into_iter().flatten().map(f32::to_bits)).collect()
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        assert_eq!(f, 0, "its query's only API is wgsl");
-        self.0.take(&triangles::input(io, In::triangles));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its triangles, as they are given.
+    #[function(afresh)]
+    fn update(&mut self, triangles: &triangles::Value) {
+        self.0.take(&triangles.narrowed(0));
     }
+
+    /// The query, by the device's own.
+    #[function(gives = Out::query)]
+    fn query(&self) -> impl Finds;
+
+    #[state]
     fn words_version(&self) -> u64 {
         self.0.version
     }
+    #[state]
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.0.words(), corners(&self.0.tris)]
     }
+    #[state]
     fn takes_words(&self) -> bool {
         true
     }
+    #[state]
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         self.0.take_words(&words[0]);
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![triangles::port(In::triangles)],
         outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION).gives(ray_query::WEIGHTS).gives(ray_query::EXIT)],
         knobs: vec![ray_query::behind_knob(ray_query::BEHIND as f64)],
-        functions: vec![
-            FnDecl {
-                reads: vec![In::triangles.read(Access::AtAny)],
-                writes: vec![Write::State],
-                apis: vec!["scalar"],
-                ..FnDecl::new("update", Domain::Once)
-            },
-            FnDecl {
-                reads: vec![Read::State],
-                writes: vec![Out::query.write(mr_core::Out::Callable)],
-                apis: vec!["wgsl"],
-                ..FnDecl::new("query", Domain::Open)
-            },
-        ],
         code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases {
             // The device states neither whose an edge is, nor which of equally near triangles it
@@ -123,7 +120,7 @@ pub fn node() -> Node {
             ..Default::default()
         },
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance::default())))
-    }
+    })
 }
 
 #[cfg(test)]

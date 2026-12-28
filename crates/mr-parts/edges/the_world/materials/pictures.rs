@@ -49,7 +49,7 @@
 //! images' is.
 use std::sync::Arc;
 
-use mr_core::{ApiType, Category, DataCheck, ElementPart, Field, Number, Port, Role, Stored, TypePart, Vec3};
+use mr_core::{ApiType, Category, DataCheck, Field, Number, Port, Role, Stored, Vec3};
 
 use super::Material;
 
@@ -64,26 +64,6 @@ pub use crate::featured::TEXTURES;
 /// a material lets through on a face, by the rule of [`super::transmission`]: red, green and blue
 /// each a factor of that colour's share, 0 to 1; a face it maps no texture on is not refined.
 pub const TRANSMISSION: &str = "transmission";
-
-/// [`TEXTURES`] as a member of the set of features a node is made with (`crate::featured`):
-/// the textures are passed beside the set, by reference.
-pub struct Textured;
-
-impl ElementPart for Textured {
-    const PART: TypePart = crate::featured::part(TEXTURES);
-    type Value = ();
-    const NONE: () = ();
-}
-
-/// [`FRACTIONAL_COORDINATES`] as a member of the set of features a node is made with
-/// (`crate::featured`).
-pub struct Fractional;
-
-impl ElementPart for Fractional {
-    const PART: TypePart = crate::featured::part(FRACTIONAL_COORDINATES);
-    type Value = ();
-    const NONE: () = ();
-}
 
 /// One picture: its size, width by height texels, and its texels, rows from the top. A world's
 /// texture map is one.

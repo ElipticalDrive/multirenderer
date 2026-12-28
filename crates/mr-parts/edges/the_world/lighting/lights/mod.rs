@@ -31,32 +31,13 @@
 //! spot light is a point light with a texture dark outside its cone ([`cone`]).
 pub mod day;
 
-use mr_core::{ApiType, Category, DataCheck, Difference, Element, ElementPart, Field, Number, Port, Role, TypePart, Vec3};
+use mr_core::{ApiType, Category, DataCheck, Difference, Element, Field, Number, Port, Role, Vec3};
 
 use super::super::materials::pictures::{self, Picture, Textures};
 use crate::list;
 
 pub(crate) use crate::featured::LIGHT_TEXTURES;
 pub use crate::featured::EXTENT;
-
-/// [`EXTENT`] as a member of the set of features a node is made with (`crate::featured`).
-pub struct Extended;
-
-impl ElementPart for Extended {
-    const PART: TypePart = crate::featured::part(EXTENT);
-    type Value = ();
-    const NONE: () = ();
-}
-
-/// [`LIGHT_TEXTURES`] as a member of the set of features a node is made with (`crate::featured`):
-/// the world's texture map is passed beside the set, by reference.
-pub struct Cast;
-
-impl ElementPart for Cast {
-    const PART: TypePart = crate::featured::part(LIGHT_TEXTURES);
-    type Value = ();
-    const NONE: () = ();
-}
 
 /// A light's kind, its first word.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

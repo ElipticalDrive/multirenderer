@@ -2,18 +2,16 @@
 //! `range` cells each side of the origin without rounding (`crate::random::exact`), and one of the
 //! first `lights` lights of the world's list; the share the pixel is answered there, and with the
 //! feature `coloured_shadows` that of each colour. `seed` chooses points and lights.
-use std::sync::Arc;
-
 use crate::edges::{
     camera_data,
-    field::{self, Field},
+    field,
     light_share::{self, COLOUR, Sample, Shares},
 };
 use crate::featured::COLOURED_SHADOWS;
 use crate::random::{exact, hash};
 use crate::setting;
 use crate::nodes::share_samples::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{InputRole, Node};
 
 const WGSL: &str = concat!(
     crate::random::hash_wgsl!(),
@@ -41,54 +39,36 @@ pub struct NodeInstance {
     coloured: bool,
 }
 
-/// The probe asking the colours' shares too (`COLOURED`), or the one number alone.
-pub struct Asks<const COLOURED: bool>;
-
-impl<const COLOURED: bool> Asks<COLOURED> {
-    /// The sample at pixel `px`, for scalar code built together (the share compiled in where the
-    /// build gives it as its provider's own value).
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The sample at each pixel.
+    #[function(gives = Out::samples)]
     #[inline]
-    pub fn samples<S: Shares + ?Sized>(instance: &NodeInstance, px: [u32; 2], extent: [u32; 2], share: &S) -> Sample {
-        let i = 4 * (px[1] * extent[0] + px[0]);
-        let r = |k: u32| hash(hash(instance.seed) ^ (i + k));
-        let (p, which) = ([0, 1, 2].map(|a| exact(r(a), instance.range)), (r(3) % instance.lights) as usize);
-        let [one] = share.share(p, which, px);
-        Sample { one, colours: if COLOURED { share.share(p, which, px) } else { [0.0; 3] } }
-    }
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let (share, extent) = (io.read::<light_share::Value>(In::share).clone(), io.extent);
-        let samples = if self.coloured { Asks::<true>::samples } else { Asks::<false>::samples };
-        let out = Field::from_fn(io, |px| samples(self, px, extent, &*share));
-        io.write::<field::Value<Sample>>(Out::samples, Arc::new(out));
+    pub fn samples(&self, extent: [u32; 2], share: impl Shares) -> impl Fn([u32; 2]) -> Sample {
+        move |px| {
+            let i = 4 * (px[1] * extent[0] + px[0]);
+            let r = |k: u32| hash(hash(self.seed) ^ (i + k));
+            let (p, which) = ([0, 1, 2].map(|a| exact(r(a), self.range)), (r(3) % self.lights) as usize);
+            let [one] = share.share(p, which, px);
+            Sample { one, colours: if self.coloured { share.share(p, which, px) } else { [0.0; 3] } }
+        }
     }
 }
 
 pub fn node() -> Node {
-    crate::featured::by_view(Node {
+    crate::featured::by_view(NodeInstance::node("scalar", Node {
         inputs: vec![light_share::port(In::share).reads_with(COLOUR, COLOURED_SHADOWS), camera_data::port(In::view)],
-        outputs: vec![field::port::<Sample>(Out::samples)],
+        outputs: vec![field::port::<Sample>(Out::samples).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![
             setting::seed(1.0, "which points and lights"),
             setting::size("range", 12.0, (1.0, 65536.0), "points are drawn within this many cells of the origin"),
             setting::size("lights", 4.0, (1.0, 64.0), "how many of the world's lights are asked of, from the first"),
         ],
-        functions: vec![FnDecl {
-            reads: vec![In::share.read(Access::Calls)],
-            writes: vec![Out::samples.write(mr_core::Out::One)],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("samples", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
-        code: vec![
-            ("wgsl", WGSL),
-            ("scalar", concat!(module_path!(), "::{Asks::<\n$holds share.colour\ntrue\n$else\nfalse\n$end\n>::samples}\n")),
-        ],
+        code: vec![("wgsl", WGSL)],
         probes: Some(0),
         ..Node::new(mr_core::instance_maker(|k| {
             let number = |name| (k.get(name) as u32).max(1);
             Box::new(NodeInstance { seed: k.get("seed") as u32, range: number("range"), lights: number("lights"), coloured: k.holds(In::share, COLOUR) })
         }))
-    })
+    }))
 }

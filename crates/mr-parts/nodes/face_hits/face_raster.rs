@@ -113,7 +113,7 @@ $end
 /// gives it as its provider's own value) and its node's own `call` alike.
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(
+pub fn hits<O: Members, C: Camera + ?Sized>(
     instance: &NodeInstance,
     _: u32,
     _: u32,
@@ -121,19 +121,19 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(
     cam: &C,
     face: &Face,
     hits: &mut Vec<(u32, f32, Hit<O>)>,
-    (_, gives): (I, O),
+    held: O,
 ) {
     let [x0, y0, x1, y1] = cam.bounds(&corners(face), screen);
     for y in y0..y1 {
         for x in x0..x1 {
-            if let Some(hit) = meet(cam, face, [x, y], screen, instance.tmax, gives) {
+            if let Some(hit) = meet(cam, face, [x, y], screen, instance.tmax, held) {
                 hits.push((y * screen[0] + x, hit.t, hit));
             }
         }
     }
 }
 ray_query::holdings!(hits<C: Camera>(instance: &NodeInstance, i: u32, count: u32, screen: [u32; 2], cam: &C,
-    face: &Face, hits: &mut Vec<(u32, f32, Hit<O>)>); sets);
+    face: &Face, hits: &mut Vec<(u32, f32, Hit<O>)>));
 
 impl NodeInstance {
     fn run(&self, io: &mut Io) {
@@ -145,7 +145,7 @@ impl NodeInstance {
         let mut landed = vec![];
         let (count, faces) = io.items(faces.iter());
         for (i, face) in faces {
-            hits(self, i, count, screen, &**cam, face, &mut landed, (held, held));
+            hits(self, i, count, screen, &**cam, face, &mut landed, held);
             nearest.of_item(i);
             nearest.extend(landed.drain(..));
         }

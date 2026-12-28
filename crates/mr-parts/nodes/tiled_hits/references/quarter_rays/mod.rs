@@ -34,7 +34,7 @@ pub struct NodeInstance {
 /// where the build gives them as their providers' own values) and its node's own `call` alike.
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn quarter<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
+pub fn quarter<O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
     instance: &NodeInstance,
     _: u32,
     _: u32,
@@ -44,7 +44,7 @@ pub fn quarter<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
     tile: &Tile,
     children: &mut Vec<Tile>,
     hits: &mut Vec<(u32, f32, Hit<O>)>,
-    sets: (I, O),
+    held: O,
 ) {
     let t = Tile { x0: tile.x0, y0: tile.y0, x1: tile.x1.min(screen[0]), y1: tile.y1.min(screen[1]) };
     if t.x0 >= t.x1 || t.y0 >= t.y1 {
@@ -53,7 +53,7 @@ pub fn quarter<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
     if t.size() == [1, 1] {
         let ray = cam.ray([t.x0, t.y0], screen);
         let free = if instance.any_side { cam.exact([t.x0, t.y0], screen) } else { None };
-        let hit = beside::on_each_side(query, instance.tmax, free, instance.rank, |q| ray_query::cast_placed(q, &ray, Reach::to(instance.tmax), sets));
+        let hit = beside::on_each_side(query, instance.tmax, free, instance.rank, |q| ray_query::cast_placed(q, &ray, Reach::to(instance.tmax), held));
         hits.push((t.y0 * screen[0] + t.x0, 0.0, hit));
     } else {
         children.extend(t.quarters());
@@ -61,7 +61,7 @@ pub fn quarter<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
 }
 ray_query::holdings!(quarter<C: Camera, Q: Finds>(instance: &NodeInstance, i: u32, count: u32,
     screen: [u32; 2], cam: &C, query: &Q, tile: &Tile, children: &mut Vec<Tile>,
-    hits: &mut Vec<(u32, f32, Hit<O>)>); sets);
+    hits: &mut Vec<(u32, f32, Hit<O>)>));
 
 impl DynInstance for NodeInstance {
     fn call(&mut self, _: usize, io: &mut Io) {
@@ -72,14 +72,14 @@ impl DynInstance for NodeInstance {
 fn run(instance: &NodeInstance, io: &mut Io) {
     let held = Held::new(instance.held);
     let cam: &camera::Value = io.read(In::camera);
-    let query = ray_query::input(io, In::query);
+    let query = io.read::<ray_query::Value>(In::query);
     let tiles: &tiles::Value = io.read(In::tiles);
     let screen = io.extent;
     let (mut children, mut hits) = (Emitted::default(), Unique::new(screen, Hit::miss(held)));
     let (mut given, mut landed) = (vec![], vec![]);
     let (count, tiles) = io.items(tiles.iter());
     for (i, t) in tiles {
-        quarter(instance, i, count, screen, &**cam, &query, t, &mut given, &mut landed, (held, held));
+        quarter(instance, i, count, screen, &**cam, query, t, &mut given, &mut landed, held);
         children.extend(given.drain(..));
         hits.extend(landed.drain(..).map(|(k, _, hit)| (k, hit)));
     }
@@ -105,7 +105,7 @@ pub fn node() -> Node {
             apis: vec!["scalar"],
             ..FnDecl::new("quarter", In::tiles.items())
         }],
-        code: vec![("scalar", ray_query::holdings_code!("quarter", "hits", "query"))],
+        code: vec![("scalar", ray_query::holdings_code!("quarter", "hits"))],
         known: mr_core::known_maker(known::answers),
         cases: mr_core::Cases { covers: vec![mr_core::Covers::of(EDGE)], rank: Some(ray_query::RANK), ..Default::default() },
         ..Node::new(

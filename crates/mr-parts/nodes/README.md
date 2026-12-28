@@ -43,8 +43,13 @@ pub fn NAME(&self, choices: C, extent: [u32; 2], ROLE: .., ROLE: ..) -> ..
   (or a type parameter), by value, what is asked through its edge type's functions: of a field the value at
   the caller's own cell (`impl field::Each<E>`, `ROLE.own()`), of a camera, a volume or a query its
   calls. `Option` of either where the input need not be connected.
-- `extent`, the size of the grid it gives, and `choices`, where its code chooses by what its inputs
-  offer (its node instance implementing `mr_core::Chooses`), stand first and only where wanted.
+  An input read only with a feature is an `Option`; no function is told which features are on.
+- `ROLE: impl IntoIterator<Item = impl TRAIT>`: an input of several values, its members in
+  their order, none where nothing is connected.
+- First, in this order and only where wanted: `choices`, where its code chooses by what its inputs offer
+  (its node instance implementing `mr_core::Chooses`); `held: O`, the parts its output's values hold (its
+  node instance implementing `mr_core::HoldsParts`), in built code a constant set; `extent`, the size of the
+  grid it gives.
 - `timer: &mr_core::Timer`, among its inputs, asks for calls after a time or at an interval: of a function
   with `&mut self` alone, which then has no code but in Rust and runs whenever it is due.
 - It gives one of two forms: a closure, `impl Fn([u32; 2]) -> E`, called per cell in any order, its
@@ -54,12 +59,12 @@ pub fn NAME(&self, choices: C, extent: [u32; 2], ROLE: .., ROLE: ..) -> ..
   (`#[function]`). `afresh`: it makes the state from its inputs alone, and is not run again while they
   stand. `chooses = Samplings { .. }`: it chooses the samplings of a run. `truth_of = Out::ROLE`: it gives
   the truth of that output.
-- `pub`: its code is built together with that of its neighbours. A method marked `#[state]` is one of
+- `pub`: its code is built together with that of its neighbours. A signature without a body is a function
+  with code in WGSL alone. A method marked `#[state]` is one of
   `mr_core::DynInstance`'s, saying what the state is.
 
-What has no such form yet (a function over items, a scatter, one input of several values, code made per
-set of features or of the parts its values hold) states its `mr_core::FnDecl` and its `DynInstance::call`
-itself, its code taking its arguments so:
+What has no such form yet (a function over items, a scatter, a work list, two outputs of one function)
+states its `mr_core::FnDecl` and its `DynInstance::call` itself, its code taking its arguments so:
 
 ## Arguments of a function's code
 

@@ -6,11 +6,11 @@ use crate::edges::{
     },
     the_world::meshes::triangles,
 };
-use mr_core::{Node, DynInstance, Io, Knobs, Ray};
+use mr_core::{Node, DynInstance, Knobs, Ray};
 
 use triangles::reference::{V, cross, dot, sub};
 
-mr_core::roles! { in { triangles } out { query } }
+mr_core::roles! { in { triangles: triangles::Value } out { query: ray_query::Value } }
 
 /// Triangles met by one of two rules of their edges, closed or open, per ray.
 struct Edges(triangles::Value, Resolve);
@@ -53,10 +53,11 @@ impl Finds for Edges {
 /// A node giving [`Edges`]; how their contact is resolved.
 struct NodeInstance(Resolve);
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let tris = &triangles::input(io, In::triangles);
-        ray_query::put(io, Out::query, Edges(tris.clone(), self.0));
+#[mr_macros::functions]
+impl NodeInstance {
+    #[function(gives = Out::query)]
+    fn query(&self, triangles: &triangles::Value) -> Edges {
+        Edges(triangles.narrowed(0), self.0)
     }
 }
 
@@ -69,7 +70,10 @@ fn off(_: &Knobs) -> Box<dyn DynInstance> {
 }
 
 fn planted(new: fn(&Knobs) -> Box<dyn DynInstance>, mode: &'static str) -> Node {
-    like(super::declared(false), new, "point_on_triangle_edge", mode)
+    let of = super::reference();
+    // Over a mesh in place.
+    let own = Node { inputs: of.inputs[..1].to_vec(), functions: vec![], code: vec![], known: mr_core::known_maker(super::known::answers), ..of };
+    like(NodeInstance::node("scalar", own), new, "point_on_triangle_edge", mode)
 }
 
 #[test]

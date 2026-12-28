@@ -2,15 +2,14 @@
 //! side is exact by the contract of a reference casting the same ones, and further from its truth
 //! than one casting the rays of the reference as it is; and eight of those are nearer it than four.
 use crate::edges::{
-    ray_query::{Finds, Plain, RayQuery},
-    sky_openness::Openness,
+    ray_query::{self, Finds, Plain, RayQuery},
+    sky_openness::{self, Openness},
 };
-use crate::nodes::sky_opennesses;
 use crate::planted::around;
 use mr_core::scoring::{Sampling, TRUTH, check};
-use mr_core::{Node, Departs, Nil, Ray};
+use mr_core::{Node, Departs, Ray};
 
-mr_core::roles! { out { openness } }
+mr_core::roles! { in { query } out { openness } }
 
 /// Openness by four diagonals on the side of +x alone, each mirrored to the surface's side.
 struct OneSided<Q>(Q, f32);
@@ -50,7 +49,10 @@ fn sided() -> Node {
         new: mr_core::instance_maker(move |k| {
             let reach = k.get("reach") as f32;
             around(new(k), move |inner, function, io| match function {
-                0 => sky_opennesses::run(io, Out::openness, Nil, |q, _, _| OneSided(q, reach)),
+                0 => {
+                    let query = io.read::<ray_query::Value>(In::query).clone();
+                    sky_openness::put(io, Out::openness, OneSided(query, reach));
+                }
                 _ => inner.call(function, io),
             })
         }),

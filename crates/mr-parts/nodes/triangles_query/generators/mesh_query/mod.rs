@@ -20,11 +20,8 @@ use crate::edges::{
     the_world::meshes::triangles::{self, Triangle, reference::{self, Rules}},
 };
 use crate::nodes::triangles_query;
-use mr_core::{
-    Access, Case, Node, Covers, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, Ray,
-};
-
-mr_core::roles! { in { triangles, instances } out { query } }
+use crate::nodes::triangles_query::{In, Out};
+use mr_core::{Case, Covers, Node, Ray};
 
 pub struct Mesh {
     triangles: triangles::Value,
@@ -50,66 +47,39 @@ impl Finds for Mesh {
     }
 }
 
-/// Its query, for scalar code built together and its node's own `call` alike.
-#[inline]
-pub fn query(instance: &NodeInstance, triangles: &triangles::Value) -> Mesh {
-    of_copies::query(instance, triangles, None)
-}
-
-/// The query of the one given instances.
-pub mod of_copies {
-    use super::{Mesh, NodeInstance, instances, triangles};
-
-    /// As [`super::query`], over the mesh's copies where `instances` places some.
-    #[inline]
-    pub fn query(instance: &NodeInstance, triangles: &triangles::Value, instances: Option<&instances::Value>) -> Mesh {
-        if let Some(why) = instances.and_then(|i| instances::unnamed(i.len(), triangles.len(), 1 << 32)) {
-            mr_core::refuse(why);
-        }
-        Mesh { triangles: triangles.clone(), instances: instances.cloned(), rules: instance.rules, behind: instance.behind }
-    }
-}
-
 pub struct NodeInstance {
     /// How corner cases are decided.
     rules: Rules,
-    /// Whether it may be given instances.
-    placing: bool,
     behind: f64,
 }
 
 impl NodeInstance {
-    fn of(k: &mr_core::Knobs, placing: bool) -> NodeInstance {
+    fn of(k: &mr_core::Knobs) -> NodeInstance {
         let rules = Rules::of(k, "triangles_at_one_distance", ray_query::RANK.knob).starting(k.get("ray_starts_on_triangle"));
-        NodeInstance { rules, placing, behind: k.get("behind") }
+        NodeInstance { rules, behind: k.get("behind") }
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let tris = &triangles::input(io, In::triangles);
-        let copies = if self.placing { io.read_if::<instances::Value>(In::instances).cloned() } else { None };
-        ray_query::put(io, Out::query, of_copies::query(self, tris, copies.as_ref()));
-    }
-}
-
-/// The reference, as the node of its node type declares it: taking instances too.
-pub fn reference() -> Node {
-    Node {
-        inputs: vec![triangles::port(In::triangles), instances::port(In::instances).optional()],
-        code: vec![("scalar", concat!(module_path!(), "::of_copies::{query}"))],
-        known: mr_core::known_maker(known::of_copies),
-        ..declared(true)
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its query, over the mesh's copies where `instances` places some.
+    #[function(gives = Out::query)]
+    #[inline]
+    pub fn query(&self, triangles: &triangles::Value, instances: Option<&instances::Value>) -> Mesh {
+        if let Some(why) = instances.and_then(|i| instances::unnamed(i.len(), triangles.len(), 1 << 32)) {
+            mr_core::refuse(why);
+        }
+        Mesh { triangles: triangles.narrowed(0), instances: instances.cloned(), rules: self.rules, behind: self.behind }
     }
 }
 
 /// The cases it covers.
 const CASES: [Case; 4] = [triangles_query::EDGE, reference::OVERLAP, reference::PLANE, triangles_query::START];
 
-/// The query over a mesh in place; `placing`: reading instances too.
-fn declared(placing: bool) -> Node {
-    Node {
-        inputs: vec![triangles::port(In::triangles)],
+/// The reference, as the node of its node type declares it: taking instances too.
+pub fn reference() -> Node {
+    NodeInstance::node("scalar", Node {
+        inputs: vec![triangles::port(In::triangles), instances::port(In::instances).optional()],
         outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION).gives(ray_query::WEIGHTS).gives(ray_query::EXIT)],
         knobs: vec![
             triangles_query::EDGE.knob(0.0),
@@ -119,30 +89,26 @@ fn declared(placing: bool) -> Node {
             ray_query::rank_knob(0.0),
             ray_query::behind_knob(ray_query::BEHIND as f64),
         ],
-        functions: vec![FnDecl {
-            reads: [In::triangles, In::instances][..=usize::from(placing)].iter().map(|role| role.read(Access::AtAny)).collect(),
-            writes: vec![Out::query.write(mr_core::Out::Callable)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("query", Domain::Open)
-        }],
-        code: vec![("scalar", concat!(module_path!(), "::{query}"))],
-        known: mr_core::known_maker(known::answers),
+        known: mr_core::known_maker(known::of_copies),
         cases: mr_core::Cases {
             covers: CASES.map(Covers::of).to_vec(),
             rank: Some(ray_query::RANK),
             ..Default::default()
         },
-        ..Node::new(mr_core::instance_maker(move |k| Box::new(NodeInstance::of(k, placing))))
-    }
+        ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance::of(k))))
+    })
 }
 
 /// The generator's node: the reference's, its hits mapped.
 pub struct Mapping(NodeInstance);
 
-impl DynInstance for Mapping {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let query = mapped::query(self, io.read::<triangles::Value>(In::triangles));
-        ray_query::put(io, Out::query, query);
+#[mr_macros::functions]
+impl Mapping {
+    /// The reference's query of a mesh in place, each hit holding its place in the texture map.
+    #[function(gives = Out::query)]
+    #[inline]
+    pub fn query(&self, triangles: &triangles::Value) -> mapped::Exact<Mesh> {
+        mapped::Exact::of(self.0.query(triangles, None), Some(triangles), None)
     }
 }
 
@@ -150,18 +116,19 @@ impl DynInstance for Mapping {
 /// texture map given as the reference of that gives it, so that the known answers of the two vouch
 /// for what it feeds.
 pub fn node() -> Node {
-    let of = declared(false);
+    let of = reference();
     let mapped = [ray_query::MAPPED, ray_query::STRETCH, ray_query::STEPS];
-    Node {
+    Mapping::node("scalar", Node {
         inputs: vec![triangles::port(In::triangles).reads(triangles::COORDINATES)],
         outputs: of.outputs.iter().cloned().map(|query| mapped.iter().fold(query, |q, part| q.gives(part))).collect(),
-        code: vec![("scalar", concat!(module_path!(), "::mapped::{query}"))],
+        functions: vec![],
+        code: vec![],
         known: mr_core::known_maker(Vec::new),
         new: mr_core::instance_maker(|k| {
             // Asked for: built code is handed the parts its node asks for alone.
             k.holds(In::triangles, triangles::COORDINATES);
-            Box::new(Mapping(NodeInstance::of(k, false)))
+            Box::new(Mapping(NodeInstance::of(k)))
         }),
         ..of
-    }
+    })
 }

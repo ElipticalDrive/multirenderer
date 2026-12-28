@@ -15,15 +15,15 @@ use crate::edges::{
     ray_query::{self, Finds, Full, Hit, beside, bodies::{Stretch, cells, stretches}, panes::{Passes, leaving}},
     the_world::materials::{pictures, transmission},
 };
+use crate::formed::Each;
 use crate::image::Rgb;
-use crate::nodes::medium::{self, Follows};
+use crate::nodes::medium::{self, Follows, In, Out};
 use crate::through::Through;
-use mr_core::{Node, DynInstance, Io, Members, Ray};
+use mr_core::{Node, Ray};
 
-/// The node: how it follows a ray, and the features it is made with.
+/// The node: how it follows a ray.
 pub struct NodeInstance {
     follows: Follows,
-    features: mr_core::Chosen<holds::Features>,
     /// Whether a ray meeting an edge exactly is answered on any side of it, else as it is cast.
     any_side: bool,
     rank: usize,
@@ -72,40 +72,45 @@ impl NodeInstance {
     }
 }
 
-/// `through` per pixel, for scalar code built together: the colour given seen along the camera's
-/// ray through the world's media where the node is made with them (then what they do over a stretch
-/// is given, and the light the materials let through and the textures refining it), else as it is.
-#[allow(clippy::too_many_arguments)]
-#[inline]
-pub fn through<C: Camera + ?Sized, Q: Finds + ?Sized, M: Stretches + ?Sized, F: Members>(
-    instance: &NodeInstance, px: [u32; 2], extent: [u32; 2], c: &Rgb, cam: &C, query: &Q, stretch: Option<&M>, pictures: Option<&pictures::Value>, _: F,
-    transmission: Option<&transmission::Value>,
-) -> Rgb {
-    stretch.zip(transmission).map_or(*c, |(m, list)| instance.seen(px, *c, &cam.ray(px, extent), || cam.exact(px, extent), query, m, &instance.follows.lets(list, pictures)))
-}
-crate::featured::featured!(through<C: Camera, Q: Finds, M: Stretches>(instance: &NodeInstance, px: [u32; 2], extent: [u32; 2], c: &Rgb,
-    cam: &C, query: &Q, stretch: Option<&M>, pictures: Option<&pictures::Value>) -> Rgb; [media: medium::Mediated => ref transmission: &transmission::Value]);
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        medium::run(io, self.features, |px, c, ray, i| self.seen(px, c, ray, || i.camera.exact(px, i.extent), i.query, i.stretch, &self.follows.lets(i.list, i.pictures)));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour: the one given, seen along the camera's ray through the world's media where
+    /// the node is made with them (then what they do over a stretch is given, and the light the
+    /// materials let through and the textures refining it), else as it is.
+    #[function(gives = Out::colour)]
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    pub fn through(
+        &self,
+        extent: [u32; 2],
+        colour: impl Each<Rgb>,
+        camera: impl Camera,
+        query: impl Finds,
+        stretch: Option<impl Stretches>,
+        pictures: Option<&pictures::Value>,
+        transmission: Option<&transmission::Value>,
+    ) -> impl Fn([u32; 2]) -> Rgb {
+        let colour = colour.own();
+        let media = stretch.zip(transmission).filter(|_| self.follows.media);
+        move |px| {
+            let c = colour(px);
+            media.as_ref().map_or(c, |(m, list)| self.seen(px, c, &camera.ray(px, extent), || camera.exact(px, extent), &query, m, &self.follows.lets(list, pictures)))
+        }
     }
 }
 
 pub fn node() -> Node {
-    crate::featured::by_view(Node {
+    crate::featured::by_view(NodeInstance::node("scalar", Node {
         inputs: medium::ports(),
         outputs: vec![medium::colour()],
         own: medium::own(),
         knobs: vec![medium::cells_knob(64.0), EDGE.knob(0.0), ray_query::rank_knob(0.0)],
-        functions: vec![medium::function(vec!["scalar"])],
-        code: vec![("scalar", crate::featured::featured_code!("through"; [media]))],
         known: mr_core::known_maker(known::answers),
         cases: mr_core::Cases { covers: vec![mr_core::Covers::of(EDGE)], rank: Some(ray_query::RANK), ..Default::default() },
         ..Node::new(
-            mr_core::instance_maker(|k| Box::new(NodeInstance { follows: Follows::of(k), features: mr_core::made_with::<holds::Features>(k), any_side: k.get("ray_through_cell_edge") > 0.0, rank: k.get("rank") as usize })),
+            mr_core::instance_maker(|k| Box::new(NodeInstance { follows: Follows::of(k), any_side: k.get("ray_through_cell_edge") > 0.0, rank: k.get("rank") as usize })),
         )
-    })
+    }))
 }
 
 #[cfg(test)]
