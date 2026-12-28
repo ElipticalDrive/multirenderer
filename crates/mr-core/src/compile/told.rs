@@ -222,13 +222,15 @@ impl CompiledPipeline {
     }
 
     /// As a far machine's pipeline: the state of `instances` began again, and its caller is to give
-    /// what fills it.
+    /// what fills it; and with it what else a function of theirs reads, as what keeps something
+    /// beside that state ([`crate::Node::beside`]) began again too: of what is told with a value it
+    /// lacks what the state does.
     pub(super) fn lacks_there(&mut self, instances: &[usize]) {
         if !self.runs_for_a_caller() {
             return;
         }
         for &n in instances {
-            for input in self.inputs_read(&[n]) {
+            for input in self.inputs_behind(self.plan.instances[n].bound.iter().copied().flatten().collect()) {
                 self.told.filled.entry(input).or_default().insert(self.plan.instances[n].id.clone());
             }
         }

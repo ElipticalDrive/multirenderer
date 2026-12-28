@@ -4446,6 +4446,9 @@ fn says_child() {
     if env::var(BUILT).unwrap() == STORAGE {
         return far::serve(None, key, move || Ok(storage_pipeline(Some(&machine))), waited).unwrap();
     }
+    if env::var(BUILT).unwrap() == ASKING {
+        return far::serve(None, key, move || Ok(asking_pipeline(Some(&machine))), compile).unwrap();
+    }
     if env::var(BUILT).unwrap() == MESHES {
         return far::serve(None, key, move || Ok(meshes_pipeline(Some(&machine))), compile).unwrap();
     }
@@ -4554,6 +4557,55 @@ fn storage_pipeline(machine: Option<&str>) -> mr_core::pipeline::Assembled {
     storage.heuristic(s.input("world state").named("matters"));
     s.output(storage.held).named("held");
     s.assembled(mr_parts::library()).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// What a far side serves as [`asking_pipeline`].
+const ASKING: &str = "asking";
+
+/// The plain pipeline, its world made here and its storage, with what casts rays through it, on
+/// machine `machine` (`None`: here).
+fn asking_pipeline(machine: Option<&str>) -> mr_core::pipeline::Assembled {
+    let mut pipeline = mr_testing::pipeline("plain");
+    if let Some(m) = machine {
+        pipeline.topology.units.push(mr_core::UnitSpec { machine: mr_core::Machine::Far(m.into()), ..mr_core::UnitSpec::on("there", &["cpu"]) });
+        let there = ["store", "walk", "prim"];
+        let moved = pipeline.instances.iter_mut().filter(|n| there.contains(&n.id.as_str())).map(|n| n.unit = Some("there".into())).count();
+        assert_eq!(moved, there.len());
+    }
+    mr_core::pipeline::Assembled { pipeline, library: mr_parts::library(), own: vec![], chained: vec![], unchained: None }
+}
+
+/// A storage on a far machine asking a world made here by one strategy after another, each three of
+/// them, comes to hold the world as it does here.
+#[test]
+fn a_far_storage_asking_by_one_strategy_after_another_holds_the_world() {
+    let side = says_served(ASKING, "far-asking");
+    far::reach("far-asking", side.1, key("k"));
+    let image = |p: &mut CompiledPipeline| {
+        p.set_knob("view", "w", 64.0).unwrap();
+        p.set_knob("view", "h", 40.0).unwrap();
+        p.settled_values().unwrap_or_else(|f| panic!("{f}")).remove(0).words
+    };
+    let want = image(&mut compile(&asking_pipeline(None)).unwrap());
+    assert!(want.chunks(3).any(|p| p != &want[..3]), "one colour");
+    let mut p = compile(&asking_pipeline(Some("far-asking"))).unwrap_or_else(|e| panic!("{e}"));
+    assert!(image(&mut p) == want, "as begun");
+    for (n, strategy) in crate::world_inside::WALK.into_iter().enumerate() {
+        p.set_knob("store", "strategy", strategy as f64).unwrap();
+        p.finish_builds();
+        // Until it shows the world and goes on so, not until it says it does: a strategy there hears
+        // in a run what its storage took in the one before, which nobody here is told of.
+        let mut shown = 0;
+        for _ in 0..1500 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            let shows = p.next_values().unwrap_or_else(|f| panic!("{f}")).remove(0).words == want;
+            shown = if shows { shown + 1 } else { 0 };
+            if shown == 5 {
+                break;
+            }
+        }
+        assert_eq!(shown, 5, "strategy {strategy}, number {n} of the walk");
+    }
 }
 
 /// A storage on a far machine wants by its strategy as one here does: what the heuristic set here

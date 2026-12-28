@@ -1329,7 +1329,7 @@ impl CompiledPipeline {
 
     /// The input nodes the values of `slots` are made of, directly or through node instances
     /// holding no state, those of other sections too ([`CompiledPipeline::inputs_read`]).
-    fn inputs_behind(&self, mut slots: Vec<usize>) -> Vec<String> {
+    pub(super) fn inputs_behind(&self, mut slots: Vec<usize>) -> Vec<String> {
         let inputs: Vec<String> = self.inputs().into_iter().map(|i| i.0).collect();
         let (mut seen, mut found, mut i): (_, Vec<String>, _) = (vec![], vec![], 0);
         while i < slots.len() {

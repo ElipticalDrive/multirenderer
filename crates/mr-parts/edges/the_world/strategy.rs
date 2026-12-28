@@ -201,7 +201,8 @@ struct Asks {
     own: State,
     source: State,
     /// The number of what its storage took last before nothing was told here: it answers what is
-    /// asked no more; 0: none.
+    /// asked no more; 0: none, as once nothing of it comes any more: whoever tells may have begun
+    /// over since, and numbers what it tells now from the start.
     past: u32,
     inputs: HashMap<PortRole, State>,
     /// The information wanted so far that the edge does not hold.
@@ -214,7 +215,11 @@ struct Asks {
 
 impl DynInstance for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
-        if let Some(took) = io.read_if::<Value>(In::took).and_then(Value::state).filter(|t| t.serial == 0 || t.serial != self.past) {
+        let took = io.read_if::<Value>(In::took).and_then(Value::state);
+        if took.is_none() {
+            self.past = 0;
+        }
+        if let Some(took) = took.filter(|t| t.serial == 0 || t.serial != self.past) {
             let own = State { as_of: took.serial, ..State::default() };
             let source = State { as_of: 0, hints: Default::default(), ..took };
             self.another |= (&self.own, &self.source) != (&own, &source);

@@ -139,9 +139,27 @@ fn a_knob_of_a_world_inside_set_while_it_runs_shows_that_world() {
     assert!(picture(&mut running) == before, "its storage begun over");
 }
 
-/// The storage of a world inside remade by a knob set while the pipeline runs holds the world again:
-/// of the runs made since, those that say they are made of everything given show it whole, and some
-/// do.
+/// Sets `knob` of the storage `store` while `p` runs. Of the runs made since, those that say they are
+/// made of everything given show `want`, the world whole, and some do.
+fn remade(p: &mut CompiledPipeline, store: &str, (knob, value): (&str, f64), want: &[u32], what: &str) {
+    p.set_knob(store, knob, value).unwrap();
+    p.finish_builds();
+    let began = std::time::Instant::now();
+    for whole in 0..3 {
+        let shown = loop {
+            let shown = p.next_values().unwrap_or_else(|f| panic!("{f}")).remove(0).words;
+            assert!(began.elapsed().as_secs() < 20, "{what}: `{knob}` at {value}: never whole");
+            // Said at once, or once what the run left the sections to do is done.
+            if p.holds_all() || { p.settle(); p.holds_all() } {
+                break shown;
+            }
+        };
+        assert!(shown[..] == want[..], "{what}: `{knob}` at {value}: whole run {whole} after {:?} lacks the world", began.elapsed());
+    }
+}
+
+/// The storage of a world inside remade by any of its knobs set while the pipeline runs, there and
+/// back, holds the world again, and no run says so before it does.
 #[test]
 fn a_storage_remade_by_a_knob_says_it_holds_the_world_once_it_does() {
     let lib = mr_parts::library();
@@ -151,20 +169,36 @@ fn a_storage_remade_by_a_knob_says_it_holds_the_world_once_it_does() {
     let want = picture(&mut p);
     is_a_picture(&want);
     for k in lib.node(&store.node).unwrap().knobs {
-        for value in mr_testing::other_values(&k).into_iter().chain([k.default_value()]) {
-            p.set_knob(&store.id, k.name, value).unwrap();
-            p.finish_builds();
-            let began = std::time::Instant::now();
-            for whole in 0..3 {
-                let shown = loop {
-                    let shown = p.next_values().unwrap_or_else(|f| panic!("{f}")).remove(0).words;
-                    assert!(began.elapsed().as_secs() < 20, "`{}` at {value}: never whole", k.name);
-                    if p.holds_all() {
-                        break shown;
-                    }
-                };
-                assert!(shown[..] == want[..], "`{}` at {value}: whole run {whole} after {:?} lacks the world", k.name, began.elapsed());
-            }
+        for value in mr_testing::other_values(&k).into_iter().flat_map(|v| [v, k.default_value()]) {
+            remade(&mut p, &store.id, (k.name, value), &want, &store.node);
+        }
+    }
+}
+
+/// The strategies of a storage one after another, by number: each three of them in a row.
+pub(crate) const WALK: [usize; 14] = [0, 1, 0, 1, 2, 0, 2, 1, 2, 1, 0, 2, 0, 1];
+
+/// So does each storage, here and on a GPU, whichever strategies it asked by before: each pair and
+/// each three of them one after the other. Asking anew, it hears a world that began over with it and
+/// numbers its answers from the start.
+#[test]
+fn a_storage_asking_by_one_strategy_after_another_holds_the_world() {
+    let lib = mr_parts::library();
+    let made = lib.made();
+    let store = mr_testing::storage(&pipeline("plain")).clone();
+    let storages = made.of_type(made.type_name(made.part(&store.node).expect("listed")).expect("typed"));
+    for node in storages.filter(|p| p.meaning == Some(mr_core::Meaning::Compared)).map(|p| p.name) {
+        let knob = lib.node(node).unwrap().knobs.into_iter().find(|k| k.name == STRATEGY).expect("a strategy");
+        let values: Vec<f64> = knob.modes.iter().map(|m| m.value).collect();
+        let threes: std::collections::BTreeSet<&[usize]> = WALK.windows(3).filter(|w| w[0] != w[1] && w[1] != w[2]).collect();
+        assert_eq!((values.len(), threes.len()), (3, 3 * 2 * 2), "every three, one after the other");
+        for place in ["", " store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
+            let what = format!("{node}{place}");
+            let g = pipeline(&format!("plain {}={node}{place}", store.id));
+            let Some(mut p) = compiled(&g, &lib) else { continue };
+            let want = picture(&mut p);
+            is_a_picture(&want);
+            WALK.iter().for_each(|&k| remade(&mut p, &store.id, (STRATEGY, values[k]), &want, &what));
         }
     }
 }
