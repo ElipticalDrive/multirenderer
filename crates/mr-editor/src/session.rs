@@ -129,7 +129,7 @@ pub enum State {
     /// Being compiled, its structure anew or for an output asked for that its program does not
     /// compute; whether a program runs meanwhile.
     Compiling { runs: bool },
-    /// Running in its dynamic form while builds are under way.
+    /// Running as before a knob set, whose code is being built.
     Building,
     /// Does not compile (so many reasons); the last structure that did runs.
     NotAsShown(usize),
@@ -146,7 +146,7 @@ impl std::fmt::Display for State {
             State::Runs { left_out } => write!(f, "runs; left out: {}", left_out.join(", ")),
             State::Compiling { runs: false } => write!(f, "compiling…"),
             State::Compiling { runs: true } => write!(f, "compiling… (the old program still runs)"),
-            State::Building => write!(f, "runs in its dynamic form; builds under way"),
+            State::Building => write!(f, "building… (what ran before the change runs on)"),
             State::NotAsShown(n) => write!(f, "does not compile ({}); still running the last program that did", reasons(n)),
             State::NothingRuns(n) => write!(f, "does not compile ({})", reasons(n)),
             State::Failed(why) => write!(f, "failed at {}: {}", why.at, why.reason),
@@ -343,6 +343,7 @@ fn ready(
         let node = knob.0.clone();
         let shot = renderer.shoot(vec![knob], false).wait()?;
         knobs_refused.extend(shot.refused.into_iter().map(|why| (node.clone(), why)));
+        knobs_refused.extend(shot.unbuilt);
         restarted.extend(shot.restarted);
         took = took.or(shot.took);
     }
@@ -361,6 +362,7 @@ fn ready(
         // What runs now, and what it is to be given, is the program's to say.
         let shot = renderer.shoot(vec![], false).wait()?;
         restarted.extend(shot.restarted);
+        knobs_refused.extend(shot.unbuilt);
         took = took.or(shot.took);
     }
     Ok(Done { knobs_refused, took })
@@ -368,10 +370,11 @@ fn ready(
 
 /// A frame of inputs `values`, `knobs_refused` before it; `restarted`: the inputs it leaves to the
 /// next to be given what is held then (a switch that waited for its program is made after it).
-fn shot(renderer: &dyn Isolated, values: Values, knobs_refused: Vec<(String, String)>, restarted: &mut Vec<String>) -> Result<Given, Failure> {
+fn shot(renderer: &dyn Isolated, values: Values, mut knobs_refused: Vec<(String, String)>, restarted: &mut Vec<String>) -> Result<Given, Failure> {
     let t = Instant::now();
     let mut shot = renderer.shoot_with(vec![], values.driven, true).wait()?;
     *restarted = std::mem::take(&mut shot.restarted);
+    knobs_refused.append(&mut shot.unbuilt);
     Ok(Given { shot, knobs_refused, seconds: t.elapsed().as_secs_f64() })
 }
 
@@ -680,7 +683,6 @@ struct Begun {
 #[derive(Default)]
 struct Told {
     builds: usize,
-    failures: Vec<Invalid>,
     swaps: Vec<SwapCheck>,
     features: Vec<String>,
     apart: Vec<mr_core::identity::Apart>,
@@ -885,19 +887,10 @@ impl Run {
             say.push(Said::new(Kind::Other, node.clone(), format!("warning: {warning}")));
         }
         told.warned.clone_from(&s.warned);
-        // One said as a build of its own is not said twice.
-        let known = |f: &Invalid| s.builds.iter().any(|b| b.function == f.at && b.how.is_err());
-        for f in s.build_failures.iter().filter(|f| !told.failures.contains(f) && !known(f)) {
-            say.push(Said::new(Kind::Build, f.at.clone(), format!("not built: {f}")));
+        for c in s.swap_checks.iter().filter(|c| !told.swaps.contains(c)) {
+            say.push(Said::new(Kind::Swap, c.function.clone(), format!("swap check of {}: {}", c.function, swapped(c))));
         }
-        told.failures.clone_from(&s.build_failures);
-        // Its frames are counted while it is made.
-        if s.building.is_empty() {
-            for c in s.swap_checks.iter().filter(|c| !told.swaps.contains(c)) {
-                say.push(Said::new(Kind::Swap, c.function.clone(), format!("swap check of {}: {}", c.function, swapped(c))));
-            }
-            told.swaps.clone_from(&s.swap_checks);
-        }
+        told.swaps.clone_from(&s.swap_checks);
     }
 
     /// Whether its program was never made.

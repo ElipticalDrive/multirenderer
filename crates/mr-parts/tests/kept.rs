@@ -18,7 +18,7 @@
 use mr_testing::unopened;
 use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
 
-use mr_core::{Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, Io, Library, Need, Options, Port, Program, Read, Write, check};
+use mr_core::{Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, Io, Library, Need, Options, Port, Program, Read, Write, check};
 use mr_parts::image::Image;
 use mr_parts::parts::ChangesFaces;
 
@@ -45,7 +45,7 @@ impl Run {
     fn with(structure: &str, options: Options, skips: bool) -> Option<Run> {
         let g = asking(&mr_testing::structure(structure), &mr_parts::library(), skips);
         // Built code in place from the first frame: no build swapped in between frames.
-        let wait = Options { builds: Builds::Wait, ..options };
+        let wait = Options { ..options };
         let mut p = match Program::compile_with(&g, &mr_parts::library(), wait) {
             Ok(p) => p,
             Err(e) if unopened(&e) => {
@@ -263,7 +263,7 @@ fn runs_when_the_view_moves(reading: bool) -> usize {
         c.functions[0].reads.push(mr_core::Read::Input { input: c.inputs.len() - 1, how: mr_core::Access::AtAny });
     }
     mr_testing::remade(&mut lib, "exposed_faces", mr_core::component_maker(move || Component { is: None, ..c.clone() }));
-    let mut p = Program::compile_with(&g, &lib, Options { builds: Builds::Wait, ..Options::default() }).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = Program::compile_with(&g, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
         p.set_input(&name, &el, w).unwrap();
     }
@@ -430,7 +430,7 @@ fn a_state_made_of_a_value_given_whole_is_not_made_again_while_it_stands() {
                 continue;
             }
         };
-        let options = Options { builds: Builds::Wait, ..Options::default() };
+        let options = Options::default();
         let Some(mut p) = mr_testing::made(&g, &lib, options) else {
             eprintln!("SKIPPED {name}: a device it needs cannot be opened");
             continue;

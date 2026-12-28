@@ -13,15 +13,14 @@
 //! ([`Beside::takes_over`]).
 //!
 //! Work is linear in what is asked: one compile per set of outputs asked for, made when asked,
-//! none for a set never asked. Compiled in the background ([`Options::builds`]), the present
+//! none for a set never asked. Compiled beside it, the present
 //! program runs on until the new one is ready, giving none of the outputs asked for that it
-//! does not compute; built before the first run, the compile is waited for. Fewer outputs are
+//! does not compute; a deterministic program waits for the compile where it is asked. Fewer outputs are
 //! compiled for only once they have been asked for over [`Options::narrow_after`] runs, so an
 //! output kept off for a moment costs no compile. A program compiled but not switched to is kept
 //! for its set, up to [`Options::kept_paths`], the oldest dropped; all are dropped when a knob
 //! changes what they were compiled with.
 //!
-//! [`Options::builds`]: super::Options
 //! [`Options::narrow_after`]: super::Options
 //! [`Options::kept_paths`]: super::Options
 use std::{
@@ -29,7 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{Builds, Invalid, Program, Source, program::{Beside, Running}};
+use super::{Invalid, Program, Source, program::{Beside, Running}};
 
 /// The outputs a program computes, by name, in order: all where none are named.
 pub(crate) type Asked = Option<Vec<String>>;
@@ -188,7 +187,7 @@ impl Program {
         }
         if !a.prepared.iter().any(|p| p.0 == asked) {
             self.prepare_asked(asked.clone());
-            if self.options.builds == Builds::Wait {
+            if self.options.deterministic {
                 self.asking.arrived(true, cap);
             }
         }
@@ -197,6 +196,15 @@ impl Program {
         let new = a.prepared.remove(k).1;
         if let Err(e) = self.become_asked(new) {
             self.asking.refused.push((asked, e));
+        }
+    }
+
+    /// Waits for the program being compiled for the outputs asked for, if one is, and becomes it
+    /// ([`Program::finish_builds`]).
+    pub(super) fn finish_asked(&mut self) {
+        if !self.asking.preparing.is_empty() {
+            self.asking.arrived(true, self.options.kept_paths as usize);
+            self.follow_asked(false);
         }
     }
 

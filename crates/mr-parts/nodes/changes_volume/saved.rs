@@ -649,7 +649,6 @@ fn a_world_no_one_saves_costs_nothing() {
                     // What makes the others is left out once the program without them takes over.
                     taken_over(&mut p, 1);
                 }
-                p.finish_builds();
                 let (mut before, mut ran) = (World::new(), vec![]);
                 for world in worlds() {
                     let so_far = calls(&p);

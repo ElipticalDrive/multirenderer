@@ -235,6 +235,8 @@ impl Sourced {
             idle && !line.roused && line.heard == Some(line.wanted.number)
         };
         while !asked() {
+            // Its step may need the very core this thread holds.
+            crate::scheduler::turn();
             std::thread::yield_now();
         }
     }

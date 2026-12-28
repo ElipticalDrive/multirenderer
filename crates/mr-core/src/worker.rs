@@ -646,6 +646,7 @@ fn answering(shot: &Result<Shot, Failure>, crossed: Option<&mut Crossed>) -> Out
     for r in &shot.refused {
         m = m.str(r);
     }
+    m = count(m, &shot.unbuilt, |m, u| m.str(&u.0).str(&u.1));
     m = count(m.u64(shot.waits as u64), &shot.restarted, |m, r| m.str(r)).u32(u32::from(shot.switched));
     m = option(m, &shot.took, |m, took| match took {
         Ok(()) => m.u32(1),
@@ -682,6 +683,7 @@ pub(crate) fn answered(m: &mut In, crossed: Option<&mut Crossed>) -> io::Result<
         return Ok(Err(Failure::take(m)?));
     }
     let refused = (0..m.u64()?).map(|_| m.str()).collect::<io::Result<_>>()?;
+    let unbuilt = list(m, |m| Ok((m.str()?, m.str()?)))?;
     let waits = m.u64()? as usize;
     let restarted = list(m, In::str)?;
     let switched = m.u32()? != 0;
@@ -710,6 +712,7 @@ pub(crate) fn answered(m: &mut In, crossed: Option<&mut Crossed>) -> io::Result<
     Ok(Ok(Shot {
         outputs,
         refused,
+        unbuilt,
         waits,
         restarted,
         switched,
@@ -808,8 +811,7 @@ impl Wire for BuildWhen {
     fn take(m: &mut In) -> io::Result<BuildWhen> {
         Ok(match m.u32()? {
             0 => BuildWhen::Compile,
-            1 => BuildWhen::Background,
-            2 => BuildWhen::Knob,
+            1 => BuildWhen::Knob,
             _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "when a build was made")),
         })
     }

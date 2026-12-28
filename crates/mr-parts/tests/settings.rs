@@ -42,6 +42,7 @@ fn darkened(api: &str, native: bool, compiled: f64, live: &[f64]) -> Option<Vec<
     let mut out = vec![words(&mut p)];
     for &v in live {
         p.set_knob("dark", "strength", v).unwrap();
+        p.finish_builds();
         out.push(words(&mut p));
     }
     Some(out)

@@ -21,7 +21,7 @@
 //! program following, and stays as set over a switch and an observation.
 use mr_core::EdgeFn;
 use mr_core::{
-    Access, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
+    Access, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
     InputRole, Io, Isolated, Kind, Library, Merge, Options, OutputRole, Parts, Port, Program, Read,
     Stored, TypePart, Value, Write, Why, Invalid,
 };
@@ -53,7 +53,7 @@ mr_core::parts! {
 const SIZE: [u32; 2] = [64, 40];
 
 fn options() -> Options {
-    Options { builds: Builds::Wait, ..Options::default() }
+    Options::default()
 }
 
 fn compiled(g: &BuiltStructure, lib: &Library) -> Result<Program, String> {
@@ -1161,6 +1161,7 @@ fn a_switch_computes_the_outputs_asked_for_now() {
     let mut lit = 0.0;
     for asked in [Some(&["out"][..]), None] {
         p.want_outputs(asked).unwrap();
+        p.finish_builds();
         p.next_values().unwrap();
         let computes = asked.map(|a| a.iter().map(|n| n.to_string()).collect::<Vec<_>>());
         assert_eq!(p.asking().computes, computes, "as asked");
@@ -2396,14 +2397,11 @@ fn the_parts_beside_a_section_narrowed_go_on_with_it() {
         let mut g = Giving::new(&structure);
         g.ahead(&ALL);
         for (asked, outputs) in [(Some(&BOTH[..]), &BOTH[..]), (None, &ALL[..]), (Some(&BOTH[..]), &BOTH[..])] {
-            let (switches, start) = (g.p.asking().switches, Instant::now());
+            let switches = g.p.asking().switches;
             g.p.want_outputs(asked).unwrap();
+            g.p.finish_builds();
             g.run(outputs);
-            while g.p.asking().switches == switches {
-                assert!(start.elapsed() < Duration::from_secs(20), "{extra}: never compiled for {outputs:?}");
-                std::thread::sleep(Duration::from_millis(1));
-                g.run(outputs);
-            }
+            assert_eq!(g.p.asking().switches, switches + 1, "{extra}: compiled for {outputs:?}");
             g.all_arrive(outputs, true, None);
         }
     }
@@ -2504,6 +2502,7 @@ fn what_waits_for_a_producer_goes_on_as_observed_and_narrowed() {
         let switches = g.p.asking().switches;
         g.ahead(if asked.is_some() { &BOTH } else { &["out"] });
         g.p.want_outputs(asked).unwrap();
+        g.p.finish_builds();
         g.all_arrive(outputs, true, Some(0));
         assert_eq!(g.p.asking().switches, switches + 1);
     }
@@ -3200,7 +3199,8 @@ fn trailing(g: &mut BuiltStructure, id: &str, from: &str) {
 /// Hands `p` `g`, which takes over at once.
 fn hand(p: &mut Program, g: &BuiltStructure) -> Result<(), String> {
     p.take_structure(g);
-    p.took_structure().expect("builds are waited for")
+    p.finish_builds();
+    p.took_structure().expect("compiled")
 }
 
 /// The first word of each output of the next run, by name.
@@ -3238,29 +3238,27 @@ fn refined() -> BuiltStructure {
 fn a_structure_handed_goes_on_with_the_histories_running() {
     let lib = planted_library();
     let of = |named: &[(&str, u32)]| named.iter().map(|(n, v)| (n.to_string(), *v)).collect::<Vec<_>>();
-    for builds in [Builds::Wait, Builds::Background] {
-        let mut p = Program::compile_with(&summed(), &lib, Options { builds, ..options() }).unwrap_or_else(|e| panic!("{e:?}"));
-        let mut run = 0;
-        let mut taken = |p: &mut Program, g: &BuiltStructure| {
-            p.take_structure(g);
-            loop {
-                let now = shown(p);
-                run += 1;
-                match p.took_structure() {
-                    Some(took) => return (took.map(|()| now).unwrap(), run),
-                    // It runs on as it was until the other is ready.
-                    None => assert_eq!(now.iter().map(|o| &o.0[..]).collect::<Vec<_>>(), if g.nodes.len() == 3 { vec!["out"] } else { vec!["out", "bare"] }),
-                }
-                std::thread::sleep(Duration::from_millis(1));
+    let mut p = Program::compile_with(&summed(), &lib, options()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut run = 0;
+    let mut taken = |p: &mut Program, g: &BuiltStructure| {
+        p.take_structure(g);
+        loop {
+            let now = shown(p);
+            run += 1;
+            match p.took_structure() {
+                Some(took) => return (took.map(|()| now).unwrap(), run),
+                // It runs on as it was until the other is ready.
+                None => assert_eq!(now.iter().map(|o| &o.0[..]).collect::<Vec<_>>(), if g.nodes.len() == 3 { vec!["out"] } else { vec!["out", "bare"] }),
             }
-        };
-        let (now, k) = taken(&mut p, &refined());
-        assert_eq!(now, of(&[("out", k), ("bare", k)]), "{builds:?}: the first run of the node added");
-        assert_eq!(p.restarted(), Vec::<String>::new());
-        assert!(!p.switched(), "nothing was made otherwise");
-        let (now, k) = taken(&mut p, &summed());
-        assert_eq!(now, of(&[("out", k)]), "{builds:?}: the node taken away");
-    }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let (now, k) = taken(&mut p, &refined());
+    assert_eq!(now, of(&[("out", k), ("bare", k)]), "the first run of the node added");
+    assert_eq!(p.restarted(), Vec::<String>::new());
+    assert!(!p.switched(), "nothing was made otherwise");
+    let (now, k) = taken(&mut p, &summed());
+    assert_eq!(now, of(&[("out", k)]), "the node taken away");
     assert_eq!(shown(&mut compiled(&refined(), &lib).unwrap()), of(&[("out", 1), ("bare", 1)]));
 }
 
@@ -3373,7 +3371,7 @@ fn a_node_a_structure_handed_brings_reads_the_empty_value_late_at_first() {
 #[test]
 fn the_outputs_asked_for_are_those_of_the_structure_handed() {
     let lib = planted_library();
-    let mut p = Program::compile_with(&summed(), &lib, Options { builds: Builds::Background, ..options() }).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = Program::compile_with(&summed(), &lib, options()).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(p.want_outputs(Some(&["bare"])).is_err());
     p.want_outputs(Some(&["out"])).unwrap();
     shown(&mut p);
@@ -3543,7 +3541,7 @@ fn what_was_set_at_a_node_gone_is_forgotten() {
 
     use mr_core::{Isolated, Renderer};
     let (first, own) = (g.clone(), lib.clone());
-    let mut r = Renderer::start("forgets", move || Program::compile_with(&first, &own, options()));
+    let mut r = Renderer::start("forgets", move || Program::compile_with(&first, &own, Options { deterministic: true, ..options() }));
     r.shoot(vec![("read".into(), "tag".into(), 3.0)], true).wait().unwrap();
     r.take_structure(&without).wait().unwrap().unwrap();
     assert_eq!(r.shoot(vec![], true).wait().unwrap().took, Some(Ok(())));
@@ -3655,6 +3653,7 @@ fn a_history_of_the_picture_is_put_behind_a_running_spine() {
         g.edges.extend([mr_testing::link(&from, "history.colour"), mr_testing::link("view", "history.view"), last]);
         g.outputs = vec![("image".into(), mr_testing::end("history.colour")), ("bare".into(), mr_testing::end(&from))];
         p.program.take_structure(&g);
+        p.program.finish_builds();
         match p.program.took_structure().unwrap() {
             Err(e) if gpu && Program::compile_with(&g, &lib, options()).is_err_and(|e| mr_testing::unopened(&e)) => {
                 eprintln!("SKIPPED: {e}");

@@ -86,6 +86,7 @@
 //! Every rule is stated over the facts of an API (`ApiFacts`); no device kind or API is named
 //! here.
 
+mod ahead;
 mod arrived;
 mod asked;
 mod bind;
@@ -157,7 +158,6 @@ use crate::{
 };
 use self::{
     arrived::Arriving,
-    builds::FusedBuild,
     over_gates::OverGate,
     rounds::{Keys, Rounds},
     swap_checks::Checking,
@@ -169,12 +169,13 @@ pub use edges::{EdgeHow, EdgeShown, FnGiven, Given, REPLACES};
 pub use failure::{Failure, Invalid, REQUIRE_GPU, Why, not_opened, refuse, said, unfinished, unreachable};
 pub use keep::Keep;
 pub(crate) use keep::Keeps;
-pub use options::{Builds, Merge, OptionDecl, Options};
+pub use options::{Merge, OptionDecl, Options};
 pub use run::{Lives, Output, StoredOutput};
 pub use share::{Format, Shared};
 pub use swap_checks::SwapCheck;
 pub use switch::{Combination, Member, SWITCHABLE, Switching};
 pub use unchanged::SKIP_UNCHANGED;
+pub(crate) use ahead::{Ahead, Wanted};
 pub(crate) use arrived::arrived_id;
 pub(crate) use program::{featured, stages};
 pub(crate) use engines::Engine;
@@ -251,6 +252,8 @@ struct NodeState {
 struct CallerSet {
     /// The knobs set ([`Program::knobs_set`]).
     knobs: Vec<Knob>,
+    /// Those that wait for the code holding their values ([`ahead`]).
+    waiting: ahead::Waiting,
     /// The inputs set ([`Program::inputs_set`]).
     inputs: Vec<InputSet>,
     /// What entered at each input node, as labels are made of it ([`crate::label`]).
@@ -472,6 +475,14 @@ pub struct Program {
     /// What it was compiled from.
     source: Source,
     built: HashMap<(usize, usize, usize), (Built, Vec<Bind>)>,
+    /// A number no other program has: what is built ahead for it is told by it ([`ahead`]).
+    number: u64,
+    /// The code built for knob values it does not run with yet.
+    ahead: Vec<Ahead>,
+    /// The builds under way for the first knob waiting.
+    building: Option<ahead::Building>,
+    /// After what it builds, which it leaves to those alive as it is dropped.
+    _alive: ahead::Alive,
     states: Vec<NodeState>,
     /// Per slot written by emission in an API that cannot allocate while it runs, and round of
     /// its block (0 outside rounds), the room its buffer is given (in items): what the last
@@ -513,13 +524,6 @@ pub struct Program {
     edge_of: Vec<usize>,
     /// Its joining parts ([`crate::groups`]).
     joins: Vec<crate::groups::Join>,
-    /// The fused form being built in the background, while the dynamic form runs.
-    fused_build: Option<FusedBuild>,
-    /// That it is there, for the builds left by those that are not.
-    #[expect(dead_code, reason = "held for its drop")]
-    alive: builds::Alive,
-    /// Why the fused form could not be built (the dynamic form runs on).
-    build_failures: Vec<Invalid>,
     /// Built code being compared with the dynamic form it replaces.
     checking: Option<Checking>,
     swap_checks: u32,

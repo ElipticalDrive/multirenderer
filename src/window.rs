@@ -214,7 +214,8 @@ impl Viewer {
                 view.pace.given();
                 match answer.and_then(|shot| {
                     view.waits = shot.waits;
-                    view.error = shot.refused.last().cloned();
+                    shot.unbuilt.iter().for_each(|u| eprintln!("{}: {}", view.renderer.name(), u.1));
+                    view.error = shot.refused.last().or(shot.unbuilt.last().map(|u| &u.1)).cloned();
                     view.feeder.anew(&shot.restarted);
                     shot.outputs
                 }) {

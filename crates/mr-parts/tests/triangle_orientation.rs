@@ -7,7 +7,7 @@
 //! within 2^-23 (a step of 1) of the exact orientation here, yet thousands of the small
 //! component's own steps apart.
 use mr_core::math::rounding_steps;
-use mr_core::{Builds, BuiltStructure, Options};
+use mr_core::{BuiltStructure, Options};
 use mr_testing::{built, placed};
 use mr_parts::parts::{QueryHits, TrianglesQuery, ViewCamera};
 
@@ -49,7 +49,7 @@ fn structure(gpu: bool) -> BuiltStructure {
 /// The hit's orientation; `None` where the device does not open here.
 fn orientation(gpu: bool) -> Option<[f32; 3]> {
     let g = structure(gpu);
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     let p = mr_testing::compiled(&g, &mr_parts::library(), options)?;
     let mut p = mr_testing::fed(p.unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e))));
     let out = mr_testing::outputs_at(&mut p, [1, 1]).unwrap_or_else(|e| panic!("{e}"));

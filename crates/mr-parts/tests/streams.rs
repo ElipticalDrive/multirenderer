@@ -482,10 +482,10 @@ fn a_node_given_another_way_of_the_same_name_is_made_anew() {
         s.assembled(library(both)).unwrap()
     };
     let (one, other) = (made(mr_core::way::<Turned>()), made(mr_core::way::<TurnedBack>()));
-    let options = Options { builds: mr_core::compile::Builds::Wait, ..Options::default() };
-    let mut p = Program::compile_with(&one.structure, &one.library, options).unwrap();
+    let mut p = Program::compile_with(&one.structure, &one.library, Options::default()).unwrap();
     assert!(run(&mut p).unwrap().ends_with(&GIVEN.map(|n| n.rotate_left(1))));
     p.take_structure_in(&other.structure, &other.library);
+    p.finish_builds();
     let taken = run(&mut p).unwrap();
     assert_eq!(p.took_structure(), Some(Ok(())));
     assert!(taken.ends_with(&GIVEN.map(|n| n.rotate_right(1))), "{taken:?}");

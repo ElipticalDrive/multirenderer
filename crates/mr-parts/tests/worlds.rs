@@ -10,7 +10,7 @@
 //!
 //! A view asks for what the worlds fed use where it says nothing ([`Feeder::asked`]): a program
 //! lacking one is refused, naming it, until its view says it does without.
-use mr_core::{Builds, BuiltStructure, Options, Program};
+use mr_core::{BuiltStructure, Options, Program};
 use mr_parts::{Feeder, World};
 use mr_testing::{asking, set_field};
 
@@ -125,7 +125,7 @@ fn every_world_feeds_the_same_values_twice_and_something_first() {
 /// `settings`, every output holding something; else why not.
 fn shown(name: &str, settings: &[(&str, f64)], g: &BuiltStructure) -> Result<Vec<Vec<u32>>, String> {
     let run = || -> Result<Vec<Vec<u32>>, String> {
-        let options = Options { builds: Builds::Wait, ..Options::default() };
+        let options = Options::default();
         let program = Program::compile_with(g, &mr_parts::library(), options).map_err(|e| mr_core::compile::said(&e))?;
         let mut fed = mr_parts::Fed::with(program, name)?;
         let input = mr_testing::world(g).to_string();
@@ -170,7 +170,7 @@ fn every_world_runs_through_the_general_program() {
 /// colour.
 #[test]
 fn the_first_settled_picture_of_a_fed_program_holds_its_world() {
-    let options = Options { builds: Builds::Wait, merge: mr_core::Merge::Off, ..Options::default() };
+    let options = Options { merge: mr_core::Merge::Off, ..Options::default() };
     let mut g = mr_testing::structure(PROGRAM);
     g.edges.iter_mut().filter(|e| e.from.node == "store").for_each(|e| e.timing = mr_core::structure::Timing::Asynchronous { knobs: vec![] });
     let p = Program::compile_with(&g, &mr_parts::library(), options);

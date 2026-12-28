@@ -207,7 +207,7 @@ fn a_world_feeding_a_light_that_moves_changes_the_lit_frame() {
         .collect();
     assert!(!moving.is_empty(), "no world's lights move by its feed");
     let (lib, g) = (mr_parts::library(), mr_testing::structure("spine"));
-    let options = mr_core::Options { builds: mr_core::Builds::Wait, ..Default::default() };
+    let options = mr_core::Options { ..Default::default() };
     for &world in &moving {
         if let Some(program) = mr_testing::compiled(&g, &lib, options) {
             let p = program.unwrap_or_else(|e| panic!("{e:?}"));

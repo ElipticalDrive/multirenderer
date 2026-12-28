@@ -3,7 +3,7 @@
 //! image as before; the feature requested with no levels fed is not supported (refused). Every
 //! shader reads them so, on the CPU and on the GPU, and a mesh as a block: by how far its
 //! coordinates go per unit of the world, where a copy of it is placed.
-use mr_core::{Builds, BuiltStructure, Options, Program};
+use mr_core::{BuiltStructure, Options, Program};
 use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_testing::{built, placed, spine, unopened};
@@ -46,7 +46,7 @@ fn scene(asked: bool, levels: bool) -> BuiltStructure {
 /// `g` compiled; why it is refused, `None` where its devices cannot be opened here.
 fn compiled(g: &BuiltStructure) -> Result<Program, Option<String>> {
     let sources = recorded::Sources::default();
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     Program::compile_with(g, &recorded::library(&sources), options).map_err(|e| (!unopened(&e)).then(|| format!("{e:?}")))
 }
 

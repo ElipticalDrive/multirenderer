@@ -4,7 +4,7 @@
 //! seen, in every technique as in its reference; at the upper end of the second every
 //! storage and walk of cells still answers rightly and its rays end; and a change of one leaves
 //! stale the nodes reading it alone.
-use mr_core::{Builds, Options, Program};
+use mr_core::{Options, Program};
 use mr_testing::{all_on_gpu, built, compiled, frame_stored, link, on_gpu, set_field, structure, unopened};
 use mr_parts::parts::{
     ChangesQuery, ChangesVolume, LightShares, Nodes, QueryHits, ShareSamples, ViewCamera,
@@ -75,7 +75,7 @@ fn shares(lib: &mr_core::Library, technique: Nodes, way: Way, reach: f64, gpu: b
     if gpu {
         on_gpu(&mut g, |n| ["walk", "share", "read"].contains(&n.id.as_str()));
     }
-    let options = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+    let options = Options { swap_checks: 0, ..Options::default() };
     let p = match Program::compile_with(&g, lib, options) {
         // A storage read by the CPU alone.
         Err(e) if unopened(&e) || gpu && e.iter().any(|e| e.why == mr_core::Why::Unfit) => return None,
@@ -184,7 +184,7 @@ fn picture(name: &str, fields: &[(&str, f64)], parts: &[(&str, &str)], gpu: bool
     if gpu {
         all_on_gpu(&mut g);
     }
-    let options = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+    let options = Options { swap_checks: 0, ..Options::default() };
     let p = compiled(&g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{name} {parts:?}: {e:?}"));
     let mut p = fed(p, panes);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
@@ -247,7 +247,7 @@ fn along_x(g: &mr_core::BuiltStructure, reach: f64, feed: fn(&str) -> Option<mr_
     for (field, value) in [("x", 0.0), ("y", 0.5), ("z", 0.5), ("tx", 1200.0), ("ty", 0.5), ("tz", 0.5), ("fov", 1.0), ("shift", 0.0), ("view_reach", reach)] {
         set_field(&mut g, "view", field, Some(value));
     }
-    let options = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+    let options = Options { swap_checks: 0, ..Options::default() };
     let p = compiled(&g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
     let mut p = fed(p, feed);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
@@ -298,7 +298,7 @@ fn a_wall_is_seen_as_far_as_the_view_reaches_by_every_way_of_hits() {
 #[test]
 fn a_change_of_a_reach_leaves_stale_the_nodes_reading_it_alone() {
     let stale = |name: &str, knob: &str| {
-        let options = Options { builds: Builds::Wait, ..Options::default() };
+        let options = Options::default();
         let p = compiled(&structure(name), &mr_parts::library(), options).expect("the CPU").unwrap_or_else(|e| panic!("{name}: {e:?}"));
         p.incomplete(knob, 512.0).into_iter().map(|n| n.to_string()).collect::<Vec<_>>()
     };

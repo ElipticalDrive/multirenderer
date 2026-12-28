@@ -76,7 +76,7 @@ pub fn recording(mut lib: Library, sources: &Sources, which: impl Fn(&ApiDecl) -
 /// `None` where the device does not open here.
 pub fn image(g: &mr_core::BuiltStructure, size: [u32; 2], feed: impl FnOnce(mr_core::Program) -> mr_parts::Fed) -> Option<Shown> {
     let sources = Sources::default();
-    let options = mr_core::Options { builds: mr_core::Builds::Wait, ..mr_core::Options::default() };
+    let options = mr_core::Options::default();
     let p = match mr_core::Program::compile_with(g, &library(&sources), options) {
         Ok(p) => p,
         Err(e) if crate::unopened(&e) => return None,

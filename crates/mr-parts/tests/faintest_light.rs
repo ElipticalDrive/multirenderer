@@ -21,7 +21,7 @@ fn program(name: &str, stops: u32, gpu: bool) -> Option<Program> {
     if gpu {
         all_on_gpu(&mut g);
     }
-    let options = Options { builds: mr_core::Builds::Wait, ..Options::default() };
+    let options = Options::default();
     compiled(&g, &mr_parts::library(), options).map(|p| p.unwrap_or_else(|e| panic!("{name}: {e:?}")))
 }
 

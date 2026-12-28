@@ -39,7 +39,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use mr_core::{
-    Role as _, Access, ApiType, Builds, Combine, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, GridSize,
+    Role as _, Access, ApiType, Combine, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, GridSize,
     BuiltStructure, InputRole, Io, Options, Port, Program, Read, Stored, Value, Write, Why,
 };
 use mr_parts::planted;
@@ -1011,7 +1011,7 @@ fn fused_structure(fuse: bool, split: impl Part, tally: Planted) -> BuiltStructu
 /// Two frames of `g` fused (built before the first frame) against `g` with every edge apart:
 /// equal, or the first output that differs.
 fn fused_against_apart(lib: &mr_core::Library, split: Planted) -> Result<(), String> {
-    let wait = Options { builds: Builds::Wait, ..Options::default() };
+    let wait = Options::default();
     let mut fused = Program::compile_with(&fused_structure(true, split, Planted::Tally), lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
     let marked: Vec<&EdgeHow> = fused.edges().iter().filter(|e| ["r.v", "rg.v"].iter().any(|w| e.edge.starts_with(w))).map(|e| &e.how).collect();
     assert_eq!(marked, [&EdgeHow::Fused; 3], "{:?}", fused.edges());
@@ -1037,24 +1037,11 @@ fn every_reader_of_a_fused_writer_builds_as_it_runs_apart() {
     // A planted mismatch: the element function of `skewed` differs from its node's object.
     let err = fused_against_apart(&lib, Planted::Skewed).expect_err("the mismatch is caught");
     assert!(err.contains("`lo`"), "{err}");
-    // Built in the background: compared with the dynamic form on one frame, then swapped in.
-    let options = Options { swap_checks: 1, ..Options::default() };
-    let mut p = Program::compile_with(&fused_structure(true, Planted::Split, Planted::Tally), &lib, options).unwrap();
-    outputs(&mut p);
-    p.finish_builds();
-    assert!(p.build_failures().is_empty(), "{:?}", p.build_failures());
-    outputs(&mut p);
-    outputs(&mut p);
-    let checks: Vec<_> = p.swap_checks().iter().map(|c| (c.function.as_str(), c.equal.clone())).collect();
-    // `t.tally` writes state: compared from a copy of the state it started with.
-    for f in ["sp.split", "d.spread", "t.tally"] {
-        assert!(checks.contains(&(f, Ok(1.0))), "{f}: {checks:?}");
-    }
     // Built before the first frame: the dynamic form runs beside on the first frame, the
     // state-writing reader among the compared; the planted mismatch shown as different, the
     // program running on.
     for (split, differs) in [(Planted::Split, false), (Planted::Skewed, true)] {
-        let options = Options { builds: Builds::Wait, ..Options::default() };
+        let options = Options::default();
         let mut p = Program::compile_with(&fused_structure(true, split, Planted::Tally), &lib, options).unwrap();
         outputs(&mut p);
         outputs(&mut p);
@@ -1075,7 +1062,7 @@ fn every_reader_of_a_fused_writer_builds_as_it_runs_apart() {
 /// compared, and why: the state it left is not there to compare. The others are compared.
 #[test]
 fn a_state_two_functions_write_is_not_compared() {
-    let options = Options { builds: Builds::Wait, swap_checks: 1, ..Options::default() };
+    let options = Options { swap_checks: 1, ..Options::default() };
     let mut p = Program::compile_with(&fused_structure(true, Planted::Split, Planted::TallyReset), &library(), options).unwrap();
     outputs(&mut p);
     let checks: Vec<_> = p.swap_checks().iter().map(|c| (c.function.as_str(), c.equal.clone())).collect();
@@ -1111,7 +1098,7 @@ fn a_refusal_inside_a_fused_build_fails_the_frame_as_apart() {
     };
     let mut seen = vec![];
     for mark in ["fuse", "apart"] {
-        let options = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+        let options = Options { swap_checks: 0, ..Options::default() };
         let mut p = Program::compile_with(&structure(mark), &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
         let built: Vec<&str> = p.builds().iter().map(|b| b.function.as_str()).collect();
         assert_eq!(built, if mark == "fuse" { vec!["k.picky"] } else { vec![] }, "{mark}");
@@ -1293,14 +1280,13 @@ fn a_scalar_function_with_swapped_arguments_is_named() {
     assert_eq!(names, ["t.tally"], "{failed:?}");
 }
 
-/// An open function taking its arguments in another order than its inputs is named by the type
-/// check of the fused structure's builds, inside the build of its caller (`a.ask`): the same
-/// structure with the ordinary `relay` checks, and the swapped one does not.
+/// An open function taking its arguments in another order than its inputs is refused where the
+/// structure is compiled, inside the build of its caller (`a.ask`), which calls it: the same
+/// structure with the ordinary `relay` is built.
 #[test]
 fn an_open_function_with_swapped_arguments_is_named_inside_its_caller() {
     let lib = library();
-    let backend = mr_testing::fusing_backend(&lib).expect("a native API that fuses");
-    let checked = |relay: Planted| {
+    let refused = |relay: Planted| {
         let structure = built(|s| {
             let (seed, t) = (s.add(Planted::Seed).named("s"), s.add(Planted::Table).named("t"));
             let (r, a) = (s.add(relay).named("r"), s.add(Planted::Asker).named("a"));
@@ -1309,15 +1295,12 @@ fn an_open_function_with_swapped_arguments_is_named_inside_its_caller() {
             a.read(In::table, r.out(Out::out));
             s.output(a.out(Out::out)).named("ask");
         });
-        let mut program = Program::compile_with(&structure, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
-        let plan = program.fused_plan();
-        program.finish_builds();
-        let units: Vec<(String, String)> = ["s", "t", "r", "a"].iter().flat_map(|n| backend.sources_of(&plan, n).0).collect();
-        assert!(units.iter().any(|(n, text)| n == "a.ask" && text.contains("relay(")), "{units:?}");
-        backend.type_checked(&units).into_iter().map(|(n, _)| n).collect::<Vec<_>>()
+        Program::compile_with(&structure, &lib, Options::default()).err().unwrap_or_default()
     };
-    assert_eq!(checked(Planted::Relay), Vec::<String>::new());
-    assert_eq!(checked(Planted::RelaySwapped), ["a.ask"]);
+    assert_eq!(refused(Planted::Relay), Vec::<mr_core::Invalid>::new());
+    let swapped = refused(Planted::RelaySwapped);
+    let [e] = &swapped[..] else { panic!("{swapped:?}") };
+    assert!(*e == (mr_core::Why::Build, "a.ask") && e.reason.contains("mismatched types") && e.reason.contains("relay"), "{e:?}");
 }
 
 /// The bands over items and over the frame, on the CPU or the GPU.
@@ -1445,7 +1428,7 @@ type Alone = (Vec<Vec<u32>>, Vec<String>);
 /// Two frames of `g` giving its output `name` alone.
 fn frames_alone(g: &BuiltStructure, name: &str) -> Result<Alone, Vec<mr_core::Invalid>> {
     let (lib, sources) = recorded();
-    let mut p = Program::compile_with(&alone(g, name), &lib, Options { builds: Builds::Wait, ..Options::default() })?;
+    let mut p = Program::compile_with(&alone(g, name), &lib, Options::default())?;
     let got = (0..2).map(|_| outputs(&mut p)).map(|o| <[_; 1]>::try_from(o).expect("one output")[0].1.clone()).collect();
     let built = sources.lock().unwrap().clone();
     Ok((got, built))
@@ -1529,7 +1512,7 @@ fn an_output_read_alone_is_the_only_one_built_code_stores() {
         let of = g.outputs[0].1.node.clone();
         g.nodes.retain(|n| n.id == of || !["sp", "t", "d"].contains(&n.id.as_str()));
         g.edges.retain(|e| e.to.node == of || !["sp", "t", "d"].contains(&e.to.node.as_str()));
-        let options = Options { builds: Builds::Wait, swap_checks: 2, ..Options::default() };
+        let options = Options { swap_checks: 2, ..Options::default() };
         let mut p = Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         for want in &all {
             let got = outputs(&mut p);
@@ -1565,16 +1548,18 @@ fn a_node_told_an_output_is_unread_does_no_work_for_it() {
     let mut one = Program::compile(&alone(&g, "cheap"), &lib).unwrap_or_else(|e| panic!("{e:?}"));
     outputs(&mut one);
     assert_eq!(work(), 0, "read by nothing");
-    let options = Options { builds: Builds::Wait, narrow_after: 0, ..Options::default() };
+    let options = Options { narrow_after: 0, ..Options::default() };
     let mut p = Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(outputs(&mut p)[1], ("dear".to_string(), dear.clone()));
     assert_eq!(work(), n);
     p.want_outputs(Some(&["cheap"])).unwrap();
+    p.finish_builds();
     for _ in 0..2 {
         assert_eq!(outputs(&mut p).len(), 1);
     }
     assert_eq!(work(), 0, "left out");
     p.want_outputs(None).unwrap();
+    p.finish_builds();
     assert_eq!(outputs(&mut p)[1], ("dear".to_string(), dear));
     assert_eq!(work(), n, "asked for again");
 }

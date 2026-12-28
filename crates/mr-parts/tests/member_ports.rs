@@ -21,7 +21,7 @@ use mr_core::structure::{Part as _, Settings};
 use mr_core::{PortRole, picked};
 use mr_core::known::{self, Expect, Frame, Known, given};
 use mr_core::{
-    Access, Builds, Category, Component, Domain, DynNode, EdgeOf, FnDecl, BuiltStructure, InputOf,
+    Access, Category, Component, Domain, DynNode, EdgeOf, FnDecl, BuiltStructure, InputOf,
     InputRole, Io, KnobDecl, Library, MetaField, NodeType, Options, OutputOf, OutputRole, Parts,
     Port, Read, Stored, TypePart, Value, Write,
 };
@@ -940,7 +940,7 @@ fn reads_two_nested_members(fuse: bool) {
         r.read(In::t, plant.out(Out::out));
         s.output(r.out(Out::out)).named("shown");
     });
-    let wait = Options { builds: Builds::Wait, ..Options::default() };
+    let wait = Options::default();
     let mut p = mr_core::Program::compile_with(&g, &lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
     let made: Vec<&str> = p.builds().iter().map(|b| b.function.as_str()).collect();
     assert_eq!(made, if fuse { vec!["r.nested"] } else { vec![] });

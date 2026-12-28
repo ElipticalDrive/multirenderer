@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use mr_core::structure::Timing;
-use mr_core::{Builds, Component, BuiltStructure, Library, Options, Port, Program, UnitSpec, Value, check::Compared, component_maker};
+use mr_core::{Component, BuiltStructure, Library, Options, Port, Program, UnitSpec, Value, check::Compared, component_maker};
 use mr_testing::{compiled, frame_stored, rounding_bound, shipped, unopened};
 
 const SIZE: [u32; 2] = [64, 40];
@@ -75,7 +75,7 @@ fn travelling(g: &BuiltStructure, k: usize, way: Way, engines: [&str; 2]) -> Opt
 }
 
 fn options() -> Options {
-    Options { fuse: false, deterministic: true, builds: Builds::Wait, ..Options::default() }
+    Options { fuse: false, deterministic: true, ..Options::default() }
 }
 
 /// Why edge `k` of `g` cannot travel `way`, no code made to say so; `None`: it can, or a device

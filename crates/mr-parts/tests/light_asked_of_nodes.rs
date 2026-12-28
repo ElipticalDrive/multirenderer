@@ -7,7 +7,7 @@
 //! their own too: a technique for one of the three goes with those standing for the others, unchanged.
 use mr_core::check::{Sampling, TRUTH, check};
 use mr_core::structure::{BuiltStructure, Part, Placed};
-use mr_core::{Builds, Component, Invalid, Library, Options, Program, Why};
+use mr_core::{Component, Invalid, Library, Options, Program, Why};
 use mr_testing::{built, edge_mut, end, fed_by, frame_stored, link, on_gpu, settled_at, unopened};
 use mr_parts::parts::{
     ArrivingLights, ArrivingSamples, ChangesVolume, LightShares, LitShading, Nodes, OpennessSamples,
@@ -78,7 +78,7 @@ struct Said {
 
 /// `g` [`compiled`] and run; none where a device it asks for cannot be opened here.
 fn said(g: &BuiltStructure, lib: &Library, fuse: bool) -> Option<Said> {
-    let options = Options { fuse, builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+    let options = Options { fuse, swap_checks: 0, ..Options::default() };
     // Every function in every frame: nothing changes before the second.
     let g = &mr_testing::without(g, lib, mr_core::compile::SKIP_UNCHANGED.name);
     let p = match compiled(g, lib, options) {
@@ -195,7 +195,7 @@ fn what_feeds_a_shading_s_feature_is_not_made_without_it() {
         })
     };
     for (on, fuse) in [(0, false), (0, true), (1, false), (1, true)] {
-        let options = Options { fuse, builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+        let options = Options { fuse, swap_checks: 0, ..Options::default() };
         let made = Program::compile_with(&shading(on), &lib, options);
         let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
         frame_stored(&mut p, SCREEN).unwrap();
@@ -242,7 +242,7 @@ fn a_technique_goes_with_what_stands_for_the_rest_of_the_light() {
         let picture = |feature: &str| {
             let mut g = mr_testing::structure(&format!("spine {feature}"));
             mr_testing::node_mut(&mut g, id).component = name.into();
-            let made = Program::compile_with(&g, &lib, Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() });
+            let made = Program::compile_with(&g, &lib, Options { swap_checks: 0, ..Options::default() });
             let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{name} {feature}: {e:?}"));
             let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
             let ran = p.program.ran();
@@ -292,7 +292,7 @@ fn a_changed_reach_changes_a_technique_and_its_reference_alike() {
             read.read(In::view, view);
             s.output(read.out(Out::samples)).named("samples");
         });
-        let made = Program::compile_with(&g, &lib, Options { builds: Builds::Wait, ..Options::default() });
+        let made = Program::compile_with(&g, &lib, Options::default());
         let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{component:?}: {e:?}"));
         mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1
     };
@@ -393,7 +393,7 @@ fn a_technique_for_shares_is_scored_against_the_share_itself() {
 #[test]
 fn a_truth_of_shares_nothing_reads_is_not_worked_out() {
     let lib = mr_parts::library();
-    let calls = |g: &BuiltStructure| compiled(g, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}")).calls();
+    let calls = |g: &BuiltStructure| compiled(g, &lib, Options { fuse: false, ..Options::default() }).unwrap_or_else(|e| panic!("{e:?}")).calls();
     let mut g = asking(LightShares::ShareReference, &[]);
     let contract = calls(&g);
     assert!(contract.contains(&"share.share".into()) && !contract.contains(&"share.truth".into()), "{contract:?}");

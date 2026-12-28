@@ -5,7 +5,7 @@
 //! whose code for the part is another (the exit itself is held to answers worked by hand beside
 //! the type); and a program not asking for the part holds no code of it, the one asking holds the type's.
 use mr_core::structure::{Input, Node, Structure};
-use mr_core::{PortRole, Builds, BuiltStructure, Library, Options, check::Compared, compile::StoredOutput};
+use mr_core::{PortRole, BuiltStructure, Library, Options, check::Compared, compile::StoredOutput};
 use mr_testing::{built, frame_stored, placed, recorded, rounding_bound};
 use mr_parts::parts::{LightShares, LitShading, QueryHits, ViewCamera};
 
@@ -122,7 +122,7 @@ fn through(walk: &str, reads: Reads, gpu: bool, transparency: bool) -> BuiltStru
 
 /// The outputs of [`FRAMES`] frames of `g` fed `world`; `None` where its devices do not open.
 fn frames(g: &BuiltStructure, lib: &Library, world: &str) -> Option<Vec<Vec<StoredOutput>>> {
-    let program = mr_testing::made(g, lib, Options { builds: Builds::Wait, ..Options::default() })?;
+    let program = mr_testing::made(g, lib, Options::default())?;
     let mut fed = mr_parts::Fed::with(program, world).unwrap_or_else(|e| panic!("{e}"));
     Some((0..FRAMES).map(|_| frame_stored(&mut fed, SIZE).unwrap_or_else(|f| panic!("{f}"))).collect())
 }

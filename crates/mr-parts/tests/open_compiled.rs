@@ -10,7 +10,7 @@
 use mr_testing::shipped_and;
 
 use mr_core::{
-    Access, Builds, Called, Component, Domain, EdgeFn, Feature, FnDecl, BuiltStructure, Options, OutputRole, Passed, Port,
+    Access, Called, Component, Domain, EdgeFn, Feature, FnDecl, BuiltStructure, Options, OutputRole, Passed, Port,
     Program, Read,
 };
 use mr_parts::image::Image;
@@ -62,7 +62,7 @@ fn native_callers_make_no_indirect_call_of_open_functions_compiled_in() {
             continue;
         }
         seen += 1;
-        let built = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+        let built = Options { swap_checks: 0, ..Options::default() };
         let (compiled, left) = counted(&g, built).expect("opened above");
         eprintln!("{name}: {through} calls through dynamic forms unfused, {left} built");
         assert_eq!(left, 0, "{name}: calls through dynamic forms in the built form");
@@ -161,7 +161,7 @@ fn a_caller_of_a_query_holding_fewer_parts_than_its_hits_is_built() {
         let g = lit(&shadowed(query));
         let (dynamic, through) = counted(&g, Options { fuse: false, ..Options::default() }).expect("on the CPU");
         assert!(through > 0, "{query}: the shading calls its query through its dynamic form");
-        let built = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+        let built = Options { swap_checks: 0, ..Options::default() };
         let (compiled, left) = counted(&g, built).expect("opened above");
         assert_eq!(left, 0, "{query}: calls through dynamic forms in the built form");
         assert!(dynamic == compiled, "{query}: the built form gives the dynamic form's image");
@@ -231,7 +231,7 @@ fn a_caller_of_open_functions_that_may_be_missing_is_built_with_and_without_them
             s.output(m.out(Out::out)).named("out");
         });
         for fuse in [false, true] {
-            let options = Options { fuse, builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+            let options = Options { fuse, swap_checks: 0, ..Options::default() };
             let mut p = Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
             let open = p.open_calls();
             open.counting(true);

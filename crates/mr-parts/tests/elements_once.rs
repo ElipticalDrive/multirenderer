@@ -17,7 +17,7 @@ use mr_testing::unopened;
 
 use mr_core::EdgeFn;
 use mr_core::{
-    Access, Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Library, Options,
+    Access, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Library, Options,
     OutputRole, Port, Program, Read, Write,
 };
 use mr_parts::passed;
@@ -153,7 +153,7 @@ fn a_caller_over_once_calls_its_provider_s_open_functions_whichever_way_it_runs(
     for (gpu, fused) in [(false, false), (false, true), (true, false), (true, true)] {
         let what = format!("{} {}", if gpu { "gpu" } else { "cpu" }, if fused { "fused" } else { "apart" });
         // An edge of open functions takes no mark: it is built with its caller, or not (`fuse`).
-        let options = Options { builds: Builds::Wait, swap_checks: 0, fuse: fused, ..Options::default() };
+        let options = Options { swap_checks: 0, fuse: fused, ..Options::default() };
         let mut p = match Program::compile_with(&structure(gpu), &lib, options) {
             Err(e) if unopened(&e) => {
                 eprintln!("SKIPPED {what}: {e:?}");
@@ -202,7 +202,7 @@ fn calls_made_once_a_frame_into_state_are_read_per_item_whichever_way_it_runs() 
     let mut ran = 0;
     for (gpu, fused) in [(false, false), (false, true), (true, false), (true, true)] {
         let what = format!("{} {}", if gpu { "gpu" } else { "cpu" }, if fused { "fused" } else { "apart" });
-        let options = Options { builds: Builds::Wait, swap_checks: 0, fuse: fused, ..Options::default() };
+        let options = Options { swap_checks: 0, fuse: fused, ..Options::default() };
         let mut p = match Program::compile_with(&hoisted(gpu), &lib, options) {
             Err(e) if unopened(&e) => {
                 eprintln!("SKIPPED {what}: {e:?}");
@@ -251,7 +251,7 @@ fn relayed(swapped: bool) -> BuiltStructure {
 
 /// A built function is compared with the dynamic form it replaces, its providers run anew each
 /// after those it reads, whether that read is compiled in or, as one also made at run time makes
-/// it, stored: the frames go on and the forms are equal, built before the first run or after it.
+/// it, stored: the frames go on and the forms are equal.
 #[test]
 fn a_build_is_checked_beside_providers_reading_each_other_s_values() {
     let mut lib = library();
@@ -282,11 +282,10 @@ fn a_build_is_checked_beside_providers_reading_each_other_s_values() {
     lib.components_mut().extend([(Planted::Relay.name(), mr_core::component_maker(relay)), (Planted::Both.name(), mr_core::component_maker(both)), (Planted::PlainAsker.name(), mr_core::component_maker(plain_asker))]);
     let pick = |k| once::Pick::pick(&once::Table, k);
     for (swapped, want) in [(false, pick(5) + 2 * pick(7)), (true, 2 * pick(5) + pick(7))] {
-        for builds in [Builds::Wait, Builds::Background] {
-            let what = format!("swapped {swapped}, {builds:?}");
-            let options = Options { builds, swap_checks: 2, ..Options::default() };
+        {
+            let what = format!("swapped {swapped}");
+            let options = Options { swap_checks: 2, ..Options::default() };
             let mut p = Program::compile_with(&relayed(swapped), &lib, options).unwrap_or_else(|e| panic!("{what}: {e:?}"));
-            p.finish_builds();
             for frame in 0..4 {
                 let out = p.next_stored().unwrap_or_else(|f| panic!("{what}, frame {frame}: {f}"));
                 let of = |name: &str| out.iter().find(|(n, _, _)| n == name).unwrap_or_else(|| panic!("{what}: no output {name}")).1.to_vec();

@@ -5,7 +5,7 @@
 //! type's reference does is the component checks', whose lights hold two: `light_mix`.)
 use std::sync::{Arc, Mutex};
 
-use mr_core::{Builds, BuiltStructure, Options, Why};
+use mr_core::{BuiltStructure, Options, Why};
 use mr_testing::{all_on_gpu, compiled, recorded, set_field, structure};
 
 const SIDE: u32 = 48;
@@ -42,7 +42,7 @@ fn halves() -> Vec<u32> {
 /// The picture under each of `lights`, their textures those of [`halves`]; `None` where a device
 /// does not open here.
 fn shown<const N: usize>(g: &BuiltStructure, lights: [Vec<u32>; N]) -> Option<[Vec<[f32; 3]>; N]> {
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     let p = compiled(g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
     let mut p = mr_parts::Fed::with(p, mr_testing::pictured_by_side()).unwrap_or_else(|e| panic!("{e}"));
     mr_parts::set_size(&mut p, [SIDE; 2]).unwrap();
@@ -99,7 +99,7 @@ fn sources(g: &BuiltStructure) -> Option<Vec<String>> {
     all_on_gpu(&mut g);
     let kept = Arc::new(Mutex::new(vec![]));
     let lib = recorded::recording(mr_parts::library(), &kept, |_| true);
-    compiled(&g, &lib, Options { builds: Builds::Wait, ..Options::default() })?.unwrap_or_else(|e| panic!("{e:?}"));
+    compiled(&g, &lib, Options::default())?.unwrap_or_else(|e| panic!("{e:?}"));
     let mut all = std::mem::take(&mut *kept.lock().unwrap());
     all.sort();
     Some(all)

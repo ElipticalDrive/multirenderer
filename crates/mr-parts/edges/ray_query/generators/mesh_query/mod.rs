@@ -142,11 +142,11 @@ fn declared(placing: bool) -> Component {
 pub type Is<'s> = triangles_query::TrianglesQuery<'s>;
 
 /// The generator's node: the reference's, its hits mapped.
-struct Mapping(Node);
+pub struct Mapping(Node);
 
 impl DynNode for Mapping {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let query = mapped::query(&self.0, io.read::<triangles::Value>(In::triangles));
+        let query = mapped::query(self, io.read::<triangles::Value>(In::triangles));
         ray_query::put(io, Out::query, query);
     }
 }
@@ -163,7 +163,11 @@ pub fn component() -> Component {
         code: vec![("scalar", concat!(module_path!(), "::mapped::{query}"))],
         meta: &[("is", "generator")],
         known: mr_core::known_maker(Vec::new),
-        new: mr_core::node_maker(|k| Box::new(Mapping(Node::of(k, false)))),
+        new: mr_core::node_maker(|k| {
+            // Asked for: built code is handed the parts its node asks for alone.
+            k.holds(In::triangles, triangles::COORDINATES);
+            Box::new(Mapping(Node::of(k, false)))
+        }),
         ..of
     }
 }

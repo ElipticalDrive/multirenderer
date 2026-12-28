@@ -8,7 +8,7 @@
 use mr_testing::unopened;
 use std::collections::BTreeMap;
 
-use mr_core::{Builds, InputElement, Options, Program};
+use mr_core::{InputElement, Options, Program};
 use mr_parts::image::Image;
 
 const RENDERER: &str = "spine walk.place=gpu prim.place=gpu shade.place=gpu";
@@ -40,7 +40,7 @@ impl Run {
     fn with(world: &World, given: &[(&str, Vec<u32>)]) -> Option<Run> {
         let g = mr_testing::structure(RENDERER);
         // Built code in place from the first frame: no build swapped in between frames.
-        let wait = Options { builds: Builds::Wait, ..Options::default() };
+        let wait = Options::default();
         let mut p = match Program::compile_with(&g, &mr_parts::library(), wait) {
             Ok(p) => p,
             Err(e) if unopened(&e) => {
@@ -287,7 +287,7 @@ fn a_copy_moved_uploads_none_of_its_mesh() {
         let rows = |k| [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| if c == 3 { at(k)[r] } else { f32::from(u8::from(c == r)) }));
         (0..100).flat_map(rows).flatten().map(f32::to_bits).collect()
     };
-    let program = || match Program::compile_with(&g, &mr_parts::library(), Options { builds: Builds::Wait, ..Options::default() }) {
+    let program = || match Program::compile_with(&g, &mr_parts::library(), Options::default()) {
         Ok(p) => Some(mr_testing::fed(p)),
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");

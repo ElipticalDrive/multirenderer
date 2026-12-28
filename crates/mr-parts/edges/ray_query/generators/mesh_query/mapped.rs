@@ -95,6 +95,6 @@ impl<Q: Finds> Finds for Exact<Q> {
 
 /// The generator's query, as [`super::query`], each hit holding its place in the texture map.
 #[inline]
-pub fn query(node: &super::Node, triangles: &triangles::Value) -> Exact<super::Mesh> {
-    Exact::of(super::query(node, triangles), Some(triangles), None)
+pub fn query(node: &super::Mapping, triangles: &triangles::Value) -> Exact<super::Mesh> {
+    Exact::of(super::query(&node.0, triangles), Some(triangles), None)
 }

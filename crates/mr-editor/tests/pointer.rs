@@ -671,17 +671,19 @@ fn the_question_where_to_save_is_left() {
 /// A value of several modes is clicked for the list of them; its right click offers its default.
 #[test]
 fn a_value_of_modes_opens_its_list() {
-    let mut h = Hand::new("spine", "wait compiled\nshow inspector");
+    let mut h = Hand::new("spine", "wait compiled\noption merge 2\nwait compiled\nshow inspector");
+    h.size.y = 1600.0;
     h.settle();
-    let builds = |h: &Hand| h.app.editor.shown().unwrap().doc.around().options.builds;
-    h.press("background");
-    assert!(h.seen("wait").is_some(), "no list");
-    h.press("wait");
-    assert_eq!(builds(&h), mr_core::Builds::Wait);
-    let p = h.top("wait");
+    let merge = |h: &Hand| h.app.editor.shown().unwrap().doc.around().options.merge;
+    assert_eq!(merge(&h), mr_core::Merge::Machine);
+    h.press("machine");
+    assert!(h.seen("off").is_some(), "no list");
+    h.press("off");
+    assert_eq!(merge(&h), mr_core::Merge::Off);
+    let p = h.top("off");
     h.menu(p);
     h.press("back to default");
-    assert_eq!(builds(&h), mr_core::Builds::Background);
+    assert_eq!(merge(&h), mr_core::Merge::Unit);
 }
 
 /// The inspector says where the program made the selected node.
@@ -1160,7 +1162,6 @@ fn every_mark_is_painted_as_its_row_says() {
     let as_it_is: Change = |text| text;
     let by_run: &[(Mark, &str, Change, &[&str], Holds)] = &[
         (Mark::Apart, "discover", crate::common::two_storages, &[], apart),
-        (Mark::Building, "plain", as_it_is, &["option swap_checks 2"], building),
         (Mark::Rounds, "discover", as_it_is, &[], rounds),
         (Mark::Unchanged, "plain", as_it_is, &[], unchanged),
         (Mark::Cost, "plain", as_it_is, &["option time_functions 1"], timed),
@@ -1183,6 +1184,31 @@ fn every_mark_is_painted_as_its_row_says() {
         }
         let held = holds(&h).unwrap_or_else(|| panic!("{mark:?}: {graph} with {lines:?} never in its state"));
         check(&h, &format!("{graph}; {}", lines.join("; ")), &[*mark], h.row_box(&made(&h, &held)));
+    }
+    // Code a knob needs being built: for as long as its source cannot be recorded.
+    if crate::common::holding_opens() {
+        let (graph, line) = ("spine", crate::common::HELD_KNOB);
+        let sources = mr_testing::recorded::Sources::default();
+        let mut h = Hand::changed(graph, crate::common::holding, LINES);
+        h.run("collapse right off");
+        h.settle();
+        crate::common::run_of(&mut h.app.editor, mr_testing::recorded::library(&sources));
+        h.settle();
+        let held = sources.lock().unwrap();
+        h.app.editor.push(Command::parse(line).unwrap());
+        for _ in 0..2000 {
+            h.frame(vec![]);
+            if building(&h).is_some() {
+                break;
+            }
+        }
+        let node = building(&h).unwrap_or_else(|| panic!("{graph} with {line} builds nothing"));
+        // Frames alone: `frames` waits until nothing is built.
+        (0..2).for_each(|_| h.frame(vec![]));
+        check(&h, &format!("{graph}; {line}"), &[Mark::Building], h.row_box(&made(&h, &node)));
+        drop(held);
+    } else {
+        skipped.push(Mark::Building);
     }
     for m in MARKS.iter() {
         assert!(shown.contains(&m.key) || skipped.contains(&m.key), "{:?} is painted by no state", m.key);

@@ -5,7 +5,7 @@
 //! the hits' declared parts), asking it alone gives on CPU and GPU the same words as asking it with
 //! what it needs, and the query's edge then holds what it needs; a part needing nothing asks
 //! nothing else of it.
-use mr_core::{Builds, BuiltStructure, Options, Program, TypePart};
+use mr_core::{BuiltStructure, Options, Program, TypePart};
 use mr_testing::unopened;
 use mr_testing::{built, placed};
 use mr_parts::parts::{QueryHits, TrianglesQuery, ViewCamera};
@@ -53,7 +53,7 @@ type Shown = (Vec<u32>, Vec<(String, Vec<&'static str>)>);
 fn shown(gpu: bool, asked: &[&str]) -> Option<Shown> {
     let mut g = scene(gpu);
     g.asked = vec![("hits".into(), asked.iter().map(|s| s.to_string()).collect())];
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     let p = match Program::compile_with(&g, &mr_parts::library(), options) {
         Ok(p) => p,
         Err(e) if unopened(&e) => return None,

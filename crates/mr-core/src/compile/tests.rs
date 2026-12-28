@@ -1579,7 +1579,7 @@ fn an_output_not_asked_for_is_not_computed() {
     });
     let mut lib = lib();
     lib.components_mut().push(("two", crate::component_maker(|| Component { inputs: vec![two_numbers()], ..component(false, num("out")) })));
-    let at_once = Options { narrow_after: 0, builds: Builds::Wait, ..Options::default() };
+    let at_once = Options { narrow_after: 0, deterministic: true, ..Options::default() };
     let mut p = Program::compile_with(&structure, &lib, at_once).unwrap();
     let words =
         |o: &[Output]| o.iter().map(|o| (o.name.clone(), o.words.to_vec())).collect::<Vec<_>>();
@@ -1647,7 +1647,7 @@ fn knobbed() -> Library {
 /// Narrowed at once, compiled before the first run, producers run after each run of the
 /// caller's part, no parts merged.
 fn narrowed_at_once() -> Options {
-    Options { narrow_after: 0, builds: Builds::Wait, deterministic: true, merge: Merge::Off, ..Options::default() }
+    Options { narrow_after: 0, deterministic: true, merge: Merge::Off, ..Options::default() }
 }
 
 /// What the caller's part gives its producers is computed whatever outputs are asked for: a
@@ -2161,20 +2161,24 @@ fn an_input_reading_its_own_nodes_output_is_bound_by_the_system() {
     assert!(other.starts_with("input `seen` reads its node's output `n`, which carries "), "{other}");
 }
 
-/// A program replaced while its fused form is being built is let go at once: who observes an edge
-/// waits for no build of the program before.
+/// A program dropped while code a knob needs is being built is let go at once where another is
+/// alive: what takes over from it waits for no build of the program before.
 #[test]
 fn who_drops_a_program_does_not_wait_for_its_build() {
-    static HELD: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(true), std::sync::Condvar::new());
+    static HELD: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
     struct Slow;
     impl Backend for Slow {
         fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
             node.call(f, io);
         }
+        fn bakes_knobs(&self, _: &Plan, _: usize) -> bool {
+            true
+        }
         fn build(&self, _: &Plan, _: usize, _: usize) -> Result<(crate::Built, Vec<crate::Bind>), Invalid> {
             drop(HELD.1.wait_while(HELD.0.lock().unwrap(), |held| *held).unwrap());
-            Err(Invalid::new(Why::Build, "planted", "builds nothing"))
+            Ok((Box::new(()), vec![]))
         }
+        fn call_built(&self, _: &crate::Built, _: &mut crate::Group) {}
     }
     struct Copies;
     impl DynNode for Copies {
@@ -2184,6 +2188,7 @@ fn who_drops_a_program_does_not_wait_for_its_build() {
         }
     }
     let mut lib = knobbed();
+    let knobs = lib.component("knobbed").unwrap().knobs;
     let api = &mut lib.apis_mut()[0].1;
     (api.facts.fuses, api.open) = (true, crate::opener(|_| Ok(Box::new(Slow))));
     let over = |c: Component, reads: Vec<Read>| {
@@ -2191,7 +2196,7 @@ fn who_drops_a_program_does_not_wait_for_its_build() {
         Component { functions: vec![f], ..c }
     };
     let writes = over(sevens(Out::One), vec![]);
-    let copies = Component { inputs: vec![num("size"), set_port("in")], new: crate::node_maker(|_| Box::new(Copies)), ..writes.clone() };
+    let copies = Component { knobs, inputs: vec![num("size"), set_port("in")], new: crate::node_maker(|_| Box::new(Copies)), ..writes.clone() };
     let copies = over(copies, vec![Read::Input { input: 1, how: Access::AtOwn }]);
     lib.components_mut().push(("writes", crate::component_maker(move || writes.clone())));
     lib.components_mut().push(("copies", crate::component_maker(move || copies.clone())));
@@ -2203,20 +2208,25 @@ fn who_drops_a_program_does_not_wait_for_its_build() {
         c.read("in", w.out("out"));
         s.output(c.out("out")).named("o");
     });
-    let mut p = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let compiled = || Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let (mut p, _other) = (compiled(), compiled());
+    let hold = |held| {
+        *HELD.0.lock().unwrap() = held;
+        HELD.1.notify_all();
+    };
+    hold(true);
+    p.set_knob("copies", "k", 5.0).unwrap();
     let building = p.building();
     let (tell, told) = std::sync::mpsc::channel();
-    let observes = std::thread::spawn(move || {
-        let observed = p.observe(0, Some("seen"));
-        let _ = tell.send(observed);
-        p.next_values().map(|o| o.len()).map_err(|e| e.to_string())
+    let drops = std::thread::spawn(move || {
+        drop(p);
+        let _ = tell.send(());
     });
-    let observed = told.recv_timeout(std::time::Duration::from_secs(20));
-    *HELD.0.lock().unwrap() = false;
-    HELD.1.notify_all();
-    assert_eq!(observes.join().unwrap(), Ok(2));
+    let dropped = told.recv_timeout(std::time::Duration::from_secs(20));
+    hold(false);
+    drops.join().unwrap();
     assert_eq!(building, ["copies.f"]);
-    assert_eq!(observed, Ok(Ok(())), "it waited for the build");
+    assert_eq!(dropped, Ok(()), "it waited for the build");
 }
 
 /// A program's back end goes with it whoever holds a keep beside it: one another thread took holds

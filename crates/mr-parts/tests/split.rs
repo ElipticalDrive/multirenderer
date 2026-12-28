@@ -87,7 +87,7 @@ fn then(g: &BuiltStructure, component: &str) -> BuiltStructure {
 }
 
 fn made(g: &BuiltStructure, lib: &Library, deterministic: bool) -> Program {
-    let options = Options { deterministic, builds: mr_core::Builds::Wait, ..Options::default() };
+    let options = Options { deterministic, ..Options::default() };
     Program::compile_with(g, lib, options).unwrap_or_else(|e| panic!("{e:?}\n{g}"))
 }
 

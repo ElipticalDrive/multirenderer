@@ -185,7 +185,7 @@ fn shown(component: Planted, asynchronous: bool) -> BuiltStructure {
 }
 
 fn options() -> Options {
-    Options { deterministic: true, builds: Builds::Wait, ..Options::default() }
+    Options { deterministic: true, ..Options::default() }
 }
 
 fn compiled(component: Planted) -> Program {

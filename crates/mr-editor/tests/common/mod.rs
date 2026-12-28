@@ -597,10 +597,35 @@ pub fn near_only() -> mr_core::Library {
 
 /// The program shown by `e` run of the library [`near_only`].
 pub fn run_near_only(e: &mut mr_editor::editor::Editor) {
+    run_of(e, near_only());
+}
+
+/// The nodes of the spine placed on the GPU by [`holding`].
+const ON_THE_GPU: [&str; 7] = ["cam", "store", "walk", "prim", "share", "openness", "shade"];
+
+/// The source of the spine, `text`, asking how open the sky is, on the GPU: code that holds the value
+/// of a knob, which the line [`HELD_KNOB`] changes.
+pub fn holding(text: String) -> String {
+    let gpu = "        let gpu = s.unit(&[\"gpu\"]).named(\"gpu\");\n        let view = ";
+    let changed = text.replaced("        let view = ", gpu).replaced(".field(\"h\", 200)", ".field(\"h\", 200).field(\"occlusion\", 1)");
+    let on = |text: String, node: &&str| text.replaced(&format!(".named(\"{node}\")"), &format!(".named(\"{node}\").within(gpu)"));
+    ON_THE_GPU.iter().fold(changed, on)
+}
+
+/// The line changing the knob of [`holding`].
+pub const HELD_KNOB: &str = "knob openness reach 8";
+
+/// Whether the program of [`holding`] opens here.
+pub fn holding_opens() -> bool {
+    opens(&format!("spine view.occlusion=1 {}", ON_THE_GPU.map(|n| format!("{n}.place=gpu")).join(" ")))
+}
+
+/// The program shown by `e` run of the library `lib`.
+pub fn run_of(e: &mut mr_editor::editor::Editor, lib: mr_core::Library) {
     let (pose, id) = (e.pose, e.shown().expect("a program shown").id);
     let open = e.graphs.iter_mut().find(|o| o.id == id).expect("it is open");
     let drive = mr_editor::session::Drive { pose: pose.as_ref(), launch: mr_editor::session::Launch::TestThread, ..Default::default() };
-    open.session = mr_editor::session::Session::with_library("near", open.doc.graph(), near_only(), open.doc.around(), &drive, Default::default());
+    open.session = mr_editor::session::Session::with_library("near", open.doc.graph(), lib, open.doc.around(), &drive, e.leaving.clone());
 }
 
 /// `pose`, its eye farther off than the camera of [`near_only`] takes.

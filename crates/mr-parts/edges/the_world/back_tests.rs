@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use mr_core::{
-    Access, Builds, BuiltStructure, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io,
+    Access, BuiltStructure, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io,
     Isolated, KnobDecl, Knobs, Library, Options, OutputRole, Port, Program, Renderer, Structure,
     members::{Through, through},
 };
@@ -160,7 +160,7 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
             }
             feeder.carry(false, |answers| r.carry(answers).wait().ok()).unwrap();
         } else {
-            let options = Options { builds: Builds::Wait, ..Options::default() };
+            let options = Options::default();
             let mut p = Program::compile_with(&g, &asking(), options).unwrap_or_else(|e| panic!("{e:?}"));
             if how == "nothing asked for" {
                 p.want_outputs(Some(&[])).unwrap();
@@ -228,7 +228,7 @@ fn a_receiver_begun_again_is_heard_though_it_counts_from_less() {
     reader.read(In::changes, s.add(Planted::Hears).named("source").out(Out::given)).asynchronous();
     s.output(reader.out(Out::out)).named("out");
     let g = s.assembled(lib).unwrap_or_else(|e| panic!("{e}"));
-    let options = Options { builds: Builds::Wait, deterministic: true, ..Options::default() };
+    let options = Options { deterministic: true, ..Options::default() };
     let mut p = Program::compile_with(&g.structure, &g.library, options).unwrap_or_else(|e| panic!("{e:?}"));
     let run = |p: &mut Program, times: usize| (0..times).for_each(|_| _ = p.next_values().unwrap_or_else(|e| panic!("{e}")));
     // Which box each state heard wants, and its number.

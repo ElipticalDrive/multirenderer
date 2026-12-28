@@ -2,11 +2,12 @@
 //! its caller) running. A crash injected into any node of a structure, on the CPU and on the GPU,
 //! fails that frame naming the node (a panic reads `panicked: ...`, a native refusal by
 //! `mr_core::refuse` reads `refused: ...` and prints nothing); the program lives on, giving
-//! the same failure for every later frame, and the structure compiled again runs. Code that does not build is refused at
-//! compilation, or, built in the background for the fused form, shown while the dynamic form
-//! runs on. Through a wrapped API: a fused build that fails or panics, a crash in the
+//! the same failure for every later frame, and the structure compiled again runs. Code that does not
+//! build is refused where a structure is compiled: none runs that is not built. A change needing such
+//! code, a structure handed or a knob, is refused with it, and what ran before runs on; while a
+//! change is being built, every frame is that of before. Through a wrapped API: a fused build that fails or panics, a crash in the
 //! compiler, a buffer beyond the device's limits, work beyond its limits at run time, a knob
-//! change whose code does not build (refused) or that crashes (the program failed), a device
+//! change whose code does not build or crashes the build (refused), a device
 //! that does not finish. A node's time limit is given to its calls, and to no other's. Names no
 //! component and no API: each node's component and each API of the library is wrapped in turn.
 use mr_testing::{frame, frame_stored, structure, unopened};
@@ -18,8 +19,8 @@ use std::time::Duration;
 
 use mr_core::structure::{Part as _, Timing};
 use mr_core::{
-    ApiDecl, Backend, Bind, Buf, Builds, Built, Calls, Component, DynNode, MakeComponent,
-    BuiltStructure, Group, InputElement, Invalid, Io, Options, Plan, Program, Why,
+    ApiDecl, Backend, Bind, Buf, Built, Calls, Component, DynNode, MakeComponent,
+    BuiltStructure, Group, InputElement, Invalid, Io, Isolated, Options, Plan, Program, Why,
 };
 use mr_testing::built;
 
@@ -29,6 +30,15 @@ mr_core::parts! { Planted { Named = "named", Beside = "beside" } }
 
 const SCREEN: [u32; 2] = [64, 48];
 const GRAPH_NAMES: [&str; 2] = ["spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"];
+
+/// Lets the builds of [`Mode::BuildWaits`] go on once dropped, a test's failure included.
+struct Held<'a>(&'a Inject);
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.0.set_mode(Mode::Nothing);
+    }
+}
 
 /// The injection's state, one per library: tests run side by side.
 #[derive(Default)]
@@ -43,6 +53,8 @@ struct Inject {
     mode: AtomicU8,
     /// Set: the wrapped API says its code holds knob values (a knob change rebuilds it).
     bakes: AtomicBool,
+    /// Set: a build waited ([`Mode::BuildWaits`]).
+    waited: AtomicBool,
     /// How many differing builds were made.
     differing: AtomicUsize,
     /// How many times [`Another`] was put.
@@ -75,12 +87,13 @@ impl Inject {
     }
 
     fn mode(&self) -> Mode {
-        const ALL: [Mode; 11] = [
+        const ALL: [Mode; 12] = [
             Mode::Nothing,
             Mode::FusedBuildFails,
             Mode::FusedBuildPanics,
             Mode::BuildFails,
             Mode::BuildPanics,
+            Mode::BuildWaits,
             Mode::OffersPanics,
             Mode::BeyondSize,
             Mode::BeyondDispatch,
@@ -251,12 +264,12 @@ fn break_code(code: &str) -> String {
     out
 }
 
-/// Each node's code for each API, broken in turn ([`break_code`]): refused at compilation where the
-/// dynamic form builds it, else the fused form's build fails and is shown while the dynamic
-/// form runs on, its frames those of the unbroken structure.
+/// Each node's code for each API, broken in turn ([`break_code`]): refused at compilation where it is
+/// built, the reason a build's, or before any build where what its component declares is held to its
+/// code, naming the node; where nothing builds it, the frames are those of the unbroken structure.
 #[test]
-fn code_that_does_not_build_is_shown_and_the_program_runs_on() {
-    let (mut refused, mut ran_on) = (0, 0);
+fn a_program_whose_code_does_not_build_is_refused() {
+    let (mut refused, mut by_build) = (BTreeSet::new(), 0);
     let mut skipped = false;
     for name in GRAPH_NAMES {
         let g = structure(name);
@@ -264,7 +277,6 @@ fn code_that_does_not_build_is_shown_and_the_program_runs_on() {
             skipped = true;
             continue;
         };
-        clean.finish_builds();
         let expected: Vec<_> = (0..3).map(|_| frame(&mut clean, SCREEN).unwrap()).collect();
         for (n, node) in g.nodes.iter().enumerate() {
             let mut lib = mr_parts::library();
@@ -279,27 +291,26 @@ fn code_that_does_not_build_is_shown_and_the_program_runs_on() {
                 let mut p = match Program::compile(&with, &lib).map(mr_testing::fed) {
                     Err(e) => {
                         println!("{name}, {} {api} code broken: refused: {}", node.id, e[0].at);
-                        assert!(e.iter().all(|e| e.why != Why::Failed), "{e:?}");
-                        refused += 1;
+                        let build = e.iter().all(|e| e.why == Why::Build && !e.at.is_empty());
+                        let declared = e.iter().all(|e| e.why == Why::Part && e.at == node.id && e.reason.contains("declares itself wrongly"));
+                        assert!(build || declared, "{e:?}");
+                        by_build += usize::from(build);
+                        refused.insert(api);
                         continue;
                     }
                     Ok(p) => p,
                 };
-                let first = frame(&mut p, SCREEN).unwrap_or_else(|f| panic!("{name}, {} {api}: {f}", node.id));
-                p.finish_builds();
-                let rest: Vec<_> = (0..2)
+                assert!(p.builds().iter().all(|b| b.how.is_ok()), "{name}, {} {api}: {:?}", node.id, p.builds());
+                let got: Vec<_> = (0..3)
                     .map(|_| frame(&mut p, SCREEN).unwrap_or_else(|f| panic!("{name}, {} {api}: {f}", node.id)))
                     .collect();
-                assert_eq!([first].into_iter().chain(rest).collect::<Vec<_>>(), expected, "{name}, {} {api}", node.id);
-                if let Some(f) = p.build_failures().first() {
-                    println!("{name}, {} {api} code broken: fused build failed: {}", node.id, f.to_string().lines().next().unwrap_or(""));
-                    ran_on += 1;
-                }
+                assert_eq!(got, expected, "{name}, {} {api}", node.id);
             }
         }
     }
-    assert!(ran_on > 0, "no fused build failed");
-    assert!(skipped || refused > 0, "no broken code was refused");
+    // Of the API the system runs in, and of one of a device where it opens.
+    assert!(refused.len() >= if skipped { 1 } else { 2 }, "broken code refused of {refused:?} alone");
+    assert!(by_build > 0, "no build failed");
 }
 
 /// What the wrapped API does wrong.
@@ -315,6 +326,8 @@ enum Mode {
     BuildFails,
     /// Every build panics.
     BuildPanics,
+    /// Every build waits for as long as this is so.
+    BuildWaits,
     /// Asking whether it offers a function panics (in the compiler).
     OffersPanics,
     /// Every buffer asked for is beyond any device's size limit.
@@ -363,6 +376,10 @@ impl Backend for Injecting {
     }
     fn build(&self, plan: &Plan, n: usize, f: usize) -> Result<(Built, Vec<Bind>), Invalid> {
         let fused = plan.inline.iter().any(|&(m, g, _)| (m, g) == (n, f));
+        while self.1.mode() == Mode::BuildWaits {
+            self.1.waited.store(true, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(1));
+        }
         match self.1.mode() {
             Mode::BuildFails | Mode::FusedBuildFails if fused || self.1.mode() == Mode::BuildFails => {
                 Err(Invalid::new(Why::Build, plan.name(n, f), "injected build failure"))
@@ -500,23 +517,24 @@ fn injected_failures_leave_the_program_running() {
                 caught.push(Mode::OffersPanics);
             }
 
-            // A fused build failing or crashing: shown, the dynamic form running on.
+            // A fused build failing or crashing: a first open is refused, saying so.
             for m in [Mode::FusedBuildFails, Mode::FusedBuildPanics] {
                 inj.set_mode(m);
-                let mut p = Program::compile(&g, &lib).map(mr_testing::fed).unwrap_or_else(|e| panic!("{name}, {api}, {m:?}: {e:?}"));
-                p.finish_builds();
-                let image = frame(&mut p, SCREEN).unwrap_or_else(|f| panic!("{name}, {api}, {m:?}: {f}"));
+                let made = Program::compile(&g, &lib).map(mr_testing::fed);
                 inj.set_mode(Mode::Nothing);
-                if let Some(f) = p.build_failures().first() {
-                    println!("{name}, {api}, {m:?}: {f}");
-                    assert!(f.reason.contains("injected"), "{f}");
-                    assert_eq!(image, expected[0], "{name}, {api}, {m:?}: the dynamic form's frame");
-                    caught.push(m);
+                match made {
+                    Ok(mut p) => assert_eq!(frame(&mut p, SCREEN).unwrap(), expected[0], "{name}, {api}, {m:?}: nothing fused"),
+                    Err(e) => {
+                        println!("{name}, {api}, {m:?}: {}", e[0]);
+                        assert!(e.iter().any(|f| f.reason.contains("injected")), "{e:?}");
+                        caught.push(m);
+                    }
                 }
             }
 
-            // A knob change whose code does not build is refused, the program running on; one
-            // crashing fails the program.
+            // A knob change whose code does not build, or crashes the build, is refused, the
+            // program running on; so is it where the change waits for its builds, a crash then
+            // failing the program.
             let knobs: Vec<(String, &str, f64)> = g
                 .nodes
                 .iter()
@@ -527,17 +545,31 @@ fn injected_failures_leave_the_program_running() {
                 .collect();
             for (node, knob, value) in knobs {
                 let mut p = compile(&g, &lib).unwrap();
-                p.finish_builds();
+                frame(&mut p, SCREEN).unwrap();
+                let change = |p: &mut Fed, mode| {
+                    inj.set_mode(mode);
+                    p.set_knob(&node, knob, value).unwrap();
+                    p.finish_builds();
+                    inj.set_mode(Mode::Nothing);
+                    p.unbuilt()
+                };
+                let refused = change(&mut p, Mode::BuildFails);
+                let [(at, e)] = &refused[..] else { continue };
+                println!("{name}, {api}: knob change refused: {e}");
+                assert!(e.contains("injected") && *at == node, "{at}: {e}");
+                assert!(p.failure().is_none() && p.unbuilt().is_empty());
+                assert_eq!(frame(&mut p, SCREEN).unwrap(), expected[1], "{name}, {api}: the knob kept");
+                caught.push(Mode::BuildFails);
+                let crashed = change(&mut p, Mode::BuildPanics);
+                assert!(crashed.len() == 1 && crashed[0].1.contains("injected") && p.failure().is_none(), "{crashed:?}");
+                frame(&mut p, SCREEN).unwrap();
+                let waits = Options { deterministic: true, ..Options::default() };
+                let mut p = Program::compile_with(&g, &lib, waits).map(mr_testing::fed).unwrap();
                 frame(&mut p, SCREEN).unwrap();
                 inj.set_mode(Mode::BuildFails);
                 let refused = p.set_knob(&node, knob, value);
                 inj.set_mode(Mode::Nothing);
-                let Err(e) = refused else { continue };
-                println!("{name}, {api}: knob change refused: {e}");
-                assert!(e.contains("injected"), "{e}");
-                assert!(p.failure().is_none());
-                assert_eq!(frame(&mut p, SCREEN).unwrap(), expected[1], "{name}, {api}: the knob kept");
-                caught.push(Mode::BuildFails);
+                assert!(refused.is_err_and(|e| e.contains("injected")) && p.failure().is_none());
                 inj.set_mode(Mode::BuildPanics);
                 let crashed = p.set_knob(&node, knob, value);
                 inj.set_mode(Mode::Nothing);
@@ -554,7 +586,6 @@ fn injected_failures_leave_the_program_running() {
             // stays failed, the structure compiled again runs.
             for m in [Mode::BeyondSize, Mode::BeyondDispatch] {
                 let mut p = compile(&g, &lib).unwrap();
-                p.finish_builds();
                 frame(&mut p, SCREEN).unwrap();
                 inj.set_mode(m);
                 let got = frame(&mut p, SCREEN);
@@ -580,6 +611,158 @@ fn injected_failures_leave_the_program_running() {
             assert!(caught.contains(&m), "{m:?} never injected");
         }
     }
+}
+
+/// A change needing code built, a structure handed or a knob whose value code holds, is built beside
+/// what runs: while a build of it waits, every frame is what it was, the knob's old value in it; once
+/// it is built, every frame is that of the program compiled with the change. Where a build fails, the
+/// change is refused naming it, and the frames are what they were.
+#[test]
+fn what_runs_gives_every_frame_until_a_change_is_built() {
+    let _keep = mr_core::Keep::new();
+    let inj = Arc::<Inject>::default();
+    inj.bakes.store(true, Ordering::SeqCst);
+    let mut changed = BTreeSet::new();
+    for (place, a) in [("cpu", 0), ("cpu", 1), ("gpu", 0), ("gpu", 1)] {
+        let places = ["cam", "store", "walk", "prim", "share", "openness", "shade"].map(|n| format!("{n}.place={place}")).join(" ");
+        let of = |reach| structure(&format!("spine view.occlusion=1 {places} openness.reach={reach}"));
+        let lib = with_api_wrapped(a, &inj);
+        let made = |reach| match Program::compile(&of(reach), &lib).map(mr_testing::fed) {
+            Ok(p) => Some(p),
+            Err(e) if unopened(&e) => None,
+            Err(e) => panic!("{e:?}"),
+        };
+        let (Some(mut old), Some(mut new)) = (made(2), made(8)) else { continue };
+        let [was, will] = [&mut old, &mut new].map(|p| (0..2).map(|_| frame(p, SCREEN).unwrap()).next_back().unwrap());
+        assert!(was != will, "{place}: the change shows nothing");
+        for by in ["structure", "knob"] {
+            let what = format!("{place}, API {a} wrapped, a {by}");
+            for fails in [true, false] {
+                let mut p = made(2).unwrap();
+                (0..2).for_each(|_| _ = frame(&mut p, SCREEN).unwrap());
+                inj.waited.store(false, Ordering::SeqCst);
+                inj.set_mode(Mode::BuildWaits);
+                let held = Held(&inj);
+                match by {
+                    "structure" => p.take_structure(&of(8)),
+                    _ => p.set_knob("openness", "reach", 8.0).unwrap(),
+                }
+                // Until a build waits, or the change is made without one of this API's.
+                while !inj.waited.load(Ordering::SeqCst) && p.took_structure().is_none() && (by == "structure" || !p.building().is_empty()) {
+                    frame(&mut p, SCREEN).unwrap();
+                }
+                // The API wrapped builds nothing of the change.
+                if !inj.waited.load(Ordering::SeqCst) {
+                    continue;
+                }
+                for k in 0..5 {
+                    assert!(frame(&mut p, SCREEN).unwrap() == was, "{what}: frame {k} while it is built");
+                    assert!(p.took_structure().is_none() && p.unbuilt().is_empty(), "{what}");
+                }
+                assert_eq!(p.knobs_waiting().count(), usize::from(by == "knob"), "{what}");
+                inj.set_mode(if fails { Mode::BuildFails } else { Mode::Nothing });
+                p.finish_builds();
+                drop(held);
+                let refused = match by {
+                    "structure" => p.took_structure().expect("compiled").err(),
+                    _ => p.unbuilt().pop().map(|(node, why)| format!("{node}: {why}")),
+                };
+                assert_eq!(refused.is_some(), fails, "{what}: {refused:?}");
+                assert!(refused.is_none_or(|why| why.contains("injected build failure")), "{what}");
+                let now = (0..2).map(|_| frame(&mut p, SCREEN).unwrap()).next_back().unwrap();
+                assert!(now == *if fails { &was } else { &will }, "{what}, failing {fails}: another frame after");
+                changed.insert((place, by));
+            }
+        }
+    }
+    inj.bakes.store(false, Ordering::SeqCst);
+    assert!(changed.contains(&("cpu", "structure")) && changed.contains(&("cpu", "knob")), "{changed:?}");
+}
+
+/// What is warned of a value given stands while a change is built, whatever comes of the change, and
+/// a value set meanwhile is looked at as any other.
+#[test]
+fn a_warning_stands_while_a_change_is_built() {
+    let _keep = mr_core::Keep::new();
+    let places = ["cam", "store", "walk", "prim", "share", "openness", "shade"].map(|n| format!("{n}.place=cpu")).join(" ");
+    let of = |reach| structure(&format!("spine view.occlusion=1 {places} openness.reach={reach}"));
+    let mut waited = BTreeSet::new();
+    for a in 0..mr_parts::library().apis().len() {
+        let inj = Arc::<Inject>::default();
+        inj.bakes.store(true, Ordering::SeqCst);
+        let lib = with_api_wrapped(a, &inj);
+        for (by, fails) in [("structure", false), ("structure", true), ("knob", false), ("knob", true)] {
+            let what = format!("API {a} wrapped, a {by}, failing {fails}");
+            let mut p = Program::compile(&of(2), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+            let given = mr_testing::sized(&of(2), SCREEN);
+            for (name, element, words) in &given {
+                p.set_input(name, element, words.to_vec()).unwrap();
+            }
+            let (name, element, right) = given.iter().find(|i| i.0 == "world.materials.colours").expect("the spine reads them");
+            p.next_values().unwrap();
+            assert_eq!(p.warned(), [], "{what}");
+            p.set_input(name, element, vec![]).unwrap();
+            p.next_values().unwrap();
+            let warned = p.warned();
+            assert!(!warned.is_empty(), "{what}: a world of no material");
+            inj.waited.store(false, Ordering::SeqCst);
+            inj.set_mode(Mode::BuildWaits);
+            let held = Held(&inj);
+            match by {
+                "structure" => p.take_structure(&of(8)),
+                _ => p.set_knob("openness", "reach", 8.0).unwrap(),
+            }
+            while !inj.waited.load(Ordering::SeqCst) && p.took_structure().is_none() && (by == "structure" || !p.building().is_empty()) {
+                p.next_values().unwrap();
+            }
+            if !inj.waited.load(Ordering::SeqCst) {
+                continue;
+            }
+            p.next_values().unwrap();
+            assert_eq!(p.warned(), warned, "{what}: while it is built");
+            for (words, now) in [(right.to_vec(), &vec![]), (vec![], &warned)] {
+                p.set_input(name, element, words).unwrap();
+                p.next_values().unwrap();
+                assert_eq!(p.warned(), *now, "{what}: set while it is built");
+            }
+            inj.set_mode(if fails { Mode::BuildFails } else { Mode::Nothing });
+            p.finish_builds();
+            drop(held);
+            p.next_values().unwrap();
+            assert_eq!(p.warned(), warned, "{what}: after");
+            waited.insert((by, fails));
+        }
+    }
+    assert_eq!(waited.len(), 4, "{waited:?}");
+}
+
+/// A renderer restarted gives the knobs set before from its first frame on, those whose value code
+/// holds too.
+#[test]
+fn a_restarted_renderer_holds_the_knobs_set_from_its_first_frame() {
+    let _keep = mr_core::Keep::new();
+    let places = ["cam", "store", "walk", "prim", "share", "openness", "shade"].map(|n| format!("{n}.place=cpu")).join(" ");
+    let mut built = 0;
+    for a in 0..mr_parts::library().apis().len() {
+        let inj = Arc::<Inject>::default();
+        inj.bakes.store(true, Ordering::SeqCst);
+        let (g, lib) = (structure(&format!("spine view.occlusion=1 {places} openness.reach=2")), with_api_wrapped(a, &inj));
+        let mut r = mr_core::Renderer::start("restarted", move || Program::compile(&g, &lib));
+        let shown = |r: &mr_core::Renderer| r.ask(|p| mr_testing::outputs_at(p, SCREEN)).wait().unwrap().unwrap();
+        let was = shown(&r);
+        let waited = r.ask(|p| {
+            p.set_knob("openness", "reach", 8.0).unwrap();
+            let waited = p.knobs_waiting().count();
+            p.finish_builds();
+            waited
+        });
+        built += waited.wait().unwrap();
+        let set = shown(&r);
+        assert!(set != was, "the change shows nothing");
+        assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
+        assert!(shown(&r) == set, "API {a} wrapped: another first frame than with the knob set");
+    }
+    assert!(built > 0, "no API wrapped holds the knob");
 }
 
 /// A device that does not finish (a read of the wrapped API says so: no such work is made)
@@ -670,7 +853,6 @@ fn a_time_limit_set_live_is_given_to_the_node_s_calls_alone() {
         let mut plain = compile(&on_gpu(|_| ()), lib).unwrap();
         let expected: Vec<_> = (0..4).map(|_| frame(&mut plain, SCREEN).unwrap()).collect();
         inj.limits.lock().unwrap().clear();
-        p.finish_builds();
         let (own, others) = limits_given(inj, &mut p, "store");
         assert!(own.iter().chain(&others).all(|l| *l == ms(10000)) && !others.is_empty(), "{own:?} {others:?}");
         let builds = p.builds().len();
@@ -712,7 +894,6 @@ fn a_time_limit_reaches_the_calls_of_a_producer() {
         assert_eq!(settled(inj, &mut p).iter().find(|l| **l != ms(20)), None);
         p.set_knob("prim", LIMIT, 50.0).unwrap();
         assert_eq!(settled(inj, &mut p).iter().find(|l| **l != ms(50)), None);
-        p.finish_builds();
         let _ = p.restarted();
         let before = built(inj);
         // A knob set stays set over a structure handed; one never set is as the structure says.
@@ -813,7 +994,7 @@ fn a_value_of_another_type_than_its_output_is_refused_naming_the_output() {
             let lib = with_api_wrapped(a, &inj);
             inj.set_mode(Mode::BuiltPutsAnother);
             inj.misput.store(0, Ordering::SeqCst);
-            let options = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+            let options = Options { swap_checks: 0, ..Options::default() };
             let got = Program::compile_with(&g, &lib, options).map(mr_testing::fed).map(|mut p| frame(&mut p, SCREEN));
             inj.set_mode(Mode::Nothing);
             if inj.misput.load(Ordering::SeqCst) > 0 {
@@ -836,7 +1017,7 @@ fn a_value_of_another_type_than_its_output_is_refused_naming_the_output() {
 }
 
 /// Built code is compared beside the dynamic form wherever it replaces it: built before the
-/// first frame, built in the background, rebuilt for a knob change (the wrapped API saying
+/// first frame, rebuilt for a knob change (the wrapped API saying
 /// its code holds knob values). Each built function is checked, equal when the build is
 /// honest; a build that differs is shown as different and the program runs on; with no
 /// checks asked, none is made. Each API of the library wrapped in turn, in each structure. The
@@ -866,17 +1047,16 @@ fn built_code_is_compared_where_it_replaces_the_dynamic_form() {
                 })
             };
             for (differs, checks) in [(false, 1), (true, 1), (false, 0)] {
-                for builds in [Builds::Wait, Builds::Background] {
-                    let what = format!("{name}, {api}, {builds:?}, differing {differs}, {checks} checks");
+                {
+                    let what = format!("{name}, {api}, differing {differs}, {checks} checks");
                     inj.set_mode(if differs { Mode::FusedBuildDiffers } else { Mode::Nothing });
                     inj.differing.store(0, Ordering::SeqCst);
-                    let options = Options { builds, swap_checks: checks, ..Options::default() };
+                    let options = Options { swap_checks: checks, ..Options::default() };
                     let mut p = match Program::compile_with(&g, &lib, options).map(mr_testing::fed) {
                         Ok(p) => p,
                         Err(e) if unopened(&e) => continue,
                         Err(e) => panic!("{what}: {e:?}"),
                     };
-                    p.finish_builds();
                     let built = inj.differing.load(Ordering::SeqCst);
                     let held = computed_in_place(&p);
                     // `seen`: a frame of one colour hides a differing build.
@@ -914,6 +1094,7 @@ fn built_code_is_compared_where_it_replaces_the_dynamic_form() {
                         let Some((node, knob, value)) = first_knob(&held, inside) else { continue };
                         let before = inj.differing.load(Ordering::SeqCst);
                         p.set_knob(&node, knob, value).unwrap_or_else(|e| panic!("{what}: {e}"));
+                        p.finish_builds();
                         let rebuilt = inj.differing.load(Ordering::SeqCst) > before;
                         assert_eq!(rebuilt, differs, "{what}, {when} ({node}.{knob}): not rebuilt as injected");
                         assert_checked(&mut p, when, inside);

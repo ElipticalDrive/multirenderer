@@ -9,7 +9,7 @@ use mr_core::members::{Through, through};
 use mr_core::strategy::STRATEGY;
 use mr_core::structure::{Assembled, Part as _};
 use mr_core::{
-    Access, Builds, BuiltStructure, Category, Choice, Component, Domain, DynNode, FnDecl, InputRole,
+    Access, BuiltStructure, Category, Choice, Component, Domain, DynNode, FnDecl, InputRole,
     Io, KnobDecl, Knobs, Library, Options, OutputRole, Port, Program, Read, Receiver, Stored,
     Structure, Write,
 };
@@ -317,7 +317,7 @@ fn receiving(lib: &Library, name: &str, on: &str, given: Choice, picked: bool, l
 /// `g` compiled, its builds waited for, under the deterministic schedule; none where its device
 /// cannot be opened.
 fn compiled(Assembled { structure: g, library: lib, .. }: &Assembled) -> Option<Program> {
-    let options = Options { builds: Builds::Wait, deterministic: true, ..Options::default() };
+    let options = Options { deterministic: true, ..Options::default() };
     match Program::compile_with(g, lib, options) {
         Err(e) if e.iter().any(|e| e.why == mr_core::Why::unopened()) => None,
         p => Some(p.unwrap_or_else(|e| panic!("{e:?}\n{g}"))),
@@ -900,7 +900,7 @@ fn comes_to_rest(p: &Program) -> Result<(), String> {
 
 /// `g` compiled, its sections running freely; none where its device cannot be opened.
 fn running_freely(g: &Assembled) -> Option<Program> {
-    let options = Options { builds: Builds::Wait, merge: mr_core::Merge::Off, ..Options::default() };
+    let options = Options { merge: mr_core::Merge::Off, ..Options::default() };
     match Program::compile_with(&g.structure, &g.library, options) {
         Err(e) if e.iter().any(|e| e.why == mr_core::Why::unopened()) => None,
         p => Some(p.unwrap_or_else(|e| panic!("{e:?}"))),

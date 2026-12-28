@@ -2,7 +2,7 @@
 //! number a GPU need tell from 0. However many parts the light scattered in is summed over, the light
 //! kept is of the whole stretch's depth, so what is lost there is the same at every number of them.
 use mr_testing::unopened;
-use mr_core::{Builds, Options, Program};
+use mr_core::{Options, Program};
 
 const SIZE: [u32; 2] = [32, 32];
 
@@ -39,7 +39,7 @@ fn kept(technique: &str, steps: u32, gpu: bool) -> Option<Vec<[f32; 3]>> {
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::tests_world());
     all[0].1.feed = feed;
-    let options = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+    let options = Options { swap_checks: 0, ..Options::default() };
     let p = match Program::compile_with(&g, &mr_parts::library(), options) {
         Err(e) if unopened(&e) => return None,
         made => made.unwrap_or_else(|e| panic!("{technique}: {e:?}")),

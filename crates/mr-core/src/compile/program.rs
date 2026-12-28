@@ -19,14 +19,14 @@ use super::{
     asked::Asked,
     arrived::{Arriving, arrived_shadows, far_after, far_open, sized_after},
     bind::{Edges, Slots, bind_edges, observed, offers, outputs, slots},
-    builds::{Alive, BuildWhen, Form, build_now, to_build, unfit},
+    builds::{BuildWhen, Form, build_now, to_build, unfit, unfit_why},
     edges::{EdgeHow, EdgeShown, bound, check_marks, edge_report},
     engines::Engine,
     failure::{Invalid, Refusals, Why, panic_text},
     fuse::{Taken, fused_schedule, fusions, mark_unread, used, used_and_read, used_for},
     late::{LATE, Late, shadow_copies},
     nodes::{Given, Making, Planned, SystemNode, make_nodes, units_refused},
-    options::{Builds, Options},
+    options::Options,
     order::order,
     over_gates::{OverGates, crossed_shadows, given_after},
     place::{handles, host_reads, place, words_refused},
@@ -923,7 +923,7 @@ impl Program {
                 .filter_map(|(e, end)| Some(((*end)?, e.timing.fuse()?)))
                 .collect();
             let on = options.fuse;
-            // The marks asked of the fused form as it stands before any build: whether an edge fuses
+            // The marks asked, as it stands before any build: whether an edge fuses
             // needs both its ends known and placed (not the order, which decides of open functions
             // alone), so nothing is said of one at a node refused.
             let refused: HashSet<usize> = unsure.iter().copied().chain(misplaced).collect();
@@ -958,41 +958,26 @@ impl Program {
                 let mut dynamic = made;
                 hands_on.extend((0..dynamic.len()).filter(|&n| dynamic[n].hands_on()));
                 let handles = handles(&plan, &engines, &exec, &states, &dynamic, &mut native_open, observed);
-                // Nodes kept apart: their objects are not of the types their built code takes (a node
-                // made by other than its component's code: wrapped, substituted).
-                let mut apart = HashSet::new();
                 let bound = bound(structure, &ends);
-                let (edges, form, pending, built, build_costs, fused_keys) = loop {
-                    let (inline, why) = fusions(&plan, &engines, &exec, &marks, on, (&full, &kept), (&apart, &places));
-                    let edges = edge_report(&plan, &engines, &exec, structure, &bound, &inline, &why);
-                    // Checked already as the structure stands: refused here only where built code took
-                    // a node apart.
-                    check_marks(&bound, &edges, options.fuse)?;
-                    // The dynamic form runs every function something reads, every output stored.
-                    let read = fused_schedule(&plan, &HashSet::new(), &full, &kept);
-                    let schedule = if on { fused_schedule(&plan, &inline, &full, &kept) } else { read.clone() };
-                    let reads = |schedule: &[Call]| host_reads(&plan, &exec, &engines, schedule, &native_open, &outputs, &rounds, options.join_on_device);
-                    let dynamic_form = Form { inline: HashSet::new(), host_reads: reads(&read), schedule: read };
-                    let fused_form = Form { inline, host_reads: reads(&schedule), schedule };
-                    let fused_keys: Vec<(usize, usize, usize)> = to_build(&plan, &exec, &engines, &fused_form)
-                        .into_iter()
-                        .filter(|&(n, f, _)| fused_form.inline.iter().any(|&(m, g, _)| (m, g) == (n, f)))
-                        .collect();
-                    // Run at once in the dynamic form, the fused one built apart; or in the fused one.
-                    let (form, pending) = if options.builds == Builds::Background && !fused_keys.is_empty() {
-                        (dynamic_form, Some((fused_form, fused_keys.clone())))
-                    } else {
-                        (fused_form, None)
-                    };
-                    plan.inline = form.inline.clone();
-                    // A back end's own failure to build.
-                    let (built, build_costs) = build_now(&plan, &engines, to_build(&plan, &exec, &engines, &form))?;
-                    let unfit = unfit(&engines, &mut dynamic, &built);
-                    if unfit.is_subset(&apart) {
-                        break (edges, form, pending, built, build_costs, fused_keys);
-                    }
-                    apart.extend(unfit);
-                };
+                let (inline, why) = fusions(&plan, &engines, &exec, &marks, on, (&full, &kept), (&HashSet::new(), &places));
+                let edges = edge_report(&plan, &engines, &exec, structure, &bound, &inline, &why);
+                check_marks(&bound, &edges, options.fuse)?;
+                let schedule = fused_schedule(&plan, &inline, &full, &kept);
+                let host_reads = host_reads(&plan, &exec, &engines, &schedule, &native_open, &outputs, &rounds, options.join_on_device);
+                let form = Form { inline, host_reads, schedule };
+                plan.inline = form.inline.clone();
+                // A back end's own failure to build.
+                let keys = to_build(&plan, &exec, &engines, &form);
+                let mut fused_keys = keys.clone();
+                fused_keys.retain(|&(n, f, _)| form.inline.iter().any(|&(m, g, _)| (m, g) == (n, f)));
+                let (built, build_costs) = build_now(&plan, &engines, keys)?;
+                // A node made by other than its component's code: wrapped, substituted.
+                let unfit = unfit(&engines, &mut dynamic, &built);
+                if !unfit.is_empty() {
+                    let mut unfit: Vec<usize> = unfit.into_iter().collect();
+                    unfit.sort_unstable();
+                    return Err(unfit.into_iter().map(|m| Invalid::new(Why::Part, &plan.nodes[m].id, unfit_why())).collect());
+                }
                 let known = super::Known::of(&plan, arrivals);
                 let mut program = Program {
                     plan,
@@ -1052,6 +1037,10 @@ impl Program {
                     edge_of: vec![],
                     joins: vec![],
                     built,
+                    number: super::another(),
+                    ahead: vec![],
+                    building: None,
+                    _alive: super::ahead::Alive::new(),
                     states,
                     emit_room: HashMap::new(),
                     there: HashMap::new(),
@@ -1067,9 +1056,6 @@ impl Program {
                     shot: None,
                     host_words: HashMap::new(),
                     edges,
-                    fused_build: None,
-                    alive: Alive::new(),
-                    build_failures: vec![],
                     checking: None,
                     swap_checks: options.swap_checks,
                     options,
@@ -1100,9 +1086,7 @@ impl Program {
                     diverted: vec![],
                     diverting: None,
                 };
-                if let Some((form, keys)) = pending {
-                    program.build_later(form, keys);
-                } else if program.swap_checks > 0 {
+                if program.swap_checks > 0 {
                     let functions = each_once(fused_keys.iter().map(|&(n, f, _)| (n, f)));
                     program.check_beside(functions, BuildWhen::Compile);
                 }

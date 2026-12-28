@@ -49,7 +49,7 @@ use mr_core::structure::{
 };
 use mr_testing::built;
 use mr_core::{
-    Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputRole, Io,
+    Access, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputRole, Io,
     Library, MakeComponent, Options, OutputRole, Port, Program, Read, Write, Why,
 };
 
@@ -69,10 +69,7 @@ fn edited(mut p: Fed) -> Fed {
 }
 
 fn options() -> Options {
-    Options {
-        builds: Builds::Wait,
-        ..Options::default()
-    }
+    Options::default()
 }
 
 /// `g` compiled; `None` where its devices cannot be opened here.
@@ -344,7 +341,8 @@ fn a_gated_asynchronous_edge_never_holds_the_frame() {
 }
 
 /// Component `make`, its nodes counting in `rounds` the calls of its functions reading its
-/// input `input` (a call a round where an iterated edge feeds it).
+/// input `input` (a call a round where an iterated edge feeds it); without the code that would run
+/// in place of its nodes' own.
 fn counted(make: MakeComponent, rounds: Arc<AtomicU64>, input: String) -> MakeComponent {
     mr_core::component_maker(move || {
         let c = make();
@@ -360,7 +358,9 @@ fn counted(make: MakeComponent, rounds: Arc<AtomicU64>, input: String) -> MakeCo
                 inner.call(function, io);
             })
         });
-        Component { new, ..c }
+        let native = mr_parts::library().native_apis();
+        let code = c.code.iter().filter(|(api, _)| !native.contains(api)).cloned().collect();
+        Component { new, code, ..c }
     })
 }
 

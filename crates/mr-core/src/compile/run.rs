@@ -170,7 +170,7 @@ impl Program {
 
     /// The next run is about to be fed: whatever program waits to take over from this one and is
     /// ready (without a far machine lost, of a structure handed, of other outputs asked for, of a
-    /// switch) does so now, once a run, and none does from here to that run, which so runs what it
+    /// switch), and whatever knob waited for its code, does so now, once a run, and none does from here to that run, which so runs what it
     /// is fed. The one place this is looked at, passed by whatever a run's inputs pass: what is to
     /// be given anew is asked ([`Program::restarted`]), a value is set ([`Program::set_input`]), or
     /// the run begins, fed nothing. A far machine lost that the run itself asks is run without at
@@ -185,9 +185,11 @@ impl Program {
     }
 
     /// Whatever program is ready to take over from this one does: of the structure handed, then one
-    /// computing the outputs asked for, then the one a switch waits for.
+    /// computing the outputs asked for, then the one a switch waits for; and the knobs whose code
+    /// is built are set.
     fn follow_waiting(&mut self) {
-        self.follow_handed();
+        self.follow_handed(false);
+        self.follow_knobs(false);
         self.follow_asked(false);
         if self.switch.is_some() && self.diverting.is_none() {
             // Made between two runs; one refused is said there (`Program::switching`) and the
@@ -623,7 +625,7 @@ impl Program {
     pub fn holds_all(&self) -> bool {
         self.producers_turn();
         let told = |input: &String| self.caller.sources.iter().any(|s| s.0.input() == crate::asking::told_of(input).unwrap_or(input));
-        let taken = !self.news.given && !self.caller.answered && self.caller.handed.is_none() && !self.is_asked_anew();
+        let taken = !self.news.given && !self.caller.answered && self.caller.handed.is_none() && self.caller.waiting.knobs.is_empty() && !self.is_asked_anew();
         taken
             && asynchronous::settled(&self.producers)
             && self.caller.sources.iter().all(|s| s.0.took_all())
@@ -643,6 +645,11 @@ impl Program {
         let began = std::time::Instant::now();
         let mut before: HashMap<String, Vec<Arc<[u32]>>> = HashMap::new();
         loop {
+            // What a run was fed already is that run's.
+            if !self.caller.fed {
+                self.follow_handed(true);
+                self.follow_knobs(true);
+            }
             self.settle();
             let mut out = run(self)?;
             // Its sections done with what the run left them: until then none can say.
@@ -696,7 +703,6 @@ impl Program {
 
     /// Runs one run: every function of the schedule.
     fn run(&mut self) {
-        self.part("take finished builds", |p| p.take_builds(false));
         // The last run's values stay in `last` while this run goes: a late edge gives them, a
         // writer not run gives them again, and a new value may take their memory.
         for (s, l) in self.slots.iter_mut().zip(&mut self.last) {

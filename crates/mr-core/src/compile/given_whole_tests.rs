@@ -157,7 +157,7 @@ fn read(waits: Waits, held: bool) -> Vec<Vec<u32>> {
         s.output(one.out("out")).named("one");
         s.output(two.out("out")).named("two");
     }
-    let options = Options { deterministic: true, narrow_after: 0, merge: crate::Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+    let options = Options { deterministic: true, narrow_after: 0, merge: crate::Merge::Off, ..Options::default() };
     let mut p = Program::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &library(), options).unwrap_or_else(|e| panic!("{e:?}"));
     let ticks = Arc::new(AtomicU32::new(0));
     let source = p.source("given", Box::new(Thins { ticks: ticks.clone(), at: 0, gone: vec![] })).unwrap();

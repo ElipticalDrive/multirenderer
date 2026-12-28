@@ -7,7 +7,7 @@ use mr_testing::{recorded, sorted_words, unopened};
 use mr_core::compile::said;
 
 use mr_core::{
-    Access, Builds, Component, DynNode, FnDecl, BuiltStructure, InputRole, KnobDecl, Knobs, Library,
+    Access, Component, DynNode, FnDecl, BuiltStructure, InputRole, KnobDecl, Knobs, Library,
     Options, Port, Program, Read, Why,
 };
 use mr_parts::planted;
@@ -96,7 +96,7 @@ fn library(sources: &recorded::Sources) -> Library {
     lib
 }
 
-/// Where the nodes run and whether the CPU's first frame is their dynamic form or the build.
+/// Where the nodes run and whether, on the CPU, their own code or the build of both.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum How {
     CpuApart,
@@ -121,9 +121,9 @@ fn structure(precision: u32, how: How) -> BuiltStructure {
 }
 
 /// `g` compiled and its sources built; `None` where a device does not open here.
-fn compiled(g: &BuiltStructure, builds: Builds) -> Option<(Program, String)> {
+fn compiled(g: &BuiltStructure, fuse: bool) -> Option<(Program, String)> {
     let sources = recorded::Sources::default();
-    let p = mr_testing::made(g, &library(&sources), Options { builds, ..Options::default() })?;
+    let p = mr_testing::made(g, &library(&sources), Options { fuse, ..Options::default() })?;
     Some((p, std::mem::take(&mut *sources.lock().unwrap()).join("\n")))
 }
 
@@ -138,10 +138,9 @@ fn expect(precision: u32) -> Vec<(String, Vec<u32>)> {
 #[test]
 fn a_node_asking_a_recompiling_knob_is_built_differently_at_two_values() {
     for how in [How::CpuApart, How::CpuFused, How::Gpu] {
-        let builds = if how == How::CpuApart { Builds::Background } else { Builds::Wait };
         // 40 lies above the knob's range: taken as it is, neither refused nor held to it.
         for precision in [8, 12, 40] {
-            let Some((mut p, sources)) = compiled(&structure(precision, how), builds) else {
+            let Some((mut p, sources)) = compiled(&structure(precision, how), how != How::CpuApart) else {
                 eprintln!("{how:?}: no device, skipped");
                 continue;
             };
@@ -162,7 +161,7 @@ fn a_node_asking_a_recompiling_knob_is_built_differently_at_two_values() {
 /// it reaches without asking; at its own value nothing is stale.
 #[test]
 fn a_change_of_the_knob_leaves_stale_only_the_nodes_asking_it() {
-    let Some((p, _)) = compiled(&structure(8, How::CpuApart), Builds::Background) else { return };
+    let Some((p, _)) = compiled(&structure(8, How::CpuApart), false) else { return };
     assert_eq!(p.incomplete("precision", 12.0), ["a"]);
     assert!(p.incomplete("precision", 8.0).is_empty());
     assert!(p.incomplete("precision", 8.3).is_empty(), "read as 8, its nearest step");
@@ -174,7 +173,7 @@ fn a_change_of_the_knob_leaves_stale_only_the_nodes_asking_it() {
 fn a_recompiling_knob_between_its_steps_is_compiled_at_the_nearest() {
     let mut g = structure(8, How::CpuApart);
     g.inputs[0].fields = vec![("precision".into(), 11.6)];
-    let Some((mut p, _)) = compiled(&g, Builds::Background) else { return };
+    let Some((mut p, _)) = compiled(&g, false) else { return };
     assert_eq!(sorted_words(&mut p), expect(12));
 }
 

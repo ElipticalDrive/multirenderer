@@ -137,6 +137,7 @@ fn a_device_is_opened_when_an_output_on_it_is_asked_for() {
             let mut p = Program::compile_with(&beside(way, false), &far.library(), narrowed_at_once()).unwrap();
             p.want_outputs(Some(&["here"])).unwrap();
             p.take_structure(&beside(way, true));
+            p.finish_builds();
             assert_eq!(p.took_structure(), Some(Ok(())), "way {k}");
             assert_eq!((given(&mut p, "here"), far.opened()), (1, 0), "way {k}");
             far.0.0.store(there, Ordering::SeqCst);
@@ -182,6 +183,7 @@ fn a_part_makes_what_is_read_where_the_rest_cannot_be_made() {
     assert_eq!(given(&mut p, "a"), 4);
     p.want_outputs(Some(&["a"])).unwrap();
     p.take_structure(&g(true));
+    p.finish_builds();
     assert_eq!(p.took_structure(), Some(Ok(())));
     assert_eq!((given(&mut p, "a"), far.opened()), (4, 0));
     far.0.0.store(true, Ordering::SeqCst);

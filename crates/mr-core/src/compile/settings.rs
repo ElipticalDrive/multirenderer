@@ -6,15 +6,15 @@ use std::sync::Arc;
 use crate::{asynchronous::{Begun, Feed, Crossing, Mark, Nodes, Words}, input::{GivenWhole, InputElement, InputSet}, label::Labelled, renderer::Knob};
 use super::{
     Program, Slot, Source, each_once,
-    builds::{BuildWhen, Made, build_timed},
+    builds::{BuildWhen, Made},
     engines::Engine,
     failure::{Failure, Invalid, panic_text},
     gone_on::Began,
-    swap_checks::{Checking, Shown},
+    swap_checks::Checking,
 };
 
 /// Nodes and the values of their knobs.
-type KnobsOf = Vec<(usize, Vec<f64>)>;
+pub(super) type KnobsOf = Vec<(usize, Vec<f64>)>;
 
 /// A value set at an input node, as it is given and kept ([`Program::set_input`]).
 struct Setting {
@@ -59,7 +59,9 @@ impl Program {
     /// engine. The nodes made again for its open functions (late, past a gate, arrived in
     /// another program) take the value with the first state made with it, and have no knobs of
     /// their own to set: refused, naming the node they are made again for. If that code does
-    /// not build with the new value, the change is refused and the program runs on as before. A crash while changing it fails the program
+    /// not build with the new value, the change is refused and the program runs on as before. Such code is
+    /// built beside the runs, which go on with the value before until it is: the change is made then,
+    /// or refused ([`super::ahead`], [`Program::knobs_waiting`], [`Program::unbuilt`]). A crash while changing it fails the program
     /// ([`Program::failure`]), as a crash in a run does; a failed program refuses changes. The
     /// value is taken to the knob's steps first, as when compiled ([`crate::model::as_read`]).
     ///
@@ -79,11 +81,12 @@ impl Program {
     /// A node's strategy picked, or a parameter of one set ([`crate::strategy`]), starts nothing over:
     /// what the node wants from now on is said, the node going on as it is.
     pub fn set_knob(&mut self, node: &str, knob: &str, value: f64) -> Result<(), String> {
-        self.with_none_lost(|p| p.set_knob_once(node, knob, value))
+        self.with_none_lost(|p| p.set_knob_at(node, knob, value, true))
     }
 
-    /// [`Program::set_knob`], the far machines known to be lost run without.
-    fn set_knob_once(&mut self, node: &str, knob: &str, value: f64) -> Result<(), String> {
+    /// [`Program::set_knob`], the far machines known to be lost run without; `waits`: where code is
+    /// to be built for it first, it waits for that ([`super::ahead`]).
+    pub(super) fn set_knob_at(&mut self, node: &str, knob: &str, value: f64, waits: bool) -> Result<(), String> {
         if let Some(asked) = self.requests.set(node, knob, value) {
             asked?;
             self.keep_knob(node, knob, value);
@@ -103,6 +106,7 @@ impl Program {
             }
             None => match self.unswitched(node, knob) {
                 Some(why) => return Err(why),
+                None if waits && self.waits_for_code(node, knob, value) => return Ok(()),
                 None => self.change_knob(node, knob, value).map(|()| false)?,
             },
         };
@@ -136,7 +140,7 @@ impl Program {
             return Ok(());
         }
         self.take_structure(structure);
-        // Where builds are waited for it took over, or did not.
+        // Where the program is deterministic it took over, or did not.
         let took = self.caller.took.take().unwrap_or(Ok(()));
         if took.is_err() {
             self.caller.knobs = before;
@@ -168,7 +172,7 @@ impl Program {
     /// Names the outputs the runs from now on give and read back ([`Program::next_values`]): `None`
     /// all, as a program starts. An output not named is not read back to the host, and once
     /// asked for fewer long enough, not computed ([`Program::asking`]); named again later, a run
-    /// gives its value once a program computing it runs (the next, where builds are waited for).
+    /// gives its value once a program computing it runs (the next, of a deterministic program).
     /// A name of no output is refused, the outputs given as before.
     pub fn want_outputs(&mut self, names: Option<&[&str]>) -> Result<(), String> {
         if let Some(names) = names {
@@ -608,7 +612,7 @@ impl Program {
     }
 
     /// Refuses a node made again, naming the node it is made again for.
-    fn settable(&self, node: &str) -> Result<(), String> {
+    pub(super) fn settable(&self, node: &str) -> Result<(), String> {
         let n = self.plan.nodes.iter().position(|p| p.id == node);
         match n.and_then(|n| self.made_again_for(n)) {
             Some(of) => Err(format!("`{node}` is made again over the state of `{of}`, and takes the knobs of `{of}`: set them there")),
@@ -672,13 +676,7 @@ impl Program {
             return Ok(());
         }
         let refused = |e| format!("knob `{knob}` of `{node}` refused: {e}");
-        // The nodes made again for it given its state, made with the value, before anything
-        // calls them take the value now; the others, once they are given state made with it.
-        let now = self.given_next(n);
-        let arrived = self.arrived_of(node);
-        let mut later = self.followers(&[n]);
-        later.extend(self.followers(&arrived).into_iter().chain(arrived));
-        later.retain(|m| !now.contains(m));
+        let (now, later) = self.taking(n);
         if !later.is_empty() {
             self.try_builds(self.with_knob(now.iter().copied().chain(later).collect(), knob, value)).map_err(refused)?;
         }
@@ -690,6 +688,36 @@ impl Program {
         self.filled_again(&now);
         self.state_from_object(n);
         Ok(())
+    }
+
+    /// The nodes taking a knob of node `n`: those made again for it given its state, made with the
+    /// value, before anything calls them, and it, now; the others, once they are given state made
+    /// with it.
+    fn taking(&self, n: usize) -> (Vec<usize>, Vec<usize>) {
+        let now = self.given_next(n);
+        let arrived = self.arrived_of(&self.plan.nodes[n].id);
+        let mut later = self.followers(&[n]);
+        later.extend(self.followers(&arrived).into_iter().chain(arrived));
+        later.retain(|m| !now.contains(m));
+        (now, later)
+    }
+
+    /// The nodes whose knobs are set as one where knob `knob` of node `node` is set to `value`
+    /// ([`Program::set_knob_unguarded`], [`Program::try_knob`]), and those they have then.
+    pub(super) fn set_together(&self, node: &str, knob: &str, value: f64) -> Vec<KnobsOf> {
+        let sets = match self.plan.nodes.iter().position(|p| p.id == node && p.knobs.values.iter().any(|k| k.0 == knob)) {
+            Some(n) if crate::strategy::is_of(&self.plan.nodes[n].decl, knob) => return vec![],
+            Some(n) => {
+                let (now, later) = self.taking(n);
+                let all = (!later.is_empty()).then(|| now.iter().copied().chain(later).collect());
+                all.into_iter().chain([now]).collect()
+            }
+            None => {
+                let arrived = self.arrived_of(node);
+                vec![self.followers(&arrived).into_iter().chain(arrived).collect()]
+            }
+        };
+        sets.into_iter().filter(|s: &Vec<usize>| !s.is_empty()).map(|s| self.with_knob(s, knob, value)).collect()
     }
 
     /// Starts node `node` over, live: its state as at the first run (the input nodes filling it
@@ -1194,7 +1222,8 @@ impl Program {
 
     /// The knobs of each of `nodes`, `knob` at `value`.
     fn with_knob(&self, nodes: Vec<usize>, knob: &str, value: f64) -> KnobsOf {
-        let of = |m: usize| self.plan.nodes[m].knobs.values.iter().map(|(name, v)| if *name == knob { value } else { *v }).collect();
+        let read = |m: usize| crate::model::as_read(&self.plan.nodes[m].decl.knobs, knob, value);
+        let of = |m: usize| self.plan.nodes[m].knobs.values.iter().map(|(name, v)| if *name == knob { read(m) } else { *v }).collect();
         nodes.into_iter().map(|m| (m, of(m))).collect()
     }
 
@@ -1256,7 +1285,7 @@ impl Program {
     }
 
     /// Sets the knobs of each of `nodes`; returns those it had.
-    fn put_knobs(&mut self, nodes: KnobsOf) -> KnobsOf {
+    pub(super) fn put_knobs(&mut self, nodes: KnobsOf) -> KnobsOf {
         let mut had = vec![];
         for (m, values) in nodes {
             let knobs = self.plan.nodes[m].knobs.values.iter_mut();
@@ -1268,7 +1297,7 @@ impl Program {
     /// The nodes whose code function `f` of node `n` is compiled from: its own, that of the
     /// writers its reads fuse, and that of the open functions any of them calls, the empty value's
     /// a slot may hold instead among them.
-    fn compiled_from(&self, n: usize, f: usize) -> Vec<usize> {
+    pub(super) fn compiled_from(&self, n: usize, f: usize) -> Vec<usize> {
         let mut nodes: Vec<usize> = self.compiled_together(n, f).into_iter().map(|(m, _)| m).collect();
         let mut k = 0;
         while let Some(&m) = nodes.get(k) {
@@ -1282,9 +1311,8 @@ impl Program {
         nodes
     }
 
-    /// Those of `keys` (node, function, engine) whose code, the reads fused as the plan has
-    /// them, holds knob values of any of `nodes`.
-    fn holding_now(&self, keys: impl Iterator<Item = (usize, usize, usize)>, nodes: &[usize]) -> Vec<(usize, usize, usize)> {
+    /// Those of `keys` (node, function, engine) whose code holds knob values of any of `nodes`.
+    pub(super) fn holding(&self, keys: impl Iterator<Item = (usize, usize, usize)>, nodes: &[usize]) -> Vec<(usize, usize, usize)> {
         // Per engine, those of `nodes` whose values its code holds.
         let bakes = |e: &Engine, m: usize| e.opened().is_some_and(|b| b.bakes_knobs(&self.plan, m));
         let baked = |e: &Engine| nodes.iter().copied().filter(|&m| bakes(e, m)).collect();
@@ -1295,29 +1323,18 @@ impl Program {
         keys.filter(holds).collect()
     }
 
-    /// [`Program::holding_now`] of builds made with the reads `inline` fused: a fused form not
-    /// run yet.
-    pub(super) fn holding(&mut self, keys: &[(usize, usize, usize)], inline: &HashSet<(usize, usize, usize)>, nodes: &[usize]) -> Vec<(usize, usize, usize)> {
-        let own = std::mem::replace(&mut self.plan.inline, inline.clone());
-        let holding = self.holding_now(keys.iter().copied(), nodes);
-        self.plan.inline = own;
-        holding
-    }
-
     /// The code holding knob values of `nodes` (node, its knobs) built with them, where the
-    /// rest is as it stands; refused, nothing changed, if any does not build.
-    fn builds_with(&mut self, nodes: &[(usize, Vec<f64>)]) -> Result<(Made, KnobsOf), Invalid> {
+    /// rest is as it stands; refused, nothing changed, if any does not build. `run`: it is to run,
+    /// else none is given.
+    fn builds_with(&mut self, nodes: &[(usize, Vec<f64>)], run: bool) -> Result<(Made, KnobsOf), Invalid> {
         let had = self.put_knobs(nodes.to_vec());
         let of: Vec<usize> = nodes.iter().map(|n| n.0).collect();
-        let mut rebuild = self.holding_now(self.built.keys().copied(), &of);
+        let mut rebuild = self.holding(self.built.keys().copied(), &of);
         rebuild.sort();
         let mut made = vec![];
-        for key @ (m, f, e) in rebuild {
-            let engine = &self.engines[e];
-            let (b, cost) = build_timed(&**engine.backend(), engine.api, &self.plan, (m, f), BuildWhen::Knob);
-            self.counted.build_costs.push(cost);
-            match b {
-                Ok(b) => made.push((key, b)),
+        for key in rebuild {
+            match self.build_or_take(key, run) {
+                Ok(b) => made.extend(b.map(|b| (key, b))),
                 Err(err) => {
                     self.put_knobs(had);
                     return Err(err);
@@ -1329,7 +1346,7 @@ impl Program {
 
     /// Whether the code holding knob values of `nodes` builds with them; changes nothing.
     fn try_builds(&mut self, nodes: KnobsOf) -> Result<(), Invalid> {
-        let (_, had) = self.builds_with(&nodes)?;
+        let (_, had) = self.builds_with(&nodes, false)?;
         self.put_knobs(had);
         Ok(())
     }
@@ -1344,7 +1361,7 @@ impl Program {
 
     /// The code holding knob values of `nodes` built with those given and run from now on.
     pub(super) fn rebuild(&mut self, nodes: &[(usize, Vec<f64>)]) -> Result<(), Invalid> {
-        let (remade, _) = self.builds_with(nodes)?;
+        let (remade, _) = self.builds_with(nodes, true)?;
         // Built code rebuilt (a function with fused reads) is compared with the dynamic form of
         // the remade node.
         let mut functions: Vec<(usize, usize)> = remade
@@ -1353,21 +1370,8 @@ impl Program {
             .filter(|&(m, f)| self.plan.inline.iter().any(|&(a, b, _)| (a, b) == (m, f)))
             .collect();
         self.built.extend(remade);
-        // Of a fused form being built or checked, the code holding the old value is built again,
-        // the rest stands: one being built finds what when it is taken ([`Program::take_builds`]).
-        let of: Vec<usize> = nodes.iter().map(|n| n.0).collect();
-        if let Some(p) = &mut self.fused_build {
-            p.changed.extend(&of);
-        }
-        match self.checking.take() {
-            Some(Checking { shown: Shown::Dynamic { form, mut made }, .. }) => {
-                let keys: Vec<_> = made.iter().map(|(k, _)| *k).collect();
-                let stale = self.holding(&keys, &form.inline, &of);
-                made.retain(|(k, _)| !stale.contains(k));
-                self.build_rest(form, keys, made, vec![]);
-            }
-            Some(Checking { functions: before, shown: Shown::Built { .. }, .. }) => functions.extend(before),
-            None => {}
+        if let Some(Checking { functions: before, .. }) = self.checking.take() {
+            functions.extend(before);
         }
         let functions = each_once(functions);
         if self.swap_checks > 0 && !functions.is_empty() {

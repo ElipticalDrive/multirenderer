@@ -1,7 +1,6 @@
-//! Builds on demand, cached and checked. Every build made for a program (at compilation, in
-//! the background, for a knob change) is listed with what it cost; a knob change builds only
-//! the code holding the knob's value, of a fused form still being built in the background or
-//! checked before it runs too. Native builds are cached on disk under a key covering their
+//! Builds on demand, cached and checked. Every build made for a program (at compilation, for
+//! a knob change) is listed with what it cost; a knob change builds only
+//! the code holding the knob's value. Native builds are cached on disk under a key covering their
 //! source and everything they are made with, built into them and checked on loading: a cached
 //! file that is not the build asked for (broken, or holding another key) is never loaded but
 //! compiled again, and once a library the process runs is
@@ -27,7 +26,7 @@ use std::time::{Duration, SystemTime};
 
 use mr_core::EdgeFn;
 use mr_core::{
-    Access, ApiDecl, ApiFacts, BuildWhen, Builds, Cache, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, BUILDS_LIMIT, Kept,
+    Access, ApiDecl, ApiFacts, BuildWhen, Cache, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, BUILDS_LIMIT, Kept,
     KeptFile, KnobDecl, Library, Options, Port, Program, InputRole, OutputRole, remove_kept,
 };
 use mr_core::structure::Part as _;
@@ -109,43 +108,38 @@ fn compile(structure: &BuiltStructure, options: Options) -> Result<Fed, String> 
     Program::compile_with(structure, &library(), options).map(mr_testing::fed).map_err(|e| format!("{e:?}"))
 }
 
-fn options(fuse: bool, builds: Builds) -> Options {
-    Options { fuse, builds, ..Options::default() }
+fn options(fuse: bool) -> Options {
+    Options { fuse, ..Options::default() }
 }
 
 fn every_build_is_listed_with_its_cost() {
-    // In the background: listed once taken in, the fused form's builds among them.
-    let mut p = compile(&structure(CPU), options(true, Builds::Background)).unwrap();
-    frame(&mut p, SCREEN).unwrap();
-    p.finish_builds();
-    frame(&mut p, SCREEN).unwrap();
-    let background: Vec<_> = p.builds().iter().filter(|b| b.when == BuildWhen::Background).collect();
-    assert!(!background.is_empty(), "no background build listed: {:?}", p.builds());
-    for b in p.builds() {
-        assert!(b.how.is_ok() && b.seconds >= 0.0, "{b}");
+    let first = compile(&structure(CPU), options(true)).unwrap();
+    assert!(!first.builds().is_empty(), "no build listed");
+    for b in first.builds() {
+        assert!(b.how.is_ok() && b.seconds >= 0.0 && b.when == BuildWhen::Compile, "{b}");
     }
-    // Waited for: the same functions built at compilation, none in the background; built
-    // once in this process, found loaded.
-    let p = compile(&structure(CPU), options(true, Builds::Wait)).unwrap();
-    for b in &background {
+    // Compiled again: the same builds, found loaded in this process.
+    let p = compile(&structure(CPU), options(true)).unwrap();
+    assert_eq!(p.builds().len(), first.builds().len());
+    for b in first.builds() {
         let at = p.builds().iter().find(|c| c.function == b.function).expect("built at compilation");
         assert_eq!((at.when, at.api), (BuildWhen::Compile, b.api), "{at}");
         assert!(at.how.as_ref().unwrap().contains("already loaded"), "{at}");
     }
-    assert!(p.builds().iter().all(|b| b.when == BuildWhen::Compile));
     // Unfused on a native API: nothing to build.
-    let p = compile(&structure(CPU), options(false, Builds::Wait)).unwrap();
+    let p = compile(&structure(CPU), options(false)).unwrap();
     assert!(p.builds().is_empty(), "{:?}", p.builds());
 
     // An API that is not native builds every function at compilation, and code holding a
     // knob's value again when it changes.
-    let Ok(mut p) = compile(&structure(LIT), options(false, Builds::Wait)) else {
+    let Ok(mut p) = compile(&structure(LIT), options(false)) else {
         eprintln!("{GPU} does not compile here (no GPU?): skipped");
         return;
     };
     let at_compile = p.builds().len();
     assert!(at_compile > 0 && p.builds().iter().all(|b| b.when == BuildWhen::Compile && b.how.is_ok()));
     p.set_knob("openness", "reach", 4.0).unwrap();
+    p.finish_builds();
     let knob: Vec<_> = p.builds()[at_compile..].iter().collect();
     assert!(!knob.is_empty() && knob.iter().all(|b| b.when == BuildWhen::Knob && b.how.is_ok()), "{knob:?}");
     frame(&mut p, SCREEN).unwrap();
@@ -227,7 +221,7 @@ fn a_knob_builds_only_the_code_holding_it() {
         s.output(apart.out(Out::out)).named("apart");
     });
     // No checks, whose dynamic forms are builds of their own.
-    let options = Options { swap_checks: 0, ..options(true, Builds::Wait) };
+    let options = Options { swap_checks: 0, ..options(true) };
     let Some(mut p) = mr_testing::made(&g, &adding(), options) else {
         eprintln!("no device: skipped");
         return;
@@ -240,58 +234,10 @@ fn a_knob_builds_only_the_code_holding_it() {
     for (node, holding, fused, apart) in [("apart", "apart", 5, 15), ("first", "second", 15, 15), ("second", "second", 25, 15), ("table", "ask", 35, 25)] {
         let before = p.builds().len();
         p.set_knob(node, "add", 10.0).unwrap();
+        p.finish_builds();
         let built: Vec<&str> = p.builds()[before..].iter().map(|b| b.function.split('.').next().unwrap()).collect();
         assert_eq!(built, [holding], "built for the knob of `{node}`");
         gives(fused, apart, &mut p);
-    }
-}
-
-/// A knob changed while the fused form is being built in the background, or checked before it
-/// replaces the dynamic one, begins again only the builds of that form whose code holds the
-/// knob's value: `second`, which `first` is fused into, and not `fourth`, built once.
-fn a_knob_changed_before_the_fused_form_runs_builds_again_only_the_code_holding_it() {
-    let g = built(|s| {
-        let gpu = Some(s.unit(&["gpu"]));
-        let size = s.add(Planted::Size).named("size");
-        let on = |component: Planted, name: &str| placed(s.add(component).named(name), gpu);
-        let ask = on(Planted::Asks, "ask");
-        ask.read(In::size, size.out(Out::size));
-        ask.read(In::table, on(Planted::Gives, "table").out(Out::table));
-        let sum = |name: &str| {
-            let n = on(Planted::Adds, name);
-            n.read(In::size, size.out(Out::size));
-            n
-        };
-        let (first, second, third, fourth) = (sum("first"), sum("second"), sum("third"), sum("fourth"));
-        first.read(In::x, ask.out(Out::out)).apart();
-        second.read(In::x, first.out(Out::out)).fuse();
-        third.read(In::x, ask.out(Out::out)).apart();
-        fourth.read(In::x, third.out(Out::out)).fuse();
-        s.output(second.out(Out::out)).named("one");
-        s.output(fourth.out(Out::out)).named("other");
-    });
-    // Changed while it is built, with no check and with one to come; and while it is checked.
-    for (checks, checked) in [(0, false), (1, false), (1, true)] {
-        let options = Options { swap_checks: checks, ..options(true, Builds::Background) };
-        let Some(mut p) = mr_testing::made(&g, &adding(), options) else {
-            eprintln!("no device: skipped");
-            return;
-        };
-        if checked {
-            p.finish_builds();
-        }
-        p.set_knob("first", "add", 10.0).unwrap();
-        p.finish_builds();
-        let apart = |node: &str| {
-            let of = |b: &&mr_core::BuildCost| b.when == BuildWhen::Background && b.function.split('.').next() == Some(node);
-            p.builds().iter().filter(of).count()
-        };
-        assert_eq!((apart("second"), apart("fourth")), (2, 1), "{checks} checks, checked: {checked}: {:?}", p.builds());
-        for _ in 0..=checks {
-            let words = mr_testing::stored_words(&mut p);
-            assert!(words["one"].iter().all(|&w| w == 15) && words["other"].iter().all(|&w| w == 5), "{words:?}");
-        }
-        assert!(p.building().is_empty() && p.build_failures().is_empty(), "{:?} {:?}", p.building(), p.build_failures());
     }
 }
 
@@ -404,11 +350,11 @@ fn cached(note: &str) -> PathBuf {
 /// In a child: compiles the CPU structure fused, waiting for its builds, prints each build's note
 /// and checks its frames against the structure unfused.
 fn child_builds(for_machine: bool) {
-    let mut fused = compile(&structure(CPU), Options { for_machine, ..options(true, Builds::Wait) }).unwrap();
+    let mut fused = compile(&structure(CPU), Options { for_machine, ..options(true) }).unwrap();
     for b in fused.builds() {
         println!("BUILD {}", b.how.as_ref().unwrap());
     }
-    let mut plain = compile(&structure(CPU), options(false, Builds::Wait)).unwrap();
+    let mut plain = compile(&structure(CPU), options(false)).unwrap();
     for _ in 0..3 {
         let (a, b) = (frame(&mut fused, SCREEN).unwrap(), frame(&mut plain, SCREEN).unwrap());
         for ((name, x), (_, y)) in a.iter().zip(&b) {
@@ -434,9 +380,10 @@ fn replace_by_copy(lib: &Path) {
 
 /// In a child: builds once (so the toolchain is known and fits), replaces the library of parts
 /// on disk by a copy, then asks for a build not loaded yet (the structure with its built node
-/// renamed, so its source differs): refused, while the structure runs unfused.
+/// renamed, so its source differs): refused, naming the build; handed to the program running, it is
+/// refused with that and the program runs on.
 fn child_replaced() {
-    let first = compile(&structure(CPU), options(true, Builds::Wait)).unwrap();
+    let mut first = compile(&structure(CPU), options(true)).unwrap();
     let node = first.builds()[0].function.split('.').next().unwrap().to_string();
     replace_by_copy(&running("mr_parts").unwrap().path);
     let mut renamed = structure(CPU);
@@ -446,17 +393,17 @@ fn child_replaced() {
         end.node = new.clone();
     }
     mr_testing::node_mut(&mut renamed, &node).id = new;
-    let Err(refused) = compile(&renamed, options(true, Builds::Wait)) else {
+    let Err(refused) = compile(&renamed, options(true)) else {
         panic!("built against a replaced library")
     };
     assert!(refused.contains("replaced on disk"), "{refused}");
-    let mut p = compile(&renamed, options(true, Builds::Background)).unwrap();
-    frame(&mut p, SCREEN).unwrap();
-    p.finish_builds();
-    frame(&mut p, SCREEN).unwrap();
-    let failed = p.build_failures();
-    assert!(!failed.is_empty() && failed[0].why == mr_core::Why::Build && failed[0].reason.contains("replaced on disk"), "{failed:?}");
-    println!("REFUSED {}", failed[0].reason.lines().next().unwrap());
+    frame(&mut first, SCREEN).unwrap();
+    first.take_structure(&renamed);
+    first.finish_builds();
+    let failed = first.took_structure().expect("compiled").expect_err("taken over");
+    assert!(failed.contains("replaced on disk"), "{failed}");
+    frame(&mut first, SCREEN).unwrap();
+    println!("REFUSED {}", failed.lines().find(|l| l.contains("replaced on disk")).unwrap());
 }
 
 /// Puts `bytes` at `path` as another file renamed into place: a library loaded by a process is
@@ -480,8 +427,7 @@ fn builds_listed_cached_and_checked() {
         Ok("single") => return single_builds_are_listed_and_removed(),
         Ok("listed") => {
             every_build_is_listed_with_its_cost();
-            a_knob_builds_only_the_code_holding_it();
-            return a_knob_changed_before_the_fused_form_runs_builds_again_only_the_code_holding_it();
+            return a_knob_builds_only_the_code_holding_it();
         }
         Ok("steps") => {
             for library in ["mr_core", "mr_parts"].map(|name| running(name).unwrap().path) {
@@ -697,7 +643,7 @@ fn single_builds_are_listed_and_removed() {
         let [key] = &found[..] else { panic!("{stem} listed once, found {found:?}") };
         key.clone()
     };
-    let program = compile(&structure(CPU), Options { for_machine: true, ..options(true, Builds::Wait) }).unwrap();
+    let program = compile(&structure(CPU), Options { for_machine: true, ..options(true) }).unwrap();
     let how = program.builds().iter().map(|b| b.how.as_ref().unwrap()).find(|how| how.contains("loaded from the cache"));
     let lib = &cached(how.expect("this process has loaded no build"));
     let name = lib.file_name().unwrap().to_str().unwrap();

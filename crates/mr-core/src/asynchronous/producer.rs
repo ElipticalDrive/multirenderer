@@ -579,6 +579,23 @@ impl Producer {
         }
     }
 
+    /// The code a knob of `node` has its program build ([`Program::code_needed`]), asked between two of
+    /// its runs; none where it failed.
+    pub(crate) fn code_needed(&self, node: &str, knob: &str, value: f64, anew: bool) -> Vec<crate::compile::Wanted> {
+        if !self.called.contains(node) && !self.has(node) && !self.holds_functions(node) {
+            return vec![];
+        }
+        self.shared.change(|r| r.program.code_needed(node, knob, value, anew)).unwrap_or_default()
+    }
+
+    /// Of `made`, its program takes what was built ahead for it ([`Program::take_built`]).
+    pub(crate) fn take_built(&self, made: &mut Vec<crate::compile::Ahead>) {
+        if !made.is_empty() {
+            // One that failed takes none, and says so where the knob is set.
+            _ = self.shared.change(|r| r.program.take_built(made));
+        }
+    }
+
     /// `words`, a value of `element`, as its input node `node` takes it, or why it is none.
     pub(crate) fn takes(&self, node: &str, element: &InputElement, words: &Arc<[u32]>) -> Result<Arc<[u32]>, String> {
         let (port, held) = self.input(node)?;

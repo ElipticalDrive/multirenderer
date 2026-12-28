@@ -219,7 +219,7 @@ fn read_apart(both: bool, apart: bool) -> BuiltStructure {
 }
 
 fn deterministic(g: &BuiltStructure, heard: &Heard) -> Program {
-    let options = Options { deterministic: true, merge: crate::Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+    let options = Options { deterministic: true, merge: crate::Merge::Off, ..Options::default() };
     Program::compile_with(g, &library(heard), options).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
@@ -300,7 +300,8 @@ fn a_receiver_begun_again_or_switched_off_leaves_nothing_it_said_in_force() {
     ask(&mut p, 2);
     let runs = heard.lock().unwrap().len();
     p.take_structure(&read_apart(false, false));
-    p.took_structure().expect("builds are waited for").unwrap();
+    p.finish_builds();
+    p.took_structure().expect("compiled").unwrap();
     drop(hold);
     ask(&mut p, 6);
     let since = heard.lock().unwrap()[runs..].to_vec();
@@ -322,7 +323,8 @@ fn a_receiver_in_another_s_place_and_its_source_do_not_wait_for_each_other() {
     other.nodes.iter_mut().for_each(|n| renamed(&mut n.id));
     other.edges.iter_mut().for_each(|e| [&mut e.from, &mut e.to].into_iter().for_each(|end| renamed(&mut end.node)));
     p.take_structure(&other);
-    p.took_structure().expect("builds are waited for").unwrap();
+    p.finish_builds();
+    p.took_structure().expect("compiled").unwrap();
     let runs = heard.lock().unwrap().len();
     let given = ask(&mut p, 8);
     assert!(given.last().is_some_and(|g| g.len() == 4), "the receiver takes what the source gives: {given:?}");
@@ -533,7 +535,7 @@ fn ends_joined(is: Is) -> (BuiltStructure, Library, Seen) {
 
 /// Every section by itself, its code built before it runs.
 fn unmerged(deterministic: bool) -> Options {
-    Options { deterministic, narrow_after: 0, merge: crate::Merge::Off, builds: crate::Builds::Wait, ..Options::default() }
+    Options { deterministic, narrow_after: 0, merge: crate::Merge::Off, ..Options::default() }
 }
 
 /// A program of [`ends_joined`].
@@ -702,6 +704,7 @@ fn a_source_begun_in_a_switch_runs_for_what_it_hears() {
     let mut p = Program::compile_with(&before, &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
     ask(&mut p, 2);
     p.take_structure(&structure);
+    p.finish_builds();
     assert_eq!(p.took_structure(), Some(Ok(())));
     ask(&mut p, 1);
     drop(seen(&ends, "the first heard", |e| e.heard.iter().any(|h| *h == [7])));

@@ -565,12 +565,8 @@ fn sized_program(mut program: Program, size: Option<[u32; 2]>) -> Result<Fed, St
     Ok(Fed::of(program, feeder))
 }
 
-/// Says why fused code could not be built, if it could not (the program runs on unfused), and what
-/// else there is to tell of the program for information.
-fn failures(program: &Program) {
-    for f in program.build_failures() {
-        eprintln!("fused build failed, running unfused: {f}");
-    }
+/// Tells what there is to tell of the program for information.
+fn told(program: &Program) {
     notices(program.features(), program.apart(), program.unread());
 }
 
@@ -987,7 +983,7 @@ fn run(args: &[String]) -> Result<(), String> {
             }
         }
         Some("show") if args.len() >= 2 => {
-            let (structure, mut program) = compile(&args[1]).map_err(|u| u.text)?;
+            let (structure, program) = compile(&args[1]).map_err(|u| u.text)?;
             print!("{}", shipped(&args[1])?.rewritten()?);
             println!();
             // Each edge with what is made from it (one left out: nothing).
@@ -1044,7 +1040,6 @@ fn run(args: &[String]) -> Result<(), String> {
                 );
             }
             information(program.apart(), program.unread()).for_each(|line| println!("// {line}"));
-            program.finish_builds();
             builds(&program, "// ");
         }
         Some("fly") if args.len() >= 2 => {
@@ -1061,8 +1056,7 @@ fn run(args: &[String]) -> Result<(), String> {
         Some("pattern") if args.len() == 1 => pattern::show(surface::setting()?)?,
         Some("time") if args.len() >= 2 => {
             let mut program = compile_sized(&args[1], size(args.get(2))?)?;
-            program.finish_builds();
-            failures(&program);
+            told(&program);
             let mut waits = 0;
             let (times, circumstance) = paced::time(&args[1], size(args.get(2))?, frames(args.get(3))?, || {
                 program.frame().map_err(|f| format!("{}: {f}", args[1]))?;
@@ -1246,7 +1240,7 @@ mod tests {
         spine.edges.iter_mut().filter(|e| e.from.node == "store").for_each(|e| e.timing = mr_core::structure::Timing::Asynchronous { knobs: vec![] });
         let mut fed = Feeder::of_world(&mr_parts::inputs_of(&spine), mr_testing::tests_world()).unwrap();
         let given = mr_parts::sized(&spine, [64, 40]).unwrap();
-        let options = mr_core::Options { merge: mr_core::Merge::Off, builds: mr_core::Builds::Wait, ..Default::default() };
+        let options = mr_core::Options { merge: mr_core::Merge::Off, ..Default::default() };
         let r = mr_core::Renderer::start("spine", move || Program::compile_with(&spine, &mr_parts::library(), options));
         fed.carry(true, |answers| r.carry(answers).wait().ok()).unwrap();
         let first = r.shoot_with(vec![], given, true).wait().unwrap();

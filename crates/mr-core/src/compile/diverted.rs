@@ -13,8 +13,8 @@
 //! Lost while the program runs (found by the run asking it, by a producer's, or before a run by
 //! looking), what runs without it is compiled beside the program and takes over between two runs,
 //! before the next is fed, as a structure handed does ([`super::handed`]): waited for where this part itself runs nodes of
-//! the machine, or builds are ([`Options::builds`](super::Options)), else in the background, the
-//! runs going on meanwhile with nothing arriving from what is lost. What it was asked for is given
+//! the machine, or the program is deterministic ([`Options`](super::Options)), else in the
+//! background, the runs going on meanwhile with nothing arriving from what is lost. What it was asked for is given
 //! by a run made after that: the caller sees no failure. All of the machine's nodes go together.
 //!
 //! What the machine held is gone. Its nodes start as compiled, what is made of them starts over (as
@@ -44,7 +44,7 @@
 use std::{collections::HashSet, sync::mpsc::TryRecvError};
 
 use crate::{asynchronous::{Instead, stand_in, standing}, far::Lost};
-use super::{gone_on::holds, Builds, Failure, Program, Source, handed::Compiling, program::Running};
+use super::{gone_on::holds, Failure, Program, Source, handed::Compiling, program::Running};
 
 /// What is compiled to run without far machines lost.
 pub(super) struct Diverting {
@@ -89,7 +89,7 @@ impl Program {
                 Err(why) => return self.not_diverted(&lost, &why),
             };
             let own = self.far_runs().any(|r| lost.iter().any(|l| l.machine == r.machine()));
-            let arrived = match now || own || self.options.builds == Builds::Wait {
+            let arrived = match now || own || self.options.deterministic {
                 true => compiling.arrive.recv().map_err(|_| TryRecvError::Disconnected),
                 false => compiling.arrive.try_recv(),
             };

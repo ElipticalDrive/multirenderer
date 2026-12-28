@@ -22,7 +22,7 @@ use std::sync::{Arc, OnceLock};
 
 use mr_core::EdgeFn;
 use mr_core::{
-    Role as _, Access, ApiType, Builds, Component, Domain, DynNode, EdgeHow, Extent, Feature, FnDecl,
+    Role as _, Access, ApiType, Component, Domain, DynNode, EdgeHow, Extent, Feature, FnDecl,
     BuiltStructure, InputElement, InputRole, Io, Library, Options, OutputRole, Parts, Port, Program,
     Read, Stored, TypePart, Value, Write, Why, Invalid,
 };
@@ -995,7 +995,7 @@ fn shows<'s>(s: &'s Structure, shown: &[(&str, Node<'s>)]) {
 
 /// `g` compiled, the sources built for it; `None` where a device does not open here.
 fn compiled(seen: &Arc<Seen>, g: &BuiltStructure) -> Option<(Program, Vec<String>)> {
-    let p = mr_testing::made(g, &library(seen), Options { builds: Builds::Wait, ..Options::default() })?;
+    let p = mr_testing::made(g, &library(seen), Options::default())?;
     Some((p, seen.recorded()))
 }
 
@@ -1245,7 +1245,7 @@ fn an_open_value_is_narrowed_before_it_is_called_in_a_build() {
     });
     let mut frames = vec![];
     for fuse in [false, true] {
-        let options = Options { fuse, builds: Builds::Wait, ..Options::default() };
+        let options = Options { fuse, ..Options::default() };
         let mut prog = Program::compile_with(&g, &library(&seen), options).unwrap_or_else(|e| panic!("{e:?}"));
         let sources = seen.recorded();
         assert_eq!(holds(&prog, "l.out -> r.x"), ["twice"], "fuse {fuse}");
@@ -1292,7 +1292,7 @@ fn open_functions_compiled_in_answer_the_set_each_caller_takes() {
     let seen = Arc::<Seen>::default();
     let g = asked_twice(Planted::LooksBuilt);
     for fuse in [false, true] {
-        let options = Options { fuse, builds: Builds::Wait, ..Options::default() };
+        let options = Options { fuse, ..Options::default() };
         let mut prog = Program::compile_with(&g, &library(&seen), options).unwrap_or_else(|e| panic!("{e:?}"));
         let all = seen.recorded().join("\n");
         assert_eq!(holds(&prog, "l.out -> r.x"), ["twice"], "fuse {fuse}");
@@ -1315,7 +1315,7 @@ fn open_functions_compiled_in_answer_the_set_each_caller_takes() {
 #[test]
 fn open_functions_fixed_to_one_set_are_refused_by_their_providers_name() {
     let seen = Arc::<Seen>::default();
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     let e = Program::compile_with(&asked_twice(Planted::LooksFixed), &library(&seen), options).err().expect("refused");
     assert!(e.iter().any(|e| *e == (Why::Build, "r.sample_plain_a") && e.reason.contains("`l.looks`")), "{e:?}");
 }
@@ -1335,7 +1335,7 @@ fn the_items_a_build_runs_over_are_the_narrowed_ones() {
     });
     let mut frames = vec![];
     for fuse in [false, true] {
-        let options = Options { fuse, builds: Builds::Wait, ..Options::default() };
+        let options = Options { fuse, ..Options::default() };
         let mut prog = Program::compile_with(&g, &library(&seen), options).unwrap_or_else(|e| panic!("{e:?}"));
         let all = seen.recorded().join("\n");
         assert_eq!(holds(&prog, "g.out -> r.x"), ["twice"], "fuse {fuse}");

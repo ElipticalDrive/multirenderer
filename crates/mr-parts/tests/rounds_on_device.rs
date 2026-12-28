@@ -11,7 +11,7 @@
 //! with joining on the device off (`Options::join_on_device`), whose image is the same.
 use mr_testing::unopened;
 
-use mr_core::{Builds, Options, Program};
+use mr_core::{Options, Program};
 
 const RENDERER: &str = "discover store.place=gpu walk.place=gpu disc.place=gpu shade.place=gpu";
 
@@ -29,7 +29,7 @@ struct Counts {
 fn rounds_on_one_device_wait_once_each_and_cross_only_their_count() {
     let g = mr_testing::structure(RENDERER);
     // Built code in place from the first frame: no build swapped in between frames.
-    let wait = Options { builds: Builds::Wait, ..Options::default() };
+    let wait = Options::default();
     let mut p = match Program::compile_with(&g, &mr_parts::library(), wait).map(mr_testing::fed) {
         Ok(p) => p,
         Err(e) if unopened(&e) => {
@@ -41,6 +41,7 @@ fn rounds_on_one_device_wait_once_each_and_cross_only_their_count() {
     let mut counts = vec![];
     for size in [1.0, 8.0, 64.0] {
         p.set_knob("seed", "size", size).unwrap();
+        p.finish_builds();
         for _ in 0..3 {
             p.frame().unwrap();
         }
@@ -65,13 +66,14 @@ fn rounds_on_one_device_wait_once_each_and_cross_only_their_count() {
 fn rounds_joined_on_the_host_read_more_back_and_give_the_same_image() {
     let g = mr_testing::structure(RENDERER);
     let steady = |join_on_device: bool| {
-        let options = Options { builds: Builds::Wait, join_on_device, ..Options::default() };
+        let options = Options { join_on_device, ..Options::default() };
         let mut p = match Program::compile_with(&g, &mr_parts::library(), options).map(mr_testing::fed) {
             Ok(p) => p,
             Err(e) if unopened(&e) => return None,
             Err(e) => panic!("{e:?}"),
         };
         p.set_knob("seed", "size", 8.0).unwrap();
+        p.finish_builds();
         let mut out = vec![];
         for _ in 0..3 {
             out = p.frame().unwrap();

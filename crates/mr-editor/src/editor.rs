@@ -302,7 +302,7 @@ pub struct Editor {
     started: Instant,
     /// The program whose frames are measured because the Cost pane is shown.
     cost_measures: Option<u64>,
-    pub(crate) leaving: Leaving,
+    pub leaving: Leaving,
     /// The files being read and written.
     pub files: Files,
     /// The shipped program whose own copy is being made, and the commands to make of it.

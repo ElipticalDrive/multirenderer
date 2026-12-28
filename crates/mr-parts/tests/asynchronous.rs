@@ -76,7 +76,7 @@ use mr_parts::planted::within;
 use mr_core::EdgeFn;
 use mr_core::structure::{Edge, End, Gate, Node, NodeSpec, Part as _, Structure, Timing};
 use mr_core::{
-    Role as _, Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputElement,
+    Role as _, Access, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputElement,
     InputRole, Io, KnobDecl, Knobs, Library, Options, OutputRole, Port, PortRole, Program, Read,
     Stored, Write, Why,
 };
@@ -233,10 +233,7 @@ fn structure(name: &str) -> BuiltStructure {
 }
 
 fn options() -> Options {
-    Options {
-        builds: Builds::Wait,
-        ..Options::default()
-    }
+    Options::default()
 }
 
 /// `g` compiled; `None` where its devices cannot be opened here.
@@ -3048,8 +3045,10 @@ fn a_knob_reaches_the_open_functions_over_its_node_wherever_they_are_made_again(
                 // A value its code does not build with, wherever that code is, is refused: the
                 // program runs on with the one before.
                 if gpu {
-                    let e = p.set_knob("b", "add", 3e9).expect_err("refused");
-                    assert!(e.starts_with("knob `add` of `b` refused: "), "{structure}: {e}");
+                    p.set_knob("b", "add", 3e9).unwrap();
+                    p.finish_builds();
+                    let (at, e) = p.unbuilt().pop().expect("refused");
+                    assert!(at == "b" && e.starts_with("knob `add` of `b` refused: "), "{structure}: {e}");
                     let before = got.len();
                     run(&mut p, &mut got, &|v| v.len() >= before + 8);
                     assert!(got[before..].iter().all(|v| *v >= ADD), "{structure}: {got:?}");

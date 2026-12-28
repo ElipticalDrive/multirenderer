@@ -9,7 +9,7 @@ use mr_testing::drawn::{Rng, seed};
 use mr_testing::{unfed, edge_between, frame, structure, rays, shown, twice, unopened, walk};
 
 use mr_parts::image::Image;
-use mr_core::{Builds, BuiltStructure, Library, Options, Program, UnitSpec, Why, Invalid};
+use mr_core::{BuiltStructure, Library, Options, Program, UnitSpec, Why, Invalid};
 
 const SCREEN: [u32; 2] = [160, 100];
 
@@ -26,8 +26,6 @@ struct Spine {
     hits_in: String,
     /// The camera's edge into the rays, at the rays' end.
     camera_in: String,
-    /// The structure's output, at the shading's end.
-    colour: String,
 }
 
 impl Spine {
@@ -42,7 +40,6 @@ impl Spine {
             hits_out: hits.from.to_string(),
             hits_in: hits.to.to_string(),
             camera_in: edge_between(g, &cam.id, &prim.id).to.to_string(),
-            colour: g.outputs[0].1.to_string(),
         }
     }
 }
@@ -465,8 +462,7 @@ fn a_unit_on_one_device_drives_itself() {
     if !opens(&g, &lib) {
         return;
     }
-    // The fused form from the first frame: no frames of the dynamic form or checks.
-    let wait = Options { builds: Builds::Wait, ..Options::default() };
+    let wait = Options::default();
     let mut p = Program::compile_with(&g, &lib, wait).map(mr_testing::fed).unwrap();
     let waits: Vec<usize> = (0..3).map(|_| (frame(&mut p, SCREEN).unwrap(), p.waits()).1).collect();
     assert!(waits[1..].iter().all(|&w| w <= 1), "waits per frame {waits:?}");
@@ -517,12 +513,13 @@ fn knobs_change_live() {
         };
         let was = frame(&mut p, SCREEN).unwrap();
         p.set_knob("openness", "reach", 8.0).unwrap();
+        p.finish_builds();
         let now = frame(&mut p, SCREEN).unwrap();
         assert!(now != was && now == frame(&mut want, SCREEN).unwrap(), "{place}");
     }
 }
 
-/// Fusion off and on give the same images (built in the background, those of the host), and on a back end
+/// Fusion off and on give the same images (those of the host), and on a back end
 /// whose API fuses (the CPU's, by a build of its own, and the GPU's), primary rays are computed
 /// inside the shading call instead of being stored and read.
 #[test]
@@ -552,10 +549,7 @@ fn fusion_off_and_on_agree() {
             fuse: false,
             ..Options::default()
         };
-        let wait = Options {
-            builds: Builds::Wait,
-            ..Options::default()
-        };
+        let wait = Options::default();
         let (fused, unfused) = match (
             Program::compile_with(&g, &lib, wait).map(mr_testing::fed),
             Program::compile_with(&g, &lib, off).map(mr_testing::fed),
@@ -576,87 +570,6 @@ fn fusion_off_and_on_agree() {
         );
         assert_eq!(fused.len() + not_run, unfused.len(), "{what}");
         assert!(fused.iter().all(|c| unfused.contains(c)), "{what}");
-        // Built in the background (the default): the dynamic form runs until the fused one is
-        // built, compared with it on one frame (shown), and swapped in; a knob changed
-        // meanwhile builds it again with the new value. With no check it swaps at once.
-        let low = &views(&plain(&g))[1];
-        let low_held = frames_in(&lib, low, no_fusion());
-        let knobs = &lib.component(&g.nodes.iter().find(|n| n.id == s.prim).unwrap().component).unwrap().knobs;
-        let mut images = vec![];
-        for checks in [1, 0] {
-            let options = Options {
-                swap_checks: checks,
-                ..Options::default()
-            };
-            let mut p = Program::compile_with(&g, &lib, options).map(mr_testing::fed).unwrap();
-            assert_eq!(
-                (p.calls(), !p.building().is_empty()),
-                (unfused.clone(), fuses),
-                "{what}"
-            );
-            for f in 0..2 {
-                // The fields of its value: the features it requests are those `g` is compiled for.
-                let asked = mr_core::input::stored_type(&lib, "camera data").unwrap().parts.expect("parts").stated;
-                let view = low.inputs.iter().find(|i| i.name == "view").unwrap();
-                for (k, v) in view.fields.iter().filter(|f| !asked.contains(&f.0.as_str())) {
-                    p.set_input_field("view", k, *v).unwrap();
-                }
-                // A knob changed meanwhile, and back: built again with the value it ends at.
-                for knob in knobs {
-                    p.set_knob(&s.prim, knob.name, knob.default_value() + 1.0).unwrap();
-                    p.set_knob(&s.prim, knob.name, knob.default_value()).unwrap();
-                }
-                if f == 1 {
-                    p.finish_builds();
-                    let swapped = if checks == 0 {
-                        fused.clone()
-                    } else {
-                        unfused.clone()
-                    };
-                    // With no knob nothing was built again: it may have been compared the frame before.
-                    let compared = knobs.is_empty() && p.calls() == fused;
-                    assert!(compared || p.calls() == swapped, "{what}, {checks} checks: {:?}", p.calls());
-                    assert!(
-                        p.build_failures().is_empty(),
-                        "{what}: {:?}",
-                        p.build_failures()
-                    );
-                }
-                images.push(
-                    frame(&mut p, SCREEN).unwrap()
-                        .into_iter()
-                        .find(|(n, _)| n == "image")
-                        .unwrap()
-                        .1,
-                );
-            }
-            assert_eq!(
-                (p.calls(), !p.building().is_empty()),
-                (fused.clone(), false),
-                "{what}, {checks} checks"
-            );
-            let shown: Vec<_> = p
-                .swap_checks()
-                .iter()
-                .map(|c| (c.function.as_str(), c.runs, c.equal.clone()))
-                .collect();
-            let expected = if checks == 0 {
-                vec![]
-            } else {
-                vec![(s.colour.as_str(), 1, Ok(1.0))]
-            };
-            assert_eq!(shown, expected, "{what}");
-        }
-        let low_held = [low_held.clone(), low_held].concat();
-        for (f, image) in images.iter().enumerate() {
-            assert_eq!(
-                image.matching(&low_held[f]),
-                1.0,
-                "{what}, built in the background, frame {} of run {}",
-                f % 2,
-                f / 2
-            );
-        }
         for view in &views(&g) {
             let (a, b) = (frames_in(&lib, view, Options::default()), frames_in(&lib, view, off));
             for f in 0..2 {

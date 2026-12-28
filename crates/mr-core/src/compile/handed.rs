@@ -1,9 +1,9 @@
 //! Another structure taken by a running program.
 //!
 //! Handed a structure ([`Program::take_structure`]), the program compiles it beside itself, on its
-//! engines and any more it needs, for the outputs asked for, and runs on until it is ready (waited
-//! for where builds are: [`Options::builds`](super::Options)); it then takes over what runs, between
-//! two runs, as a switch does ([`super::switch`]). Nodes are the same by their names: one of the
+//! engines and any more it needs, for the outputs asked for, and runs on until it is ready, its builds
+//! with it (waited for by a deterministic one: [`Options`](super::Options)); it then takes over what
+//! runs, between two runs, as a switch does ([`super::switch`]). Nodes are the same by their names: one of the
 //! same component reading the same keeps its object and its state, and the late values of its
 //! outputs go on, whatever outputs the structure has. What is made otherwise (another component,
 //! another edge into it) starts over with all made of it, over late edges too; a node only the new
@@ -25,7 +25,7 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use crate::{Library, input::Input, of_system::Requests, renderer::Knob, structure::BuiltStructure};
-use super::{Builds, Invalid, Program, Source, program::{Beside, Running}, switch::{Combination, Member, Switches}};
+use super::{Invalid, Program, Source, program::{Beside, Running}, switch::{Combination, Member, Switches}};
 
 /// A structure handed, not taken over yet.
 pub(super) struct Handed {
@@ -72,8 +72,9 @@ pub(crate) fn has(structure: &BuiltStructure, name: &str) -> bool {
 }
 
 impl Program {
-    /// Takes `structure` over (module doc): at once where builds are waited for, else before the
-    /// first run fed after it is compiled ([`Program::before_fed`]).
+    /// Takes `structure` over (module doc): at once where the program is deterministic, else before
+    /// the first run fed after it is compiled ([`Program::before_fed`]).
+    /// [`Program::finish_builds`] waits for it.
     /// [`Program::took_structure`] tells when it did, or why not.
     pub fn take_structure(&mut self, structure: &BuiltStructure) {
         self.take_structure_in(structure, &self.lib.clone());
@@ -85,7 +86,7 @@ impl Program {
         self.caller.took = None;
         self.caller.handed = Some(Handed { structure: Box::new(structure.clone()), lib: lib.clone(), compiling: None });
         self.follow_lost(None, false);
-        self.follow_handed();
+        self.follow_handed(false);
     }
 
     /// Whether the structure last handed ([`Program::take_structure`]) took over, or why it did
@@ -113,8 +114,8 @@ impl Program {
 
     /// Follows the structure handed (module doc): taken over where it is ready, compiled where it
     /// is not being, or no longer with what is set. After what is to run without a machine lost,
-    /// where that is compiled.
-    pub(super) fn follow_handed(&mut self) {
+    /// where that is compiled. `now`: waited for in any case.
+    pub(super) fn follow_handed(&mut self, now: bool) {
         if self.diverting.is_some() {
             return;
         }
@@ -131,9 +132,9 @@ impl Program {
                     Err(e) => return self.caller.took = Some(Err(e)),
                 },
             };
-            let arrived = match self.options.builds {
-                Builds::Wait => compiling.arrive.recv().map_err(|_| TryRecvError::Disconnected),
-                _ => compiling.arrive.try_recv(),
+            let arrived = match now || self.options.deterministic {
+                true => compiling.arrive.recv().map_err(|_| TryRecvError::Disconnected),
+                false => compiling.arrive.try_recv(),
             };
             let made = match arrived {
                 Ok(made) => made,
@@ -224,6 +225,7 @@ impl Program {
         std::mem::swap(&mut new.asking, &mut self.asking);
         new.asking.forget();
         new.caller.knobs.retain(|k| has(structure, &k.0));
+        new.caller.waiting.knobs.retain(|k| has(structure, &k.0));
         // The nodes of a machine it runs without are of this one.
         let Source::BuiltStructure(made) = &new.source else { unreachable!("made of a structure") };
         new.requests.follow(Requests::of(made, &new.lib).0);

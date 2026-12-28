@@ -113,8 +113,7 @@ pub fn mark(state: &State, paused: bool) -> Option<Mark> {
         State::Failed(f) => (format!("failed at {}: {}", f.at, f.reason.lines().next().unwrap_or("")), RED),
         _ if paused => (self::paused(), BLUE),
         State::Runs { .. } => return None,
-        State::Building => ("building…".into(), GREEN),
-        State::Compiling { .. } | State::NotAsShown(_) | State::NothingRuns(_) => (state.to_string(), colour(state)),
+        State::Building | State::Compiling { .. } | State::NotAsShown(_) | State::NothingRuns(_) => (state.to_string(), colour(state)),
     };
     Some(Mark { label, colour })
 }

@@ -1,9 +1,9 @@
 //! Every value of a type stating its form is written in it, by the system, whatever wrote it: a
 //! planted writer of a bare colour above any top (`bright`) and a planted reader halving it
 //! (`half`), neither forming what it writes, give their colours saturated at 2^headroom, below
-//! zero kept: in the dynamic form, built, fused and on the GPU, alike.
+//! zero kept: by each node's own code, fused and on the GPU, alike.
 //! Both are of [`mr_parts::planted::bare`], their ports found by what they are.
-use mr_core::{Builds, Component, BuiltStructure, Options, Program, Why};
+use mr_core::{Component, BuiltStructure, Options, Program, Why};
 use mr_parts::planted;
 use mr_parts::planted::bare::{bright, found, half, library};
 use mr_testing::{built, placed};
@@ -65,13 +65,12 @@ fn expected(headroom: u32, both: bool) -> Vec<(String, [f32; 3])> {
     e
 }
 
-/// Dynamic (the first frame of a build in the background), built unfused and built fused.
-fn ways() -> [(&'static str, Options); 3] {
+/// Each node's own code, and both built as one.
+fn ways() -> [(&'static str, Options); 2] {
     let default = Options::default();
     [
-        ("dynamic", Options { builds: Builds::Background, swap_checks: 0, ..default }),
-        ("built", Options { builds: Builds::Wait, fuse: false, ..default }),
-        ("fused", Options { builds: Builds::Wait, ..default }),
+        ("apart", Options { fuse: false, ..default }),
+        ("fused", Options { ..default }),
     ]
 }
 
@@ -100,7 +99,7 @@ fn a_bare_colour_above_the_top_is_written_at_the_top_on_the_gpu() {
     }
 }
 
-/// The refusals of `lib` compiling the structure's dynamic way, each of a part, as text.
+/// The refusals of `lib` compiling the structure's nodes apart, each of a part, as text.
 fn refused(lib: &mr_core::Library) -> String {
     match Program::compile_with(&structure(0, true, false), lib, ways()[0].1) {
         Ok(_) => panic!("compiled"),

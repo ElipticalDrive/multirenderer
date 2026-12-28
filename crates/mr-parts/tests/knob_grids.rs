@@ -8,7 +8,7 @@
 //! two nodes, or by two shapes, they are not. On a work group the node's grid divides, and its
 //! scatters join, as those a value sizes. A shape asking a knob the node has not is refused.
 use mr_core::{
-    Access, Builds, BuiltStructure, Combine, Component, Domain, DynNode, EdgeHow, FnDecl, GridSize,
+    Access, BuiltStructure, Combine, Component, Domain, DynNode, EdgeHow, FnDecl, GridSize,
     InputRole, Io, KnobDecl, KnobShape, Library, Options, Port, Program, Read, Write, Why,
 };
 use mr_parts::planted::{self, laid};
@@ -242,6 +242,7 @@ fn sizes_set_live(mut p: Program, how: &str) {
                 p.set_knob(node, "across", size[0] as f64).unwrap();
                 p.set_knob(node, "down", size[1] as f64).unwrap();
             }
+            p.finish_builds();
         }
         for run in 1..=2 {
             let got = p.next_values().unwrap_or_else(|f| panic!("{how}, {size:?}: {f}"));
@@ -254,7 +255,7 @@ fn sizes_set_live(mut p: Program, how: &str) {
 }
 
 fn wait(fuse: bool) -> Options {
-    Options { fuse, builds: Builds::Wait, ..Options::default() }
+    Options { fuse, ..Options::default() }
 }
 
 /// `g` compiled, its outputs `o.NAME` all of one run; `None` where its devices are not here.

@@ -1788,6 +1788,7 @@ fn run(said: &str, fed: &Generated, lib: &Library, options: mr_core::Options, la
         for id in reseeded.iter().filter(|_| i > 0) {
             p.set_knob(id, "seed", (i + 1) as f64).unwrap_or_else(|e| panic!("{said}:\n{structure}{e}"));
         }
+        p.finish_builds();
         let outputs = p.settled_stored().unwrap_or_else(|f| panic!("{said}:\n{structure}{f}"));
         frames.push(outputs.into_iter().map(|(_, words, _)| words.to_vec()).collect());
     }
@@ -1796,7 +1797,7 @@ fn run(said: &str, fed: &Generated, lib: &Library, options: mr_core::Options, la
 
 /// Every function running apart, nothing compared.
 fn unfused() -> mr_core::Options {
-    mr_core::Options { fuse: false, builds: mr_core::Builds::Wait, swap_checks: 0, ..mr_core::Options::default() }
+    mr_core::Options { fuse: false, swap_checks: 0, ..mr_core::Options::default() }
 }
 
 /// A function that does not declare that it writes its node's state changes none: every

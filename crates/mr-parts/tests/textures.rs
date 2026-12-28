@@ -11,7 +11,7 @@
 //! giving no place asks textures in vain, and every shipped output of hits gives the place.
 use mr_testing::unopened;
 
-use mr_core::{Builds, BuiltStructure, Options, Program, Why};
+use mr_core::{BuiltStructure, Options, Program, Why};
 use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_core::structure::{Input, InputSpec, Node, Part, Placed, Structure, Unit};
@@ -697,7 +697,7 @@ fn every_shipped_structure_builds_with_textures() {
             continue;
         }
         fed += 1;
-        let options = Options { builds: Builds::Wait, ..Options::default() };
+        let options = Options::default();
         match Program::compile_with(&g, &lib, options) {
             Ok(_) => {}
             Err(e) if unopened(&e) => eprintln!("{name}: no device, skipped"),

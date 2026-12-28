@@ -257,7 +257,7 @@ fn unused_left_out(g: &mut BuiltStructure) {
 /// The frames of `g`, or why one failed (`Err(None)`: its devices cannot be opened here, or a
 /// node has no code for where it is).
 fn frames(g: &BuiltStructure, lib: &Library) -> Result<Vec<Vec<StoredOutput>>, Option<String>> {
-    let options = Options { builds: mr_core::Builds::Wait, ..Options::default() };
+    let options = Options::default();
     let program = compiled(g, lib, options).ok_or(None)?.map_err(|e| Some(format!("not compiled: {}", mr_core::compile::said(&e))))?;
     let mut fed = mr_parts::Fed::with(program, pictured_by_side()).map_err(Some)?;
     (0..FRAMES).map(|_| frame_stored(&mut fed, SIZE).map_err(|f| Some(f.to_string()))).collect()

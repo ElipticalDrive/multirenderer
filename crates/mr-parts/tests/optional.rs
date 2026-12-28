@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use mr_core::EdgeFn;
 use mr_core::{
-    Access, Builds, Component, Domain, DynNode, Extent, FnDecl, FnGiven, Given, BuiltStructure,
+    Access, Component, Domain, DynNode, Extent, FnDecl, FnGiven, Given, BuiltStructure,
     InputRole, Io, Library, Options, Port, Read, TypeFn, Write, Why,
 };
 use mr_parts::passed;
@@ -782,7 +782,7 @@ fn the_walk_skips_empty_cubes_only_where_its_storage_offers_it() {
         }
         let what = format!("{store}, on the GPU: {on_gpu}, fuse {fuse}");
         seen.recorded();
-        let (p, got) = images(&lib, &g, Options { fuse, builds: Builds::Wait, ..Options::default() });
+        let (p, got) = images(&lib, &g, Options { fuse, ..Options::default() });
         let sources = seen.recorded();
         for (f, image) in got.iter().enumerate() {
             assert_eq!(image.matching(&shipped[f]), 1.0, "{what}, frame {f}");

@@ -71,7 +71,6 @@ fn measure(path: &str, size: [u32; 2], frames: usize) -> Result<(), String> {
         Err(u) => return Err(u.text),
     };
     let mut fed = super::sized_program(program, Some(size))?;
-    fed.program.finish_builds();
     let shown = structure.outputs.first().map(|o| o.0.clone()).ok_or(format!("{path} has no output"))?;
     let lib = mr_parts::library();
     let mut poses: Vec<_> = steered(&structure, &lib)

@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mr_core::{
-    Access, Builds, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, BuiltStructure, Io,
+    Access, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, BuiltStructure, Io,
     KnobDecl, Library, Options, OutputRole, Port, Program, Read, Stored,
 };
 use mr_parts::planted;
@@ -138,7 +138,7 @@ fn library(runs: &Runs) -> Library {
 
 fn compiled(structure: &BuiltStructure, options: Options) -> (Program, Runs) {
     let runs = Runs::default();
-    let options = Options { builds: Builds::Wait, ..options };
+    let options = Options { ..options };
     let p = Program::compile_with(structure, &library(&runs), options).unwrap_or_else(|e| panic!("{structure}: {e:?}"));
     (p, runs)
 }

@@ -48,7 +48,7 @@ use mr_core::guard::Records;
 use mr_core::sample::{Feeds, NODES, draws, sample, sample_from, sizes};
 use mr_core::structure::{NodeSpec, Structure, by_name, written};
 use mr_core::{
-    Access, Builds, Component, Domain, DynNode, EdgeHow, EdgeOf, FnDecl, BuiltStructure,
+    Access, Component, Domain, DynNode, EdgeHow, EdgeOf, FnDecl, BuiltStructure,
     InputElement, InputRole, Io, Library, Meaning, Merge, MetaField, MetaValue, NodeType, Options,
     Port, PortRole, Program, Read, Stored, UnitSpec, Write, input, Why,
 };
@@ -551,14 +551,13 @@ fn one(t: &mut Tally, seed: u64) {
     one_structure(t, seed, g, sizes);
 }
 
-/// The options a structure is run with to be compared, fused (builds waited for) or not: a
+/// The options a structure is run with to be compared, fused or not: a
 /// deterministic schedule, so that the frames of both runs hold values made from the same
 /// inputs whatever the pace of their producers. Outputs made by different parts arrive at no
 /// time known in advance (an output's arrivals are no edge's, so none is reported); run on
 /// their own schedule two runs' frames would match by time, not by what made them.
 fn compared(fuse: bool) -> Options {
-    let builds = if fuse { Builds::Wait } else { Options::default().builds };
-    Options { fuse, builds, deterministic: true, ..Options::default() }
+    Options { fuse, deterministic: true, ..Options::default() }
 }
 
 /// What is done to a structure that changes no value beyond what its components state.

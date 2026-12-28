@@ -2,7 +2,7 @@
 //! `anisotropy`: at 1 every shader's picture is the one of the knob left unsaid, at 4 another, alike
 //! on the CPU, built apart and together, and on the GPU; and a change of it leaves stale the nodes reading
 //! levels alone. (The filter against its meaning: `materials::levels`' own tests.)
-use mr_core::{Builds, BuiltStructure, Options, Program};
+use mr_core::{BuiltStructure, Options, Program};
 use mr_parts::Fed;
 use mr_testing::{built, placed, spine, unopened};
 use mr_parts::parts::{ChangesVolume, PicturesLevels, QueryHits, Shading, ViewCamera, VolumeQuery};
@@ -74,7 +74,7 @@ fn scene(shader: Shading, levels: bool, asked: &[&str], most: Option<i32>, gpu: 
 
 /// `g` compiled, its functions built together where `fuse`; `None` where its device does not open here.
 fn program(g: &BuiltStructure, fuse: bool) -> Option<Program> {
-    let options = Options { fuse, builds: Builds::Wait, ..Options::default() };
+    let options = Options { fuse, ..Options::default() };
     match Program::compile_with(g, &mr_parts::library(), options) {
         Err(e) if unopened(&e) => None,
         p => Some(p.unwrap_or_else(|e| panic!("{e:?}\n{g}"))),

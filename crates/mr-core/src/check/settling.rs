@@ -244,6 +244,8 @@ impl Settling<'_> {
                 p.set_knob(&n.id, "seed", seed + 1.0)?;
             }
         }
+        // The next frame is of the next seeds, also where code holds them.
+        p.finish_builds();
         Ok(())
     }
 

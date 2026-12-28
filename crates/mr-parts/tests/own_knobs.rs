@@ -6,7 +6,6 @@ use std::path::Path;
 
 use mr_core::{
     Isolated, Options, Program, Renderer, Shot,
-    compile::Builds,
     structure::{Build, Builder, Settings},
 };
 
@@ -33,7 +32,7 @@ fn of(runs: &[(String, f32)], name: &str) -> f32 {
 
 #[test]
 fn a_count_set_from_three_to_five_makes_five_and_the_others_go_on() {
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options { deterministic: true, ..Options::default() };
     let builder = Builder::new(built);
     let again = builder.clone();
     let make = move || {

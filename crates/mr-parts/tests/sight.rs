@@ -1,6 +1,6 @@
 //! What of a world is seen, said by every component of the type that says it: read from the volume a
 //! storage held the run before and from what the world's source told of what it gave.
-use mr_core::{Builds, Library, Options, Program, input::InputElement};
+use mr_core::{Library, Options, Program, input::InputElement};
 use mr_parts::parts::{ChangesVolume, ViewCamera};
 
 mr_core::roles! { in { camera, told, view, volume } out { seen } }
@@ -74,7 +74,7 @@ fn seen(lib: &Library, component: &str, cells: &[[i32; 3]], told: Option<&State>
         }
         s.output(look.knob("side", SIDE).out(Out::seen)).named("seen");
     });
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     let mut p = Program::compile_with(&g, lib, options).unwrap_or_else(|e| panic!("{component}: {e:?}"));
     let view = [("x", 0.5), ("y", 0.5), ("z", -20.0), ("tx", 0.5), ("ty", 0.5), ("tz", 0.0)];
     view.into_iter().for_each(|(field, v)| p.set_input_field("view", field, v).unwrap());

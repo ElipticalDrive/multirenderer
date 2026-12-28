@@ -628,7 +628,6 @@ pub fn entries(what: &What, under: &Under, times: &[f64], builds: &[BuildCost]) 
         let how = how.split(" (").next().unwrap_or(how);
         let when = match b.when {
             BuildWhen::Compile => "at compilation",
-            BuildWhen::Background => "in the background",
             BuildWhen::Knob => "for a knob change",
         };
         let what = What { build: format!("{} ({}, {when}): {how}", b.function, b.api), ..what.clone() };

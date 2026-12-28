@@ -502,7 +502,7 @@ pub fn run_changing(structures: &[(String, BuiltStructure)]) -> Vec<Result<bool,
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     mr_core::check::each_at_once(structures, |(name, g)| -> Result<bool, String> {
-        let wait = Options { builds: mr_core::Builds::Wait, ..Options::default() };
+        let wait = Options::default();
         let Some(made) = compiled(g, &lib, wait) else {
             println!("{name}: its devices cannot be opened here");
             return Ok(false);

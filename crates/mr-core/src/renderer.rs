@@ -51,6 +51,9 @@ pub struct Shot {
     pub outputs: Result<Vec<Output>, Failure>,
     /// The knobs refused, each with the reason.
     pub refused: Vec<String>,
+    /// Per knob set before that waited for its code and was refused since, its node and why
+    /// ([`Program::unbuilt`]).
+    pub unbuilt: Vec<(String, String)>,
     /// The times the run waited for a device.
     pub waits: usize,
     /// The input nodes the next shot gives what is held now of ([`Program::restarted`]): those
@@ -146,10 +149,8 @@ crate::wire::wired! {
         pub made_from: Vec<String>,
         /// Every build made so far and what it cost ([`Program::builds`]).
         pub builds: Vec<BuildCost>,
-        /// The functions being built; none: no build is under way.
+        /// The functions being built for a knob that waits for them ([`Program::building`]).
         pub building: Vec<String>,
-        /// The builds that failed.
-        pub build_failures: Vec<Invalid>,
         /// How the fused functions compared with the dynamic form before the swap.
         pub swap_checks: Vec<SwapCheck>,
         /// Per output node, the features it supports.
@@ -235,7 +236,6 @@ impl Status {
             made_from: program.made_from(),
             builds: program.builds().to_vec(),
             building: program.building(),
-            build_failures: program.build_failures().to_vec(),
             swap_checks: program.swap_checks().to_vec(),
             features: program.features().to_vec(),
             placement: program.placement(),
@@ -309,7 +309,6 @@ impl Status {
             made_from: vec![],
             builds: vec![],
             building: vec![],
-            build_failures: vec![],
             swap_checks: vec![],
             features: vec![],
             placement: vec![],
@@ -463,7 +462,8 @@ pub fn shoot(program: &mut Program, knobs: Vec<Knob>, inputs: Vec<InputValue>, a
     // What takes over once a run was made is of the next, and told with it; of no run, of this.
     let asked = (!ask).then(|| program.restarted());
     let (switched, took) = (program.switched(), program.took_structure());
-    Shot { outputs, refused, waits, restarted: asked.unwrap_or_else(|| program.restarted()), switched, took }
+    let restarted = asked.unwrap_or_else(|| program.restarted());
+    Shot { outputs, refused, unbuilt: program.unbuilt(), waits, restarted, switched, took }
 }
 
 /// Sets `knobs`, then `inputs`: those refused and why, and per input whether it was taken.
@@ -654,6 +654,7 @@ impl Renderer {
             };
             if let Ok(p) = program {
                 keep(&mut lock(&record), p.knobs_set());
+                keep(&mut lock(&record), &p.knobs_waiting().cloned().collect::<Vec<_>>());
                 keep_inputs(&mut lock(&inputs), p.inputs_set());
                 if let Some((structure, lib, options)) = p.makes_again() {
                     lock(&record).retain(|k| crate::compile::handed_has(&structure, &k.0));
@@ -735,6 +736,9 @@ fn remake(
         .iter()
         .filter_map(|(node, knob, v)| p.set_knob(node, knob, *v).err())
         .collect();
+    // Nothing ran before that could give the frames meanwhile.
+    p.finish_builds();
+    refused.extend(p.unbuilt().into_iter().map(|(node, why)| format!("{node}: {why}")));
     let inputs = lock(inputs).clone();
     refused.extend(inputs.iter().filter_map(|i| p.set_input_again(i).err()));
     // Those the knobs set again remade are among the program's own.

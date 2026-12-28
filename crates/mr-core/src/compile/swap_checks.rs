@@ -3,30 +3,19 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::backend::{Bind, Built};
-use super::{Program, Slot, bind::written, builds::{BuildWhen, Form, Made, build_timed}};
+use super::{Program, Slot, bind::written, builds::{BuildWhen, Made, build_timed}};
 
-/// Built code being compared beside the dynamic form it replaces: the functions compared,
-/// which form runs, and the runs left to compare on.
+/// Built code being compared beside the dynamic form it replaces: the functions compared, that
+/// form's builds on APIs that are not native, and the runs left to compare on.
 pub(super) struct Checking {
     pub(super) functions: Vec<(usize, usize)>,
-    pub(super) shown: Shown,
+    pub(super) made: Made,
     pub(super) left: u32,
-}
-
-/// Which form runs while built code is checked; the other runs beside it.
-pub(super) enum Shown {
-    /// The dynamic form (built in the background): the built form `form`, with its builds
-    /// `made`, runs beside and replaces it after the last run checked.
-    Dynamic { form: Form, made: Made },
-    /// The built form (built before the first run, or rebuilt for a knob change): the
-    /// dynamic form runs beside, with `made` its builds on APIs that are not native.
-    Built { made: Made },
 }
 
 crate::wire::wired! {
     /// How a built function's outputs compared with the dynamic form's, on the runs checked
-    /// where it replaced that form: when built in the background, when built before the first
-    /// run, when rebuilt for a knob change.
+    /// where it replaced that form: when built before the first run, when rebuilt for a knob change.
     #[derive(Clone, Debug, PartialEq)]
     pub struct SwapCheck {
         /// `node.function`.
@@ -84,7 +73,7 @@ impl Program {
         }
         self.plan.inline = inline;
         if !compared.is_empty() {
-            self.checking = Some(Checking { functions: compared, shown: Shown::Built { made }, left: self.swap_checks });
+            self.checking = Some(Checking { functions: compared, made, left: self.swap_checks });
         }
     }
 
@@ -147,20 +136,15 @@ impl Program {
         }
     }
 
-    /// After a run while built code is checked: runs each compared function's other form
-    /// beside the one that ran, on that run's values and from the state the function
+    /// After a run while built code is checked: runs each compared function's dynamic form
+    /// beside the built one that ran, on that run's values and from the state the function
     /// started with, and compares their outputs and written state; the run's own are put
-    /// back. When the last run to check is done, the built form replaces the dynamic one if
-    /// that ran.
+    /// back.
     pub(super) fn check_built(&mut self) {
         let Some(mut c) = self.checking.take() else {
             return;
         };
-        let dynamic = matches!(c.shown, Shown::Built { .. });
-        let list = match &mut c.shown {
-            Shown::Dynamic { made, .. } | Shown::Built { made } => made,
-        };
-        let mut made: HashMap<(usize, usize, usize), (Built, Vec<Bind>)> = std::mem::take(list).into_iter().collect();
+        let mut made: HashMap<(usize, usize, usize), (Built, Vec<Bind>)> = std::mem::take(&mut c.made).into_iter().collect();
         for &(n, f) in &c.functions {
             let name = self.plan.name(n, f);
             let k = match self.checks.iter().position(|x| x.function == name) {
@@ -170,7 +154,7 @@ impl Program {
                     self.checks.len() - 1
                 }
             };
-            let got = self.compare_beside(n, f, dynamic, &mut made);
+            let got = self.compare_beside(n, f, &mut made);
             let x = &mut self.checks[k];
             match got {
                 Ok(share) => {
@@ -182,30 +166,27 @@ impl Program {
                 Err(why) => x.equal = Err(why),
             }
         }
-        *list = made.into_iter().collect();
+        c.made = made.into_iter().collect();
         self.starts.clear();
         c.left -= 1;
         if c.left > 0 {
             self.checking = Some(c);
-        } else if let Shown::Dynamic { form, made } = c.shown {
-            self.swap(form, made);
         }
     }
 
-    /// Runs function `f` of node `n` again in its other form (the dynamic form if `dynamic`,
-    /// else the built one), with `made` its builds swapped in, and gives the smallest share of
+    /// Runs function `f` of node `n` again in its dynamic form, with `made` its builds swapped
+    /// in, and gives the smallest share of
     /// elements equal to the run's; or why it cannot be compared.
     fn compare_beside(
         &mut self,
         n: usize,
         f: usize,
-        dynamic: bool,
         made: &mut HashMap<(usize, usize, usize), (Built, Vec<Bind>)>,
     ) -> Result<f64, String> {
         if self.rounds.iter().any(|r| r.body.contains(&(n, f))) {
             return Err("runs in the rounds of an iterated edge, of which only the last round's values remain".into());
         }
-        let run = if dynamic { self.beside(n, f, &self.plan.inline) } else { vec![(n, f)] };
+        let run = self.beside(n, f, &self.plan.inline);
         if let Some(&(m, g)) =
             run.iter().find(|&&(m, g)| (m, g) != (n, f) && self.plan.nodes[m].decl.functions[g].writes_state())
         {

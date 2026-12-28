@@ -76,7 +76,7 @@ fn colour(beside: bool, media: bool, [walk, shade, seen]: [&str; 3], gpu: bool) 
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::pictured_by_side());
     all[0].1.feed = if beside { feed::<true> } else { feed::<false> };
-    let options = mr_core::Options { builds: mr_core::Builds::Wait, ..Default::default() };
+    let options = mr_core::Options { ..Default::default() };
     let p = match Program::compile_with(&g, &library(), options) {
         Err(e) if mr_testing::unopened(&e) => return None,
         p => p.unwrap_or_else(|e| panic!("{walk}, {shade}, {seen}: {e:?}")),

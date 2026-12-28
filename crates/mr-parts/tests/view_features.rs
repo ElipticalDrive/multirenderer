@@ -13,7 +13,7 @@ use mr_testing::{recorded, sorted_words};
 use std::sync::OnceLock;
 
 use mr_core::{
-    Access, ApiType, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
+    Access, ApiType, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
     InputRole, Io, Kind, Knobs, Library, Options, Port, Program, Read, Stored, Value, Write, Why,
     Invalid,
 };
@@ -244,7 +244,7 @@ fn reads<'s>(n: Node<'s>, z: Node<'s>, r: Node<'s>, ports: &[In], mark: impl Fn(
 /// `g` compiled and its sources built; `None` where a device does not open here.
 fn compiled(g: &BuiltStructure) -> Option<(Program, String)> {
     let sources = recorded::Sources::default();
-    let p = mr_testing::made(g, &library(&sources), Options { builds: Builds::Wait, ..Options::default() })?;
+    let p = mr_testing::made(g, &library(&sources), Options::default())?;
     Some((p, std::mem::take(&mut *sources.lock().unwrap()).join("\n")))
 }
 

@@ -2059,7 +2059,7 @@ fn alike(case: &str, machines: &[&str], runs: u32, mut set: impl FnMut(u32, &mut
 /// [`compile`], every build waited for, so that what is handed takes over at once, and what is
 /// read at its own pace run after each run, so that two alike give alike.
 fn waited(a: &mr_core::structure::Assembled) -> Result<Program, String> {
-    let options = Options { builds: mr_core::Builds::Wait, deterministic: true, ..Options::default() };
+    let options = Options { deterministic: true, ..Options::default() };
     Program::compile_with(&a.structure, &a.library, options).map_err(|e| format!("{e:?}"))
 }
 
@@ -2388,7 +2388,8 @@ fn a_switch_joins_sections_holding_other_values_across_the_machines() {
                     g.edges.iter_mut().filter(|e| e.to.node == "source").for_each(|e| e.from = mr_testing::end("more.more"));
                     g.edges.push(mr_testing::link("counted.numbers", "more.numbers"));
                     p.take_structure(&g);
-                    p.took_structure().expect("builds are waited for").unwrap();
+                    p.finish_builds();
+                    p.took_structure().expect("compiled").unwrap();
                 }
                 20 => p.set_input("k", &element, vec![1; 3]).unwrap(),
                 21 => {
@@ -2775,7 +2776,8 @@ fn a_structure_handed_goes_on_with_no_far_side_begun_again() {
     let mut g = there.structure.clone();
     g.inputs.iter_mut().find(|i| i.name == "v").expect("the view").fields.retain(|(k, _)| k != "switchable.shine");
     p.take_structure(&g);
-    let refused = p.took_structure().expect("builds are waited for").expect_err("the count there is lost");
+    p.finish_builds();
+    let refused = p.took_structure().expect("compiled").expect_err("the count there is lost");
     assert!(refused.contains("machine `far-begun` at "), "{refused}");
     let lost = values(&mut p).expect_err("its far side is gone");
     assert!(lost.contains("machine `far-begun` at ") && lost.contains("the connection failed"), "{lost}");
@@ -3219,7 +3221,8 @@ fn a_diverted_program_stays_so_until_restarted() {
         p.observe(0, Some("seen")).unwrap();
         assert_eq!((shown(p)[0], p.diverted().len()), (1002, 1));
         p.take_structure(&given().structure);
-        p.took_structure().expect("builds are waited for").unwrap();
+        p.finish_builds();
+        p.took_structure().expect("compiled").unwrap();
         assert_eq!((shown(p)[0], p.diverted().len()), (1003, 1));
     });
     stayed.wait().unwrap();
@@ -3427,6 +3430,7 @@ fn a_machine_found_lost_as_it_is_told_is_diverted_and_the_change_made() {
     let mut other = g.structure.clone();
     other.nodes.iter_mut().find(|n| n.id == "own").expect("the counter").component = "still".into();
     p.take_structure(&other);
+    p.finish_builds();
     assert_eq!(p.took_structure(), Some(Ok(())));
     assert_eq!(p.diverted().len(), 1);
     assert_eq!([shown(&mut p)[0], shown(&mut p)[0]], [1, 2]);
@@ -3568,14 +3572,15 @@ fn a_structure_handed_with_something_else_on_a_far_machine_is_refused() {
     let side = start_built("far-handed", "k", "switched");
     far::reach("far-handed", side.1, key("k"));
     let present = switched("far-handed", "counted");
-    let options = Options { builds: mr_core::Builds::Wait, ..Options::default() };
+    let options = Options::default();
     let mut p = Program::compile_with(&present.structure, &present.library, options).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(count(&mut p), 1);
     let mut hand = |far: &str, shine: &str| {
         let mut g = switched("far-handed", far).structure;
         g.inputs.iter_mut().find(|i| i.name == "v").expect("the view").fields.retain(|(k, _)| k != shine);
         p.take_structure(&g);
-        let took = p.took_structure().expect("builds are waited for");
+        p.finish_builds();
+        let took = p.took_structure().expect("compiled");
         (took, count(&mut p))
     };
     assert_eq!(hand("counted", "switchable.shine"), (Ok(()), 2));
@@ -3600,7 +3605,8 @@ fn a_structure_handed_reading_a_value_late_there_starts_over_what_is_made_of_it(
     alike("entering", &["a"], 4, |run, p| {
         if run == 3 {
             p.take_structure(&late(runs.next().expect("two programs")));
-            given.borrow_mut().push(p.took_structure().expect("builds are waited for"));
+            p.finish_builds();
+            given.borrow_mut().push(p.took_structure().expect("compiled"));
         }
     });
     assert_eq!(given.into_inner(), [Ok(()), Ok(())]);

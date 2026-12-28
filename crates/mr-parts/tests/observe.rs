@@ -21,7 +21,7 @@
 use mr_testing::{compiled, structure};
 use mr_core::structure::{End, GateSpec, Timing};
 use mr_core::compile::Output;
-use mr_core::{Builds, BuiltStructure, Invalid, Library, Options, Value, Why};
+use mr_core::{BuiltStructure, Invalid, Library, Options, Value, Why};
 use mr_parts::Fed;
 use mr_parts::planted::within;
 
@@ -32,7 +32,7 @@ const SEEN: &str = "seen";
 
 /// `g` compiled, its world input fed the test world with `edits` cells changed a frame.
 fn compile(g: &BuiltStructure, fuse: bool, edits: f64) -> Option<Result<Fed, Vec<Invalid>>> {
-    let options = Options { fuse, builds: Builds::Wait, ..Options::default() };
+    let options = Options { fuse, ..Options::default() };
     let edited = |mut p: Fed| {
         p.feeder.set("world", "edits", edits).unwrap();
         p

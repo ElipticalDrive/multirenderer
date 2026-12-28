@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use mr_core::{BuiltStructure, Library, Program, UnitSpec, structure::INPUT_PORT};
-use mr_testing::{Framed, structure, outputs_at, unopened};
+use mr_testing::{structure, outputs_at, unopened};
 
 const SCREEN: [u32; 2] = [40, 25];
 
@@ -123,9 +123,6 @@ fn a_structure_reading_no_number_holds_none_and_stays_still_as_it_advances() {
     for (name, _) in p.inputs() {
         assert!(!p.input_element(&name).unwrap().parts.iter().any(|q| is_the_number(q)), "input `{name}` holds the number");
     }
-    // The fused form taking over between two frames makes the outputs anew: its builds are
-    // finished before the first frame, which checks it, so it runs from the second.
-    p.program().finish_builds();
     // What is made of the world comes over asynchronous edges: all of it is there before the frames
     // compared. The fed program numbers them 1, 2, 3, ...: from the second on nothing changes.
     mr_testing::first_settled(&mut p);

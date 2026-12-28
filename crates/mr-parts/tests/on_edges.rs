@@ -1,7 +1,7 @@
 //! Rays meeting an edge of cells exactly, their numbers worked by hand so that both planes of the
 //! edge are reached at one and the same `t`, on every API: the cell is met by one face of the two.
 use mr_core::structure::Part as _;
-use mr_core::{Builds, Options, Program};
+use mr_core::{Options, Program};
 use mr_testing::{built, placed, unopened};
 use mr_parts::parts::{ChangesVolume, QueryHits, ViewCamera, VolumeQuery};
 
@@ -12,7 +12,7 @@ fn fed(g: &mr_core::BuiltStructure, feed: fn(&str) -> Option<mr_parts::NewFeed>)
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::tests_world());
     all[0].1.feed = feed;
-    let options = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
+    let options = Options { swap_checks: 0, ..Options::default() };
     let p = match Program::compile_with(g, &mr_parts::library(), options) {
         Err(e) if unopened(&e) => return None,
         made => made.unwrap_or_else(|e| panic!("{e:?}")),

@@ -2,19 +2,6 @@
 
 use crate::{KnobDecl, Mode};
 
-/// When the code fusion asks for is built. Either way the outputs are those of the same structure;
-/// only when the fused form starts running differs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Builds {
-    /// In the background: the structure runs at once in its dynamic form (fusion's reads stored),
-    /// and the fused form replaces it between two runs when every build is ready
-    /// (`Program::building`, `Program::finish_builds`). A build that fails leaves the
-    /// dynamic form running, the failure shown (`Program::build_failures`).
-    Background,
-    /// Before `Program::compile` returns, which fails if a build does.
-    Wait,
-}
-
 /// Which parts in lockstep are merged into one ([`crate::lockstep`]): two parts merged run as
 /// one, in turn, each node still on the cores of its own unit. The outputs are the same at every
 /// setting; a merge across units loses only that the two run at once. Parts on two machines meet
@@ -46,16 +33,6 @@ impl OptionValue for bool {
     }
     fn from_f64(value: f64) -> Result<bool, String> {
         Ok(value == 1.0)
-    }
-}
-
-impl OptionValue for Builds {
-    const MODES: &'static [Mode] = &[Mode { value: 0.0, name: "background" }, Mode { value: 1.0, name: "wait" }];
-    fn to_f64(&self) -> f64 {
-        (*self == Builds::Wait) as u8 as f64
-    }
-    fn from_f64(value: f64) -> Result<Builds, String> {
-        Ok(if value == 1.0 { Builds::Wait } else { Builds::Background })
     }
 }
 
@@ -134,16 +111,12 @@ options! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Options {
         /// Apply the fusion rules (on by default). Off, every function runs with its outputs
-        /// stored, whatever the structure's edges ask: the dynamic form fused builds are checked
-        /// against.
+        /// stored, whatever the structure's edges ask.
         fuse: bool = 1.0, words "fuse", says ["fused", "unfused"],
             doc "apply the fusion rules; off, every function runs with its outputs stored, whatever the structure's edges ask";
-        /// When fused code is built ([`Builds`]).
-        builds: Builds = 0.0, words "builds", says ["", ""],
-            doc "when fused code is built: in the background (the dynamic form runs until it is ready), or before the first run";
         /// On how many runs built code is run beside the dynamic form it replaces and their
-        /// outputs compared (`Program::swap_checks`): built in the background (before the swap),
-        /// built before the first run (from it), rebuilt for a knob change (from the next run).
+        /// outputs compared (`Program::swap_checks`): built before the first run (from it), rebuilt
+        /// for a knob change (from the next run).
         /// 0: none, at no cost. A difference is shown, not refused.
         swap_checks: u32 = 1.0, words "swap checks", says ["", ""],
             doc "on how many runs built code is run beside the dynamic form it replaces and their outputs compared; 0: none",
@@ -172,8 +145,9 @@ options! {
             doc "measure the wall time of each function the last run ran in the process's own code; one on a device is said not measured";
         /// Run the producers of asynchronous edges on the caller's thread, after each run of its
         /// part, each once at most, in the order of the structure's parts (off by default): the
-        /// same inputs give the same order of runs. Off, the scheduler runs each part when what it
-        /// needs is there, on every core, in no order.
+        /// same inputs give the same order of runs, and what is compiled for a change is waited for
+        /// where the change is made. Off, the scheduler runs each part when what it needs is there,
+        /// on every core, in no order.
         deterministic: bool = 0.0, words "deterministic", says ["", "deterministic schedule"],
             doc "run the producers of asynchronous edges after each run of the caller's part, once at most, in a fixed order; off, whenever what each needs is there";
         /// Which parts in lockstep are merged into one ([`Merge`]): none, those on one unit (the

@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use mr_core::{
-    Access, ApiType, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
+    Access, ApiType, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
     InputElement, InputRole, Io, Kind, Library, Options, OutputRole, Port, Program, Read, Stored,
     UnitSpec, Value, Write, Why, Invalid,
 };
@@ -72,14 +72,14 @@ fn library(seen: &Arc<Seen>) -> Library {
 }
 
 fn compiled(g: &BuiltStructure, lib: &Library) -> Result<Program, String> {
-    Program::compile_with(g, lib, Options { builds: Builds::Wait, ..Options::default() })
+    Program::compile_with(g, lib, Options::default())
         .map_err(|e| mr_core::compile::said(&e))
 }
 
 /// [`compiled`], or why it cannot be reached here (`Err(None)`, said): a device that cannot be
 /// opened or lacks a capability the code declares.
 fn reached(g: &BuiltStructure, lib: &Library, said: &str) -> Result<Program, Option<String>> {
-    match Program::compile_with(g, lib, Options { builds: Builds::Wait, ..Options::default() }) {
+    match Program::compile_with(g, lib, Options::default()) {
         Ok(p) => Ok(p),
         Err(e) if mr_core::compile::unreachable(&e) => {
             eprintln!("SKIPPED {said}: {e:?}");
@@ -580,7 +580,7 @@ fn glimmering(s: &Structure, shine: i32, gleam: i32, gpu: bool) -> Node<'_> {
 }
 
 fn refused(g: &BuiltStructure, lib: &Library) -> Vec<Invalid> {
-    Program::compile_with(g, lib, Options { builds: Builds::Wait, ..Options::default() }).err().expect("refused")
+    Program::compile_with(g, lib, Options::default()).err().expect("refused")
 }
 
 /// Whether `e` holds a refusal of kind `why` at `at`, naming each of `named`.
@@ -844,7 +844,7 @@ fn an_input_asks_its_writer_for_a_feature_its_node_supports_in_another_kind() {
             s.output(shade.out(Out::out)).named("a");
         })
     };
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     for (from, at) in [("o", "s.share"), ("m", "m.second")] {
         let said = Program::refused(&structure(from, 1), &lib, options);
         assert_eq!(said, [(Why::Unsupported, at)], "{from}");
@@ -892,7 +892,7 @@ fn a_carried_feature_an_unbound_input_exists_only_with_is_not_supported() {
     for bound in [true, false] {
         let p = compiled(&structure(bound, 0), &lib).unwrap();
         assert_eq!(p.features()[0].supported.contains(&"glint"), bound, "{:?}", p.features()[0]);
-        let options = Options { builds: Builds::Wait, ..Options::default() };
+        let options = Options::default();
         let said = Program::refused(&structure(bound, 1), &lib, options);
         let refused = holds(&said, Why::Unsupported, "a, v", &["`glint`"]);
         assert_eq!(refused, !bound, "{said:?}");
@@ -987,7 +987,7 @@ fn a_feature_read_through_a_part_nothing_on_the_path_gives_is_not_supported() {
     for (from, finished, lost) in [(Planted::Grained, false, Some(bare)), (Planted::Grained, true, None), (Planted::Plain, false, None)] {
         let p = compiled(&structure(from, finished, 0), &lib).unwrap_or_else(|e| panic!("{from:?}, finished {finished}: {e}"));
         assert_eq!(p.features()[0].supported.contains(&"shine"), lost.is_none(), "{from:?}, finished {finished}: {:?}", p.features()[0]);
-        let options = Options { builds: Builds::Wait, ..Options::default() };
+        let options = Options::default();
         let said = Program::refused(&structure(from, finished, 1), &lib, options);
         assert_eq!(said.len(), usize::from(lost.is_some()), "{from:?}, finished {finished}: {said:?}");
         if let Some(lost) = lost {
@@ -1155,7 +1155,7 @@ fn a_chain_of_nodes_each_bringing_its_own_feature_is_valid_in_any_order() {
             s.output(end.out(Out::out)).named("a");
         })
     };
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     for order in [[Planted::Shines, Planted::Gleams], [Planted::Gleams, Planted::Shines]] {
         let mut p = compiled(&chain(order, Planted::Pass), &lib).unwrap_or_else(|e| panic!("{order:?}: {e}"));
         assert_eq!(p.features()[0].supported, ["gleam", "shine"], "{order:?}");
@@ -1174,7 +1174,7 @@ fn two_unrelated_faults_are_refused_together() {
     let g = built(|s| {
         two_in(s, 1, Planted::Block).1.knob("zz", 1);
     });
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     let gathered = Program::refused(&g, &lib, options);
     assert!(holds(&gathered, Why::Unsupported, "b, v", &["`s.out -> b.x`"]), "{gathered:?}");
     assert!(gathered.iter().any(|e| e.why == Why::Unknown && e.reason.contains("`zz`")), "{gathered:?}");
@@ -1443,7 +1443,7 @@ fn a_producers_fault_is_refused_beside_another() {
             plant(Faulty { s, v, o, bound });
         })
     };
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     // Per check (its nodes, edge binding, what is observed, fusion marks; engines opened,
     // placement, order, rounds, offers, an input unconnected, types mismatched: planted in a
     // node `u` of the producer reading `o.f`):
@@ -2324,7 +2324,7 @@ fn a_feature_the_code_of_an_api_lacks_is_refused_there() {
             s.output(e.out(Out::out)).named("o");
         })
     };
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     let gathered = Program::refused(&structure(1, true, true), &lib, options);
     // The planted fault beside it is refused either way.
     if gathered.iter().any(|e| e.why == Why::Unreachable) {

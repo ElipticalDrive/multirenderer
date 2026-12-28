@@ -159,7 +159,6 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
         made_from,
         builds,
         building,
-        build_failures,
         swap_checks,
         features,
         placement,
@@ -257,7 +256,6 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
     for b in builds {
         let when = match b.when {
             BuildWhen::Compile => "at compilation",
-            BuildWhen::Background => "in the background",
             BuildWhen::Knob => "for a knob",
         };
         let how = match &b.how {
@@ -268,11 +266,6 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
         rows.push(vec![Cell::at(graph, &b.function), Cell::new(b.api), Cell::new(when), Cell::new(format!("{:.3}", b.seconds)), bytes, how]);
     }
     let failed = builds.iter().filter(|b| b.how.is_err()).count();
-    let other = build_failures.iter().filter(|f| !builds.iter().any(|b| b.function == f.at && b.how.is_err()));
-    for f in other.clone() {
-        rows.push(vec![Cell::at(graph, &f.at), Cell::weak("-"), Cell::weak("-"), Cell::weak("-"), Cell::weak("-"), Cell::bad(format!("failed: {}", f.reason))]);
-    }
-    let failed = failed + other.count();
     let mut said = vec![(builds.len() - builds.iter().filter(|b| b.how.is_err()).count()).to_string()];
     if failed > 0 {
         said.push(format!("{failed} failed"));

@@ -57,7 +57,7 @@ fn with_one_ray() -> Library {
 /// not here.
 fn third(g: &BuiltStructure, world: &str) -> Option<Vec<u32>> {
     let lib = with_one_ray();
-    let options = Options { builds: mr_core::Builds::Wait, ..Default::default() };
+    let options = Options { ..Default::default() };
     let program = mr_testing::compiled(g, &lib, options)?.unwrap_or_else(|e| panic!("{e:?}"));
     let mut fed = mr_parts::Fed::with(program, world).unwrap();
     mr_parts::set_size(&mut fed, SCREEN).unwrap();

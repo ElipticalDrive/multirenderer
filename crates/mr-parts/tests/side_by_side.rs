@@ -381,10 +381,7 @@ fn a_renderer_reports_its_pipeline_and_why_it_has_none() {
     let name = "plain";
     let Some(Ok(_)) = compile(&structure(name), &mr_parts::library(), Options::default()) else { return };
     let r = Renderer::start(name, move || {
-        let waiting = Options {
-            builds: mr_core::Builds::Wait,
-            ..Options::default()
-        };
+        let waiting = Options::default();
         Program::compile_with(&structure(name), &mr_parts::library(), waiting)
     });
     r.shoot_with(vec![], sized(&structure("plain"), SCREEN), true).wait().unwrap();

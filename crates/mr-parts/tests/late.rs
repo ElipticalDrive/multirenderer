@@ -17,7 +17,7 @@ use mr_testing::{compiled, frame_stored, structure, unopened};
 
 use mr_parts::{Fed, image::Image};
 use mr_core::structure::{Part as _, Timing};
-use mr_core::{Builds, EdgeHow, BuiltStructure, InputRole, Options, Program, UnitSpec, Why};
+use mr_core::{EdgeHow, BuiltStructure, InputRole, Options, Program, UnitSpec, Why};
 use mr_testing::built;
 
 mr_core::roles! { in { b, f, x, last, r#in, size } out { out, v, f, size } }
@@ -48,7 +48,6 @@ fn edited(mut p: Fed, world: &str) -> Fed {
 fn options(fuse: bool) -> Options {
     Options {
         fuse,
-        builds: Builds::Wait,
         ..Options::default()
     }
 }

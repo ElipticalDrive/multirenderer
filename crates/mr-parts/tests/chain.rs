@@ -517,7 +517,7 @@ fn a_view_given_whole_stays_given_as_an_effect_reads_more_of_it() {
     let g = structure("plain");
     let made = behind(&g, &lib, &[Effect::new(numbered_effect(&g), &[])]);
     let shown = &g.outputs[0].0;
-    let options = Options { builds: mr_core::Builds::Wait, ..unbuilt() };
+    let options = Options { ..unbuilt() };
     let mut p = compiled(&g, &lib, options).unwrap().unwrap();
     let mut moved = g.clone();
     mr_testing::set_field(&mut moved, "view", "shift", Some(0.5));
@@ -527,6 +527,7 @@ fn a_view_given_whole_stays_given_as_an_effect_reads_more_of_it() {
     let frame = |p: &mut mr_core::Program| mr_testing::Framed::outputs(p).unwrap_or_else(|e| panic!("{e}"));
     let before = frame(&mut p);
     p.take_structure(&made);
+    p.finish_builds();
     p.took_structure().unwrap().unwrap();
     let out = p.next_values().unwrap();
     let of = |name: &str| out.iter().find(|o| o.name == name).unwrap().words.clone();

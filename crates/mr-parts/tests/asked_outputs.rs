@@ -22,7 +22,7 @@
 //!
 //! An output not asked for is not computed: asked for the hits alone, the program is compiled
 //! anew without the calls the shaded output alone reads, once, and gives the hits of the program
-//! computing both, bit for bit; built in the background, the running program gives the hits each
+//! computing both, bit for bit; the running program gives the hits each
 //! frame until the new one takes over (`Program::asking`).
 //!
 //! Outputs no edge joins, each made by a part of its own: one not asked for, its part runs nothing,
@@ -37,7 +37,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use std::time::Instant;
 
 use mr_core::compile::{Format, Output, Shared};
-use mr_core::{Access, Builds, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, Merge, Options, Port, Program, Read, Stored, Value, Write};
+use mr_core::{Access, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, Merge, Options, Port, Program, Read, Stored, Value, Write};
 use mr_testing::{Framed, built, opened, structure, show, unopened};
 use mr_core::structure::Part as _;
 
@@ -70,7 +70,7 @@ fn outputs(view: bool) -> BuiltStructure {
 /// form only where `compared` (a comparison reads every value it compares); `None` where no
 /// device opens.
 fn program(g: &BuiltStructure, compared: bool) -> Option<mr_parts::Fed> {
-    let mut wait = Options { builds: Builds::Wait, ..Options::default() };
+    let mut wait = Options::default();
     if !compared {
         wait.swap_checks = 0;
     }
@@ -359,7 +359,7 @@ fn an_output_a_part_of_its_own_makes_costs_nothing_while_not_asked_for() {
     });
     let runs: Runs = Arc::default();
     // Its producers run once at most after each run of the caller's part.
-    let options = Options { narrow_after: 0, builds: Builds::Wait, deterministic: true, merge: Merge::Off, ..Options::default() };
+    let options = Options { narrow_after: 0, deterministic: true, merge: Merge::Off, ..Options::default() };
     let mut p = Program::compile_with(&g, &counting(&runs), options).unwrap_or_else(|e| panic!("{e:?}"));
     let count = || [both, a, b, alone, c].map(|k| runs[k].load(Ordering::SeqCst));
     // One run of the caller's part: the steps `name` gave, each once and in order.
@@ -516,7 +516,7 @@ fn given_twice_one_is_made(callers: bool) {
     for one_node in [false, true] {
         let case = format!("{} of {}", if one_node { "one node" } else { "two nodes" }, if callers { "the caller's part" } else { "a producer" });
         let runs: Runs = Arc::default();
-        let options = Options { narrow_after: 0, builds: Builds::Wait, deterministic: true, merge: Merge::Off, ..Options::default() };
+        let options = Options { narrow_after: 0, deterministic: true, merge: Merge::Off, ..Options::default() };
         let mut p = Program::compile_with(&given_twice(one_node, callers), &relaying(&runs), options).unwrap_or_else(|e| panic!("{case}: {e:?}"));
         let count = || [0, 1, 2, 3, 4].map(|k| runs[k].load(Ordering::SeqCst));
         let frame = |p: &mut Program, name: &str| {

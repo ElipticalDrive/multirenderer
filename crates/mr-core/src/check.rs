@@ -3831,16 +3831,12 @@ pub fn check_program(lib: &Library, name: &str) -> Result<crate::Program, String
 
 /// The plan of the same structure as [`check_program`] makes, compiled fused as a run makes it:
 /// the plan its fused functions are built from (an open function of a node inside the build of
-/// its caller, whichever node that is). The builds the compile starts are waited for (a build
-/// that fails is not this function's failure: the sources of the plan are type checked by
-/// [`crate::Backend::type_checked`]), so none runs on after.
+/// its caller, whichever node that is).
 pub fn fused_check_plan(lib: &Library, name: &str) -> Result<crate::backend::Plan, String> {
     let (_, fed) = first_way(lib, name, true)?;
     let fed = fed.expect("made for a fused program");
-    let mut program = Program::compile_fed(&fed, lib, Options::default()).map_err(|e| e.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))?;
-    let plan = program.fused_plan();
-    program.finish_builds();
-    Ok(plan)
+    let program = Program::compile_fed(&fed, lib, Options::default()).map_err(|e| e.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))?;
+    Ok(program.plan().clone())
 }
 
 /// The first way of the check of `name` ([`check_program`]) compiled unfused, and where `fed`

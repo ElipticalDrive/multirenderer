@@ -20,7 +20,7 @@ use std::{
 
 use mr_core::structure::Timing;
 use mr_core::{
-    Builds, Component, DynNode, MakeComponent, InputElement, Invalid, Io, Isolated, Knob, Options, Program, Renderer, Shot, Status,
+    Component, DynNode, MakeComponent, InputElement, Invalid, Io, Isolated, Knob, Options, Program, Renderer, Shot, Status,
     Unmade, Worker, compile::Format, worker,
 };
 
@@ -89,10 +89,7 @@ fn make(name: &str, crash: Option<&str>) -> Result<Program, Vec<Invalid>> {
         return compiled(&g, &lib, Options::default()).unwrap();
     };
     if crash == "wait" {
-        let waiting = Options {
-            builds: Builds::Wait,
-            ..Options::default()
-        };
+        let waiting = Options { deterministic: true, ..Options::default() };
         return compiled(&g, &lib, waiting).unwrap();
     }
     if crash == "invalid" {
@@ -124,7 +121,7 @@ fn child() {
     } else {
         let build = |_: &str, settings: &mr_core::structure::Settings| mr_parts::assembled_with(|_| (), settings);
         let given = |a: &mr_core::structure::Assembled| {
-            let waiting = Options { builds: Builds::Wait, ..Options::default() };
+            let waiting = Options { deterministic: true, ..Options::default() };
             compiled(&a.structure, &a.library, waiting).unwrap()
         };
         worker::serve_given(move |_| make(&name, crash.as_deref()), build, given).unwrap();

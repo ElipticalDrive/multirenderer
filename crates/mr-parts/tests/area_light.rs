@@ -2,7 +2,7 @@
 //! height of the light's lower part away, the share of the light worked by hand. (That each
 //! technique finds an area light's share, and each shading lights by it, as its type's reference
 //! does is the component checks', whose lights hold one: `light_mix`.)
-use mr_core::{Builds, BuiltStructure, Options};
+use mr_core::{BuiltStructure, Options};
 use mr_testing::{all_on_gpu, compiled, set_field, structure};
 
 const SIDE: u32 = 48;
@@ -33,7 +33,7 @@ fn lamp(kind: u32, intensity: f32, size: f32) -> Vec<u32> {
 /// What `g` shows under each of `lights`, the colours of a pixel summed; `None` where its device
 /// does not open.
 fn shown<const N: usize>(g: &BuiltStructure, lights: [Vec<u32>; N]) -> Option<[Vec<f64>; N]> {
-    let options = Options { builds: Builds::Wait, ..Options::default() };
+    let options = Options::default();
     let p = compiled(g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
     let mut p = mr_parts::Fed::with(p, mr_testing::pictured_by_side()).unwrap_or_else(|e| panic!("{e}"));
     mr_parts::set_size(&mut p, [SIDE; 2]).unwrap();

@@ -149,7 +149,7 @@ fn library(runs: &Runs) -> Library {
 /// A program of `write`, each section by itself, run in turns on the thread asking.
 fn planted(write: impl Fn(&Structure)) -> (Program, Runs) {
     let runs = Runs::default();
-    let options = Options { deterministic: true, narrow_after: 0, merge: Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+    let options = Options { deterministic: true, narrow_after: 0, merge: Merge::Off, ..Options::default() };
     (Program::compile_with(&built(write), &library(&runs), options).unwrap_or_else(|e| panic!("{e:?}")), runs)
 }
 
@@ -280,6 +280,7 @@ fn a_value_set_that_is_held_makes_none() {
         }
         let made = gave(&runs, PURE).len();
         p.take_structure(&built(write(2)));
+        p.finish_builds();
         assert_eq!(p.took_structure(), Some(Ok(())));
         for _ in 0..3 {
             set(&mut p, 5);
@@ -328,7 +329,7 @@ fn a_value_set_wakes_a_section_that_stands() {
         pure.read("a", first.out("out")).asynchronous();
         show(s, pure);
     });
-    let options = Options { merge: Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+    let options = Options { merge: Merge::Off, ..Options::default() };
     let mut p = Program::compile_with(&chain, &library(&runs), options).unwrap_or_else(|e| panic!("{e:?}"));
     for _ in 0..5 {
         p.next_values().unwrap();
@@ -381,6 +382,7 @@ fn a_constant_is_given_once_and_again_to_who_is_new_alone() {
     assert_eq!((seen.is_empty(), seen.iter().all(|&s| s == 7), number(&runs, SHOWS)), (false, true, 1), "observed");
     p.observe(edge, None).unwrap();
     p.take_structure(&built(write(true)));
+    p.finish_builds();
     assert_eq!(p.took_structure(), Some(Ok(())));
     assert_eq!((shown(&mut p, "more"), shown(&mut p, "out")), (1107, 107), "a reader begun since");
     assert!(runs.lock().unwrap().iter().filter(|r| r.0 == SHOWS).all(|r| r.1 <= 1), "one number for one value: {runs:?}");
@@ -452,7 +454,7 @@ fn a_program_of_constants_settles() {
     };
     for _ in 0..50 {
         let runs = Runs::default();
-        let options = Options { merge: Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+        let options = Options { merge: Merge::Off, ..Options::default() };
         let mut p = Program::compile_with(&built(write), &library(&runs), options).unwrap_or_else(|e| panic!("{e:?}"));
         for _ in 0..3 {
             p.settle();
@@ -470,7 +472,7 @@ fn a_program_of_constants_settles() {
 #[test]
 fn a_run_settled_shows_the_value_of_its_number_through_every_section() {
     let compiled = |write: &dyn Fn(&Structure)| {
-        let options = Options { merge: Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+        let options = Options { merge: Merge::Off, ..Options::default() };
         Program::compile_with(&built(write), &library(&Runs::default()), options).unwrap_or_else(|e| panic!("{e:?}"))
     };
     let next = |p: &mut Program| {
@@ -523,7 +525,7 @@ fn a_check_shows_what_it_feeds_in_the_run_taking_it() {
         show(s, counts);
     });
     checked.checked = true;
-    let options = Options { merge: Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+    let options = Options { merge: Merge::Off, ..Options::default() };
     let mut p = Program::compile_with(&checked, &library(&Runs::default()), options).unwrap_or_else(|e| panic!("{e:?}"));
     for k in 1..=4 {
         p.settle();
@@ -573,6 +575,7 @@ fn a_structure_taken_over_makes_one_more_where_it_makes_it_otherwise() {
     let (mut p, runs) = planted(write(100, 1, false));
     let mut take = |to: BuiltStructure| {
         p.take_structure(&to);
+        p.finish_builds();
         assert_eq!(p.took_structure(), Some(Ok(())));
         (shown(&mut p, "out"), number(&runs, SHOWS))
     };
@@ -600,6 +603,7 @@ fn a_section_joined_otherwise_within_makes_one_more() {
     let (mut p, _) = planted(write(false));
     assert_eq!(shown(&mut p, "out"), 115);
     p.take_structure(&built(write(true)));
+    p.finish_builds();
     assert_eq!(p.took_structure(), Some(Ok(())));
     assert_eq!(shown(&mut p, "out"), 116);
 }
@@ -663,6 +667,7 @@ fn changes_of_a_constant_reach_nobody_twice() {
     assert_eq!(shown(&mut p, "out"), 7);
     for (joined, name) in [(false, "a reader begun since"), (true, "one section"), (false, "two again")] {
         p.take_structure(&built(write(2, joined)));
+        p.finish_builds();
         assert_eq!(p.took_structure(), Some(Ok(())));
         assert_eq!((shown(&mut p, "out"), shown(&mut p, "more")), (7, 7), "{name}");
     }
@@ -770,6 +775,7 @@ fn a_value_the_main_section_kept_is_no_news() {
     assert_eq!(gave_of(&mut p, PURE), [6, 9], "once more for another");
     assert_eq!(number(&runs, PURE), 2, "the second value given");
     p.take_structure(&built(write(true)));
+    p.finish_builds();
     assert_eq!(p.took_structure(), Some(Ok(())));
     assert_eq!(gave_of(&mut p, 4).last(), Some(&10), "to a reader begun since");
     assert_eq!(gave(&runs, PURE).last(), Some(&9));

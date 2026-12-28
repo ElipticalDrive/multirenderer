@@ -10,7 +10,7 @@ use std::{
 };
 
 use mr_core::{
-    Access, Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, InputRole,
+    Access, Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, InputRole,
     InputValue, Io, Isolated, Library, Options, OutputRole, Port, Program, Renderer, Stored, Worker,
     input, worker, Why,
 };
@@ -234,6 +234,17 @@ fn a_value_is_checked_once_as_it_is_set_for_each_reader() {
     for (node, (at, said)) in ["one", "two"].iter().zip(&warned) {
         assert!(at == node && [node, "`i`", "`in`", "item 1 is 9", "it as it is"].iter().all(|w| said.contains(w)), "{said}");
     }
+    // Another structure taken: its new reader is told of what was given before, one gone no more;
+    // one refused changes nothing of it.
+    let at = |p: &Program| p.warned().into_iter().map(|w| w.0).collect::<std::collections::BTreeSet<_>>();
+    for (nodes, refused) in [([("one", "goes"), ("three", "goes")], false), ([("one", "goes"), ("four", "nowhere")], true)] {
+        p.take_structure(&reading(&nodes));
+        p.finish_builds();
+        p.next_stored().unwrap();
+        assert_eq!(p.took_structure().map(|t| t.is_err()), Some(refused));
+        assert_eq!(at(&p), ["one", "three"].map(String::from).into(), "{nodes:?}");
+    }
+    asked();
     p.set_input("i", &element, vec![1]).unwrap();
     p.next_stored().unwrap();
     assert_eq!((asked(), p.warned()), (1, vec![]), "set right");
@@ -309,7 +320,7 @@ fn moved(g: &BuiltStructure, lib: &Library, v: f64) -> InputValue {
 #[test]
 fn a_pose_set_by_the_caller_equals_one_given_in_the_structure() {
     let lib = mr_parts::library();
-    let wait = Options { builds: Builds::Wait, ..Options::default() };
+    let wait = Options::default();
     let g = structure("spine");
     let (name, element, words) = moved(&g, &lib, 3.0);
     let mut text = g.clone();

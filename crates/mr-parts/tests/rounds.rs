@@ -704,7 +704,7 @@ fn nearest_by_hand() -> Vec<u32> {
 fn a_nearest_wins_scatter_read_after_the_rounds_keeps_the_nearest_over_all_rounds() {
     let near = nearest_by_hand();
     assert_eq!(run(&spotted_rounds(false), 2), vec![HashMap::from([("near".to_string(), near.clone())]); 2], "unfused");
-    let wait = Options { builds: mr_core::Builds::Wait, ..Options::default() };
+    let wait = Options::default();
     let fused = Program::compile_with(&structure(&spotted_rounds(true), false), &library(), wait).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(fused.edges().iter().any(|e| e.edge.starts_with("l.v") && e.how == mr_core::EdgeHow::Fused), "{:?}", fused.edges());
     assert_eq!(run_with(&spotted_rounds(true), 2, wait), vec![HashMap::from([("near".to_string(), near)]); 2], "built");
@@ -788,7 +788,7 @@ fn next_words(p: &mut Program) -> HashMap<String, Vec<u32>> {
 #[test]
 fn a_scatter_combined_as_its_type_states_folds_alone_and_over_the_rounds() {
     let [alone, rounds] = sums_by_hand();
-    let wait = Options { builds: mr_core::Builds::Wait, ..Options::default() };
+    let wait = Options::default();
     let lib = library();
     for fuse in [false, true] {
         for (structure, (expected, _), what) in [(ramped(Planted::Sum, fuse), &alone, "alone"), (summed_rounds(Planted::Sum, fuse), &rounds, "after the rounds")] {
@@ -813,7 +813,7 @@ fn a_scatter_combined_as_its_type_states_on_the_device_is_the_cpu_sum_within_its
     // fused or apart, against the CPU's: the whole numbers' sum equal, the floats' within the
     // rounding of sums of `n` values in any order (n - 1 steps of the sum's size each).
     let _keep = mr_core::Keep::new();
-    let wait = Options { builds: mr_core::Builds::Wait, ..Options::default() };
+    let wait = Options::default();
     let lib = library();
     for fuse in [false, true] {
         for (structure, (_, n), what) in [(ramped(Planted::Sum, fuse), sums_by_hand()[0].clone(), "alone"), (summed_rounds(Planted::Sum, fuse), sums_by_hand()[1].clone(), "after the rounds")] {
@@ -852,7 +852,7 @@ fn elements_of_several_words_summed_on_the_device_are_the_cpu_sum_word_by_word()
     // whole numbers added into 8 places of the grid. Whole numbers equal to the bit, each
     // colour's channel within the rounding of a sum of `n` positive values in any order.
     let _keep = mr_core::Keep::new();
-    let wait = Options { builds: mr_core::Builds::Wait, ..Options::default() };
+    let wait = Options::default();
     let lib = library();
     for fuse in [false, true] {
         let ns = sums_by_hand().map(|(_, n)| n);
