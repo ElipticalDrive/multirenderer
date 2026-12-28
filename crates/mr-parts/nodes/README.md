@@ -74,6 +74,24 @@ pub fn NAME(&self, choices: C, extent: [u32; 2], ROLE: .., ROLE: ..) -> ..
   with code in WGSL alone. A method marked `#[state]` is one of
   `mr_core::DynInstance`'s, saying what the state is.
 
+A node that keeps something, as a storage of a world does, is written of the same two forms:
+
+```rust
+#[function]
+fn update(&mut self, changes: &V) { .. }
+#[function(gives = Out::ROLE)]
+pub fn NAME(&self) -> T { .. }
+```
+
+- One function takes what arrived into the state. It runs before those that read the state, once for
+  each value however many outputs are read and whichever they are, and not where no change came; so
+  no other function takes changes in, and none asks whether that was done.
+- What the others give owns the data it reads and holds nothing of the node instance: a finished value,
+  or a type answering what is called over the edge (`T`), which holds an `Arc` of each buffer
+  its lookups read. Several are read at once while the state takes in what comes next.
+- So the state writes a buffer through `Arc::make_mut` (`changes_volume/kept.rs`: `Buffer`): in
+  place, or copied where a value given before still holds it, that buffer whole and no other.
+
 ## Arguments of a function's code in WGSL
 
 Whole in `apis/wgsl/mod.rs`. Over a grid `fn $self.NAME(px: vec2<u32>, extent: vec2<u32>, ...)`,

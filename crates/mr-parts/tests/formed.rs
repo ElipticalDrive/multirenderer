@@ -1,6 +1,7 @@
 //! The two forms a node's function is written in (`mr_macros::functions`), held to what they
 //! promise. A function called one at a time, read by two node instances, runs once a run, and
-//! both read its finished result: a planted counter. And of each node of the library written so,
+//! both read its finished result: a planted counter. One keeping what it is given takes it in once,
+//! whichever of its outputs are read: a planted keeper. And of each node of the library written so,
 //! the stand-alone form and the code built together, which calls the function its author wrote,
 //! give the same words: a shipped pipeline of the three run both ways. The stand-alone forms
 //! written by hand in the library are counted, and their number may only fall; no node writes one.
@@ -9,10 +10,10 @@ use mr_core::pipeline::{Builder, chain::{Chain, Effect}};
 use mr_parts::image::Image;
 use mr_testing::planted;
 use mr_testing::built;
-use mr_core::pipeline::Part as _;
+use mr_core::{Role as _, pipeline::Part as _};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-mr_core::roles! { in { count } out { count, out } }
+mr_core::roles! { in { count } out { count, out, total, last } }
 
 impl mr_core::GivesEdge<{ Out::count as usize }> for Out {
     type Edge = Vec<u32>;
@@ -22,8 +23,53 @@ impl mr_core::GivesEdge<{ Out::out as usize }> for Out {
     type Edge = Vec<u32>;
 }
 
+impl mr_core::GivesEdge<{ Out::total as usize }> for Out {
+    type Edge = Vec<u32>;
+}
+
+impl mr_core::GivesEdge<{ Out::last as usize }> for Out {
+    type Edge = Vec<u32>;
+}
+
 mr_core::parts! {
-    Planted { Counter = "counter", Reader = "reader" }
+    Planted { Counter = "counter", Reader = "reader", Beats = "beats", Keeper = "keeper" }
+}
+
+/// Gives 1, 2, 3, .., one a run.
+struct Beats(u32);
+
+#[mr_macros::functions]
+impl Beats {
+    #[function(gives = Out::count)]
+    pub fn beat(&mut self) -> Vec<u32> {
+        self.0 += 1;
+        vec![self.0]
+    }
+}
+
+/// Keeps the sum of what it was given and the last of it, as a storage keeps what changes make: one
+/// function takes it in and gives nothing, two give what is kept, standing before it in the text.
+#[derive(Default)]
+struct Keeper {
+    total: u32,
+    last: u32,
+}
+
+#[mr_macros::functions]
+impl Keeper {
+    #[function(gives = Out::total)]
+    pub fn total(&self) -> Vec<u32> {
+        vec![self.total]
+    }
+    #[function(gives = Out::last)]
+    pub fn last(&self) -> Vec<u32> {
+        vec![self.last]
+    }
+    #[function]
+    #[allow(clippy::ptr_arg)]
+    pub fn update(&mut self, count: &Vec<u32>) {
+        (self.total, self.last) = (self.total + count[0], count[0]);
+    }
 }
 
 /// How often the counter was called, by every instance of it.
@@ -71,6 +117,20 @@ fn library() -> Library {
         };
         node.formed(Reader::forms(), apis.0, None)
     };
+    let beats = move || {
+        let node = Node { outputs: vec![list("count")], doc: "Planted beats.", ..Node::new(mr_core::instance_maker(|_| Box::new(Beats(0)))) };
+        node.formed(Beats::forms(), apis.0, None)
+    };
+    let keeper = move || {
+        let node = Node {
+            inputs: vec![list("count")],
+            outputs: vec![list("total"), list("last")],
+            doc: "A planted keeper.",
+            ..Node::new(mr_core::instance_maker(|_| Box::<Keeper>::default()))
+        };
+        node.formed(Keeper::forms(), apis.0, None)
+    };
+    lib.nodes_mut().extend([(Planted::Beats.name(), mr_core::node_maker(beats)), (Planted::Keeper.name(), mr_core::node_maker(keeper))]);
     lib.nodes_mut().extend([(Planted::Counter.name(), mr_core::node_maker(counter)), (Planted::Reader.name(), mr_core::node_maker(reader))]);
     lib
 }
@@ -92,6 +152,29 @@ fn a_function_called_one_at_a_time_runs_once_a_run_for_two_readers() {
     let of = |name: &str| out.iter().find(|(n, _, _)| n == name).map(|(_, words, _)| words.to_vec());
     assert_eq!(of("a"), Some(vec![1]));
     assert_eq!(of("b"), Some(vec![1]));
+}
+
+/// What a node instance keeping something is given it takes in once, before either of what it keeps
+/// is given, whichever of the two is read, or both.
+#[test]
+fn a_keeper_takes_in_what_it_is_given_once_whichever_output_is_read() {
+    for read in [vec![Out::total], vec![Out::last], vec![Out::last, Out::total]] {
+        let pipeline = built(|s| {
+            let beats = s.add(Planted::Beats).named("beats");
+            let keeper = s.add(Planted::Keeper).named("keeper");
+            keeper.read(In::count, beats.out(Out::count));
+            for &of in &read {
+                s.output(keeper.out(of)).named(of.name());
+            }
+        });
+        let mut p = CompiledPipeline::compile_with(&pipeline, &library(), Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+        for (total, last) in [(1, 1), (3, 2), (6, 3), (10, 4)] {
+            let given = p.next_stored().unwrap_or_else(|f| panic!("{f}"));
+            let given: Vec<(String, Vec<u32>)> = given.iter().map(|(n, words, _)| (n.to_string(), words.to_vec())).collect();
+            let kept = |of: &Out| (of.name().to_string(), vec![if *of == Out::total { total } else { last }]);
+            assert_eq!(given, read.iter().map(kept).collect::<Vec<_>>());
+        }
+    }
 }
 
 const SCREEN: [u32; 2] = [64, 40];

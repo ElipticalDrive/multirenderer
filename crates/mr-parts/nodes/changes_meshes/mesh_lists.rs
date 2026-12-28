@@ -3,7 +3,9 @@
 //!
 //! What it costs: a run that changes a piece makes that piece's list anew, all that is held of it
 //! gone through once; and what is built over that list, as the trees of a query are, is built anew
-//! over all that is held. Both grow with what is held, not with the world: with a wish for the boxes
+//! over all that is held. A list given before stays what it was with whoever holds it, so what one
+//! change copies is the whole list of its kind: ten words a triangle, twelve a copy. Both grow with
+//! what is held, not with the world: with a wish for the boxes
 //! that matter they are as large as what lies there. A run changing nothing costs nothing.
 use std::sync::Arc;
 
@@ -86,3 +88,7 @@ pub fn node() -> Node {
         Box::new(NodeInstance { triangles: Listed(vec![]), copies: Listed(vec![]), mesh, placed: Arc::default(), held })
     }))))
 }
+
+#[cfg(test)]
+#[path = "tests/mesh_lists.rs"]
+mod tests;
