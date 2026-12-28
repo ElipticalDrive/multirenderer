@@ -6,8 +6,7 @@
 //! run join into one, each cell's last change kept, so a cell appears at most once in the joined
 //! set too.
 use mr_core::{
-    Access, ApiType, Category, DataCheck, Domain, Element, Field, FnDecl, InputRole, Number, Out, OutputRole,
-    Port, Read, Region, Role, Takes, Write,
+    ApiType, Category, DataCheck, Element, Field, Number, Port, Region, Role, Takes,
 };
 
 use crate::list;
@@ -24,17 +23,6 @@ pub struct Change {
 impl From<([i32; 3], u16)> for Change {
     fn from((cell, material): ([i32; 3], u16)) -> Change {
         Change { cell, material }
-    }
-}
-
-/// The function `name` of a node keeping its state from world changes, its input `from`:
-/// called once on the CPU, it takes them in and emits the output `to`.
-pub fn from_changes(name: &'static str, from: impl InputRole, to: impl OutputRole) -> FnDecl {
-    FnDecl {
-        reads: vec![from.read(Access::AtAny), Read::State],
-        writes: vec![Write::State, to.write(Out::Emit)],
-        apis: vec!["scalar"],
-        ..FnDecl::new(name, Domain::Once)
     }
 }
 

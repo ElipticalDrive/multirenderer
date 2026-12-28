@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use crate::boxes::{Asked, Cuboid};
 use crate::edges::{
-    voxel_volume::{self, VoxelVolume, kept},
+    voxel_volume::{self, VoxelVolume},
     the_world::{volume, world_state},
 };
-use crate::nodes::changes_volume::{In, Out};
+use crate::nodes::changes_volume::{In, Out, kept};
 use mr_core::Node;
 
 #[derive(Clone, Default)]
@@ -62,7 +62,7 @@ impl NodeInstance {
     /// these, so a call for readers that begin over is as any other.
     #[function(gives = Out::held)]
     fn held(&self, asked: Option<&world_state::Value>, changes: &volume::Value) -> volume::Value {
-        let asked = <volume::Value as kept::Changes>::asked(asked);
+        let asked = Asked::stated(asked);
         let left = asked.left(|b, passed| self.first(&asked, b, passed));
         let held = |b| self.0.0.iter().filter(|(c, _)| inside(c, b)).map(|(&c, &m)| (c, m)).collect();
         let given = asked.given(&left, held, changes.iter().map(|c| (c.cell, c.material)));
@@ -72,7 +72,7 @@ impl NodeInstance {
     /// Which boxes that is of, and what is left.
     #[function(gives = Out::state)]
     fn state(&self, asked: Option<&world_state::Value>) -> world_state::Value {
-        let boxes = <volume::Value as kept::Changes>::asked(asked);
+        let boxes = Asked::stated(asked);
         let first = |b, passed: &dyn Fn(Cuboid) -> bool| self.first(&boxes, b, passed);
         world_state::answered(asked, &boxes.left(first), boxes.next(first))
     }
@@ -81,16 +81,13 @@ impl NodeInstance {
 /// The reference, as the node of its node type declares it.
 pub fn reference() -> Node {
     let changes = crate::edges::the_world::port(In::changes).reads("volume").strategies(crate::edges::the_world::strategy::stated());
-    let mut node = NodeInstance::node("scalar", Node {
-        outputs: vec![voxel_volume::port(Out::volume), voxel_volume::kept::held_port(&changes), voxel_volume::kept::state_port(&changes)],
-        inputs: vec![changes.clone(), voxel_volume::kept::asked_port(&changes)],
+    kept::giving_held(NodeInstance::node("scalar", Node {
+        outputs: vec![voxel_volume::port(Out::volume), kept::held_port(&changes), kept::state_port(&changes)],
+        inputs: vec![changes.clone(), kept::asked_port(&changes)],
         own: kept::own_facts(),
         asks: kept::asking(&changes),
         ..Node::new(mr_core::instance_maker(|_| Box::<NodeInstance>::default()))
-    });
-    // As the storages state it ([`kept::giving_held`]): what it holds and is asked says it all.
-    node.functions.iter_mut().filter(|f| f.name == "held" || f.name == "state").for_each(|f| f.anew = true);
-    node
+    }))
 }
 
 /// The generator that feeds the type: the reference itself, so that its known answers vouch for what

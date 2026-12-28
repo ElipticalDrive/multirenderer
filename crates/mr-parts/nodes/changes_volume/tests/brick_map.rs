@@ -1,15 +1,15 @@
 use mr_seeded::next;
 use super::*;
-use std::sync::Arc;
+use crate::edges::the_world::volume;
 use std::collections::HashMap;
 
 /// The levels made afresh from every non-empty cell, in one batch in the cells' order:
 /// the box just holding them.
-fn rebuilt(cells: &HashMap<[i32; 3], u16>) -> Arc<Bricks> {
+fn rebuilt(cells: &HashMap<[i32; 3], u16>) -> Bricks {
     let change = |(&cell, &material): (&[i32; 3], &u16)| volume::Change { cell, material };
     let mut sorted: Vec<_> = cells.iter().map(change).collect();
     sorted.sort_unstable_by_key(|c| c.cell);
-    let mut instance = kept::Kept::<Bricks>::default();
+    let mut instance = kept::Kept::<BrickMap>::default();
     instance.update(&Arc::new(sorted));
     instance.volume()
 }
@@ -18,11 +18,12 @@ fn rebuilt(cells: &HashMap<[i32; 3], u16>) -> Arc<Bricks> {
 /// not one over both places.
 #[test]
 fn a_far_move_lays_no_box_over_both_places() {
-    let mut b = Bricks::default();
-    kept::updated(&mut b, &Arc::new(vec![volume::Change { cell: [0; 3], material: 1 }]));
-    b.apply([0; 3], 0);
-    Layout::reach(&mut b, [400; 3], [400; 3]);
-    assert_eq!(b.top.len(), 1);
+    let mut instance = kept::Kept::<BrickMap>::default();
+    instance.update(&Arc::new(vec![volume::Change { cell: [0; 3], material: 1 }]));
+    let b = &mut instance.0;
+    b.apply([([0; 3], 0)].into_iter());
+    b.reach([400; 3], [400; 3]);
+    assert_eq!(b.volume.top.len(), 1);
 }
 
 /// After random batches of changes (cells set, changed, cleared, bricks emptied and
@@ -35,7 +36,7 @@ fn kept_by_the_changes_as_made_afresh() {
     let mut s = 11u64;
     for round in 0..20 {
         let mut r = |m: i32| (next(&mut s) % m as u32) as i32;
-        let mut instance = kept::Kept::<Bricks>::default();
+        let mut instance = kept::Kept::<BrickMap>::default();
         let mut cells: HashMap<[i32; 3], u16> = HashMap::new();
         let span = 4 + r(20);
         let mut most = 0;
@@ -46,9 +47,9 @@ fn kept_by_the_changes_as_made_afresh() {
                 batch.insert(c, if r(3) == 0 { 0 } else { 1 + r(5) as u16 });
             }
             let changes: Vec<_> = batch.iter().map(|(&cell, &material)| volume::Change { cell, material }).collect();
-            let before = instance.volume().touched;
+            let before = instance.0.touched;
             instance.update(&Arc::new(changes.clone()));
-            assert!(instance.volume().touched - before <= 2 * changes.len() as u64, "round {round}");
+            assert!(instance.0.touched - before <= 2 * changes.len() as u64, "round {round}");
             // Within a batch at most the bricks non-empty before or after it are at once.
             let mut bricks: std::collections::HashSet<_> = cells.keys().map(|c| c.map(|v| v >> 2)).collect();
             for (c, m) in batch {
@@ -59,10 +60,10 @@ fn kept_by_the_changes_as_made_afresh() {
             let bricks: std::collections::HashSet<_> = cells.keys().map(|c| c.map(|v| v >> 2)).collect();
             let fresh = rebuilt(&cells);
             let kept = &instance.volume();
-            assert!(kept.counts.len() <= most, "round {round}: pool of {} places", kept.counts.len());
+            assert!(instance.0.counts.len() <= most, "round {round}: pool of {} places", instance.0.counts.len());
             let (lo, hi) = kept.bounds();
             if cells.is_empty() {
-                assert_eq!(kept.size, [0; 3], "round {round}");
+                assert_eq!(kept.laid.size, [0; 3], "round {round}");
             } else {
                 assert_eq!((lo, hi), fresh.bounds(), "round {round}");
             }
@@ -82,4 +83,33 @@ fn kept_by_the_changes_as_made_afresh() {
             }
         }
     }
+}
+
+/// A volume handed out holds what the storage held, whatever comes after: a change of a cell's
+/// material copies the pool and not the top level, one emptying a brick both; what no volume holds
+/// is written in place.
+#[test]
+fn a_change_copies_what_it_writes_of_a_volume_held() {
+    let mut instance = kept::Kept::<BrickMap>::default();
+    let change = |cell, material| Arc::new(vec![volume::Change { cell, material }]);
+    // Bricks of one cell, and one at each end of the box, which so stays.
+    instance.update(&Arc::new((0..8 * 8 * 8).map(|k| ([k % 8, k / 8 % 8, k / 64].map(|v| 4 * v), 1).into()).collect()));
+    let copied = |was: &Bricks, is: &Bricks| {
+        let top = if Arc::ptr_eq(&was.top, &is.top) { 0 } else { was.top.len() };
+        (top, if Arc::ptr_eq(&was.pool, &is.pool) { 0 } else { was.pool.len() })
+    };
+    let (top, pool) = (8 * 8 * 8, 64 * 8 * 8 * 8);
+    for (to, expected) in [(2, (0, pool)), (2, (0, 0)), (0, (top, pool))] {
+        let held = instance.volume();
+        let was = held.material([12; 3]);
+        instance.update(&change([12; 3], to));
+        let now = instance.volume();
+        assert_eq!((held.material([12; 3]), now.material([12; 3])), (was, to));
+        assert_eq!((held.empty([12; 3], [16; 3]), now.empty([12; 3], [16; 3])), (false, to == 0));
+        assert_eq!(copied(&held, &now), expected, "a cell of {was} made {to}");
+    }
+    let places = |b: &Bricks| (b.top.as_ptr(), b.pool.as_ptr());
+    let before = places(&instance.volume());
+    instance.update(&change([12; 3], 1));
+    assert_eq!(places(&instance.volume()), before, "nobody holds it: nothing is copied");
 }

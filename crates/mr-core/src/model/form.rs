@@ -120,9 +120,9 @@ pub trait HoldsParts {
 impl Node {
     /// It with the functions `forms`, the facts of each as its form says: written in the native
     /// API `api`, their code built together there `code` where they have one name for every node
-    /// instance. A function has code in `api` and in every API the node states code for; one
-    /// writing its node instance, which may well be done on the host for code elsewhere, only in
-    /// those whose text has it (`$self.NAME`).
+    /// instance. A function has code in `api` and in every API the node states code for; one called
+    /// one at a time, which may well run on the host for code elsewhere, only in those whose text
+    /// has it (`$self.NAME`).
     ///
     /// A function giving a closure whose output's edge type has functions called over its edges
     /// gives those; one asking a set by the item runs over that set, a value it returns being one per
@@ -200,7 +200,7 @@ impl Node {
                 writes: form.writes.then_some(Write::State).into_iter().chain(form.gives.iter().map(written)).collect(),
                 apis: apis.iter().copied().filter(|of| match (*of == api, form.timer || form.anew) {
                     (true, _) => form.native,
-                    (false, alone) => !alone && (!form.writes || has(of, name)),
+                    (false, alone) => !alone && (closure || has(of, name)),
                 }).collect(),
                 chooses: form.chooses,
                 pure: !form.timer,

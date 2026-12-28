@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use mr_parts::boxes::{Asked, Cuboid};
 use mr_parts::edges::the_world::{
-    volume,
     in_pieces::InPieces,
     strategy::{self, EVERYWHERE, Strategy},
     world_state::{self, Entry, Hints, Mark, State},
 };
-use mr_parts::edges::voxel_volume::{VoxelVolume, kept::{self, Changes}};
+use mr_parts::edges::voxel_volume::VoxelVolume;
+use mr_parts::nodes::changes_volume::kept;
 use mr_core::Knobs;
 
 type Cells = BTreeMap<[i32; 3], u16>;
@@ -260,7 +260,7 @@ fn no_change_overtaking_a_piece_is_lost() {
                 let all: Vec<State> = askers.iter().map(|a| a.says.clone()).collect();
                 (standing, asked_in) = (as_one(&all), runs);
             }
-            let wants = <volume::Value as Changes>::asked(Some(&standing));
+            let wants = Asked::stated(Some(&standing));
             let first = |b, passed: &dyn Fn(Cuboid) -> bool| kept::first(&*storage, b, wants.side(), passed);
             let left = wants.left(first);
             let given = wants.given(&left, |b| kept::held(&*storage, b), changes.iter().map(|(&c, &m)| (c, m)));
@@ -311,7 +311,7 @@ fn empty_space_costs_no_run() {
         let mut reader = vec![];
         loop {
             let asked = says(&mut by, &told, None, 16).value();
-            let wants = <volume::Value as Changes>::asked(Some(&asked));
+            let wants = Asked::stated(Some(&asked));
             if wants.wanted.is_empty() {
                 break;
             }

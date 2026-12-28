@@ -1,6 +1,5 @@
 //! A volume kept up to date by its changes, which gives out what it holds where that is asked:
 //! saving a world is an operation of its storage.
-use crate::boxes::{Asked, Cuboid};
 use crate::edges::{
     voxel_volume,
     the_world::{volume, world_state},
@@ -15,22 +14,4 @@ mr_core::node_type! {
     roles { held: volume::Value, state: world_state::Value }
     of { volume: [changes] }
     fields: &[MetaField::IS_COMPARED],
-}
-
-/// The world's changes are what a storage of this type is kept by.
-impl voxel_volume::kept::Changes for volume::Value {
-    fn each(&self) -> impl Iterator<Item = ([i32; 3], u16)> + '_ {
-        self.iter().map(|c| (c.cell, c.material))
-    }
-    type Said = world_state::Value;
-    fn asked(asked: Option<&world_state::Value>) -> Asked {
-        Asked::stated(asked)
-    }
-    fn answered(asked: Option<&world_state::Value>, left: &[Option<Cuboid>], next: Option<Cuboid>) -> world_state::Value {
-        world_state::answered(asked, left, next)
-    }
-    const SAID_WGSL: &'static str = world_state::ASKED_WGSL;
-    fn of(cells: Vec<([i32; 3], u16)>) -> Self {
-        crate::list::collect(cells.into_iter().map(volume::Change::from).collect())
-    }
 }

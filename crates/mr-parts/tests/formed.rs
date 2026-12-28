@@ -280,7 +280,7 @@ fn no_node_writes_its_stand_alone_form_by_hand() {
 
 /// How many stand-alone forms the library's own code writes by hand ([`by_hand`]). The attribute
 /// writes those of the functions it reads.
-const BY_HAND: usize = 9;
+const BY_HAND: usize = 8;
 
 #[test]
 fn the_stand_alone_forms_written_by_hand_only_become_fewer() {

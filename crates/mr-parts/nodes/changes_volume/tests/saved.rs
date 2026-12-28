@@ -13,7 +13,8 @@ use mr_core::{
 
 use mr_parts::boxes::Cuboid;
 use mr_parts::edges::the_world::{self, volume, world_state::{self, Entry, Mark, State}};
-use mr_parts::edges::voxel_volume::{self, VoxelVolume, kept};
+use mr_parts::edges::voxel_volume::{self, VoxelVolume};
+use mr_parts::nodes::changes_volume::kept;
 use mr_core::pipeline::generic::{Read, Write};
 use mr_core::scoring::Bench;
 use mr_core::pipeline::Part as _;
@@ -721,11 +722,16 @@ impl<const DROPS: bool> VoxelVolume for Kept<DROPS> {
 }
 
 impl<const DROPS: bool> kept::Layout for Kept<DROPS> {
-    type By = volume::Value;
-    fn apply(&mut self, cell: [i32; 3], material: u16) {
-        self.0.remove(&cell);
-        if material != 0 {
-            self.0.insert(cell, material.into());
+    type Volume = Self;
+    fn volume(&self) -> Self {
+        self.clone()
+    }
+    fn apply(&mut self, changes: impl Iterator<Item = ([i32; 3], u16)>) {
+        for (cell, material) in changes {
+            self.0.remove(&cell);
+            if material != 0 {
+                self.0.insert(cell, material.into());
+            }
         }
     }
     fn held(&self, asked: Cuboid) -> Vec<([i32; 3], u16)> {
@@ -743,7 +749,7 @@ fn planting<const DROPS: bool>() -> Bench {
     let is = lib.node(saves).unwrap().is;
     let planted = move || {
         let changes = the_world::port(In::changes).reads("volume").strategies(the_world::strategy::stated());
-        let c = kept::node::<Kept<DROPS>>(changes, voxel_volume::port(In::volume), kept::Update::Once, None);
+        let c = kept::node::<Kept<DROPS>>(changes, voxel_volume::port(In::volume), None);
         Node { is, tested: Some(judge), code: vec![], ..c }
     };
     lib.nodes_mut().push(("a_planted_storage", mr_core::node_maker(planted)));

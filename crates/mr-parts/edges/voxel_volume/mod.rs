@@ -11,7 +11,6 @@ use mr_core::{
 
 #[cfg(test)]
 pub mod known;
-pub mod kept;
 pub(crate) mod stepping;
 
 pub trait VoxelVolume {

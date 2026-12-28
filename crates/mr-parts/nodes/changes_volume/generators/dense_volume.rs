@@ -3,26 +3,25 @@
 //! brick (an aligned cube, its side the knob `brick`) the number of its non-empty cells, by
 //! which it offers its type's `empty` (is this whole box empty?) and states the side it
 //! answers best at (`empty_side`).
+//!
+//! What a volume handed out makes it copy, where one is still held as changes come: the cells (two
+//! bytes per cell of the box) where one changes, and the bricks' counts (four bytes a brick) where a
+//! cell becomes empty or non-empty, each whole.
+use std::sync::Arc;
 
-use crate::edges::{
-    voxel_volume::{
-        self, VoxelVolume,
-        kept::{self, Kept, Layout, Update},
-    },
-    the_world::volume,
-};
+use crate::edges::voxel_volume::{self, VoxelVolume};
 use crate::setting;
-use crate::nodes::changes_volume::{In, Out};
+use crate::nodes::changes_volume::{In, Out, kept::{self, Buffer, Kept, Layout}};
 use mr_core::Node;
 
 /// The knob `brick`'s default: the side of a brick, in cells.
 const BRICK: f64 = 4.0;
 
-#[derive(Clone)]
-pub struct Grid {
+/// The box, and the bricks it touches.
+#[derive(Clone, Copy)]
+struct Laid {
     min: [i32; 3],
     size: [i32; 3],
-    cells: Vec<u16>,
     /// The side of a brick as a shift (the side `1 << shift` cells); bricks are aligned to
     /// multiples of it.
     shift: u32,
@@ -30,8 +29,30 @@ pub struct Grid {
     /// side, rounded down) and how many a side.
     bmin: [i32; 3],
     bsize: [i32; 3],
+}
+
+impl Laid {
+    /// The place among the counts of the brick holding `c`, a cell inside the box.
+    fn brick(&self, c: [i32; 3]) -> usize {
+        let b = [0, 1, 2].map(|a| (c[a] >> self.shift) - self.bmin[a]);
+        ((b[2] * self.bsize[1] + b[1]) * self.bsize[0] + b[0]) as usize
+    }
+
+    /// The place of the cell `c`.
+    fn index(&self, c: [i32; 3]) -> Option<usize> {
+        let l = [c[0] - self.min[0], c[1] - self.min[1], c[2] - self.min[2]];
+        (0..3).all(|a| l[a] >= 0 && l[a] < self.size[a]).then(|| ((l[2] * self.size[1] + l[1]) * self.size[0] + l[0]) as usize)
+    }
+}
+
+/// The storage, and the volume it hands out alike: lookups read all of it.
+#[derive(Clone)]
+pub struct Grid {
+    laid: Laid,
+    /// Per cell of the box, row by row, its material.
+    cells: Arc<[u16]>,
     /// Per brick, row by row, its non-empty cells.
-    bricks: Vec<u32>,
+    bricks: Arc<[u32]>,
 }
 
 impl Default for Grid {
@@ -44,7 +65,8 @@ impl Grid {
     /// No cell, its bricks `side` cells a side (rounded down to a power of two, at least 1).
     fn empty(side: i32) -> Grid {
         let shift = side.max(1).ilog2();
-        Grid { min: [0; 3], size: [0; 3], cells: vec![], shift, bmin: [0; 3], bsize: [0; 3], bricks: vec![] }
+        let laid = Laid { min: [0; 3], size: [0; 3], shift, bmin: [0; 3], bsize: [0; 3] };
+        Grid { laid, cells: Arc::default(), bricks: Arc::default() }
     }
 
     /// The grid from its first two bindings (min and size, the lowest brick and the bricks a
@@ -52,54 +74,43 @@ impl Grid {
     fn of_words(header: &[u32], cells: Vec<u32>) -> Grid {
         let h: Vec<i32> = header.iter().map(|&w| w as i32).collect();
         let (min, size) = ([h[0], h[1], h[2]], [h[3], h[4], h[5]]);
-        let mut cells: Vec<u16> = cells.into_iter().map(|w| w as u16).collect();
-        cells.truncate((size[0] * size[1] * size[2]) as usize);
-        let mut grid = Grid { min, size, cells, ..Grid::empty(1 << h[12]) };
+        let cells = cells.into_iter().map(|w| w as u16).take((size[0] * size[1] * size[2]) as usize).collect();
+        let mut grid = Grid::empty(1 << h[12]);
+        (grid.laid.min, grid.laid.size, grid.cells) = (min, size, cells);
         grid.count_bricks();
         grid
     }
 
     /// The bricks counted afresh from the cells.
     fn count_bricks(&mut self) {
-        let (min, size) = (self.min, self.size);
+        let Laid { min, size, shift, .. } = self.laid;
         if self.cells.is_empty() {
-            (self.bmin, self.bsize, self.bricks) = ([0; 3], [0; 3], vec![]);
+            (self.laid.bmin, self.laid.bsize, self.bricks) = ([0; 3], [0; 3], Arc::default());
             return;
         }
-        let s = self.shift;
-        self.bmin = min.map(|v| v >> s);
-        self.bsize = [0, 1, 2].map(|a| ((min[a] + size[a] - 1) >> s) - self.bmin[a] + 1);
-        let mut bricks = vec![0; (self.bsize[0] * self.bsize[1] * self.bsize[2]) as usize];
+        let bmin = min.map(|v| v >> shift);
+        let bsize = [0, 1, 2].map(|a| ((min[a] + size[a] - 1) >> shift) - bmin[a] + 1);
+        (self.laid.bmin, self.laid.bsize) = (bmin, bsize);
+        let mut bricks = vec![0; (bsize[0] * bsize[1] * bsize[2]) as usize];
         for (cell, _) in self.solid() {
-            bricks[self.brick(cell)] += 1;
+            bricks[self.laid.brick(cell)] += 1;
         }
-        self.bricks = bricks;
+        self.bricks = bricks.into();
     }
 
     /// Every non-empty cell and its material.
     fn solid(&self) -> impl Iterator<Item = ([i32; 3], u16)> + '_ {
-        let (min, size) = (self.min, self.size);
+        let Laid { min, size, .. } = self.laid;
         self.cells.iter().enumerate().filter(|(_, m)| **m != 0).map(move |(i, &m)| {
             let i = i as i32;
             ([min[0] + i % size[0], min[1] + i / size[0] % size[1], min[2] + i / (size[0] * size[1])], m)
         })
     }
 
-    /// The index of the brick holding `c`, a cell inside the box.
-    fn brick(&self, c: [i32; 3]) -> usize {
-        let b = [0, 1, 2].map(|a| (c[a] >> self.shift) - self.bmin[a]);
-        ((b[2] * self.bsize[1] + b[1]) * self.bsize[0] + b[0]) as usize
-    }
-
-    fn index(&self, c: [i32; 3]) -> Option<usize> {
-        let l = [c[0] - self.min[0], c[1] - self.min[1], c[2] - self.min[2]];
-        (0..3).all(|a| l[a] >= 0 && l[a] < self.size[a]).then(|| ((l[2] * self.size[1] + l[1]) * self.size[0] + l[0]) as usize)
-    }
-
     /// Where a cell from `lo` to `hi` (both included) is outside the box: the box laid anew,
     /// just holding those and the non-empty cells, which are copied.
     fn reach(&mut self, lo: [i32; 3], hi: [i32; 3]) {
-        if self.index(lo).is_some() && self.index(hi).is_some() {
+        if self.laid.index(lo).is_some() && self.laid.index(hi).is_some() {
             return;
         }
         let (mut min, mut max) = (lo, hi.map(|v| v + 1));
@@ -107,11 +118,12 @@ impl Grid {
             min = [0, 1, 2].map(|a| min[a].min(c[a]));
             max = [0, 1, 2].map(|a| max[a].max(c[a] + 1));
         }
-        let mut grown = Grid { min, size: [0, 1, 2].map(|a| max[a] - min[a]), ..Grid::empty(1 << self.shift) };
-        grown.cells = vec![0; (grown.size[0] * grown.size[1] * grown.size[2]) as usize];
+        let mut grown = Grid::empty(1 << self.laid.shift);
+        (grown.laid.min, grown.laid.size) = (min, [0, 1, 2].map(|a| max[a] - min[a]));
+        grown.cells = std::iter::repeat_n(0, grown.laid.size.map(|s| s as usize).iter().product()).collect();
+        let cells = Arc::get_mut(&mut grown.cells).expect("just made");
         for (cell, material) in self.solid() {
-            let to = grown.index(cell).unwrap();
-            grown.cells[to] = material;
+            cells[grown.laid.index(cell).unwrap()] = material;
         }
         grown.count_bricks();
         *self = grown;
@@ -120,10 +132,10 @@ impl Grid {
 
 impl VoxelVolume for Grid {
     fn bounds(&self) -> ([i32; 3], [i32; 3]) {
-        (self.min, [0, 1, 2].map(|a| self.min[a] + self.size[a]))
+        (self.laid.min, [0, 1, 2].map(|a| self.laid.min[a] + self.laid.size[a]))
     }
     fn material(&self, cell: [i32; 3]) -> u16 {
-        self.index(cell).map_or(0, |i| self.cells[i])
+        self.laid.index(cell).map_or(0, |i| self.cells[i])
     }
     /// Every brick the box meets inside the bounds holds no non-empty cell.
     fn empty(&self, lo: [i32; 3], hi: [i32; 3]) -> bool {
@@ -132,13 +144,13 @@ impl VoxelVolume for Grid {
         if (0..3).any(|i| b[i] <= a[i]) {
             return true;
         }
-        let (p, q) = (self.brick(a), [0, 1, 2].map(|i| ((b[i] - 1) >> self.shift) - (a[i] >> self.shift)));
-        let (sx, sy) = (self.bsize[0] as usize, (self.bsize[0] * self.bsize[1]) as usize);
+        let (p, q) = (self.laid.brick(a), [0, 1, 2].map(|i| ((b[i] - 1) >> self.laid.shift) - (a[i] >> self.laid.shift)));
+        let (sx, sy) = (self.laid.bsize[0] as usize, (self.laid.bsize[0] * self.laid.bsize[1]) as usize);
         (0..=q[2] as usize).all(|z| (0..=q[1] as usize).all(|y| (0..=q[0] as usize).all(|x| self.bricks[p + z * sy + y * sx + x] == 0)))
     }
     /// Its bricks' side.
     fn empty_side(&self) -> i32 {
-        1 << self.shift
+        1 << self.laid.shift
     }
 }
 
@@ -218,25 +230,38 @@ fn $self.volume.empty_side() -> i32 {
 ";
 
 impl Layout for Grid {
-    type By = volume::Value;
+    /// Behind one pointer: walks built together with it were measured slower with the box held by
+    /// value.
+    type Volume = Arc<Grid>;
+    #[inline]
+    fn volume(&self) -> Arc<Grid> {
+        Arc::new(self.clone())
+    }
     fn reach(&mut self, lo: [i32; 3], hi: [i32; 3]) {
         self.reach(lo, hi);
     }
-    fn apply(&mut self, cell: [i32; 3], material: u16) {
-        if let Some(i) = self.index(cell) {
-            let old = std::mem::replace(&mut self.cells[i], material);
+    fn apply(&mut self, changes: impl Iterator<Item = ([i32; 3], u16)>) {
+        let (mut cells, mut bricks) = (Buffer::of(&mut self.cells), Buffer::of(&mut self.bricks));
+        for (cell, material) in changes {
+            let Some(i) = self.laid.index(cell) else { continue };
+            let old = cells[i];
+            if old == material {
+                continue;
+            }
+            cells.write()[i] = material;
             if (old == 0) != (material == 0) {
-                let b = self.brick(cell);
-                if material == 0 { self.bricks[b] -= 1 } else { self.bricks[b] += 1 }
+                let solid = &mut bricks.write()[self.laid.brick(cell)];
+                if material == 0 { *solid -= 1 } else { *solid += 1 }
             }
         }
     }
     fn words(&self) -> Vec<Vec<u32>> {
-        let mut header = [self.min, self.size, self.bmin, self.bsize].concat();
-        header.push(self.shift as i32);
+        let laid = &self.laid;
+        let mut header = [laid.min, laid.size, laid.bmin, laid.bsize].concat();
+        header.push(laid.shift as i32);
         let header = header.into_iter().map(|v| v as u32).collect();
         let nothing = [i32::MAX; 3].into_iter().chain([i32::MIN; 3]).map(|v| v as u32).collect();
-        vec![header, self.cells.iter().map(|&m| m as u32).collect(), nothing, self.bricks.clone()]
+        vec![header, self.cells.iter().map(|&m| m as u32).collect(), nothing, self.bricks.to_vec()]
     }
     fn grow(&mut self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> bool {
         let need: Vec<i32> = read(2).into_iter().map(|w| w as i32).collect();
@@ -265,7 +290,6 @@ pub fn technique() -> Node {
     let kept = kept::node::<Grid>(
         crate::edges::the_world::port(In::changes).reads("volume").strategies(crate::edges::the_world::strategy::stated()),
         voxel_volume::port(Out::volume).offers("empty").offers("empty_side"),
-        Update::PerChange,
         Some(WGSL),
     );
     Node {

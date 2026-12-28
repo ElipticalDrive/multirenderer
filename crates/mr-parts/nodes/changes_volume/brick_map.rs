@@ -3,19 +3,19 @@
 //! both levels; with its type's cursor it remembers the brick it went down to last, so lookups
 //! along a ray inside one brick skip the top level. It offers `empty` (brick by brick) and the
 //! cursor.
+//!
+//! What a volume handed out makes it copy, where one is still held as changes come: the pool where
+//! a cell changes (a word per cell of every brick it has a place for: 256 bytes a brick), and the
+//! top level (a word per brick of the bounds) where a brick becomes empty or non-empty, each whole.
+use std::sync::Arc;
 
-use crate::edges::{
-    voxel_volume::{
-        self, VoxelVolume,
-        kept::{self, Extent, Layout, Update},
-    },
-    the_world::volume,
-};
-use crate::nodes::changes_volume::{In, Out};
+use crate::edges::voxel_volume::{self, VoxelVolume};
+use crate::nodes::changes_volume::{In, Out, kept::{self, Buffer, Extent, Layout}};
 use mr_core::{Node, Cursor, CursorValue};
 
-#[derive(Clone, Default)]
-pub struct Bricks {
+/// The box, and the bricks it touches.
+#[derive(Clone, Copy, Default)]
+struct Laid {
     /// The bounds of the non-empty cells: lowest cell and cells a side (none: zero). Within a
     /// batch, first those of the cells it leaves and the ones it brings.
     min: [i32; 3],
@@ -24,15 +24,37 @@ pub struct Bricks {
     /// down) and how many a side.
     bmin: [i32; 3],
     bsize: [i32; 3],
+}
+
+impl Laid {
+    /// The place of brick `b` in the top level.
+    fn brick(&self, b: [i32; 3]) -> Option<usize> {
+        let r = [0, 1, 2].map(|i| b[i] - self.bmin[i]);
+        (0..3)
+            .all(|i| r[i] >= 0 && r[i] < self.bsize[i])
+            .then(|| ((r[2] * self.bsize[1] + r[1]) * self.bsize[0] + r[0]) as usize)
+    }
+}
+
+/// The volume: what lookups read of the storage, owned with whoever else holds it.
+#[derive(Clone, Default)]
+pub struct Bricks {
+    laid: Laid,
     /// Per brick, row by row: 0 if empty, else 1 + its place in `pool`.
-    top: Vec<u32>,
+    top: Arc<[u32]>,
     /// 64 materials per place, row by row inside its brick; a free place is all zero.
-    pool: Vec<u32>,
-    /// Per place in `pool`, its non-empty cells (0: free).
+    pool: Arc<Vec<u32>>,
+}
+
+/// The storage: its volume, and what only the changes read.
+#[derive(Default)]
+pub struct BrickMap {
+    volume: Bricks,
+    /// Per place in the pool, its non-empty cells (0: free).
     counts: Vec<u32>,
-    /// The free places of `pool`, reused before it grows.
+    /// The free places of the pool, reused before it grows.
     free: Vec<u32>,
-    /// Words of `top` and `pool` written by changes (re-laying the top level not counted).
+    /// Words of the top level and the pool written by changes (re-laying the top level not counted).
     touched: u64,
     /// The bounds of the non-empty cells.
     extent: Extent,
@@ -64,8 +86,8 @@ impl Bricks {
         let bmin = min.map(|v| v >> 2);
         let last = |a: usize| (min[a] + size[a] - 1) >> 2;
         let bsize = [0, 1, 2].map(|a| if size[a] == 0 { 0 } else { last(a) - bmin[a] + 1 });
-        (self.min, self.size) = (min, size);
-        if (bmin, bsize) == (self.bmin, self.bsize) {
+        (self.laid.min, self.laid.size) = (min, size);
+        if (bmin, bsize) == (self.laid.bmin, self.laid.bsize) {
             return;
         }
         let mut top = vec![0; (bsize[0] * bsize[1] * bsize[2]) as usize];
@@ -77,60 +99,12 @@ impl Bricks {
                 }
             }
         }
-        (self.bmin, self.bsize, self.top) = (bmin, bsize, top);
-    }
-
-    /// One change applied: its cell's word in the pool, and the brick's top entry where the
-    /// brick becomes empty or non-empty (its place freed or taken).
-    fn apply(&mut self, cell: [i32; 3], m: u16) {
-        let Some(b) = self.brick_index(cell.map(|v| v >> 2)) else { return };
-        let e = self.top[b];
-        let old = self.cell(e, cell);
-        if old == m {
-            return;
-        }
-        if (old == 0) != (m == 0) {
-            self.extent.count(cell, m != 0);
-        }
-        let place = if e != 0 {
-            e as usize - 1
-        } else {
-            let place = self.free.pop().map_or_else(
-                || {
-                    self.pool.extend([0; 64]);
-                    self.counts.push(0);
-                    self.counts.len() - 1
-                },
-                |p| p as usize,
-            );
-            self.top[b] = place as u32 + 1;
-            self.touched += 1;
-            place
-        };
-        self.pool[place * 64 + local(cell)] = m as u32;
-        self.touched += 1;
-        if old == 0 {
-            self.counts[place] += 1;
-        } else if m == 0 {
-            self.counts[place] -= 1;
-            if self.counts[place] == 0 {
-                self.top[b] = 0;
-                self.free.push(place as u32);
-                self.touched += 1;
-            }
-        }
-    }
-
-    fn brick_index(&self, b: [i32; 3]) -> Option<usize> {
-        let r = [0, 1, 2].map(|i| b[i] - self.bmin[i]);
-        (0..3)
-            .all(|i| r[i] >= 0 && r[i] < self.bsize[i])
-            .then(|| ((r[2] * self.bsize[1] + r[1]) * self.bsize[0] + r[0]) as usize)
+        (self.laid.bmin, self.laid.bsize, self.top) = (bmin, bsize, top.into());
     }
 
     /// The top level's entry of brick `b` (0: empty).
     fn entry(&self, b: [i32; 3]) -> u32 {
-        self.brick_index(b).map_or(0, |i| self.top[i])
+        self.laid.brick(b).map_or(0, |i| self.top[i])
     }
 
     /// The material of `cell` in the brick of entry `e`.
@@ -158,7 +132,7 @@ fn local(c: [i32; 3]) -> usize {
 
 impl VoxelVolume for Bricks {
     fn bounds(&self) -> ([i32; 3], [i32; 3]) {
-        (self.min, [0, 1, 2].map(|a| self.min[a] + self.size[a]))
+        (self.laid.min, [0, 1, 2].map(|a| self.laid.min[a] + self.laid.size[a]))
     }
     fn material(&self, cell: [i32; 3]) -> u16 {
         self.cell(self.entry(cell.map(|v| v >> 2)), cell)
@@ -246,32 +220,77 @@ fn $self.volume.empty_at(lo: vec3<i32>, hi: vec3<i32>, at: ptr<function, $self.v
 }
 ";
 
-impl Layout for Bricks {
-    type By = volume::Value;
+impl Layout for BrickMap {
+    type Volume = Bricks;
+    #[inline]
+    fn volume(&self) -> Bricks {
+        self.volume.clone()
+    }
     /// The box just holding `lo` to `hi` and the cells held.
     fn reach(&mut self, lo: [i32; 3], hi: [i32; 3]) {
         let (min, size) = self.extent.reaching(lo, hi);
-        self.relay(min, size);
+        self.volume.relay(min, size);
     }
-    fn apply(&mut self, cell: [i32; 3], material: u16) {
-        self.apply(cell, material);
+    /// Per change its cell's word in the pool, and the brick's top entry where the brick becomes
+    /// empty or non-empty (its place freed or taken).
+    fn apply(&mut self, changes: impl Iterator<Item = ([i32; 3], u16)>) {
+        let laid = self.volume.laid;
+        let (mut top, mut pool) = (Buffer::of(&mut self.volume.top), Buffer::of(&mut self.volume.pool));
+        for (cell, m) in changes {
+            let Some(b) = laid.brick(cell.map(|v| v >> 2)) else { continue };
+            let e = top[b] as usize;
+            let old = if e == 0 { 0 } else { pool[(e - 1) * 64 + local(cell)] as u16 };
+            if old == m {
+                continue;
+            }
+            if (old == 0) != (m == 0) {
+                self.extent.count(cell, m != 0);
+            }
+            let place = if e != 0 {
+                e - 1
+            } else {
+                let place = self.free.pop().map_or_else(
+                    || {
+                        pool.write().extend([0; 64]);
+                        self.counts.push(0);
+                        self.counts.len() - 1
+                    },
+                    |p| p as usize,
+                );
+                top.write()[b] = place as u32 + 1;
+                self.touched += 1;
+                place
+            };
+            pool.write()[place * 64 + local(cell)] = m as u32;
+            self.touched += 1;
+            if old == 0 {
+                self.counts[place] += 1;
+            } else if m == 0 {
+                self.counts[place] -= 1;
+                if self.counts[place] == 0 {
+                    top.write()[b] = 0;
+                    self.free.push(place as u32);
+                    self.touched += 1;
+                }
+            }
+        }
     }
     /// The box shrunk to the cells' bounds.
-    fn settle(&mut self, _: &Self::By) {
+    fn settle(&mut self) {
         let (min, size) = self.extent.bounds();
-        self.relay(min, size);
+        self.volume.relay(min, size);
     }
     fn words(&self) -> Vec<Vec<u32>> {
-        let header = [self.min, self.size, self.bmin, self.bsize].concat().into_iter().map(|v| v as u32).collect();
-        vec![header, self.top.clone(), self.pool.clone()]
+        let Bricks { laid, top, pool } = &self.volume;
+        let header = [laid.min, laid.size, laid.bmin, laid.bsize].concat().into_iter().map(|v| v as u32).collect();
+        vec![header, top.to_vec(), pool.to_vec()]
     }
 }
 
 pub fn node() -> Node {
-    kept::node::<Bricks>(
+    kept::node::<BrickMap>(
         crate::edges::the_world::port(In::changes).reads("volume").strategies(crate::edges::the_world::strategy::stated()),
         voxel_volume::port(Out::volume).offers("empty").offers("cursor"),
-        Update::Once,
         Some(WGSL),
     )
 }
