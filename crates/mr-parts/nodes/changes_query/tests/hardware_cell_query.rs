@@ -40,3 +40,27 @@ fn kept_words_are_the_cells_made_afresh() {
         }
     }
 }
+
+/// A state given as words is the one they are of, whatever a buffer holds past them, and goes on
+/// with changes as that does.
+#[test]
+fn a_state_taken_from_words_goes_on_as_the_one_it_was() {
+    let mut was = NodeInstance::default();
+    for x in 0..5 {
+        was.apply([x, -x, 2], 1 + x as u16);
+    }
+    was.apply([1, -1, 2], 0);
+    let mut words = was.words();
+    words.iter_mut().for_each(|w| w.extend([0; 12]));
+    let mut taken = NodeInstance::default();
+    taken.apply([9, 9, 9], 3);
+    taken.take_words(words);
+    assert_eq!((taken.at.clone(), taken.words()), (was.at.clone(), was.words()));
+    for (cell, m) in [([0, 0, 2], 0), ([7, 7, 7], 2), ([2, -2, 2], 4)] {
+        was.apply(cell, m);
+        taken.apply(cell, m);
+    }
+    assert_eq!((taken.at.clone(), taken.words()), (was.at.clone(), was.words()));
+    taken.take_words(NodeInstance::default().words());
+    assert!(taken.at.is_empty());
+}

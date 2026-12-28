@@ -187,9 +187,8 @@ enum To {
 /// ([`CompiledPipeline::running`]).
 pub(super) struct Running {
     pub(super) engines: Vec<Engine>,
-    /// Per producer, its node instances and the engines it runs on: its pipeline compiled anew runs
-    /// on them.
-    pub(super) producers: Vec<(Arc<BTreeSet<String>>, Vec<Engine>)>,
+    /// Its producers, as their sections compiled anew go on from them.
+    pub(super) producers: Vec<asynchronous::RunsOn>,
     /// Its producers' lines.
     pub(super) lines: Lines,
     /// The knobs set on it: the node instances made anew take the values its node instances run
@@ -247,6 +246,17 @@ impl Beside {
         }
         let without = |lost: &Lost| self.compiled.diverted.iter().any(|l| l.machine == lost.machine);
         self.unstarted.lines.are(&now.lines) && self.compiled.on_engines(&now.engines) && now.diverted.iter().all(without)
+    }
+
+    /// Whether it can take over from `old`, asked as [`Beside::takes_over`] asks it, nothing
+    /// changed: refused as that would be; false where a producer's run is under way and `waits`
+    /// does not wait for its end.
+    pub(super) fn can_take_over(&mut self, old: &mut CompiledPipeline, waits: bool) -> Result<bool, Vec<Invalid>> {
+        let Unstarted { split, gated, inputs, lib, .. } = &mut self.unstarted;
+        let producers = std::mem::take(&mut old.producers);
+        let can = split.can_take_over(&producers, (lib, &gated.gates, inputs), (&mut *old, &mut self.compiled), waits);
+        old.producers = producers;
+        can
     }
 
     /// The pipeline, its producers started.
@@ -368,6 +378,7 @@ impl CompiledPipeline {
         let mut refused = Refusals::default();
         let (asked_of_system, wrong) = Requests::of(pipeline, lib);
         let asked_at = asked_of_system.instances();
+        let beside = running.is_some();
         // Compiled anew, the pipeline goes on with the running one's producers' lines.
         let running = running.unwrap_or_else(|| {
             // First: what a topology cannot be depends on nothing else of the pipeline.
@@ -464,6 +475,9 @@ impl CompiledPipeline {
         }
         let given = (&split.arrivals[..], &gated.gates[..], &inputs[..]);
         let mut compiled = (make_callers.make)(&split.callers, lib, given)?;
+        if beside {
+            split.make_ahead(lib, &gated.gates, inputs, &producers)?;
+        }
         compiled.hold_back(&featured);
         compiled.hold_said(&split.callers);
         compiled.heard_by(crate::asking::Hearer::Callers);
@@ -596,7 +610,7 @@ impl CompiledPipeline {
     /// The connections its parts ask far machines over.
     fn asks(&self) -> crate::far::Asked {
         let own = self.far_runs().map(|r| (None, r.run()));
-        let producers = self.producers.iter().flat_map(|p| p.far_runs().map(|r| (Some(p.runs_on().0), r)));
+        let producers = self.producers.iter().flat_map(|p| p.far_runs().map(|r| (Some(p.runs_on().instances), r)));
         own.chain(producers).filter_map(|(part, run)| Some((part, run.session()?.clone()))).collect()
     }
 

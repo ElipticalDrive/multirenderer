@@ -20,6 +20,12 @@
 //! next run is fed, or begins where nobody feeds it, never between
 //! ([`CompiledPipeline::before_fed`]).
 //!
+//! Ready is one that can take over from what runs: that is asked once it is compiled, its
+//! producers' sections with it, and again of those kept as another combination runs, by the
+//! function the switch itself asks ([`CompiledPipeline::maps`]). One that cannot (a node instance
+//! would be made anew whose state its object cannot be given) is refused then, with the reason, and
+//! switched to by nobody while what runs stays the same.
+//!
 //! The pipeline switched to takes over what runs by the rule a pipeline compiled anew has
 //! ([`CompiledPipeline::observe`]): every node instance both hold keeps its object and its state; a
 //! node instance only the new one has starts as compiled; one only the old one has is dropped with
@@ -76,19 +82,25 @@ crate::wire::wired! {
         pub present: Combination,
         /// The combinations compiled and ready, the least recently used first.
         pub prepared: Vec<Combination>,
-        /// The combinations being compiled.
+        /// The combinations being compiled, or not yet asked whether they can take over.
         pub preparing: Vec<Combination>,
         /// A combination switched to that is not ready yet: the present one runs until it is.
         pub waiting: Option<Combination>,
         /// The pipelines compiled for the set since the first, which is among them.
         pub compiled: usize,
-        /// Combinations whose pipeline could not be made, and why: never switched to.
+        /// Combinations whose pipeline could not be made, or could not take over from the present
+        /// one, and why: not switched to from there.
         pub refused: Vec<(Combination, String)>,
     }
 }
 
-/// A pipeline compiled for a combination: made with the knobs of `generation`.
-type Prepared = (Combination, u64, Beside);
+/// A pipeline compiled for a combination.
+struct Prepared {
+    of: Combination,
+    beside: Beside,
+    /// Whether it is known to take over from what runs ([`Beside::can_take_over`]).
+    asked: bool,
+}
 
 /// What comes back from the background: the combination, the generation it was asked in, the
 /// pipeline or why there is none.
@@ -247,7 +259,7 @@ impl Switches {
     fn prepare(&mut self, c: Combination, compiled: &CompiledPipeline) {
         let known = |p: &Combination| *p == c;
         let generation = self.generation;
-        if self.prepared.iter().any(|p| known(&p.0)) || self.preparing.iter().any(|p| known(&p.0) && p.1 == generation) {
+        if self.prepared.iter().any(|p| known(&p.of)) || self.refused.iter().any(|r| known(&r.0)) || self.preparing.iter().any(|p| known(&p.0) && p.1 == generation) {
             return;
         }
         let pipeline = with(&self.pipeline, &self.set, &c);
@@ -268,7 +280,41 @@ impl Switches {
     /// caller's section gives them, came or went, or before an engine came.
     fn drop_stale(&mut self, compiled: &CompiledPipeline) {
         let now = compiled.running();
-        self.prepared.retain(|p| p.2.goes_on(&now));
+        let had = self.prepared.len();
+        self.prepared.retain(|p| p.beside.goes_on(&now));
+        if self.prepared.len() < had {
+            self.refused.clear();
+        }
+    }
+
+    /// Asks each pipeline compiled and not asked yet whether it can take over from `compiled`: one
+    /// that cannot is refused. `waits`: for a run of a producer under way too; else those it keeps
+    /// from being asked are asked later.
+    fn ask(&mut self, compiled: &mut CompiledPipeline, waits: bool) {
+        if self.prepared.iter().all(|p| p.asked) {
+            return;
+        }
+        self.drop_stale(compiled);
+        for mut p in std::mem::take(&mut self.prepared) {
+            match if p.asked { Ok(true) } else { p.beside.can_take_over(compiled, waits) } {
+                Ok(asked) => self.prepared.push(Prepared { asked, ..p }),
+                Err(e) => self.refuse(p.of, super::said(&e)),
+            }
+        }
+    }
+
+    /// Combination `c` is not to be switched to, for `why`.
+    fn refuse(&mut self, c: Combination, why: String) {
+        if self.waiting.as_ref() == Some(&c) {
+            self.waiting = None;
+        }
+        self.refused.push((c, why));
+    }
+
+    /// Why combination `c` is refused, if it is.
+    fn why_refused(&self, c: &Combination) -> Option<String> {
+        let why = self.refused.iter().find(|r| r.0 == *c)?;
+        Some(format!("switching to {}: {}", said(&self.set, c), why.1))
     }
 
     /// Compiles the neighbours of the present combination and the one waited for.
@@ -283,6 +329,7 @@ impl Switches {
     fn prepare_anew(&mut self, compiled: &CompiledPipeline) {
         self.generation += 1;
         self.prepared.clear();
+        self.refused.clear();
         self.prepare_around(compiled);
     }
 
@@ -307,14 +354,9 @@ impl Switches {
             match made {
                 Ok(p) => {
                     self.compiled += 1;
-                    self.prepared.push((c, generation, p));
+                    self.prepared.push(Prepared { of: c, beside: p, asked: false });
                 }
-                Err(e) => {
-                    if self.waiting.as_ref() == Some(&c) {
-                        self.waiting = None;
-                    }
-                    self.refused.push((c, super::said(&e)));
-                }
+                Err(e) => self.refuse(c, super::said(&e)),
             }
         }
         self.trim();
@@ -323,11 +365,11 @@ impl Switches {
     /// Drops the least recently used beyond the neighbours and the cap.
     fn trim(&mut self) {
         let near: Vec<Combination> = neighbours(&self.present).chain(self.waiting.clone()).collect();
-        let mut others = self.prepared.iter().filter(|p| !near.contains(&p.0)).count();
+        let mut others = self.prepared.iter().filter(|p| !near.contains(&p.of)).count();
         let cap = self.options.kept_paths as usize;
         let mut k = 0;
         while others > cap && k < self.prepared.len() {
-            if near.contains(&self.prepared[k].0) {
+            if near.contains(&self.prepared[k].of) {
                 k += 1;
                 continue;
             }
@@ -337,20 +379,26 @@ impl Switches {
     }
 
     /// Heads for `c`: its pipeline if ready (taken out, `c` the present one from now), else none,
-    /// `c` waited for and being compiled.
-    fn take(&mut self, c: Combination, compiled: &CompiledPipeline) -> Option<Beside> {
+    /// `c` waited for and being compiled. Refused where `c` is.
+    fn take(&mut self, c: Combination, compiled: &mut CompiledPipeline) -> Result<Option<Beside>, String> {
         self.arrived(false);
         self.drop_stale(compiled);
         if c == self.present {
             self.waiting = None;
-            return None;
+            return Ok(None);
         }
-        match self.prepared.iter().position(|p| p.0 == c) {
-            Some(k) => Some(self.prepared.remove(k).2),
+        if self.prepared.iter().any(|p| p.of == c) {
+            self.ask(compiled, true);
+        }
+        if let Some(why) = self.why_refused(&c) {
+            return Err(why);
+        }
+        match self.prepared.iter().position(|p| p.of == c) {
+            Some(k) => Ok(Some(self.prepared.remove(k).beside)),
             None => {
                 self.waiting = Some(c.clone());
                 self.prepare(c, compiled);
-                None
+                Ok(None)
             }
         }
     }
@@ -365,8 +413,8 @@ impl CompiledPipeline {
         Some(Switching {
             set: s.set.clone(),
             present: s.present.clone(),
-            prepared: s.prepared.iter().map(|p| p.0.clone()).collect(),
-            preparing: s.preparing.iter().map(|p| p.0.clone()).collect(),
+            prepared: s.prepared.iter().filter(|p| p.asked).map(|p| p.of.clone()).collect(),
+            preparing: s.preparing.iter().map(|p| &p.0).chain(s.prepared.iter().filter(|p| !p.asked).map(|p| &p.of)).cloned().collect(),
             waiting: s.waiting.clone(),
             compiled: s.compiled,
             refused: s.refused.clone(),
@@ -398,12 +446,16 @@ impl CompiledPipeline {
     }
 
     /// Waits until every combination being compiled for the switchable set is ready (or
-    /// refused), and makes a switch waiting for one; nothing where there is no set.
+    /// refused), and makes a switch waiting for one; nothing where there is no set. An error says
+    /// each refused and why; the others are ready.
     pub fn finish_preparing(&mut self) -> Result<(), String> {
-        if let Some(s) = self.switch.as_mut() {
-            s.arrived(true);
-        }
-        self.switch_waiting()
+        let Some(mut s) = self.switch.take() else { return Ok(()) };
+        s.arrived(true);
+        s.ask(self, true);
+        let refused: Vec<String> = s.refused.iter().filter_map(|r| s.why_refused(&r.0)).collect();
+        self.switch = Some(s);
+        self.switch_waiting()?;
+        if refused.is_empty() { Ok(()) } else { Err(refused.join("; ")) }
     }
 
     /// Sets knob `knob` of input node `input` to `value` where it switches a member of the set:
@@ -424,7 +476,7 @@ impl CompiledPipeline {
         let mut s = self.switch.take().expect("a set");
         let made = s.take(c.clone(), self);
         self.switch = Some(s);
-        match made {
+        match made? {
             Some(p) => self.become_switched(p, c),
             None => Ok(()),
         }
@@ -432,13 +484,12 @@ impl CompiledPipeline {
 
     /// Makes a switch waiting for a combination now ready; called between two runs.
     pub(super) fn switch_waiting(&mut self) -> Result<(), String> {
-        let Some(c) = self.switch.as_mut().and_then(|s| {
-            s.arrived(false);
-            s.waiting.clone()
-        }) else {
-            return Ok(());
-        };
-        self.switch_to(c)
+        let Some(mut s) = self.switch.take() else { return Ok(()) };
+        s.arrived(false);
+        s.ask(self, false);
+        let waiting = s.waiting.clone();
+        self.switch = Some(s);
+        waiting.map_or(Ok(()), |c| self.switch_to(c))
     }
 
     /// Knobs outside the set changed: what was compiled before is compiled again; for the
@@ -462,6 +513,9 @@ impl CompiledPipeline {
         if s.waiting.as_ref() == Some(&s.present) {
             s.waiting = None;
         }
+        // Asked, and refused, for what ran before.
+        s.prepared.iter_mut().for_each(|p| p.asked = false);
+        s.refused.clear();
         s.prepare_around(&new);
         s.trim();
         new.switch = Some(s);

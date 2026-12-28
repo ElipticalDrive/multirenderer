@@ -108,6 +108,24 @@ impl Shared {
         out.ok_or(Stopped::Ended)
     }
 
+    /// `ask` of its pipeline between two of its runs, nothing of it changed; none where a run is
+    /// under way and `waits` does not wait for its end.
+    pub(super) fn asked_of<T>(self: &Arc<Self>, waits: bool, ask: impl FnOnce(&mut SectionPipeline) -> T) -> Result<Option<T>, Stopped> {
+        if !waits {
+            return match self.compiled.try_lock() {
+                Ok(mut compiled) => self.contained(&mut compiled, ask).map(Some).ok_or(Stopped::Ended),
+                Err(TryLockError::Poisoned(e)) => self.contained(&mut e.into_inner(), ask).map(Some).ok_or(Stopped::Ended),
+                Err(TryLockError::WouldBlock) => Ok(None),
+            };
+        }
+        self.lock().asked += 1;
+        let out = self.contained(&mut self.compiled(), ask);
+        let mut line = self.lock();
+        line.asked -= 1;
+        self.rouse(&line);
+        out.map(Some).ok_or(Stopped::Ended)
+    }
+
     /// `work` on what runs the section, if anything does; a crash in it (past what its pipeline
     /// contains) fails the section, its pipeline dropped.
     fn contained<T>(&self, compiled: &mut Option<SectionPipeline>, work: impl FnOnce(&mut SectionPipeline) -> T) -> Option<T> {

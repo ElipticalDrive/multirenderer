@@ -30,7 +30,7 @@ pub(super) fn left() -> bool {
 }
 
 /// Asked before each step of making a pipeline: an error, which nobody hears, where it is [`left`].
-pub(super) fn goes_on() -> Result<(), Vec<Invalid>> {
+pub(crate) fn goes_on() -> Result<(), Vec<Invalid>> {
     match left() {
         true => Err(vec![Invalid::new(Why::Failed, "the compiler", "left off: nobody takes what it makes")]),
         false => Ok(()),

@@ -658,10 +658,16 @@ impl CompiledPipeline {
     /// its node instances that come here ([`CompiledPipeline::mapping`]); `at` says which pipeline
     /// is refused where it cannot.
     pub(crate) fn ready(&mut self, old: &mut CompiledPipeline, apart: bool, beside: &[usize], at: &str) -> Result<Mapping, Vec<Invalid>> {
-        let refused = |e| vec![Invalid::new(Why::Failed, at, e)];
-        let map = self.mapping(old, apart, beside).map_err(refused)?;
-        self.make_ready(old, &map).map_err(refused)?;
+        let map = self.maps(old, apart, beside, at)?;
+        self.make_ready(old, &map).map_err(|e| vec![Invalid::new(Why::Failed, at, e)])?;
         Ok(map)
+    }
+
+    /// How it takes over what runs in `old` ([`CompiledPipeline::mapping`]), or why it cannot,
+    /// nothing changed: asked as a combination is prepared ([`super::switch`]), and again as it
+    /// takes over ([`CompiledPipeline::ready`]).
+    pub(crate) fn maps(&self, old: &CompiledPipeline, apart: bool, beside: &[usize], at: &str) -> Result<Mapping, Vec<Invalid>> {
+        self.mapping(old, apart, beside).map_err(|e| vec![Invalid::new(Why::Failed, at, e)])
     }
 
     /// Becomes `compiled`, made ready by `map` ([`CompiledPipeline::ready`]), which takes over what

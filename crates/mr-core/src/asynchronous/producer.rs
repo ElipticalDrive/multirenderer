@@ -173,7 +173,7 @@ pub(crate) struct Producer {
     /// Its node instances read asynchronously within it, in lockstep.
     pub(super) inside: Vec<String>,
     /// What its pipeline was compiled for.
-    compiled: Compiled,
+    compiled: Arc<Compiled>,
     /// What arrives there is made of, by arriving node instance, as its pipeline knows it.
     made_of: Vec<(String, ComesFrom)>,
     /// The engines its pipeline runs on (opened where its section was checked).
@@ -192,7 +192,8 @@ type MadeOver = (Vec<String>, Vec<(String, usize)>);
 /// hands on are made over (node instances, and the values they read), whose state it keeps up, and
 /// what it gives that it does not make ([`super::demand`]), by its source and which of what that
 /// hands on, and whether it runs nothing: read again, what it kept starts over.
-struct Compiled {
+#[derive(Clone)]
+pub(crate) struct Compiled {
     edges: Vec<EdgeSpec>,
     outputs: Vec<(String, End)>,
     held: Vec<(String, crate::parts::Held)>,
@@ -279,9 +280,60 @@ pub(super) struct Anew {
     /// What it takes over of others.
     pub(super) brought: Brought,
     /// What it was compiled for.
-    seen: Compiled,
+    seen: Arc<Compiled>,
     /// The sources whose values hold other sections than before.
     changed: HashSet<String>,
+}
+
+/// A running producer, as a pipeline compiled beside it goes on from it ([`Producer::runs_on`]).
+pub(crate) struct RunsOn {
+    /// Its node instances, and the engines its pipeline runs on.
+    pub(crate) instances: Arc<BTreeSet<String>>,
+    pub(crate) engines: Vec<Engine>,
+    pub(super) links: Arc<crate::gate::Links>,
+    /// What its pipeline was compiled for; none where it runs nothing.
+    compiled: Option<Arc<Compiled>>,
+}
+
+impl RunsOn {
+    /// [`Producer::goes_on_as_it_is`].
+    pub(super) fn goes_on_as_it_is(&self, part: &Section, gates: &[Gate], inputs: &[crate::input::Input]) -> bool {
+        self.compiled.as_ref().is_none_or(|c| part.made_for(gates, inputs) == **c)
+    }
+}
+
+/// A section's pipeline made, none of it run.
+pub(super) struct Made {
+    engines: Vec<Engine>,
+    pub(super) compiled: CompiledPipeline,
+    links: Arc<crate::gate::Links>,
+}
+
+impl Section {
+    /// What its pipeline is compiled for.
+    fn made_for(&self, gates: &[Gate], inputs: &[crate::input::Input]) -> Compiled {
+        Compiled::of(&self.pipeline, &self.arrivals, gates, inputs, (&self.sources, self.idle))
+    }
+
+    /// Makes its pipeline, once: its gates' links join `links`. A crash in it is a refusal.
+    pub(super) fn make(&mut self, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input], links: &Arc<crate::gate::Links>) -> Result<(), Vec<Invalid>> {
+        if self.made.is_some() {
+            return Ok(());
+        }
+        let Checked { engines, make } = self.checked.take().expect("checked in the gathering");
+        let given = (&self.arrivals[..], gates, inputs);
+        let mut compiled = contained_compiler(|| crate::gate::opening_into(links, || make(&self.pipeline, lib, given)))?;
+        compiled.hold_said(&self.pipeline);
+        compiled.begin_labels(&self.asking);
+        self.made = Some(Made { engines, compiled, links: links.clone() });
+        Ok(())
+    }
+
+    /// The engines its pipeline runs on.
+    pub(super) fn engines(&self) -> Option<Vec<Engine>> {
+        let made = self.made.as_ref().map(|m| &m.engines);
+        made.or(self.checked.as_ref().map(|c| &c.engines)).cloned()
+    }
 }
 
 /// The lines a pipeline's sections run on: those of a running pipeline's producers and of the
@@ -583,7 +635,7 @@ impl Producer {
     pub(crate) fn set_knob(&mut self, instance: &str, knob: &str, value: f64) -> Result<Vec<String>, String> {
         let restarted = self.change(instance, |p| p.set_knob(instance, knob, value).map(|()| p.restarted()))?;
         // As the pipeline states it with the knobs set ([`crate::compile`]'s stages).
-        if let Some(n) = self.compiled.instances.iter_mut().find(|n| n.id == instance) {
+        if let Some(n) = Arc::make_mut(&mut self.compiled).instances.iter_mut().find(|n| n.id == instance) {
             n.knobs.retain(|(k, _)| k != knob);
             n.knobs.push((knob.into(), value));
         }
@@ -825,9 +877,20 @@ impl Producer {
         self.shared.compiled().as_ref().is_none_or(|r| r.runs == Runs::OnArrival)
     }
 
-    /// Its node instances and the engines its pipeline runs on.
-    pub(crate) fn runs_on(&self) -> (Arc<BTreeSet<String>>, Vec<Engine>) {
-        (self.instances.clone(), self.engines.clone())
+    /// What a pipeline compiled beside it takes of it as it is compiled.
+    pub(crate) fn runs_on(&self) -> RunsOn {
+        RunsOn {
+            instances: self.instances.clone(),
+            engines: self.engines.clone(),
+            links: self.links.clone(),
+            compiled: self.fed.is_empty().then(|| self.compiled.clone()),
+        }
+    }
+
+    /// Whether what it runs is what `part`, which goes on from its own, makes: a section made only
+    /// of input nodes runs nothing.
+    pub(super) fn goes_on_as_it_is(&self, part: &Section, gates: &[Gate], inputs: &[crate::input::Input]) -> bool {
+        self.runs_on().goes_on_as_it_is(part, gates, inputs)
     }
 
     /// `part`, which goes on from its own ([`Lines::goes_on`]), and its pipeline compiled anew from
@@ -835,22 +898,21 @@ impl Producer {
     /// to take over what runs (its node instances' state, slots, what it finished), then told to
     /// ([`Producer::take_over`]). `changed`: the sources whose values hold other sections than
     /// before.
-    pub(super) fn remake(&self, part: Section, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input], changed: HashSet<String>) -> Result<Remade, Vec<Invalid>> {
+    pub(super) fn remake(&self, mut part: Section, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input], changed: HashSet<String>) -> Result<Remade, Vec<Invalid>> {
         let runs = part.runs(lib, gates, inputs);
-        let Section { pipeline, edges, arrivals, sources, checked, idle, asking, instances, inside, .. } = part;
+        let anew = !self.goes_on_as_it_is(&part, gates, inputs);
+        if anew {
+            part.make(lib, gates, inputs, &self.links)?;
+        }
+        let seen = Arc::new(part.made_for(gates, inputs));
+        let Section { edges, arrivals, sources, made, instances, inside, .. } = part;
         let called = called(&arrivals);
-        let seen = Compiled::of(&pipeline, &arrivals, gates, inputs, (&sources, idle));
         let made_of = made_of(&arrivals);
-        // A section made only of input nodes runs nothing.
-        if seen == self.compiled || !self.fed.is_empty() {
+        if !anew {
             let edges = edges.into_iter().zip(self.edges.iter().map(|(_, e)| e.clone())).collect();
             return Ok(Remade { edges, sources, made_of, instances, called, inside, runs, anew: None });
         }
-        let make = checked.expect("checked in the gathering").make;
-        let made = self.shared.change(|_| contained_compiler(|| make(&pipeline, lib, (&arrivals, gates, inputs))));
-        let mut compiled = made.unwrap_or_else(|e| Err(refused(e)))?;
-        compiled.hold_said(&pipeline);
-        compiled.begin_labels(&asking);
+        let compiled = made.expect("made").compiled;
         let edges = edges.into_iter().zip(compiled.edges().to_vec()).collect();
         let anew = Anew { compiled, map: None, brought: Brought::default(), seen, changed };
         Ok(Remade { edges, sources, made_of, instances, called, inside, runs, anew: Some(anew) })
@@ -1034,10 +1096,12 @@ pub(super) fn only_inputs(pipeline: &BuiltPipeline, inputs: &[crate::input::Inpu
 
 /// Starts one producer: its pipeline compiled and handed to the scheduler, which runs it once a
 /// section reading it runs.
-pub(super) fn start(part: Section, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input]) -> Result<Producer, Vec<Invalid>> {
+pub(super) fn start(mut part: Section, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input]) -> Result<Producer, Vec<Invalid>> {
     let runs = part.runs(lib, gates, inputs);
-    let Section { pipeline, edges, arrivals, sources, inside, shared, instances, checked, idle, asking, .. } = part;
-    let Checked { engines, make } = checked.expect("checked in the gathering");
+    part.make(lib, gates, inputs, &Arc::default())?;
+    let made_for = Arc::new(part.made_for(gates, inputs));
+    let Section { pipeline, edges, arrivals, sources, inside, shared, instances, made, asking, .. } = part;
+    let Made { engines, compiled, links } = made.expect("made");
     let called = called(&arrivals);
     let arriving: HashSet<String> = arrivals.iter().map(|a| a.instance.clone()).collect();
     // Made only of input nodes: nothing to run, the caller's values are its values.
@@ -1049,12 +1113,6 @@ pub(super) fn start(part: Section, lib: &Library, gates: &[Gate], inputs: &[crat
             .collect(),
         false => HashMap::new(),
     };
-    let links = Arc::new(crate::gate::Links::default());
-    let mut compiled = contained_compiler(|| {
-        crate::gate::opening_into(&links, || make(&pipeline, lib, (&arrivals, gates, inputs)))
-    })?;
-    compiled.hold_said(&pipeline);
-    compiled.begin_labels(&asking);
     let mut producer = Producer {
         hears: compiled.hears_any(),
         takes_timer: compiled.takes_timer(),
@@ -1075,7 +1133,7 @@ pub(super) fn start(part: Section, lib: &Library, gates: &[Gate], inputs: &[crat
         sources: sources.clone(),
         feeds: compiled.feeds().to_vec(),
         inside,
-        compiled: Compiled::of(&pipeline, &arrivals, gates, inputs, (&sources, idle)),
+        compiled: made_for,
         made_of: made_of(&arrivals),
         engines,
         shared,

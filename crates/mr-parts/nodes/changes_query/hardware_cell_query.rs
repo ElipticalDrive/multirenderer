@@ -144,6 +144,17 @@ impl DynInstance for NodeInstance {
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.boxes.clone(), self.cells.clone()]
     }
+    fn takes_words(&self) -> bool {
+        true
+    }
+    fn take_words(&mut self, words: Vec<Vec<u32>>) {
+        // Past the last cell, a buffer may hold words of none: a cell kept is of some material.
+        let cells = words[1].as_chunks::<4>().0.iter().take_while(|c| c[3] != 0);
+        self.at = cells.enumerate().map(|(i, c)| ([c[0] as i32, c[1] as i32, c[2] as i32], i)).collect();
+        self.boxes = words[0][..6 * self.at.len()].to_vec();
+        self.cells = words[1][..4 * self.at.len()].to_vec();
+        self.version += 1;
+    }
 }
 
 pub fn node() -> Node {

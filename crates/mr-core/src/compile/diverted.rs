@@ -184,7 +184,7 @@ impl CompiledPipeline {
         let instead = self.instead_of(lost);
         let Running { mut producers, lines, mut asks, .. } = self.running();
         let asking = asks.iter_mut().flatten().filter_map(|a| a.0.as_mut());
-        producers.iter_mut().map(|p| &mut p.0).chain(asking).for_each(|instances| *instances = standing(instances, &instead));
+        producers.iter_mut().map(|p| &mut p.instances).chain(asking).for_each(|instances| *instances = standing(instances, &instead));
         let diverted = self.diverted.iter().chain(lost).cloned().collect();
         let running = Running { producers, lines: lines.standing(&instead), computes: self.asked(), diverted, asks, ..self.running() };
         self.compile_aside(self.as_switched(source), &self.lib, self.compiled_with(), running)

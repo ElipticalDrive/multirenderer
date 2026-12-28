@@ -179,6 +179,7 @@ pub use switch::{Combination, Member, SWITCHABLE, Switching};
 pub use unchanged::SKIP_UNCHANGED;
 pub(crate) use ahead::{Ahead, Wanted};
 pub(crate) use arrived::arrived_id;
+pub(crate) use aside::goes_on;
 pub(crate) use entered::Arrivals;
 pub(crate) use compiled::{featured, stages};
 pub(crate) use engines::Engine;

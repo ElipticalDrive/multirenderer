@@ -816,7 +816,7 @@ struct Glance(u32);
 
 fn glance(_: mr_core::PartBits) -> Port {
     let upload = |v: &Value| vec![v.downcast_ref::<Glance>().expect("a glance").0];
-    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| -> Value { Box::new(Glance(w[0])) };
+    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| -> Value { Box::new(Glance(w.first().copied().unwrap_or(0))) };
     let parts = Parts { parts: planted::sight::SIGHT_PARTS, variant: mr_core::variant(glance), stated: &["shine", "gleam", "glint"], members: false, input_knobs: &[] };
     Port::of::<Glance>("view").stored(Stored::new(1, upload, download)).parts(parts)
 }
@@ -846,6 +846,22 @@ impl DynInstance for Bagging {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, Bag { held: mr_core::PartBits::from(self.0), words: vec![1] });
     }
+}
+
+/// A bag of how often it ran, its state, which it declares; its object takes no words.
+struct BaggingCounted(bool, u32);
+impl DynInstance for BaggingCounted {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        self.1 += 1;
+        io.write(Out::out, Bag { held: mr_core::PartBits::from(self.0), words: vec![1; self.1 as usize] });
+    }
+}
+
+fn bagging_counted() -> Node {
+    let new = mr_core::instance_maker(|k| Box::new(BaggingCounted(k.gives(Out::out, "more"), 0)));
+    let run = FnDecl { reads: vec![Read::State], pure: false, ..once("bag", &[]) };
+    let run = FnDecl { writes: [run.writes.clone(), vec![Write::State]].concat(), ..run };
+    Node { functions: vec![run], ..Node { new, ..bagging() } }
 }
 
 fn bagging() -> Node {
@@ -907,6 +923,7 @@ fn planted_library() -> Library {
     lib.nodes_mut().extend([
         (Planted::Size.name(), mr_core::node_maker(|| planted::size(&FEW, apis()))),
         (Planted::Bagging.name(), mr_core::node_maker(bagging)),
+        ("bagging_counted", mr_core::node_maker(bagging_counted)),
         (Planted::Peeks.name(), mr_core::node_maker(peeking)),
         (Planted::Flags.name(), mr_core::node_maker(flagging)),
         (Planted::FiveMore.name(), mr_core::node_maker(five_more)),
@@ -2006,6 +2023,58 @@ fn a_value_holding_other_parts_is_not_kept_over_a_switch() {
     p.set_knob("v", "shine", 1.0).unwrap();
     assert_eq!(p.switching().unwrap().present, vec![true]);
     assert_eq!([seen(&mut p), seen(&mut p)], [[1, 0, 1], [1, 1, 1]]);
+}
+
+/// A feature that cannot be switched, a node before what it changes having to be made anew and its
+/// state not to be given to that, is refused as it is prepared, with the reason, wherever the node
+/// runs; asked for all the same it is refused again, and the pipeline runs on. A feature beside it
+/// is ready and switched, from where the other is refused still.
+#[test]
+fn a_feature_that_cannot_be_switched_is_refused_as_it_is_prepared() {
+    let lib = planted_library();
+    // `out` is of a section of its own: what it gives comes some turns later.
+    let value = |p: &mut CompiledPipeline| {
+        let word = |p: &mut CompiledPipeline| p.next_values().unwrap().iter().find(|o| o.name == "out").and_then(|o| o.words.first().copied());
+        (0..12).filter_map(|_| word(p)).last().unwrap()
+    };
+    for apart in [false, true] {
+        let mut g = built(|s| {
+            let v = s.input("Glance").named("v");
+            let v = v.field("shine", 0).field("gleam", 0).field("switchable.shine", 1).field("switchable.gleam", 1);
+            let n = s.add(Planted::Peeks).named("peeks");
+            n.read(In::x, s.add(Planted::Bagging).named("bag").out(Out::out));
+            n.read(In::view, v);
+            let sight = s.input("Vec<Sight<0>>").named("w").field("gleam", 0).field("switchable.gleam", 1);
+            let gleams = s.add(Planted::Gleams).named("gleams");
+            gleams.read(In::x, s.add(Planted::One).named("one").out(Out::out));
+            gleams.read(In::glow, s.add(Planted::Hundred).named("hundred").out(Out::out));
+            gleams.read(In::view, sight);
+            let hands = s.add(Planted::HandsLater).named("hands");
+            hands.read(In::x, n.out(Out::out));
+            s.output(gleams.out(Out::out)).named("out");
+            s.output(hands.out(Out::out)).named("seen");
+        });
+        set_field(&mut g, "v", "switchable.gleam", None);
+        mr_testing::instance_mut(&mut g, "bag").node = "bagging_counted".into();
+        if apart {
+            mr_testing::edge_mut(&mut g, "peeks.out", "hands.x").timing = Timing::Asynchronous { knobs: vec![] };
+        }
+        let mut p = CompiledPipeline::compile_with(&g, &lib, Options { deterministic: true, merge: Merge::Off, ..options() })
+            .unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
+        assert_eq!(value(&mut p), 1);
+        for (gleam, shown) in [(false, 1), (true, 101)] {
+            let e = p.finish_preparing().expect_err("refused as it is prepared");
+            assert!(e.contains("`shine` on") && e.contains("`bag` would be made anew"), "apart: {apart}: {e}");
+            let s = p.switching().unwrap();
+            assert_eq!((s.present, s.prepared, s.preparing), (vec![false, gleam], vec![vec![false, !gleam]], vec![]), "apart: {apart}");
+            assert!(matches!(&s.refused[..], [(c, why)] if *c == [true, gleam] && why.contains("takes no words")), "{:?}", s.refused);
+            assert_eq!(p.set_knob("v", "shine", 1.0).expect_err("refused again"), e);
+            assert_eq!(p.switching().unwrap().waiting, None);
+            assert_eq!(value(&mut p), shown);
+            p.set_knob("w", "gleam", f64::from(u8::from(!gleam))).unwrap();
+            assert_eq!(value(&mut p), if gleam { 1 } else { 101 });
+        }
+    }
 }
 
 #[test]
@@ -3741,7 +3810,7 @@ fn requestable(lib: &Library) -> &'static [&'static str] {
 /// switched as its knob switches it: the runs after are those of the pipeline compiled for the
 /// request, and a history of the picture begins with them, holding nothing of the picture before.
 /// Each in the smallest pipeline ([`pipelines`]) whose picture uses it and that can be switched
-/// (one holding a state no other pipeline can take over refuses it by name): a few compilations per
+/// (one holding a state no other pipeline can take over refuses it as it is prepared): a few compilations per
 /// feature.
 #[test]
 fn every_feature_a_view_requests_is_switched_by_its_field_as_compiled() {
@@ -3774,15 +3843,13 @@ fn every_feature_a_view_requests_is_switched_by_its_field_as_compiled() {
             set_field(&mut set, "view", &format!("switchable.{feature}"), Some(1.0));
             let mut tried = fed(&set, &lib);
             tried.run_once().unwrap();
-            tried.compiled.finish_preparing().unwrap();
-            match tried.compiled.set_input_field("view", feature, 0.0) {
-                Ok(()) => Some((name, g, fed(&set, &lib))),
-                Err(e) => {
-                    assert!(e.contains("takes no words"), "{feature} in {name}: {e}");
-                    println!("{feature} in {name}: {e}");
-                    None
-                }
+            if let Err(e) = tried.compiled.finish_preparing() {
+                assert!(e.contains("takes no words"), "{feature} in {name}: {e}");
+                return None;
             }
+            // What is ready is switched to.
+            tried.compiled.set_input_field("view", feature, 0.0).unwrap_or_else(|e| panic!("{feature} in {name}: {e}"));
+            Some((name, g, fed(&set, &lib)))
         });
         let Some((name, g, mut p)) = switching else {
             without.push(feature);
@@ -3811,6 +3878,30 @@ fn every_feature_a_view_requests_is_switched_by_its_field_as_compiled() {
     println!("{seen:?}");
     assert!(without.is_empty(), "no pipeline uses {without:?}");
     assert!(seen.iter().any(|s| s.0 == "textures" && s.2), "textures change nothing: {seen:?}");
+}
+
+/// What says it is ready is switched to: the spine, and the cells asked by the device's hardware,
+/// whose query keeps its cells, though asked for other parts of a hit, as those are its words.
+#[test]
+fn what_is_prepared_of_a_shipped_pipeline_is_switched_to() {
+    let _keep = mr_core::Keep::new();
+    let lib = mr_parts::library();
+    let mut wrong = vec![];
+    for name in ["cells-hardware", "spine"] {
+        for feature in ["lighting", "mesh_textures"] {
+            let mut g = mr_testing::pipeline(name);
+            set_field(&mut g, "view", feature, Some(0.0));
+            set_field(&mut g, "view", &format!("switchable.{feature}"), Some(1.0));
+            let mut p = fed(&g, &lib);
+            p.run_once().unwrap();
+            p.compiled.finish_preparing().unwrap();
+            if let Err(e) = p.compiled.set_knob("view", feature, 1.0) {
+                wrong.push(format!("{name}: {feature}: {e}"));
+            }
+            p.run_once().unwrap();
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// A feature its view does not state as switchable is refused, named, whether set as the view's

@@ -20,10 +20,10 @@ use crate::{
 use super::{
     demand::demanded,
     open::{Gift, HandedClosure, closure_of, gifts},
-    producer::{Lines, Paused, Producer, only_inputs, start},
+    producer::{Lines, Made, Paused, Producer, RunsOn, only_inputs, start},
     queue::{SectionId, Queue, ReadBy, Reads, Reader, waiting},
     run::{Arrival, ComesFrom, Feed, Given, Gives, Runs, Shared},
-    sections::{After, Sections},
+    sections::{After, Names, Sections, maps},
     whole::Whole,
 };
 
@@ -51,6 +51,8 @@ pub(super) struct Section {
     pub(super) asking: Arc<Asking>,
     /// It checked in the gathering of the pipeline's refusals ([`Split::checked`]).
     pub(super) checked: Option<Checked>,
+    /// Its pipeline, once made of that ([`Section::make`]).
+    pub(super) made: Option<Made>,
     /// Nobody reads what it gives or says, so it runs nothing ([`Demand::idle`]).
     pub(super) idle: bool,
 }
@@ -564,6 +566,7 @@ fn split_whole(
         of: goes_on[k].map(|i| lines.parts[i].0.clone()),
         asking: asking.clone(),
         checked: None,
+        made: None,
         idle: false,
     });
     let mut split = Split {
@@ -1317,7 +1320,7 @@ impl Split {
                 continue;
             };
             let sources = sources_changed.iter().filter(|(s, _)| Arc::ptr_eq(s, &p.shared)).map(|(_, instance)| instance.clone()).collect();
-            let engines = self.parts[at].checked.as_ref().map(|c| c.engines.clone());
+            let engines = self.parts[at].engines();
             let made = p.remake(self.parts.swap_remove(at), lib, gates, inputs, sources)?;
             if made.anew.is_some() {
                 p.engines = engines.expect("checked in the gathering");
@@ -1395,15 +1398,15 @@ impl Split {
         options: Options,
         requests: &Arc<crate::of_system::Requests>,
         (gates, inputs): (&[Gate], &[crate::input::Input]),
-        producers: &[(Arc<BTreeSet<String>>, Vec<Engine>)],
+        producers: &[RunsOn],
         (scheduler, engines, asked): (&Arc<Scheduler>, &[Engine], Option<&[String]>),
     ) -> (Vec<Invalid>, Result<Checked, Vec<Invalid>>) {
         let mut refused = vec![];
         // Those that run first: what is new here shares them.
-        let all = RefCell::new(engines.iter().chain(producers.iter().flat_map(|p| &p.1)).cloned().collect::<Vec<_>>());
+        let all = RefCell::new(engines.iter().chain(producers.iter().flat_map(|p| &p.engines)).cloned().collect::<Vec<_>>());
         let mut laid = vec![];
         for part in &self.parts {
-            let reuse = producers.iter().find(|p| Some(&p.0) == part.of.as_ref()).map_or(&[][..], |p| &p.1[..]);
+            let reuse = producers.iter().find(|p| Some(&p.instances) == part.of.as_ref()).map_or(&[][..], |p| &p.engines[..]);
             let given = (&part.arrivals[..], gates, inputs);
             let (planned, wrong) = plan_instances(&part.pipeline, lib, given);
             let gifts = each_gift(&part.sources);
@@ -1437,6 +1440,67 @@ impl Split {
             }
         }
         (refused, callers)
+    }
+
+    /// Makes the pipeline of every section but those the running `producers` run as they are, none
+    /// of it run: what a pipeline taking over later is found to need, and the code it waits for,
+    /// before it does. Every refusal, where one cannot be made.
+    pub(crate) fn make_ahead(&mut self, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input], producers: &[RunsOn]) -> Result<(), Vec<Invalid>> {
+        let mut refused = vec![];
+        for part in &mut self.parts {
+            crate::compile::goes_on()?;
+            let of = producers.iter().find(|p| Some(&p.instances) == part.of.as_ref());
+            if of.is_some_and(|p| p.goes_on_as_it_is(part, gates, inputs)) {
+                continue;
+            }
+            let links = of.map_or_else(Arc::default, |p| p.links.clone());
+            refused.extend(part.make(lib, gates, inputs, &links).err().into_iter().flatten());
+        }
+        if refused.is_empty() { Ok(()) } else { Err(refused) }
+    }
+
+    /// Whether every section can take over what it does of what runs in `producers` and `old`, the
+    /// caller's section's, `new` the one to take over from that: the question a switch asks as it
+    /// is made ([`Split::remake`]), by the same function ([`maps`]), nothing changed. Refused as
+    /// that would be; false where a run under way is not waited for (`waits`), so it is not known.
+    pub(crate) fn can_take_over(
+        &mut self,
+        producers: &[Producer],
+        (lib, gates, inputs): (&Library, &[Gate], &[crate::input::Input]),
+        (old, new): (&mut CompiledPipeline, &mut CompiledPipeline),
+        waits: bool,
+    ) -> Result<bool, Vec<Invalid>> {
+        let mut of = vec![];
+        for part in &mut self.parts {
+            let from = producers.iter().position(|p| Arc::ptr_eq(&p.shared, &part.shared));
+            let as_it_is = from.is_some_and(|k| producers[k].goes_on_as_it_is(part, gates, inputs));
+            if !as_it_is {
+                part.make(lib, gates, inputs, &from.map_or_else(Arc::default, |k| producers[k].links.clone()))?;
+            }
+            of.push((from, as_it_is));
+        }
+        let is_input = |instance: &str| inputs.iter().any(|i| i.instance == instance);
+        let now = self.parts.iter().zip(&of).map(|(p, of)| (&p.instances, of.0));
+        let names = Names::new(producers, (old, new), now, is_input);
+        let mut busy = false;
+        let parts = &mut self.parts;
+        let mut both = |to: usize, from: usize, f: &mut dyn FnMut(&mut CompiledPipeline, &mut CompiledPipeline)| {
+            // What was not heard of one, no other is asked by.
+            if busy {
+                return Ok(());
+            }
+            let new = parts.get_mut(to).map_or(&mut *new, |p| &mut p.made.as_mut().expect("made").compiled);
+            match producers.get(from) {
+                Some(p) => p.shared.asked_of(waits, |r| f(new, &mut r.compiled)).map(|asked| busy |= asked.is_none()),
+                None => {
+                    f(new, old);
+                    Ok(())
+                }
+            }
+        };
+        let ask = |new: &mut CompiledPipeline, old: &mut CompiledPipeline, apart, beside: &[usize], at: &str| new.maps(old, apart, beside, at);
+        maps(&names, |to| of.get(to).is_some_and(|o| o.1), &mut both, ask)?;
+        Ok(!busy)
     }
 
     /// The part of the running compiled pipeline node instance `instance`, a run of a far machine,

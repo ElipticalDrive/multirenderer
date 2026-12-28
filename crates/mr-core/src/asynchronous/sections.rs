@@ -34,9 +34,84 @@ pub(super) struct Sections<'a> {
     new: &'a mut CompiledPipeline,
     pub(super) remade: Vec<(usize, Remade)>,
     pub(super) started: Vec<Producer>,
-    /// The node instances of each, but for the input nodes, which several may have.
+    names: Arc<Names>,
+}
+
+/// The node instances of each section, those that ran before and those now, but for the input
+/// nodes, which several may have.
+pub(super) struct Names {
     before: Vec<BTreeSet<String>>,
     now: Vec<BTreeSet<String>>,
+    /// Per section now, the one that ran which it goes on from.
+    of: Vec<Option<usize>>,
+}
+
+impl Names {
+    /// Of the sections of `producers` and the caller's, `old`, taken over by those of the node
+    /// instances `now`, each with the producer it goes on from, and the caller's, `new`.
+    pub(super) fn new<'n>(
+        producers: &[Producer],
+        (old, new): (&CompiledPipeline, &CompiledPipeline),
+        now: impl Iterator<Item = (&'n Arc<BTreeSet<String>>, Option<usize>)>,
+        is_input: impl Fn(&str) -> bool,
+    ) -> Names {
+        let own = |instances: &BTreeSet<String>| instances.iter().filter(|n| !is_input(n)).cloned().collect::<BTreeSet<_>>();
+        let before = producers.iter().map(|p| own(&p.instances)).chain([own(&old.own_instances())]).collect();
+        let (mut now, mut of): (Vec<_>, Vec<_>) = now.map(|(n, of)| (own(n), of)).unzip();
+        now.push(own(&new.own_instances()));
+        of.push(Some(producers.len()));
+        Names { before, now, of }
+    }
+
+    /// The others section `to` has node instances of.
+    fn others(&self, to: usize) -> Vec<usize> {
+        (0..self.before.len()).filter(|k| Some(*k) != self.of[to] && !self.before[*k].is_disjoint(&self.now[to])).collect()
+    }
+}
+
+/// How section `to` takes over what it does of section `from`; `own`, the one it goes on from.
+pub(super) struct Taking {
+    to: usize,
+    from: usize,
+    own: bool,
+    map: Mapping,
+}
+
+/// What is asked of a section's pipeline and of one that ran: whether the first takes over, whole or
+/// only node instances that come there, those `beside` made otherwise elsewhere, and how.
+type Both<'a> = dyn FnMut(usize, usize, &mut dyn FnMut(&mut CompiledPipeline, &mut CompiledPipeline)) -> Result<(), Stopped> + 'a;
+
+/// How every section of `names` takes over what it does of those that ran, but for those going on
+/// `as_it_is`, or why one cannot: `ask`ed of the pipelines `both` gives, by their numbers, whether
+/// a combination is prepared or taken over. What `both` leaves out is not in it.
+pub(super) fn maps(
+    names: &Names,
+    as_it_is: impl Fn(usize) -> bool,
+    both: &mut Both,
+    ask: impl Fn(&mut CompiledPipeline, &mut CompiledPipeline, bool, &[usize], &str) -> Result<Mapping, Vec<Invalid>>,
+) -> Result<Vec<Taking>, Vec<Invalid>> {
+    let last = names.now.len() - 1;
+    let mut all = vec![];
+    for to in std::iter::once(last).chain(0..last).filter(|&to| !as_it_is(to)) {
+        let (of, others) = (names.of[to], names.others(to));
+        // Made otherwise than where it comes from, in whichever of them.
+        let mut otherwise = vec![];
+        if !others.is_empty() {
+            for &from in of.iter().chain(&others) {
+                both(to, from, &mut |new, old| otherwise.extend(new.changed_since(old, Some(from) != of))).map_err(refused)?;
+            }
+        }
+        let at = if to == last { "the pipeline" } else { "the producer's pipeline" };
+        for from in of.into_iter().chain(others) {
+            let own = Some(from) == of;
+            let mut map = None;
+            both(to, from, &mut |new, old| map = Some(ask(new, old, !own, &otherwise, at))).map_err(refused)?;
+            if let Some(map) = map.transpose()? {
+                all.push(Taking { to, from, own, map });
+            }
+        }
+    }
+    Ok(all)
 }
 
 /// Node instances section `to` has of `from`, another than the one it goes on from.
@@ -97,30 +172,19 @@ impl<'a> Sections<'a> {
         (remade, started): (Vec<(usize, Remade)>, Vec<Producer>),
         is_input: impl Fn(&str) -> bool,
     ) -> Sections<'a> {
-        let own = |instances: &BTreeSet<String>| instances.iter().filter(|n| !is_input(n)).cloned().collect::<BTreeSet<_>>();
-        let before = producers.iter().map(|p| own(&p.instances)).chain([own(&old.own_instances())]).collect();
-        let instances = remade.iter().map(|r| &r.1.instances).chain(started.iter().map(|p| &p.instances));
-        let now = instances.map(|n| own(n)).chain([own(&new.own_instances())]).collect();
-        Sections { producers, old, new, remade, started, before, now }
+        let now = remade.iter().map(|(k, r)| (&r.instances, Some(*k))).chain(started.iter().map(|p| (&p.instances, None)));
+        let names = Arc::new(Names::new(producers, (old, new), now, is_input));
+        Sections { producers, old, new, remade, started, names }
     }
 
     /// The section that ran which section `to` goes on from.
     fn goes_on(&self, to: usize) -> Option<usize> {
-        match self.remade.get(to) {
-            Some((k, _)) => Some(*k),
-            None => (to + 1 == self.now.len()).then_some(self.producers.len()),
-        }
-    }
-
-    /// The others section `to` has node instances of.
-    fn others(&self, to: usize) -> Vec<usize> {
-        let of = self.goes_on(to);
-        (0..self.before.len()).filter(|k| Some(*k) != of && !self.before[*k].is_disjoint(&self.now[to])).collect()
+        self.names.of[to]
     }
 
     /// Those of its node instances section `to` has of section `from`.
     fn shared(&self, from: usize, to: usize) -> BTreeSet<String> {
-        self.before[from].intersection(&self.now[to]).cloned().collect()
+        self.names.before[from].intersection(&self.names.now[to]).cloned().collect()
     }
 
     /// `f` of the pipeline of section `from` that ran, between two of its runs.
@@ -157,32 +221,16 @@ impl<'a> Sections<'a> {
     /// Each pipeline made ready to take over what it does, all that can fail: nothing that runs
     /// changed.
     pub(super) fn ready(&mut self) -> Result<Ready, Vec<Invalid>> {
-        let last = self.now.len() - 1;
+        let names = self.names.clone();
+        let as_it_is: Vec<bool> = self.remade.iter().map(|r| r.1.anew.is_none()).collect();
+        let mut both = |to: usize, from: usize, f: &mut dyn FnMut(&mut CompiledPipeline, &mut CompiledPipeline)| self.both(to, from, f);
+        let all = maps(&names, |to| as_it_is.get(to) == Some(&true), &mut both, CompiledPipeline::ready)?;
         let (mut brings, mut callers) = (vec![], None);
-        for to in std::iter::once(last).chain(0..last) {
-            if self.remade.get(to).is_some_and(|r| r.1.anew.is_none()) {
-                continue;
-            }
-            let (of, others) = (self.goes_on(to), self.others(to));
-            // Made otherwise than where it comes from, in whichever of them.
-            let mut otherwise = vec![];
-            if !others.is_empty() {
-                for &from in of.iter().chain(&others) {
-                    let changed = self.both(to, from, |new, old| new.changed_since(old, Some(from) != of));
-                    otherwise.extend(changed.map_err(refused)?);
-                }
-            }
-            let at = if to == last { "the pipeline" } else { "the producer's pipeline" };
-            if let Some(from) = of {
-                let map = self.both(to, from, |new, old| new.ready(old, false, &otherwise, at)).map_err(refused)??;
-                match self.remade.get_mut(to) {
-                    Some((_, made)) => made.anew.as_mut().expect("compiled anew").map = Some(map),
-                    None => callers = Some(map),
-                }
-            }
-            for from in others {
-                let map = self.both(to, from, |new, old| new.ready(old, true, &otherwise, at)).map_err(refused)??;
-                brings.push(Bring { to, from, map });
+        for Taking { to, from, own, map } in all {
+            match self.remade.get_mut(to) {
+                _ if !own => brings.push(Bring { to, from, map }),
+                Some((_, made)) => made.anew.as_mut().expect("compiled anew").map = Some(map),
+                None => callers = Some(map),
             }
         }
         // A run under way when they were made to wait may have failed since.
@@ -208,7 +256,7 @@ impl<'a> Sections<'a> {
     fn reading(&self, reader: &Reader) -> usize {
         let instances = self.remade.iter().map(|r| &r.1.instances).chain(self.started.iter().map(|p| &p.instances));
         let named = reader.as_ref().and_then(|r| instances.into_iter().position(|n| n == r));
-        named.unwrap_or(self.now.len() - 1)
+        named.unwrap_or(self.names.now.len() - 1)
     }
 
     /// What waited at every queue of what ran.
@@ -245,9 +293,9 @@ impl<'a> Sections<'a> {
         queues: &[(Arc<Shared>, (String, Reader), Queue)],
         callers: Option<&Arc<Shared>>,
     ) -> Vec<After> {
-        let mut after: Vec<After> = self.now.iter().map(|_| After::default()).collect();
-        let same = |to: usize| self.goes_on(to).is_some_and(|from| self.before[from] == self.now[to]);
-        if self.before.len() == self.now.len() && (0..self.now.len()).all(same) {
+        let mut after: Vec<After> = self.names.now.iter().map(|_| After::default()).collect();
+        let same = |to: usize| self.goes_on(to).is_some_and(|from| self.names.before[from] == self.names.now[to]);
+        if self.names.before.len() == self.names.now.len() && (0..self.names.now.len()).all(same) {
             return after;
         }
         // Finished as the sections were, it is given so.
@@ -258,7 +306,7 @@ impl<'a> Sections<'a> {
         for (line, key, queue) in queues {
             let to = self.reading(&key.1);
             let goes_on = self.goes_on(to);
-            let of = |k: usize| goes_on == Some(k) || !self.before[k].is_disjoint(&self.now[to]);
+            let of = |k: usize| goes_on == Some(k) || !self.names.before[k].is_disjoint(&self.names.now[to]);
             let reads = |w: &&Waiting| w.name == key.0 && w.queue.carries == queue.carries && of(w.reader.0);
             let before: Vec<&Waiting> = waiting.iter().filter(reads).collect();
             let made = match &before[..] {
@@ -268,11 +316,11 @@ impl<'a> Sections<'a> {
                     None => continue,
                 },
                 several => {
-                    let has = |k: usize| &self.before[several[k].reader.0];
+                    let has = |k: usize| &self.names.before[several[k].reader.0];
                     // What one section was still to take is none for the node instances of the
                     // others, and of the node instances of none the first's alone is.
                     let none = |k: usize| -> BTreeSet<String> {
-                        let others = self.now[to].difference(has(k));
+                        let others = self.names.now[to].difference(has(k));
                         let read = |n: &&String| several.len() > 1 && (k > 0 || (1..several.len()).any(|j| has(j).contains(*n)));
                         others.filter(read).cloned().collect()
                     };
@@ -286,7 +334,7 @@ impl<'a> Sections<'a> {
             line.lock().queues.insert(key.clone(), made);
         }
         for w in waiting.iter().filter(|w| matches!(w.queue.by, ReadBy::Edge { .. })) {
-            for to in (0..self.now.len()).filter(|&to| self.now[to].contains(&w.of)) {
+            for to in (0..self.names.now.len()).filter(|&to| self.names.now[to].contains(&w.of)) {
                 let readers = self.shared(w.reader.0, to);
                 if w.from != w.reader.0 && !readers.is_empty() {
                     let (ports, places) = (w.queue.ports.clone(), w.queue.waiting());
@@ -296,11 +344,11 @@ impl<'a> Sections<'a> {
         }
         // What else a line holds for a node instance goes to the line the node instance is on.
         for (from, p) in self.producers.iter().enumerate() {
-            for to in (0..self.now.len()).filter(|&to| !self.before[from].is_disjoint(&self.now[to])) {
+            for to in (0..self.names.now.len()).filter(|&to| !self.names.before[from].is_disjoint(&self.names.now[to])) {
                 let Some(line) = self.line(to, callers).filter(|l| !Arc::ptr_eq(l, &p.shared)) else { continue };
                 let (begun, labels) = {
                     let was = p.shared.lock();
-                    let here = |instance: &String| self.now[to].contains(instance);
+                    let here = |instance: &String| self.names.now[to].contains(instance);
                     let begun = was.begun_again.iter().filter(|b| here(&b.instance)).cloned().collect::<Vec<_>>();
                     (begun, was.labels.iter().filter(|l| here(&l.0)).cloned().collect::<Vec<_>>())
                 };
@@ -322,8 +370,8 @@ impl<'a> Sections<'a> {
         callers: Option<&Arc<Shared>>,
     ) -> Option<(Vec<Words>, Mark)> {
         let ReadBy::Edge { .. } = queue.by else { return None };
-        let by = (0..self.now.len()).find(|&k| self.line(k, callers).is_some_and(|l| Arc::ptr_eq(&l, line)))?;
-        let from = (0..self.before.len()).find(|&k| self.before[k].contains(&queue.of) && self.now[by].contains(&queue.of))?;
+        let by = (0..self.names.now.len()).find(|&k| self.line(k, callers).is_some_and(|l| Arc::ptr_eq(&l, line)))?;
+        let from = (0..self.names.before.len()).find(|&k| self.names.before[k].contains(&queue.of) && self.names.now[by].contains(&queue.of))?;
         let readers = self.shared(from, to);
         if readers.is_empty() {
             return None;
@@ -338,7 +386,7 @@ impl<'a> Sections<'a> {
     /// brought, by its number, and the caller's section's mapping onto the one it goes on from.
     pub(super) fn bring(&mut self, ready: Ready, after: &mut [After], switch: u64) -> (Vec<Brought>, Mapping) {
         self.fill_apart(&ready.brings, after);
-        let mut brought: Vec<Brought> = self.now.iter().map(|_| Brought::default()).collect();
+        let mut brought: Vec<Brought> = self.names.now.iter().map(|_| Brought::default()).collect();
         for Bring { to, from, map } in ready.brings {
             // One that crashes meanwhile fails its section, as one in a run.
             let _ = self.both(to, from, |new, old| new.brings(old, map, &mut brought[to], switch));
