@@ -466,7 +466,7 @@ impl Making {
                 Domain::Items { input } => Some(input),
                 Domain::Once | Domain::Grid(_) | Domain::Open => None,
             };
-            read.chain(over).chain(f.extents().filter_map(GridSize::input)).collect::<Vec<_>>()
+            read.chain(over).chain(f.extents(&decl.outputs).filter_map(GridSize::input)).collect::<Vec<_>>()
         };
         let mut reads: Vec<usize> = makes.iter().flat_map(|f| own(f)).collect();
         reads.sort_unstable();

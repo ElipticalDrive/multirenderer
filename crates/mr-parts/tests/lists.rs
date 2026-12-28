@@ -489,8 +489,9 @@ fn a_list_declared_as_one_value_is_refused() {
     }
     // Nor is a grid it writes, not running over it, sized by one.
     let size = In::r#in.extent(&planted::FLAT);
-    for how in [mr_core::Out::Whole(size), mr_core::Out::Scatter(mr_core::Combine::Unique, size)] {
+    for how in [mr_core::Out::Whole(size), mr_core::Out::Scatter(mr_core::Combine::Unique)] {
         let mut c = merge();
+        c.outputs[0].extent = Some(size);
         c.functions[0].writes = vec![Write::Output { port: 0, how }];
         let why = said(c);
         assert!(why.contains("`give` states the size of a grid from its input `in`, a list, which has several values and no one size"), "{how:?}: {why}");

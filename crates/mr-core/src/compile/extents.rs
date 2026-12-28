@@ -72,7 +72,7 @@ impl CompiledPipeline {
     /// The late slot function `f` of node instance `n` reads on input `i`, if it reads one there.
     fn late_read(&self, n: usize, f: usize, i: usize) -> Option<usize> {
         let instance = &self.plan.instances[n];
-        instance.bound[i].filter(|l| self.plan.late.contains_key(l) && instance.decl.functions[f].reads_input(i))
+        instance.bound[i].filter(|l| self.plan.late.contains_key(l) && instance.decl.functions[f].reads_input(&instance.decl.outputs, i))
     }
 
     /// The width and height now of the grid of the late slot function `f` of node instance `n`
@@ -97,7 +97,7 @@ impl CompiledPipeline {
         let source = self.plan.handed_from(bound, &self.hands_on);
         let written = self.plan.writer.get(&source).and_then(|&(p, g)| {
             let port = self.plan.instances[p].slots.iter().position(|&s| s == source)?;
-            match self.plan.instances[p].decl.functions[g].grid_written(port) {
+            match self.plan.instances[p].decl.functions[g].grid_written(&self.plan.instances[p].decl.outputs, port) {
                 Some(e) => Some(LateGrid::Stated(p, e)),
                 None => self.dynamic[p].extents().get(port).copied().flatten().map(LateGrid::Said),
             }
@@ -214,10 +214,18 @@ impl CompiledPipeline {
 
     /// The grid function `f` of node instance `n` knows (`Io::extent`), `[0, 0]` for none.
     pub(super) fn known_extent(&mut self, n: usize, f: usize) -> [u32; 2] {
-        match self.plan.instances[n].decl.functions[f].known_extent() {
+        match self.plan.instances[n].decl.functions[f].known_extent(&self.plan.instances[n].decl.outputs) {
             Some(e) => self.extent_now(n, e).unwrap_or([0, 0]),
             None => [0, 0],
         }
+    }
+
+    /// Per output of node instance `n` its function `f` scatters into, the extent of its grid now
+    /// (`[0, 0]` for any other, and where it is not known).
+    pub(super) fn grids(&mut self, n: usize, f: usize) -> Vec<[u32; 2]> {
+        let decl = &self.plan.instances[n].decl;
+        let sizes = decl.functions[f].scatters(&decl.outputs);
+        sizes.into_iter().map(|size| size.and_then(|e| self.extent_now(n, e)).unwrap_or([0, 0])).collect()
     }
 
     /// After function `f` of node instance `n` ran: each slot it wrote a grid into knows that grid;
@@ -240,7 +248,7 @@ impl CompiledPipeline {
             }
         }
         for port in 0..self.plan.instances[n].slots.len() {
-            if let Some(e) = self.plan.instances[n].decl.functions[f].grid_written(port) {
+            if let Some(e) = self.plan.instances[n].decl.functions[f].grid_written(&self.plan.instances[n].decl.outputs, port) {
                 let extent = self.extent_now(n, e);
                 let slot = self.plan.instances[n].slots[port];
                 self.slots[slot].extent = extent;

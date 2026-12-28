@@ -183,6 +183,14 @@ impl Node {
     /// of a role it gave no port is taken out, and why it is refused kept
     /// ([`Node::misnamed`]): so whatever reads its facts meets places alone.
     pub(crate) fn placed(mut self) -> Node {
+        for o in &mut self.outputs {
+            if let Some(GridSize::Extent { input, .. }) = &mut o.extent
+                && let Err(role) = put(&self.inputs, input)
+            {
+                self.misnamed.get_or_insert_with(|| format!("its output `{}` names its extent's input by the role `{role}`, and it has no input of that role", o.name));
+                o.extent = None;
+            }
+        }
         for f in &mut self.functions {
             let mut none: Option<(&str, &str)> = None;
             let mut found = |what, r: Result<(), &'static str>| r.map_err(|role| none = none.or(Some((what, role)))).is_ok();
@@ -193,7 +201,7 @@ impl Node {
             f.writes.retain_mut(|w| match w {
                 Write::Output { port, how } | Write::Unread { port, how } => {
                     let sized = match how {
-                        Out::Scatter(_, GridSize::Extent { input, .. }) | Out::Whole(GridSize::Extent { input, .. }) => put(&self.inputs, input),
+                        Out::Whole(GridSize::Extent { input, .. }) => put(&self.inputs, input),
                         _ => Ok(()),
                     };
                     found("input", sized) && found("output", put(&self.outputs, port))
@@ -285,12 +293,14 @@ mod tests {
         const ROW: Shape = Shape::new("row", |w| [w.len() as u32, 1]);
         let inputs = || vec![Port::of::<u32>(In::from.name()), Port::of::<Vec<u32>>(In::size.name())];
         let size = GridSize::Extent { input: 1, shape: &ROW };
-        let mut c = of(inputs(), vec![], Out::left.write(crate::Out::Scatter(Combine::Unique, In::size.extent(&ROW))));
+        let mut c = of(inputs(), vec![], Out::left.write(crate::Out::Scatter(Combine::Unique)));
+        c.outputs[0].extent = Some(In::size.extent(&ROW));
         c.functions[0].domain = In::size.items();
         c.functions.push(FnDecl::new("over", Domain::Grid(In::size.extent(&ROW))));
         let c = c.placed();
         assert_eq!(c.functions[0].domain, Domain::Items { input: 1 });
-        assert_eq!(c.functions[0].writes, [Write::Output { port: 0, how: crate::Out::Scatter(Combine::Unique, size) }]);
+        assert_eq!(c.functions[0].writes, [Write::Output { port: 0, how: crate::Out::Scatter(Combine::Unique) }]);
+        assert_eq!(c.outputs[0].extent, Some(size));
         assert_eq!(c.functions[1].domain, Domain::Grid(size));
     }
 

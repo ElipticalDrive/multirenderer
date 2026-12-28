@@ -9,6 +9,8 @@ pub mod focus;
 pub(crate) mod history;
 pub mod map;
 pub use crate::mean;
+#[cfg(feature = "planted")]
+pub mod planted;
 pub mod window;
 
 use std::sync::Arc;
@@ -73,9 +75,9 @@ const FIELD: Category = Category::new("field", "One value per cell of a grid, ro
 
 /// A port carrying fields of `T`; stored, an array of `T`'s element, row by row. Scalar code
 /// built together reads it with [`at`] and [`len`] and writes it with [`collect`] and
-/// [`scattered`].
+/// [`empty`].
 pub fn port<T: Element>(role: impl Role) -> Port {
-    Port::of::<Value<T>>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back().category(FIELD.of(const { &T::CATEGORY })).code("scalar", concat!(module_path!(), "::{at, len, collect, scattered, own}")).stored(Stored {
+    Port::of::<Value<T>>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back().category(FIELD.of(const { &T::CATEGORY })).code("scalar", concat!(module_path!(), "::{at, len, collect, empty, own}")).stored(Stored {
         types: T::TYPES,
         shared: T::SHARED,
         measure: mr_core::measure_of::<T>(),
@@ -217,13 +219,30 @@ pub fn len<T>(v: &Value<T>) -> usize {
     v.values.len()
 }
 
-/// A scatter's field over a grid of `extent`: at each index what `f` says landed there, else
-/// the element of zero words (what a device's cleared grid reads as).
-#[inline]
-pub fn scattered<T: Element>(extent: [u32; 2], mut f: impl FnMut(u32) -> Option<T>) -> Value<T> {
-    let zero = vec![0; T::WORDS];
-    let n = extent[0] * extent[1];
-    Arc::new(Field { values: (0..n).map(|k| f(k).unwrap_or_else(|| T::read(&zero))).collect() })
+/// What an index nothing lands on holds: the element of zero words (what a device's cleared grid
+/// reads as).
+pub fn empty<T: Element>() -> T {
+    T::read(&vec![0; T::WORDS])
+}
+
+impl<T: Element + Clone> crate::formed::Gridded for Value<T> {
+    type Element = T;
+    fn empty(_: mr_core::PartBits) -> T {
+        empty()
+    }
+    fn gridded(values: Vec<T>, _: mr_core::PartBits) -> Value<T> {
+        collect(values)
+    }
+}
+
+/// Values combined as their type states ([`Element::COMBINE`]), by the native API's code of it.
+impl<T: Element + Clone> crate::formed::Lands<mr_core::Combined<T>> for Value<T> {
+    fn sink(extent: [u32; 2], _: mr_core::PartBits) -> mr_core::Combined<T> {
+        crate::apis::scalar::extension::combined(extent)
+    }
+    fn landed(sink: mr_core::Combined<T>, _: mr_core::PartBits) -> Value<T> {
+        collect(sink.into_values())
+    }
 }
 
 /// The field of `values`, one per index written, in order.

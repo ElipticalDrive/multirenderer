@@ -2382,7 +2382,7 @@ fn a_feature_read_with_is_supported_only_where_what_exists_with_it_is_fed() {
             let needed = |f: &Feature| c.inputs.iter().any(|o| o.need == mr_core::Need::Optional && o.exists_with() == [*f]);
             input.read_with().into_iter().find(needed).filter(|_| input.need != mr_core::Need::Optional).map(|f| (i, f))
         })?;
-        let p = (0..c.outputs.len()).find(|&p| c.functions.iter().any(|g| g.writes_output(p) && g.reads_input(i)))?;
+        let p = (0..c.outputs.len()).find(|&p| c.functions.iter().any(|g| g.writes_output(p) && g.reads_input(&c.outputs, i)))?;
         Some((c, p, i, f))
     });
     let (mut c, p, i, f) = found.expect("a part read on demand with a feature an optional input exists only with");

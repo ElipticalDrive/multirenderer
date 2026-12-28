@@ -58,8 +58,8 @@ fn written(how: Out) -> Option<&'static str> {
     match how {
         Out::One => Some("one value written at its own index"),
         Out::Callable => Some("a value of functions given"),
-        Out::Scatter(Combine::Nearest, _) => Some("values scattered, the nearest kept"),
-        Out::Emit | Out::Whole(_) | Out::Scatter(Combine::Unique | Combine::Stated, _) => None,
+        Out::Scatter(Combine::Nearest) => Some("values scattered, the nearest kept"),
+        Out::Emit | Out::Whole(_) | Out::Scatter(Combine::Unique | Combine::Stated) => None,
     }
 }
 

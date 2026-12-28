@@ -396,7 +396,8 @@ pub(super) fn host_reads(
     }
     for &(n, f) in schedule.iter().chain(native_open.keys()) {
         if exec[n].len() > 1 || exec[n].iter().any(|&e| engines[e].facts.native) {
-            let decl = &plan.instances[n].decl.functions[f];
+            let node = &plan.instances[n].decl;
+            let decl = &node.functions[f];
             for r in &decl.reads {
                 if let Read::Input { input, how } = *r
                     && how != Access::Calls
@@ -406,7 +407,7 @@ pub(super) fn host_reads(
                 }
             }
             // The values grids' extents are stated from, read on the host.
-            reads.extend(decl.extents().filter_map(|e| plan.instances[n].bound[e.input()?]));
+            reads.extend(decl.extents(&node.outputs).filter_map(|e| plan.instances[n].bound[e.input()?]));
         }
     }
     reads.retain(|s| !on_device.contains(s));

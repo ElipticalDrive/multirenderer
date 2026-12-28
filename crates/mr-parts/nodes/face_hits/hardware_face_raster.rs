@@ -67,10 +67,10 @@ impl DynInstance for NodeInstance {
 pub fn node() -> Node {
     Node {
         inputs: vec![camera::port(In::camera), faces::port(In::faces), camera_data::port(In::view)],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION))],
+        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION)).sized(In::view.extent(&camera_data::PIXELS))],
         functions: vec![FnDecl {
             reads: vec![In::camera.read(Access::Calls), In::faces.read(Access::AtOwn)],
-            writes: vec![Out::hits.write(mr_core::Out::Scatter(Combine::Nearest, In::view.extent(&camera_data::PIXELS)))],
+            writes: vec![Out::hits.write(mr_core::Out::Scatter(Combine::Nearest))],
             apis: vec!["wgsl"],
             ..FnDecl::new("hits", In::faces.items())
         }],

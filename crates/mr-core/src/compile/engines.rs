@@ -250,7 +250,7 @@ pub(super) fn splits(c: &crate::Node, group: bool) -> Result<(), String> {
             ));
         }
         for w in &f.writes {
-            let &Write::Output { port, how: Out::Scatter(combine, _) } = w else { continue };
+            let &Write::Output { port, how: Out::Scatter(combine) } = w else { continue };
             let (into, stored) = (c.outputs[port].name, c.outputs[port].stored);
             let why = match (combine, stored.and_then(|s| s.combine)) {
                 _ if stored.is_none() => format!("its output `{into}` has no stored form, through which the shares of a scatter join"),

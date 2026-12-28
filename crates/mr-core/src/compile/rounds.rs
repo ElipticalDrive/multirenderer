@@ -184,7 +184,7 @@ impl CompiledPipeline {
                 let words = self.host_words(slot);
                 match how {
                     Out::Emit => joined.entry(slot).or_default().extend(words),
-                    Out::Scatter(combine, _) => {
+                    Out::Scatter(combine) => {
                         // Of equally near values the earlier round's, whatever their items.
                         let keys = if combine.keyed() { self.host_keys(slot) } else { vec![] };
                         let keys = keys.into_iter().map(untold).collect();
@@ -266,7 +266,7 @@ impl CompiledPipeline {
         }
         let words = self.plan.ports[slot].stored.expect("checked: a stored form").words;
         let keys = match how {
-            Out::Scatter(c, _) if c.keyed() => match self.take_keys(slot) {
+            Out::Scatter(c) if c.keyed() => match self.take_keys(slot) {
                 Keys::Held(_, buf, _) => Some(buf),
                 Keys::Handed(_) => unreachable!("a value held as words has its keys held there"),
             },
@@ -302,7 +302,7 @@ impl CompiledPipeline {
                 backend.join(Join::Append { from: &from, into: &d.buf, at: d.len, count }, words);
                 d.len += count;
             }
-            Out::Scatter(combine, _) => {
+            Out::Scatter(combine) => {
                 assert_eq!(d.len, count, "a scatter's grid changed size between rounds");
                 let join = match combine {
                     Combine::Nearest => {
@@ -347,7 +347,7 @@ impl CompiledPipeline {
 
     /// Whether the rounds ask for the keys of the nearest-wins scatter into `slot`.
     fn keyed_in_rounds(&self, slot: usize) -> bool {
-        self.rounds.iter().any(|r| r.collect.iter().any(|&(s, how)| s == slot && matches!(how, Out::Scatter(c, _) if c.keyed())))
+        self.rounds.iter().any(|r| r.collect.iter().any(|&(s, how)| s == slot && matches!(how, Out::Scatter(c) if c.keyed())))
     }
 
     /// Per output of node instance `n`, whether function `f` hands the keys of its nearest-wins

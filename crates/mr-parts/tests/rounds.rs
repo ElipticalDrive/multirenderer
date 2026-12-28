@@ -184,13 +184,13 @@ fn tree_decls(nearest: bool) -> (Vec<Port>, Vec<FnDecl>) {
         out(3, mr_core::Out::One),
         out(0, mr_core::Out::Emit),
         out(1, mr_core::Out::Emit),
-        out(2, mr_core::Out::Scatter(Combine::Unique, flat(1))),
+        out(2, mr_core::Out::Scatter(Combine::Unique)),
         Write::State,
     ];
-    let mut outputs = vec![list("next").work(), list("seen"), planted::divided::<planted::EveryNth>(list("mark")), list("last"), list("total")];
+    let mut outputs = vec![list("next").work(), list("seen"), planted::divided::<planted::EveryNth>(list("mark")).sized(flat(1)), list("last"), list("total")];
     if nearest {
-        writes.push(out(5, mr_core::Out::Scatter(Combine::Nearest, flat(1))));
-        outputs.push(list("near"));
+        writes.push(out(5, mr_core::Out::Scatter(Combine::Nearest)));
+        outputs.push(list("near").sized(flat(1)));
     }
     let grow = decl("grow", Domain::Items { input: 0 }, vec![at(0, Access::AtOwn), Read::State], writes);
     let total = decl("total", Domain::Once, vec![Read::State], vec![out(4, mr_core::Out::One)]);
@@ -319,9 +319,9 @@ fn spot() -> Node {
         "spot",
         Domain::Grid(flat(1)),
         vec![at(0, Access::AtOwn)],
-        vec![out(0, mr_core::Out::Scatter(Combine::Nearest, flat(1)))],
+        vec![out(0, mr_core::Out::Scatter(Combine::Nearest))],
     );
-    let mut c = node(vec![list("v"), list("size")], vec![list("near")], vec![f], |_| Box::new(planted::Spot), SPOT);
+    let mut c = node(vec![list("v"), list("size")], vec![list("near").sized(flat(1))], vec![f], |_| Box::new(planted::Spot), SPOT);
     c.code.push((apis().0, planted::SPOT));
     c
 }
@@ -351,9 +351,9 @@ fn $self.ramp_grid(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 
 /// As [`planted::sum`]: each v summed into `count` and `weight` as their types state.
 fn sum() -> Node {
-    let stated = |port| out(port, mr_core::Out::Scatter(Combine::Stated, flat(1)));
+    let stated = |port| out(port, mr_core::Out::Scatter(Combine::Stated));
     let f = decl("sum", Domain::Grid(flat(1)), vec![at(0, Access::AtOwn)], vec![stated(0), stated(1)]);
-    let outputs = vec![planted::elements::<planted::Count>("count", apis(), "u32"), planted::elements::<planted::Weight>("weight", apis(), "f32")];
+    let outputs = vec![planted::elements::<planted::Count>("count", apis(), "u32").sized(flat(1)), planted::elements::<planted::Weight>("weight", apis(), "f32").sized(flat(1))];
     let mut c = node(vec![list("v"), list("size")], outputs, vec![f], |_| Box::new(planted::Sum), SUM);
     c.code.push((apis().0, planted::SUM));
     c
@@ -369,12 +369,12 @@ fn $self.sum(px: vec2<u32>, extent: vec2<u32>, v: u32) {
 
 /// As [`planted::mix`]: as `sum`, and colours and pairs of whole numbers summed too.
 fn mix() -> Node {
-    let stated = |port| out(port, mr_core::Out::Scatter(Combine::Stated, flat(1)));
+    let stated = |port| out(port, mr_core::Out::Scatter(Combine::Stated));
     let f = decl("mix", Domain::Grid(flat(1)), vec![at(0, Access::AtOwn)], vec![stated(0), stated(1), stated(2)]);
     let outputs = vec![
-        planted::elements::<planted::Count>("count", apis(), "u32"),
-        planted::elements::<planted::Tint>("tint", apis(), "Vec3"),
-        planted::elements::<planted::Pair>("pair", apis(), "vec2<u32>"),
+        planted::elements::<planted::Count>("count", apis(), "u32").sized(flat(1)),
+        planted::elements::<planted::Tint>("tint", apis(), "Vec3").sized(flat(1)),
+        planted::elements::<planted::Pair>("pair", apis(), "vec2<u32>").sized(flat(1)),
     ];
     let mut c = node(vec![list("v"), list("size")], outputs, vec![f], |_| Box::new(planted::Mix), MIX);
     c.code.push((apis().0, planted::MIX));
@@ -394,7 +394,7 @@ fn $self.mix(px: vec2<u32>, extent: vec2<u32>, v: u32) {
 /// `mix` whose `pair` is of a type stating its sum as of the whole element.
 fn lumped() -> Node {
     let mut c = mix();
-    c.outputs[2] = planted::elements::<planted::Lump>("pair", apis(), "vec2<u32>");
+    c.outputs[2] = planted::elements::<planted::Lump>("pair", apis(), "vec2<u32>").sized(flat(1));
     c
 }
 
@@ -425,14 +425,14 @@ fn over_rows(mut c: Node, input: usize) -> Node {
 /// `sum` whose `count` is of a type stating a combine no API's extension holds.
 fn stray() -> Node {
     let mut c = sum();
-    c.outputs[0] = planted::elements::<planted::Stray>("count", apis(), "u32");
+    c.outputs[0] = planted::elements::<planted::Stray>("count", apis(), "u32").sized(flat(1));
     c
 }
 
 /// `sum` whose `count` is of a type stating its combine ordered.
 fn ordered_sum() -> Node {
     let mut c = sum();
-    c.outputs[0] = planted::elements::<planted::Ordered>("count", apis(), "u32");
+    c.outputs[0] = planted::elements::<planted::Ordered>("count", apis(), "u32").sized(flat(1));
     c
 }
 

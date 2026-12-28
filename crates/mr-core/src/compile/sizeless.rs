@@ -64,7 +64,7 @@ fn sized_by<'s>(pipeline: &'s BuiltPipeline, lib: &Library, output: &str) -> Vec
     for end in given.chain(observed) {
         let Some(writer) = of(&end.instance) else { continue };
         let Some(port) = writer.outputs.iter().position(|p| p.name == end.port) else { continue };
-        for size in writer.functions.iter().filter_map(|f| f.grid_written(port)) {
+        for size in writer.functions.iter().filter_map(|f| f.grid_written(&writer.outputs, port)) {
             let GridSize::Extent { input, shape } = size else { continue };
             let ty = writer.inputs[input].ty;
             let (mut ends, mut at) = (entering(&end.instance, writer.inputs[input].name), 0);

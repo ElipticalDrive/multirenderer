@@ -267,7 +267,7 @@ impl Backend for Wgsl {
         let decl = &plan.instances[n].decl.functions[f];
         let scatters = |c: Option<Combine>| {
             decl.writes.iter().any(|w| match *w {
-                Write::Output { how: Out::Scatter(k, _), .. } => c.is_none_or(|c| c == k),
+                Write::Output { how: Out::Scatter(k), .. } => c.is_none_or(|c| c == k),
                 _ => false,
             })
         };
@@ -291,7 +291,7 @@ impl Backend for Wgsl {
         }
         // A stated combine lands one word at a time, in any order, on a grid of zero words.
         for w in &decl.writes {
-            let Write::Output { port, how: Out::Scatter(Combine::Stated, _) } = *w else { continue };
+            let Write::Output { port, how: Out::Scatter(Combine::Stated) } = *w else { continue };
             let stored = plan.ports[plan.instances[n].slots[port]].stored.expect("placement checked");
             let c = stored.combine.expect("refused when the node instance was made: its type states a combine");
             if c.ordered {
@@ -1233,7 +1233,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     // nearest wins beside it, in the last pass); stated, landed alike through this API's code of
     // the combine, on the grid's words; nearest wins, in three passes (see the module's
     // documentation). The scatters other code names, and those nothing reads, discard.
-    let nearest = decl.writes.iter().any(|w| matches!(w, Write::Output { how: Out::Scatter(Combine::Nearest, _), .. }));
+    let nearest = decl.writes.iter().any(|w| matches!(w, Write::Output { how: Out::Scatter(Combine::Nearest), .. }));
     let pass = nearest.then(|| {
         let pass = bind(Bind::System, &mut binds);
         entry += &format!("@group(0) @binding({pass}) var<storage, read> sys_pass: u32;\n");
@@ -1241,7 +1241,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     });
     let mut scatters = vec![];
     for w in &decl.writes {
-        let Write::Output { port, how: Out::Scatter(how, _) } = *w else { continue };
+        let Write::Output { port, how: Out::Scatter(how) } = *w else { continue };
         let slot = instance.slots[port];
         let element = element(&ports[slot]);
         let out = bind(Bind::Output(slot), &mut binds);

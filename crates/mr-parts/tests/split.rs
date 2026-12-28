@@ -766,7 +766,8 @@ fn an_item_keeps_its_index_in_a_share() {
 /// Over the items `in`, scattering into the grid `size` gives, as `how` into `outputs`.
 fn over_items(outputs: Vec<mr_core::Port>, how: Combine, new: fn(&mr_core::Knobs) -> Box<dyn DynInstance>) -> Node {
     let extent = In::size.extent(&mr_parts::planted::FLAT);
-    let writes = (0..outputs.len()).map(|port| Write::Output { port, how: mr_core::Out::Scatter(how, extent) }).collect();
+    let writes = (0..outputs.len()).map(|port| Write::Output { port, how: mr_core::Out::Scatter(how) }).collect();
+    let outputs = outputs.into_iter().map(|o| o.sized(extent)).collect();
     let reads = vec![In::r#in.read(Access::AtOwn)];
     let f = FnDecl { reads, writes, pure: true, apis: vec![apis().0], ..FnDecl::new("scatter", In::r#in.items()) };
     Node {
@@ -806,7 +807,8 @@ impl DynInstance for SumItems {
 /// `items_sum` whose count's type states its sum ordered.
 fn items_ordered() -> Node {
     let mut c = items_sum();
-    c.outputs[0] = mr_parts::planted::elements::<mr_parts::planted::Ordered>("count", apis(), "u32");
+    let extent = c.outputs[0].extent;
+    c.outputs[0] = mr_core::Port { extent, ..mr_parts::planted::elements::<mr_parts::planted::Ordered>("count", apis(), "u32") };
     c
 }
 

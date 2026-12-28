@@ -6,20 +6,17 @@
 //! read per tile.
 mod known;
 
-use std::sync::Arc;
-
 use crate::edges::{
     camera::{self, Camera},
     field,
-    ray_query::{self, Finds, Held, Hit, Members, Reach, laid},
+    ray_query::{self, Finds, Hit, Members, Reach},
     tiles::{self, Tile},
     voxel_volume::{self, VoxelVolume},
 };
 use crate::edges::camera_data::{self, View};
+use crate::formed::Items;
 use crate::nodes::tiled_hits::{In, Out};
-use mr_core::{
-    Access, Combine, Emitted, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, Read, Unique, Write,
-};
+use mr_core::{Emitted, HoldsParts, InputRole, Node, Unique};
 
 pub struct NodeInstance {
     tmax: f32,
@@ -78,79 +75,64 @@ fn $self.discover(i: u32, count: u32, screen: vec2<u32>, t: Tile) {
 }
 ");
 
-/// What the camera sees of the volume's bounds on the output `view` gives the size of (nothing
-/// for an empty volume), set as its state from those alone; for scalar code built together
-/// (camera and volume compiled in where the build gives them as their providers' own values)
-/// and its node's own `call` alike.
-#[inline]
-pub fn sight<C, V>(instance: &mut NodeInstance, cam: &C, volume: &V, view: &View)
-where
-    C: Camera + ?Sized,
-    V: VoxelVolume + ?Sized,
-{
-    let (lo, hi) = volume.bounds();
-    let screen = [view.w, view.h];
-    let seen = if (0..3).any(|a| hi[a] <= lo[a]) { [0; 4] } else { cam.bounds(&corners((lo, hi)), screen) };
-    if seen != instance.seen {
-        instance.seen = seen;
-        instance.version += 1;
+impl HoldsParts for NodeInstance {
+    fn held(&self) -> mr_core::PartBits {
+        self.held
     }
 }
 
-/// Tile `tile` clipped to what the camera sees of the volume's bounds (its state): a pixel cast
-/// (its hit scattered there), a larger tile quartered into `children`; for scalar code built
-/// together (camera and query compiled in where the build gives them as their providers' own
-/// values) and its node's own `call` alike.
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub fn discover<O, C, Q>(
-    instance: &NodeInstance,
-    _: u32,
-    _: u32,
-    screen: [u32; 2],
-    cam: &C,
-    query: &Q,
-    tile: &Tile,
-    children: &mut Vec<Tile>,
-    hits: &mut Vec<(u32, f32, Hit<O>)>,
-    held: O,
-) where
-    O: Members,
-    C: Camera + ?Sized,
-    Q: Finds + ?Sized,
-{
-    let Some(t) = clip(tile, instance.seen) else { return };
-    if t.size() == [1, 1] {
-        let hit = ray_query::cast_placed(query, &cam.ray([t.x0, t.y0], screen), Reach::to(instance.tmax), held);
-        hits.push((t.y0 * screen[0] + t.x0, 0.0, hit));
-    } else {
-        children.extend(t.quarters());
-    }
-}
-ray_query::holdings!(discover<C: Camera, Q: Finds>(instance: &NodeInstance, i: u32, count: u32,
-    screen: [u32; 2], cam: &C, query: &Q, tile: &Tile, children: &mut Vec<Tile>,
-    hits: &mut Vec<(u32, f32, Hit<O>)>));
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        if f == 0 {
-            let cam: camera::Value = io.read::<camera::Value>(In::camera).clone();
-            let volume: voxel_volume::Value = io.read::<voxel_volume::Value>(In::volume).clone();
-            let view = *io.read::<View>(In::view);
-            sight(self, &*cam, &*volume, &view);
-        } else {
-            self.run(io)
+#[mr_macros::functions]
+impl NodeInstance {
+    /// What the camera sees of the volume's bounds on the output `view` gives the size of (nothing
+    /// for an empty volume), set as its state from those alone.
+    #[inline]
+    #[function(afresh)]
+    pub fn sight(&mut self, camera: impl Camera, volume: impl VoxelVolume, view: &View) {
+        let (lo, hi) = volume.bounds();
+        let seen = if (0..3).any(|a| hi[a] <= lo[a]) { [0; 4] } else { camera.bounds(&corners((lo, hi)), [view.w, view.h]) };
+        if seen != self.seen {
+            self.seen = seen;
+            self.version += 1;
         }
     }
+
+    /// Each tile clipped to what the camera sees of the volume's bounds (its state): a pixel cast
+    /// (its hit scattered there), a larger tile quartered into `children`.
+    #[inline]
+    #[function(gives = (Out::children, Out::hits))]
+    pub fn discover<O: Members>(
+        &self,
+        held: O,
+        extent: [u32; 2],
+        camera: impl Camera,
+        query: impl Finds,
+        tiles: impl Items<Tile>,
+    ) -> impl Fn(usize, &mut Emitted<Tile>, &mut Unique<Hit<O>>) {
+        let tile = tiles.own();
+        move |i, children, hits| {
+            let Some(t) = clip(&tile(i), self.seen) else { return };
+            if t.size() == [1, 1] {
+                let ray = camera.ray([t.x0, t.y0], extent);
+                hits.put([t.x0, t.y0], ray_query::cast_placed(&query, &ray, Reach::to(self.tmax), held));
+            } else {
+                children.extend(t.quarters());
+            }
+        }
+    }
+
+    #[state]
     fn words_version(&self) -> u64 {
         self.version
     }
+    #[state]
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.seen.to_vec()]
     }
+    #[state]
     fn takes_words(&self) -> bool {
         true
     }
+    #[state]
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         let w = words.into_iter().next().unwrap_or_default();
         self.seen = std::array::from_fn(|k| w.get(k).copied().unwrap_or(0));
@@ -158,62 +140,17 @@ impl DynInstance for NodeInstance {
     }
 }
 
-impl NodeInstance {
-    fn run(&self, io: &mut Io) {
-        let held = Held::new(self.held);
-        let cam: &camera::Value = io.read(In::camera);
-        let query = io.read::<ray_query::Value>(In::query);
-        let tiles: &tiles::Value = io.read(In::tiles);
-        let screen = io.extent;
-        let (mut children, mut hits) = (Emitted::default(), Unique::new(screen, Hit::miss(held)));
-        let (mut given, mut landed) = (vec![], vec![]);
-        let (count, tiles) = io.items(tiles.iter());
-        for (i, t) in tiles {
-            discover(self, i, count, screen, &**cam, query, t, &mut given, &mut landed, held);
-            children.extend(given.drain(..));
-            hits.extend(landed.drain(..).map(|(k, _, hit)| (k, hit)));
-        }
-        io.write::<tiles::Value>(Out::children, Arc::new(children.into_values()));
-        io.write::<laid::Value>(Out::hits, Arc::new(laid::HitField::of(held.bits(), hits.values())));
-    }
-}
-
 pub fn node() -> Node {
-    Node {
+    let hits = ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query));
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera::port(In::camera), voxel_volume::port(In::volume), ray_query::port(In::query), tiles::port(In::tiles).starts_as(In::first), camera_data::port(In::view), tiles::port(In::first).optional()],
-        outputs: vec![tiles::port(Out::children).work(), ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query))],
-        functions: vec![FnDecl {
-            reads: vec![
-                In::camera.read(Access::Calls),
-                In::volume.read(Access::Calls),
-                In::view.read(Access::AtAny),
-            ],
-            writes: vec![Write::State],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("sight", Domain::Once)
-        }, FnDecl {
-            reads: vec![
-                Read::State,
-                In::camera.read(Access::Calls),
-                In::query.read(Access::Calls),
-                In::tiles.read(Access::AtOwn),
-            ],
-            writes: vec![
-                Out::children.write(mr_core::Out::Emit),
-                Out::hits.write(mr_core::Out::Scatter(Combine::Unique, In::view.extent(&camera_data::PIXELS))),
-            ],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("discover", In::tiles.items())
-        }],
-        code: vec![
-            ("wgsl", WGSL),
-            ("scalar", ray_query::holdings_code!("discover", ["sight"], "hits")),
-        ],
+        outputs: vec![tiles::port(Out::children).work(), hits.sized(In::view.extent(&camera_data::PIXELS))],
+        code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
         known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| {
             let held = ray_query::held_out(k, Out::hits);
             Box::new(NodeInstance { tmax: camera_data::far(k), held, seen: [0; 4], version: 0 })
         }))
-    }
+    })
 }

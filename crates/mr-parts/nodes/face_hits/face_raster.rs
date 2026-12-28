@@ -1,17 +1,16 @@
 //! Faces drawn into an image of the size given: each face is intersected exactly with the ray of
 //! every pixel the camera bounds it to, and the nearest hit per pixel wins (a scatter). Back faces
 //! are skipped. Nothing hit: `Hit::miss(gives)`.
-use std::sync::Arc;
-
 use crate::edges::{
     camera::{self, Camera},
     faces::{self, Face},
     field,
-    ray_query::{self, Held, Hit, Members, laid},
+    ray_query::{self, Hit, Members},
     camera_data,
 };
+use crate::formed::Items;
 use crate::nodes::face_hits::{In, Out};
-use mr_core::{Access, Combine, Node, DynInstance, FnDecl, InputRole, Io, Nearest, OutputRole};
+use mr_core::{HoldsParts, InputRole, Nearest, Node};
 
 pub struct NodeInstance {
     tmax: f32,
@@ -21,8 +20,8 @@ pub struct NodeInstance {
 
 /// Where the ray through `px` meets `face` from its front, if within `tmax`.
 #[inline]
-fn meet<O: Members, C: Camera + ?Sized>(
-    cam: &C,
+fn meet<O: Members>(
+    cam: &impl Camera,
     face: &Face,
     px: [u32; 2],
     screen: [u32; 2],
@@ -108,72 +107,46 @@ $end
 }
 ");
 
-/// Face `face` drawn into the `screen`: each pixel it is met through from its front, with the
-/// distance and the hit, for scalar code built together (the camera compiled in where the build
-/// gives it as its provider's own value) and its node's own `call` alike.
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub fn hits<O: Members, C: Camera + ?Sized>(
-    instance: &NodeInstance,
-    _: u32,
-    _: u32,
-    screen: [u32; 2],
-    cam: &C,
-    face: &Face,
-    hits: &mut Vec<(u32, f32, Hit<O>)>,
-    held: O,
-) {
-    let [x0, y0, x1, y1] = cam.bounds(&corners(face), screen);
-    for y in y0..y1 {
-        for x in x0..x1 {
-            if let Some(hit) = meet(cam, face, [x, y], screen, instance.tmax, held) {
-                hits.push((y * screen[0] + x, hit.t, hit));
+impl HoldsParts for NodeInstance {
+    fn held(&self) -> mr_core::PartBits {
+        self.held
+    }
+}
+
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each face drawn: every pixel it is met through from its front, with the distance and the hit.
+    #[inline]
+    #[function(gives = Out::hits)]
+    pub fn hits<O: Members>(
+        &self,
+        held: O,
+        extent: [u32; 2],
+        camera: impl Camera,
+        faces: impl Items<Face>,
+    ) -> impl Fn(usize, &mut Nearest<Hit<O>>) {
+        let face = faces.own();
+        move |i, hits| {
+            let face = face(i);
+            let [x0, y0, x1, y1] = camera.bounds(&corners(&face), extent);
+            for px in (y0..y1).flat_map(|y| (x0..x1).map(move |x| [x, y])) {
+                if let Some(hit) = meet(&camera, &face, px, extent, self.tmax, held) {
+                    hits.put(px, hit.t, hit);
+                }
             }
         }
     }
 }
-ray_query::holdings!(hits<C: Camera>(instance: &NodeInstance, i: u32, count: u32, screen: [u32; 2], cam: &C,
-    face: &Face, hits: &mut Vec<(u32, f32, Hit<O>)>));
-
-impl NodeInstance {
-    fn run(&self, io: &mut Io) {
-        let held = Held::new(self.held);
-        let cam: &camera::Value = io.read(In::camera);
-        let faces: &faces::Value = io.read(In::faces);
-        let screen = io.extent;
-        let mut nearest = Nearest::new(screen, Hit::miss(held));
-        let mut landed = vec![];
-        let (count, faces) = io.items(faces.iter());
-        for (i, face) in faces {
-            hits(self, i, count, screen, &**cam, face, &mut landed, held);
-            nearest.of_item(i);
-            nearest.extend(landed.drain(..));
-        }
-        io.write::<laid::Value>(Out::hits, Arc::new(laid::HitField::of(held.bits(), nearest.values())));
-        io.write_keys(Out::hits, &nearest);
-    }
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        self.run(io)
-    }
-}
 
 pub fn node() -> Node {
-    Node {
+    let hits = ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION));
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera::port(In::camera), faces::port(In::faces), camera_data::port(In::view)],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION))],
-        functions: vec![FnDecl {
-            reads: vec![In::camera.read(Access::Calls), In::faces.read(Access::AtOwn)],
-            writes: vec![Out::hits.write(mr_core::Out::Scatter(Combine::Nearest, In::view.extent(&camera_data::PIXELS)))],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("hits", In::faces.items())
-        }],
-        code: vec![("wgsl", WGSL), ("scalar", ray_query::holdings_code!("hits", "hits"))],
+        outputs: vec![hits.sized(In::view.extent(&camera_data::PIXELS))],
+        code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { tmax: camera_data::far(k), held: ray_query::held_out(k, Out::hits) })),
         )
-    }
+    })
 }

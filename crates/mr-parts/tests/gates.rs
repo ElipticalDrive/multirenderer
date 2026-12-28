@@ -347,7 +347,7 @@ fn counted(make: MakeNode, rounds: Arc<AtomicU64>, input: String) -> MakeNode {
     mr_core::node_maker(move || {
         let c = make();
         let i = c.inputs.iter().position(|p| p.name == input).expect("the input counted");
-        let marked: Vec<bool> = c.functions.iter().map(|f| f.reads_input(i)).collect();
+        let marked: Vec<bool> = c.functions.iter().map(|f| f.reads_input(&c.outputs, i)).collect();
         let (new, rounds) = (c.new.clone(), rounds.clone());
         let new = mr_core::instance_maker(move |k| {
             let (rounds, marked) = (rounds.clone(), marked.clone());

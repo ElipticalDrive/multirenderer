@@ -70,7 +70,7 @@ pub fn stated(lib: &Library, c: &Node, api: Option<&str>) -> Vec<(&'static str, 
     let Some((api, decl)) = api.and_then(|a| lib.apis().iter().find(|(n, _)| *n == a)) else { return out };
     for f in c.functions.iter().filter(|f| f.apis.contains(api)) {
         for w in &f.writes {
-            let Write::Output { how: Out::Scatter(combine, _), .. } = w else { continue };
+            let Write::Output { how: Out::Scatter(combine), .. } = w else { continue };
             for t in decl.facts.ties.iter().filter(|t| t.combine == *combine) {
                 if !out.iter().any(|(k, _)| *k == t.case) {
                     out.push((t.case, t.mode));

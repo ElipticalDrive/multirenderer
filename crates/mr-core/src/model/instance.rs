@@ -145,6 +145,8 @@ pub struct Io<'a> {
     /// a grid its own; any other the grid it scatters into or writes whole first; `[0, 0]`
     /// for none.
     pub extent: [u32; 2],
+    /// Per output the call scatters into, the extent of its grid ([`Io::grid`]).
+    pub(crate) grids: Vec<[u32; 2]>,
     /// The cells of its grid a function over a grid covers: all of them unless its node is split,
     /// on a work group or across devices. It writes one value per cell of these, in their order,
     /// and the system joins the shares as the output's type says ([`crate::Split::join`]).
@@ -211,10 +213,20 @@ impl Io<'_> {
     /// call is given of it, in order, with its own index in the set. The call of a member of a
     /// work group is given a piece of the set; any other all of it.
     pub fn items<I: ExactSizeIterator>(&self, given: I) -> (u32, impl Iterator<Item = (u32, I::Item)> + use<I>) {
-        let all = given.len() as u32;
-        let (cells, count) = self.share.clone().unwrap_or_else(|| (crate::Cells::from(0..all), all));
-        assert_eq!(cells.len(), given.len(), "a piece holds the items of its share");
+        let (cells, count) = self.share_of(given.len());
         (count, cells.runs().to_vec().into_iter().flatten().zip(given))
+    }
+    /// For a function over items, given `given` of them: which of the set's those are, in order, and
+    /// how many the set has ([`Io::items`]).
+    pub fn share_of(&self, given: usize) -> (crate::Cells, u32) {
+        let all = given as u32;
+        let (cells, count) = self.share.clone().unwrap_or_else(|| (crate::Cells::from(0..all), all));
+        assert_eq!(cells.len(), given, "a piece holds the items of its share");
+        (cells, count)
+    }
+    /// The extent of the grid of the output of the role `role`, which the call scatters into.
+    pub fn grid(&self, role: impl OutputRole) -> [u32; 2] {
+        self.grids[self.placed(1, "output", role)]
     }
     /// The value on the input of the role `role`, of the type the input declares.
     pub fn read<T: Any>(&self, role: impl InputRole) -> &T {
@@ -322,11 +334,6 @@ impl Io<'_> {
     }
 }
 
-/// The keys of the distances that won ([`super::won`], 0 for none), their items not told.
-fn keys_of(nearest: &[Option<f32>]) -> Vec<u64> {
-    nearest.iter().map(|d| d.map_or(0, |d| super::won(crate::nearest_key(d), u32::MAX))).collect()
-}
-
 /// What code a native API built sees when it runs: what its bindings are bound to (by the
 /// [`crate::Bind`]s its build returned, in order), places for the outputs it writes, and the
 /// grid it covers whole.
@@ -432,11 +439,11 @@ impl<'a> Group<'a> {
     pub fn wants_keys(&self, k: usize) -> bool {
         matches!(self.binds[k], Bound::Keys(true, _))
     }
-    /// Hands the keys bound at `k`: the distance that won at each index (`None` where nothing
-    /// landed; indices past the end none).
-    pub fn put_keys(&mut self, k: usize, nearest: &[Option<f32>]) {
+    /// Hands the keys bound at `k`: the distance and the item that won at each index of the grid
+    /// `nearest` holds.
+    pub fn put_keys<E>(&mut self, k: usize, nearest: &Nearest<E>) {
         match &mut self.binds[k] {
-            Bound::Keys(_, v) => *v = Some(keys_of(nearest)),
+            Bound::Keys(_, v) => *v = Some(nearest.keys().to_vec()),
             _ => panic!("binding {k} is not keys"),
         }
     }

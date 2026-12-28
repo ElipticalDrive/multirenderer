@@ -2,7 +2,7 @@
 //! by the name every API knows each type by, and of the combines types state
 //! ([`mr_core::Element::COMBINE`]), by the combine's name. To the rest of the code it is part of
 //! the API.
-use mr_core::{CombineCode, Element, FormCode};
+use mr_core::{CombineCode, Combined, Element, FormCode};
 
 use crate::image::Rgb;
 
@@ -39,21 +39,13 @@ pub(crate) const COMBINES: &[(&str, CombineCode)] = &[
     })),
 ];
 
-/// `a` and the later `b`, landing on one index, combined by the combine [`COMBINES`] holds at
-/// `at`: what built code calls.
-#[inline]
-pub fn combined<T: Element>(a: T, b: T, at: usize) -> T {
-    let CombineCode::Native(f) = COMBINES[at].1 else { unreachable!("this API's combines are native") };
-    let (mut x, mut y) = (Vec::with_capacity(T::WORDS), Vec::with_capacity(T::WORDS));
-    a.write(&mut x);
-    b.write(&mut y);
-    f(&mut x, &y);
-    T::read(&x)
-}
-
-/// The empty element of the combine `T` states ([`mr_core::Combining::empty`]): what an index
-/// nothing lands on holds.
-#[inline]
-pub fn empty<T: Element>() -> T {
-    T::read(T::COMBINE.expect("a type stating its combine").empty)
+/// The sink of a scatter over a grid of `extent` combined as `T` states ([`Element::COMBINE`]), by
+/// the code of that combine [`COMBINES`] holds.
+pub fn combined<T: Element>(extent: [u32; 2]) -> Combined<T> {
+    let name = T::COMBINE.expect("a type stating its combine").name;
+    match COMBINES.iter().find(|c| c.0 == name) {
+        Some((_, CombineCode::Native(f))) => Combined::new(extent, *f),
+        Some((_, CombineCode::Text(_))) => unreachable!("this API's combines are native"),
+        None => panic!("this API's extension holds no code of `{name}`"),
+    }
 }

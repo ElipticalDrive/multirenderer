@@ -189,9 +189,11 @@ const NODE: ThingKind = ThingKind {
             when: Listed, by: "mr_core::compile::node_instances::check_declaration", ask: refused, said: "which runs such a function several times per call",
             planted: || {
                 const ONE: &Shape = &Shape::new("one", |_| [1, 1]);
-                let scatter = mr_core::Out::Scatter(Combine::Nearest, In::a.extent(ONE));
-                let writes = vec![Out::out.write(scatter), Write::State];
-                running(ApiFacts { repeats: &[Combine::Nearest], ..FACTS }, |c| c.functions[0].writes = writes)
+                let writes = vec![Out::out.write(mr_core::Out::Scatter(Combine::Nearest)), Write::State];
+                running(ApiFacts { repeats: &[Combine::Nearest], ..FACTS }, |c| {
+                    c.functions[0].writes = writes;
+                    c.outputs[0].extent = Some(In::a.extent(ONE));
+                })
             },
         }),
         rule("N7", Author, Refusal {

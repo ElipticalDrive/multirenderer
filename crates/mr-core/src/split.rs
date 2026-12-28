@@ -609,9 +609,9 @@ impl<'a> Pieces<'a> {
         let given: Vec<Option<Port>> = decl.inputs.iter().map(|p| crate::groups::output(self.pipeline, self.lib, &bound(p)?.from).ok()).collect();
         for f in &decl.functions {
             for w in &f.writes {
-                let &Write::Output { port, how: Out::Scatter(_, extent) } = w else { continue };
+                let &Write::Output { port, how: Out::Scatter(_) } = w else { continue };
                 // One its own knobs size is the same in every member.
-                let Some(input) = extent.input() else { continue };
+                let Some(input) = decl.outputs[port].extent.and_then(crate::GridSize::input) else { continue };
                 if read[input].is_some_and(|r| r != In::One) {
                     out.push(format!(
                         "`{}` gives the extent of the grid `{}` scatters into, and is in pieces: each member writes the same whole grid",

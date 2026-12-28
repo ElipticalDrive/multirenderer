@@ -326,7 +326,7 @@ fn halved(pipeline: &BuiltPipeline, lib: &Library, gates: &[Gate], inputs: &[cra
     let readers = |end: &End| -> Vec<String> {
         let Some((_, c, fs)) = found(&end.instance) else { return vec![end.instance.clone()] };
         let Some(i) = c.inputs.iter().position(|p| p.name == end.port) else { return vec![end.instance.clone()] };
-        let reads = |f: &usize| c.functions[*f].reads_input(i);
+        let reads = |f: &usize| c.functions[*f].reads_input(&c.outputs, i);
         let mut by: Vec<String> = fs.iter().filter(|f| reads(f)).map(|&f| half_id(&end.instance, c.functions[f].name)).collect();
         if by.is_empty() || (0..c.functions.len()).filter(|f| !fs.contains(f)).any(|f| reads(&f)) {
             by.insert(0, end.instance.clone());

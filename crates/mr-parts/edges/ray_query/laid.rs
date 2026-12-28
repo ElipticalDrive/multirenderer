@@ -100,6 +100,16 @@ impl<C: Fn([u32; 2]) -> Hit<Held>> crate::formed::Given<(Held, C), crate::formed
     }
 }
 
+impl crate::formed::Gridded for Value {
+    type Element = Hit<Held>;
+    fn empty(bits: mr_core::PartBits) -> Hit<Held> {
+        Hit::miss(Held::new(bits))
+    }
+    fn gridded(values: Vec<Hit<Held>>, bits: mr_core::PartBits) -> Value {
+        Arc::new(HitField::of(bits, &values))
+    }
+}
+
 /// A hit as a function written per cell asks its field at it.
 pub use crate::formed::own;
 
@@ -375,17 +385,10 @@ pub fn collect<S: Set>(hits: Vec<Hit<S>>) -> Value {
     Arc::new(out)
 }
 
-/// A scatter's field over a grid of `extent`: at each index the hit `f` says landed there, else
-/// a miss of zero words.
+/// What an index nothing lands on holds: a miss.
 #[inline]
-pub fn scattered<S: Set>(extent: [u32; 2], mut f: impl FnMut(u32) -> Option<Hit<S>>) -> Value {
-    let mut out = HitField::new(S::BITS, (extent[0] * extent[1]) as usize);
-    for (k, h) in view_mut::<S>(&mut out).iter_mut().enumerate() {
-        if let Some(landed) = f(k as u32) {
-            *h = landed;
-        }
-    }
-    Arc::new(out)
+pub fn empty<S: Set>() -> Hit<S> {
+    Hit::MISS
 }
 
 /// The field `v` for built code whose reader takes fewer parts than it holds: those set in

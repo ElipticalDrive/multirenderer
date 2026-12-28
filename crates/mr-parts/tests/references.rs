@@ -1084,7 +1084,7 @@ impl<'a> Wiring<'a> {
                 _ => {
                     let inside: Vec<Region> = input.within.iter().filter(|w| w.holds(knobs, default)).map(|w| w.region).collect();
                     let mut apis: Vec<&str> = vec![];
-                    for f in c.functions.iter().filter(|f| f.reads_input(i)) {
+                    for f in c.functions.iter().filter(|f| f.reads_input(&c.outputs, i)) {
                         match f.domain {
                             Domain::Open => apis.extend(called.iter().filter(|c| f.writes_output(c.0)).map(|c| c.1)),
                             _ => apis.push(place.api),
@@ -1196,7 +1196,7 @@ fn shown(
         for (reader, r, _) in probes.chain(others) {
             let reads = |i: usize, f: &FnDecl| match stored {
                 true => matches!(f.domain, Domain::Grid(_)) && f.reads.contains(&Read::Input { input: i, how: Access::AtOwn }),
-                false => f.domain != Domain::Open && f.reads_input(i),
+                false => f.domain != Domain::Open && f.reads_input(&c.outputs, i),
             };
             let takes = |i: &usize| r.inputs[*i].typed() == port.typed() && r.functions.iter().any(|f| reads(*i, f));
             let Some(at) = (0..r.inputs.len()).find(takes) else { continue };

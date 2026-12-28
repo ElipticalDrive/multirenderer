@@ -17,6 +17,7 @@ fn each_input(c: &mut Node, moved: &dyn Fn(&mut usize)) {
         }
     };
     c.probes.iter_mut().for_each(moved);
+    c.outputs.iter_mut().filter_map(|o| o.extent.as_mut()).for_each(sized);
     for f in &mut c.functions {
         for r in &mut f.reads {
             if let Read::Input { input, .. } = r {
@@ -29,7 +30,7 @@ fn each_input(c: &mut Node, moved: &dyn Fn(&mut usize)) {
             Domain::Once | Domain::Open => {}
         }
         for w in &mut f.writes {
-            if let Write::Output { how: Out::Scatter(_, e) | Out::Whole(e), .. } = w {
+            if let Write::Output { how: Out::Whole(e), .. } = w {
                 sized(e)
             }
         }

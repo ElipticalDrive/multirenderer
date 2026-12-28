@@ -295,7 +295,7 @@ pub(crate) fn plan_instances(
         }
     }
     let sizes = pipeline.instances.iter().zip(&planned).filter_map(|(n, p)| Some((n, p.as_ref()?))).flat_map(|(n, p)| {
-        p.decl.functions.iter().flat_map(crate::FnDecl::extents).map(|e| (format!("node `{}`", n.node), &n.id, e))
+        p.decl.functions.iter().flat_map(|f| f.extents(&p.decl.outputs)).map(|e| (format!("node `{}`", n.node), &n.id, e))
     });
     let mut ids = HashMap::new();
     let named = sizes.map(|(of, id, e)| {
@@ -526,7 +526,7 @@ fn knobs_of(
     // and in an API it has code in whose extension holds no code of the type's combine.
     for f in &decl.functions {
         for w in &f.writes {
-            let Write::Output { port, how: Out::Scatter(Combine::Stated, _) } = *w else { continue };
+            let Write::Output { port, how: Out::Scatter(Combine::Stated) } = *w else { continue };
             let p = &decl.outputs[port];
             let Some(c) = p.stored.and_then(|s| s.combine) else {
                 let why = format!("`{}` scatters into `{}` as its type states, and `{}` states no combine", f.name, p.name, p.category_name());
@@ -608,7 +608,7 @@ pub(crate) fn check_declaration(c: &crate::Node, lib: &Library) -> Result<(), St
     if let Some(why) = crate::lists::misfit(c).or_else(|| super::kept_data::misfit(c)) {
         return Err(why);
     }
-    let sizes = c.functions.iter().flat_map(|f| f.extents().map(move |e| (format!("in `{}`", f.name), e)));
+    let sizes = c.functions.iter().flat_map(|f| f.extents(&c.outputs).map(move |e| (format!("in `{}`", f.name), e)));
     if let Some((_, why)) = crate::model::stated_twice(sizes) {
         return Err(why);
     }
@@ -665,8 +665,16 @@ pub(crate) fn check_declaration(c: &crate::Node, lib: &Library) -> Result<(), St
                     f.name
                 ));
             }
+            if let Write::Output { port, how: Out::Scatter(_) } = *w
+                && c.outputs[port].extent.is_none()
+            {
+                return Err(format!(
+                    "`{}` scatters into `{}`, whose port states no extent of the grid (`Port::sized`)",
+                    f.name, c.outputs[port].name
+                ));
+            }
         }
-        for e in f.extents() {
+        for e in f.extents(&c.outputs) {
             let input = match e {
                 GridSize::Extent { input, .. } => input,
                 GridSize::Knobs(shape) => {
@@ -723,7 +731,7 @@ pub(crate) fn check_declaration(c: &crate::Node, lib: &Library) -> Result<(), St
         for api in &f.apis {
             let Some((_, decl)) = lib.apis().iter().find(|(n, _)| n == api) else { continue };
             let repeated = f.writes.iter().find_map(|w| match *w {
-                Write::Output { port, how: Out::Scatter(k, _) } if decl.facts.repeats.contains(&k) => Some((port, k)),
+                Write::Output { port, how: Out::Scatter(k) } if decl.facts.repeats.contains(&k) => Some((port, k)),
                 _ => None,
             });
             let other = f.writes.iter().find(|w| !matches!(w, Write::Output { how: Out::Scatter(..), .. }));
@@ -739,7 +747,7 @@ pub(crate) fn check_declaration(c: &crate::Node, lib: &Library) -> Result<(), St
             }
         }
         if let Domain::Items { input } = f.domain
-            && !f.reads_input(input)
+            && !f.reads_input(&c.outputs, input)
         {
             return Err(format!(
                 "`{}` runs over the items of input {input} without reading it",

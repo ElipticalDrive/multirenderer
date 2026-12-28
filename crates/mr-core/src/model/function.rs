@@ -1,7 +1,7 @@
 //! A node's functions and the facts each states: domain, reads, writes.
 #[cfg(doc)]
 use super::*;
-use super::Knobs;
+use super::{Knobs, Port};
 use std::{collections::HashMap, panic::Location};
 
 /// The name a shape states, and where it stands in the source: what it is known by. Neither its
@@ -211,10 +211,10 @@ pub enum Out {
     Emit,
     /// A value of open functions that readers call.
     Callable,
-    /// Values written at any indices of the output, a grid of the size stated, any number per
-    /// call, several landing on one index combined as stated. The domain need not be the
-    /// output's: a function over items may scatter into a grid.
-    Scatter(Combine, GridSize),
+    /// Values written at any indices of the output, a grid of the extent its port states
+    /// ([`Port::sized`]), any number per call, several landing on one index combined as stated. The
+    /// domain need not be the output's: a function over items may scatter into a grid.
+    Scatter(Combine),
     /// The whole grid of the size stated, by the one call of a once-a-run function (each value
     /// may follow from those before it, as errors passed on along the rows): its node's own
     /// [`DynInstance::call`] in a native API, never code built together.
@@ -424,6 +424,11 @@ impl FnDecl {
     pub fn gives_finished(&self) -> bool {
         self.formed.is_some() && self.domain == Domain::Once
     }
+    /// Whether it is written from its signature and asks the set it runs over by the item
+    /// ([`crate::Asked::Items`]).
+    pub fn asks_items(&self) -> bool {
+        self.formed.is_some() && matches!(self.domain, Domain::Items { .. })
+    }
 
     /// Whether it writes the node's state.
     pub fn writes_state(&self) -> bool {
@@ -435,24 +440,26 @@ impl FnDecl {
     }
     /// Whether it reads input `input`: by a read it states, or as the value its grid's extent
     /// or that of a grid it scatters into or writes whole is stated from (a grid the node's
-    /// knobs size reads no input).
-    pub fn reads_input(&self, input: usize) -> bool {
+    /// knobs size reads no input). `outputs`: its node's, here as in the next three.
+    pub fn reads_input(&self, outputs: &[Port], input: usize) -> bool {
         self.reads.iter().any(|r| matches!(r, Read::Input { input: i, .. } if *i == input))
-            || self.extents().any(|e| e.input() == Some(input))
+            || self.extents(outputs).any(|e| e.input() == Some(input))
     }
     /// The extents it states: its own grid's, then those of the grids it scatters into or writes
     /// whole, read or not, in write order.
-    pub fn extents(&self) -> impl Iterator<Item = GridSize> + '_ {
+    pub fn extents<'a>(&'a self, outputs: &'a [Port]) -> impl Iterator<Item = GridSize> + 'a {
         let own = match self.domain {
             Domain::Grid(e) => Some(e),
             _ => None,
         };
         own.into_iter().chain(self.writes.iter().filter_map(|w| match w.output() {
-            Some((_, Out::Scatter(_, e) | Out::Whole(e))) => Some(e),
+            Some((port, Out::Scatter(_))) => outputs[port].extent,
+            Some((_, Out::Whole(e))) => Some(e),
             _ => None,
         }))
     }
-    /// Its [`FnDecl::extents`], to state otherwise.
+    /// Those of its [`FnDecl::extents`] it states itself (a scatter's is its port's), to state
+    /// otherwise.
     pub(crate) fn extents_mut(&mut self) -> impl Iterator<Item = &mut GridSize> {
         let own = match &mut self.domain {
             Domain::Grid(e) => Some(e),
@@ -460,7 +467,7 @@ impl FnDecl {
         };
         own.into_iter().chain(self.writes.iter_mut().filter_map(|w| match w {
             Write::Output { how, .. } | Write::Unread { how, .. } => match how {
-                Out::Scatter(_, e) | Out::Whole(e) => Some(e),
+                Out::Whole(e) => Some(e),
                 _ => None,
             },
             Write::State => None,
@@ -468,17 +475,23 @@ impl FnDecl {
     }
     /// The extent of the grid a call knows ([`Io::extent`]): its own grid's, else that of
     /// the first grid it scatters into or writes whole.
-    pub(crate) fn known_extent(&self) -> Option<GridSize> {
-        self.extents().next()
+    pub(crate) fn known_extent(&self, outputs: &[Port]) -> Option<GridSize> {
+        self.extents(outputs).next()
     }
     /// The extent of the grid it writes output `port` (index) over, if it does: its own grid for
-    /// one value at its own index, the grid stated for a scatter or one written whole.
-    pub fn grid_written(&self, port: usize) -> Option<GridSize> {
+    /// one value at its own index, its port's for a scatter, the one stated for one written whole.
+    pub fn grid_written(&self, outputs: &[Port], port: usize) -> Option<GridSize> {
         self.writes.iter().find_map(|w| match (*w, self.domain) {
             (Write::Output { port: p, how: Out::One }, Domain::Grid(e)) if p == port => Some(e),
-            (Write::Output { port: p, how: Out::Scatter(_, e) | Out::Whole(e) }, _) if p == port => Some(e),
+            (Write::Output { port: p, how: Out::Scatter(_) }, _) if p == port => outputs[port].extent,
+            (Write::Output { port: p, how: Out::Whole(e) }, _) if p == port => Some(e),
             _ => None,
         })
+    }
+    /// Per output (`outputs`, its node's) it scatters into, read or not, the extent of its grid.
+    pub(crate) fn scatters(&self, outputs: &[Port]) -> Vec<Option<GridSize>> {
+        let into = |port| matches!(self.how_written(port), Some(Out::Scatter(_)));
+        outputs.iter().enumerate().map(|(k, o)| o.extent.filter(|_| into(k))).collect()
     }
     /// Its own grid's extent, where it reads input `input` at its own index of it.
     pub(crate) fn grid_read(&self, input: usize) -> Option<GridSize> {

@@ -523,7 +523,7 @@ impl Plan {
     /// asks it.
     pub(crate) fn slots_read(&self, n: usize, f: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
         let instance = &self.instances[n];
-        let read = (0..instance.bound.len()).filter(move |&i| instance.decl.functions[f].reads_input(i));
+        let read = (0..instance.bound.len()).filter(move |&i| instance.decl.functions[f].reads_input(&instance.decl.outputs, i));
         read.flat_map(move |i| [instance.bound[i], self.start_of(n, i)].into_iter().flatten().map(move |s| (i, s)))
     }
     /// Which output of its node instance `slot` is (a late slot: its source).

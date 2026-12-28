@@ -478,11 +478,11 @@ fn $self.land(i: u32, count: u32, area: vec2<u32>, v: u32) {
 fn land() -> Node {
     let f = FnDecl {
         reads: vec![In::v.read(Access::AtOwn)],
-        writes: vec![Out::near.write(mr_core::Out::Scatter(Combine::Nearest, In::v.extent(&EIGHT)))],
+        writes: vec![Out::near.write(mr_core::Out::Scatter(Combine::Nearest))],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("land", In::v.items())
     };
-    let mut c = node("Planted technique: items land by value, the nearest wins.", vec![list("v")], vec![near("near")], vec![f], |_| Box::new(Land), NONE);
+    let mut c = node("Planted technique: items land by value, the nearest wins.", vec![list("v")], vec![near("near").sized(In::v.extent(&EIGHT))], vec![f], |_| Box::new(Land), NONE);
     c.tested = Some("land_ref");
     c.is = is::<Land>();
     c.code = vec![(apis().1, LAND)];

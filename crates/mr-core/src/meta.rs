@@ -193,7 +193,7 @@ pub fn refused(lib: &Library) -> Vec<String> {
     out.extend(made.parts.iter().filter_map(of_own).flatten());
     out.extend(of_unstated(&made));
     out.extend(made.parts.iter().filter_map(|p| misfit(&made, lib, p.name, &p.node).or_else(|| undecided(lib, &made, p.name, &p.node))));
-    let sizes = |p: &MadeNode| p.node.functions.iter().flat_map(crate::FnDecl::extents).map(|e| (format!("node `{}`", p.name), e)).collect::<Vec<_>>();
+    let sizes = |p: &MadeNode| p.node.functions.iter().flat_map(|f| f.extents(&p.node.outputs)).map(|e| (format!("node `{}`", p.name), e)).collect::<Vec<_>>();
     // (Two in one node are refused with it.)
     out.extend(crate::model::stated_twice(made.parts.iter().flat_map(sizes)).filter(|(of, _)| of[0] != of[1]).map(|(_, why)| why));
     out.extend(declared_misfit(lib));
@@ -604,9 +604,10 @@ fn api_misfit(apis: &[(&'static str, ApiDecl)], name: &str, c: &Node) -> Option<
 /// its node instance's object alone), and calls the function's
 /// element item, named as the function, under every choice of that code; and per use of a
 /// port, the item of the port's type that use takes: `len` of the input a function over items
-/// runs over, `at` of an input read at its own index, `open` of one
-/// it calls, `collect` of an output it writes one value or emits to (none where its code gives the
-/// finished value, [`crate::FnDecl::gives_finished`]), `scattered` of one it scatters to. A build
+/// runs over, `at` of an input read at its own index (`items` of the set, where it is written from
+/// its signature and asks that by the item), `open` of one
+/// it calls, `collect` of an output it writes values into (none where its code gives the
+/// finished value, [`crate::FnDecl::gives_finished`]) and `empty` of one it scatters to. A build
 /// computes open functions only in place inside their callers, so an open function reading at its
 /// own index, or a function not open writing open functions, is refused too, as is one writing a
 /// whole grid by one call.
@@ -643,6 +644,7 @@ fn use_misfit(apis: &[(&'static str, ApiDecl)], name: &str, c: &Node) -> Option<
                 Access::AtOwn if open => {
                     return Some(said(format!("reads its input `{}` at its own index though open: a build computes open functions only inside their callers, at no index of their own", port.name)));
                 }
+                Access::AtOwn if f.asks_items() => uses.push((port, "items")),
                 Access::AtOwn => uses.push((port, "at")),
                 Access::Calls => uses.push((port, "open")),
                 Access::AtAny => {}
@@ -655,7 +657,10 @@ fn use_misfit(apis: &[(&'static str, ApiDecl)], name: &str, c: &Node) -> Option<
                 // Its code gives the value itself.
                 Out::One if f.gives_finished() => continue,
                 Out::One | Out::Emit => "collect",
-                Out::Scatter(..) => "scattered",
+                Out::Scatter(_) => {
+                    uses.push((port, "empty"));
+                    "collect"
+                }
                 Out::Whole(_) => {
                     return Some(said(format!("writes the whole grid of its output `{}` by one call: only its node instance's own object does", port.name)));
                 }

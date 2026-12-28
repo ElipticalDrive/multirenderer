@@ -222,7 +222,7 @@ pub(super) fn slots(m: &mut Making, stored: &[((usize, usize), LateOf)], iterate
         let (n, i) = it.input;
         let NodeInstance { bound, decl, .. } = &mut m.instances[n];
         let Some(first) = bound[i].filter(|&s| s < m.slot_count) else { continue };
-        let read = |j: usize| decl.functions.iter().any(|f| f.reads_input(j));
+        let read = |j: usize| decl.functions.iter().any(|f| f.reads_input(&decl.outputs, j));
         if bound.iter().enumerate().any(|(j, b)| j != i && *b == Some(first) && read(j)) {
             copies.insert(m.slot_count, first);
             ports.push(ports[first].clone());

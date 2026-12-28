@@ -441,7 +441,7 @@ impl Node {
     /// says alone what the node wants, neither reads nor writes the node's state and is run by the
     /// system (an open function runs where it is called).
     pub(crate) fn apart(&self) -> Vec<usize> {
-        let own = |f: &FnDecl| (0..self.inputs.len()).any(|i| self.inputs[i].reads_own.is_some() && f.reads_input(i));
+        let own = |f: &FnDecl| (0..self.inputs.len()).any(|i| self.inputs[i].reads_own.is_some() && f.reads_input(&self.outputs, i));
         let apart = |f: &FnDecl| f.domain != Domain::Open && !f.reads_state() && !f.writes_state() && (own(f) || self.says_alone(f));
         (0..self.functions.len()).filter(|&f| apart(&self.functions[f])).collect()
     }
@@ -457,7 +457,7 @@ impl Node {
     /// Whether at most what the node wants goes by its input `input`, whichever of its functions it
     /// is held with ([`Node::holding`]): nothing it keeps or gives is made of that.
     pub(crate) fn only_wishes_by(&self, input: usize) -> bool {
-        self.asks.is_some() && self.functions.iter().filter(|f| f.reads_input(input)).all(|f| self.says_alone(f))
+        self.asks.is_some() && self.functions.iter().filter(|f| f.reads_input(&self.outputs, input)).all(|f| self.says_alone(f))
     }
 
     /// It as a part of a pipeline holding only the functions named `functions` of its node has
@@ -478,7 +478,7 @@ impl Node {
             }
         }
         for i in 0..self.inputs.len() {
-            if !self.functions.iter().any(|f| f.reads_input(i)) {
+            if !self.functions.iter().any(|f| f.reads_input(&self.outputs, i)) {
                 self.inputs[i].need = Need::Optional;
                 self.inputs[i].kept_as = None;
             }
@@ -684,8 +684,8 @@ mod tests {
     fn functions_by_their_paths_lack_no_feature() {
         const ON: crate::Feature = crate::Feature { name: "on", doc: "", concerns: &[] };
         let form = || crate::Signature {
-            name: "f", called: Called::Plain, takes: vec![], gives: Some("o"), writes: false, afresh: false, chooses: None,
-            extent: false, choices: false, held: false, native: true, timer: false,
+            name: "f", called: Called::Plain, takes: vec![], gives: vec![("o", None)], writes: false, afresh: false, chooses: None,
+            extent: false, choices: false, held: None, native: true, timer: false,
         };
         let ports = || Node {
             inputs: vec![Port::of::<u32>("i").only_with(ON).optional()],

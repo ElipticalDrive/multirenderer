@@ -132,7 +132,7 @@ pub(super) fn sized_after(plan: &Plan, given: Given, hands_on: &HashSet<usize>) 
                         plan.instances[n].decl.outputs[port].name,
                         run.machine()
                     ));
-                    let reads = (0..instance.decl.functions.len()).filter(|&f| instance.decl.functions[f].reads_input(i));
+                    let reads = (0..instance.decl.functions.len()).filter(|&f| instance.decl.functions[f].reads_input(&instance.decl.outputs, i));
                     after.extend(reads.map(|f| ((m, f), (n, 0), Some(why.clone()))));
                 }
             }
@@ -145,7 +145,7 @@ pub(super) fn sized_after(plan: &Plan, given: Given, hands_on: &HashSet<usize>) 
         for (i, l) in instance.bound.iter().enumerate() {
             let late = l.filter(|l| plan.late.contains_key(l));
             let Some(size) = late.and_then(|l| size_of(plan, plan.handed_from(l, hands_on))) else { continue };
-            let reads = (0..instance.decl.functions.len()).filter(|&f| instance.decl.functions[f].reads_input(i));
+            let reads = (0..instance.decl.functions.len()).filter(|&f| instance.decl.functions[f].reads_input(&instance.decl.outputs, i));
             after.extend(reads.filter(|&f| (m, f) != size).map(|f| ((m, f), size, None)));
         }
     }
@@ -157,7 +157,7 @@ pub(super) fn sized_after(plan: &Plan, given: Given, hands_on: &HashSet<usize>) 
 fn size_of(plan: &Plan, slot: usize) -> Option<Call> {
     let &(p, g) = plan.writer.get(&slot)?;
     let port = plan.instances[p].slots.iter().position(|&s| s == slot)?;
-    let size = plan.instances[p].decl.functions[g].grid_written(port)?;
+    let size = plan.instances[p].decl.functions[g].grid_written(&plan.instances[p].decl.outputs, port)?;
     let from = plan.instances[p].bound[size.input()?]?;
     // One read late is there as the run begins.
     let late = plan.late.contains_key(plan.copies.get(&from).unwrap_or(&from));

@@ -161,7 +161,7 @@ pub fn supported_by(c: &Node, p: usize, bound: impl Fn(&str) -> bool) -> BTreeSe
     let unfed = unfed(c, &bound);
     let mut own: BTreeSet<&'static str> = c.outputs[p].only_with.iter().map(|f| f.name).collect();
     for f in c.functions.iter().filter(|f| f.writes_output(p)) {
-        let read = c.inputs.iter().enumerate().filter(|&(i, input)| f.reads_input(i) && fed(input));
+        let read = c.inputs.iter().enumerate().filter(|&(i, input)| f.reads_input(&c.outputs, i) && fed(input));
         own.extend(read.flat_map(|(_, i)| i.features()).map(|f| f.name).filter(|f| !unfed.contains(f)));
     }
     own

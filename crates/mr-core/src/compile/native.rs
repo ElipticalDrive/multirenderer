@@ -37,7 +37,7 @@ impl CompiledPipeline {
             }
         }
         let extent = self.known_extent(n, f);
-        let stated: Vec<GridSize> = self.plan.instances[n].decl.functions[f].extents().collect();
+        let stated: Vec<GridSize> = self.plan.instances[n].decl.functions[f].extents(&self.plan.instances[n].decl.outputs).collect();
         let extents = stated.into_iter().map(|x| self.extent_now(n, x).unwrap_or([0, 0])).collect();
         let fitted = self.fitted_together(n, f, extent);
         let wanted: Vec<bool> = binds.iter().map(|b| matches!(*b, Bind::Keys(s) if self.keyed(s))).collect();
@@ -92,9 +92,11 @@ impl CompiledPipeline {
     /// Calls function `f` of node instance `n` through native engine `e`.
     pub(super) fn native_call(&mut self, n: usize, f: usize, e: usize, cells: Option<&Cells>) {
         let extent = self.known_extent(n, f);
+        let grids = self.grids(n, f);
         let fitted = self.fitted(n, f, extent);
         let mut io = io_of(&self.plan, &self.slots, (n, f), (extent, cells), &fitted, (&self.counted.open_calls, &self.feeds, &self.numbers));
         io.keys_wanted = self.keys_wanted((n, f));
+        io.grids = grids;
         io.timer = self.timers.of(n);
         let instance = &self.plan.instances[n];
         let own = self.own_fn.get(&(n, f)).copied().unwrap_or(f);
@@ -181,6 +183,7 @@ pub(super) fn io_of<'a>(
         ports: [&instance.decl.inputs, &instance.decl.outputs],
         extent,
         cells: cells.cloned().unwrap_or_else(|| Cells::whole(extent)),
+        grids: vec![],
         share: None,
         unread: (0..instance.slots.len()).map(|p| instance.decl.functions[f].leaves_unread(p)).collect(),
         keys_wanted: vec![],

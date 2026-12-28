@@ -10,7 +10,7 @@ use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
 use mr_core::{
-    ApiType, DynInstance, GridSize, InputRole, Io, Knobs, OutputRole, Port, Splitting, Stored, Value,
+    ApiType, Combined, DynInstance, Emitted, GridSize, InputRole, Io, Knobs, Nearest, OutputRole, Port, Splitting, Stored, Unique, Value,
 };
 
 mr_core::roles! { in { v, b, m, colour, size } out { v, lo, hi, big, total, out, odd, u1, u2, near, colour, size, count, tint, pair, weight } }
@@ -136,7 +136,7 @@ fn count(extent: [u32; 2]) -> usize {
 
 /// Scalar code of a list of `u32` over a grid or of items (`Vec<u32>`, indexed by `i`).
 pub mod grid {
-    pub const CODE: &str = concat!(module_path!(), "::{at, collect, scattered}");
+    pub const CODE: &str = concat!(module_path!(), "::{at, collect, empty}");
 
     #[inline]
     pub fn at(v: &Vec<u32>, i: usize) -> &u32 {
@@ -149,8 +149,8 @@ pub mod grid {
     }
 
     #[inline]
-    pub fn scattered(extent: [u32; 2], mut f: impl FnMut(u32) -> Option<u32>) -> Vec<u32> {
-        (0..super::count(extent) as u32).map(|k| f(k).unwrap_or(0)).collect()
+    pub fn empty() -> u32 {
+        0
     }
 }
 
@@ -309,10 +309,10 @@ pub struct Split {
 pub const SPLIT: &str = concat!(module_path!(), "::{split}");
 
 #[inline]
-pub fn split(instance: &Split, _: [u32; 2], _: [u32; 2], v: &u32, hi: &mut Vec<u32>, big: &mut Vec<u32>) -> u32 {
-    hi.push(3 * v);
+pub fn split(instance: &Split, _: [u32; 2], _: [u32; 2], v: &u32, hi: &mut Emitted<u32>, big: &mut Emitted<u32>) -> u32 {
+    hi.put(3 * v);
     if v.is_multiple_of(3) {
-        big.push(*v);
+        big.put(*v);
     }
     v + 1 + instance.skew
 }
@@ -341,11 +341,11 @@ pub struct Tally {
 pub const TALLY: &str = concat!(module_path!(), "::{tally}");
 
 #[inline]
-pub fn tally(instance: &mut Tally, px: [u32; 2], extent: [u32; 2], v: &u32, b: &Vec<u32>, odd: &mut Vec<u32>) -> u32 {
+pub fn tally(instance: &mut Tally, px: [u32; 2], extent: [u32; 2], v: &u32, b: &Vec<u32>, odd: &mut Emitted<u32>) -> u32 {
     let i = px[1] * extent[0] + px[0];
     let out = v + b[i as usize % b.len()] + instance.base;
     if out % 2 == 1 {
-        odd.push(i);
+        odd.put(i);
         instance.odd += 1;
     }
     out
@@ -357,7 +357,7 @@ pub mod swapped {
     pub const TALLY: &str = concat!(module_path!(), "::{tally}");
 
     #[inline]
-    pub fn tally(instance: &mut super::Tally, px: [u32; 2], extent: [u32; 2], b: &Vec<u32>, v: &u32, odd: &mut Vec<u32>) -> u32 {
+    pub fn tally(instance: &mut super::Tally, px: [u32; 2], extent: [u32; 2], b: &Vec<u32>, v: &u32, odd: &mut mr_core::Emitted<u32>) -> u32 {
         super::tally(instance, px, extent, v, b, odd)
     }
 }
@@ -411,14 +411,14 @@ pub fn spread(
     extent: [u32; 2],
     v: &u32,
     b: &Vec<u32>,
-    u1: &mut Vec<(u32, f32, u32)>,
-    u2: &mut Vec<(u32, f32, u32)>,
-    near: &mut Vec<(u32, f32, u32)>,
+    u1: &mut Unique<u32>,
+    u2: &mut Unique<u32>,
+    near: &mut Nearest<u32>,
 ) {
     let (i, count) = (px[0], extent[0]);
-    u1.push((i, 0.0, v + b[i as usize % b.len()]));
-    u2.push((count - 1 - i, 0.0, i + 1));
-    near.push((i / 4, *v as f32, v + 1));
+    u1.put(i, v + b[i as usize % b.len()]);
+    u2.put(count - 1 - i, i + 1);
+    near.put(i / 4, *v as f32, v + 1);
 }
 
 impl DynInstance for Spread {
@@ -446,7 +446,7 @@ impl DynInstance for Spread {
 /// value: `lay` gives v = start + i (i the index in order); `tilt`, reading v at its own index,
 /// w = 2 v + column, and scatters v into u, `down` wide and `across` high, at (row, column).
 pub mod laid {
-    use mr_core::{DynInstance, Io, KnobShape, Knobs};
+    use mr_core::{DynInstance, Io, KnobShape, Knobs, Unique};
 
     mr_core::roles! { in { x } out { v, w, u } }
 
@@ -471,8 +471,8 @@ pub mod laid {
     }
 
     #[inline]
-    pub fn tilt(_: &Laid, px: [u32; 2], extent: [u32; 2], v: &u32, u: &mut Vec<(u32, f32, u32)>) -> u32 {
-        u.push((px[0] * extent[1] + px[1], 0.0, *v));
+    pub fn tilt(_: &Laid, px: [u32; 2], _: [u32; 2], v: &u32, u: &mut Unique<u32>) -> u32 {
+        u.put([px[1], px[0]], *v);
         2 * v + px[0]
     }
 
@@ -483,13 +483,11 @@ pub mod laid {
                 let v: Vec<u32> = io.places().map(|px| lay(self, px, extent)).collect();
                 return io.write(Out::v, v);
             }
-            let (v, mut landed): (&Vec<u32>, _) = (io.read(In::x), vec![]);
+            let (v, mut u): (&Vec<u32>, _) = (io.read(In::x), Unique::new(io.grid(Out::u), 0));
             let at = |px: [u32; 2]| &v[(px[1] * extent[0] + px[0]) as usize];
-            let w: Vec<u32> = io.places().map(|px| tilt(self, px, extent, at(px), &mut landed)).collect();
-            let mut u = vec![0; super::count(extent)];
-            landed.into_iter().for_each(|(i, _, v)| u[i as usize] = v);
+            let w: Vec<u32> = io.places().map(|px| tilt(self, px, extent, at(px), &mut u)).collect();
             io.write(Out::w, w);
-            io.write(Out::u, u);
+            io.write(Out::u, u.into_values());
         }
     }
 }
@@ -563,10 +561,10 @@ pub struct Spot;
 pub const SPOT: &str = concat!(module_path!(), "::{spot}");
 
 #[inline]
-pub fn spot(_: &Spot, _: [u32; 2], _: [u32; 2], v: &u32, near: &mut Vec<(u32, f32, u32)>) {
+pub fn spot(_: &Spot, _: [u32; 2], _: [u32; 2], v: &u32, near: &mut Nearest<u32>) {
     if *v != 0 {
         let (i, d) = spot_of(*v);
-        near.push((i, d, *v));
+        near.put(i, d, *v);
     }
 }
 
@@ -1312,6 +1310,14 @@ pub mod once {
 
     pub const OPEN: &str = concat!(module_path!(), "::{open}");
 
+    crate::formed::called!(Value, Pick);
+
+    /// A port of the table type, for code in `api`, a native one.
+    pub fn port(role: impl mr_core::Role, api: &'static str) -> mr_core::Port {
+        const FUNCTIONS: &[mr_core::EdgeFn] = &[mr_core::EdgeFn::closure("pick", &[("k", crate::passed::COUNT)], crate::passed::COUNT)];
+        mr_core::Port::of::<Value>(role.name()).code(api, OPEN).functions(FUNCTIONS)
+    }
+
     /// The provider's own value.
     pub struct Table;
 
@@ -1993,18 +1999,21 @@ one_word!(Ordered, combined("u32 sum", true), |v: u32| v, |w: u32| w);
 pub mod elements {
     use mr_core::Element;
 
-    pub const CODE: &str = concat!(module_path!(), "::{at, scattered}");
+    pub const CODE: &str = concat!(module_path!(), "::{at, collect, empty}");
 
     #[inline]
     pub fn at<T>(v: &Vec<T>, i: usize) -> &T {
         &v[i]
     }
 
-    /// At each index what `f` says landed there, else the element of zero words.
     #[inline]
-    pub fn scattered<T: Element>(extent: [u32; 2], mut f: impl FnMut(u32) -> Option<T>) -> Vec<T> {
-        let zero = vec![0; T::WORDS];
-        (0..super::count(extent) as u32).map(|k| f(k).unwrap_or_else(|| T::read(&zero))).collect()
+    pub fn collect<T>(list: Vec<T>) -> Vec<T> {
+        list
+    }
+
+    /// The element of zero words.
+    pub fn empty<T: Element>() -> T {
+        T::read(&vec![0; T::WORDS])
     }
 }
 
@@ -2043,10 +2052,10 @@ pub struct Sum;
 pub const SUM: &str = concat!(module_path!(), "::{sum}");
 
 #[inline]
-pub fn sum(_: &Sum, _: [u32; 2], _: [u32; 2], v: &u32, count: &mut Vec<(u32, f32, Count)>, weight: &mut Vec<(u32, f32, Weight)>) {
+pub fn sum(_: &Sum, _: [u32; 2], _: [u32; 2], v: &u32, count: &mut Combined<Count>, weight: &mut Combined<Weight>) {
     let (i, c, w) = sum_of(*v);
-    count.push((i, 0.0, c));
-    weight.push((i, 0.0, w));
+    count.put(i, c);
+    weight.put(i, w);
 }
 
 /// The colour and pair [`Mix`] adds for `v`.
@@ -2066,15 +2075,15 @@ pub fn mix(
     _: [u32; 2],
     _: [u32; 2],
     v: &u32,
-    count: &mut Vec<(u32, f32, Count)>,
-    tint: &mut Vec<(u32, f32, Tint)>,
-    pair: &mut Vec<(u32, f32, Pair)>,
+    count: &mut Combined<Count>,
+    tint: &mut Combined<Tint>,
+    pair: &mut Combined<Pair>,
 ) {
     let (i, c, _) = sum_of(*v);
     let (t, p) = mix_of(*v);
-    count.push((i, 0.0, c));
-    tint.push((i, 0.0, t));
-    pair.push((i, 0.0, p));
+    count.put(i, c);
+    tint.put(i, t);
+    pair.put(i, p);
 }
 
 impl DynInstance for Mix {

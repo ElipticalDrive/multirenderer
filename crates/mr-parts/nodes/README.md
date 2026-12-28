@@ -55,6 +55,13 @@ pub fn NAME(&self, choices: C, extent: [u32; 2], ROLE: .., ROLE: ..) -> ..
 - It gives one of two forms: a closure, `impl Fn([u32; 2]) -> E`, called per cell in any order, its
   output saying the grid (`.sized(..)`); or a finished value, of an edge type called over its edges
   the node's own type implementing the trait.
+- Over the items of a set it gives a closure of an item, `impl Fn(usize, &mut SINK, ..) -> E`, the set
+  asked as `ROLE: impl Items<T>` (`ROLE.own()` gives item `i`, `ROLE.count()` how many there are). It is
+  handed a sink for each output it does not return, `gives = (Out::ROLE, ..)` naming the one returned
+  first, if any, then the sinks', in their order. The sink says how what is put comes together:
+  `Nearest<E>`, `Unique<E>` and `Combined<E>` (as `E` states) over the grid the output's port states
+  (`.sized(..)`), `Emitted<T>` in a set. Items that are work ending when fed back: the port says so
+  (`.work()`).
 - `&self` writes nothing; `&mut self` may write the node instance, and may then give nothing
   (`#[function]`). `afresh`: it makes the state from its inputs alone, and is not run again while they
   stand. `chooses = Samplings { .. }`: it chooses the samplings of a run. `truth_of = Out::ROLE`: it gives
@@ -63,21 +70,9 @@ pub fn NAME(&self, choices: C, extent: [u32; 2], ROLE: .., ROLE: ..) -> ..
   with code in WGSL alone. A method marked `#[state]` is one of
   `mr_core::DynInstance`'s, saying what the state is.
 
-What has no such form yet (a function over items, a scatter, a work list, two outputs of one function)
-states its `mr_core::FnDecl` and its `DynInstance::call` itself, its code taking its arguments so:
+## Arguments of a function's code in WGSL
 
-## Arguments of a function's code
-
-Scalar (`apis/scalar/mod.rs`): `fn NAME(instance, INDEX, ARGS, WRITES) -> E`: its choices first
-where its code chooses by what its inputs offer; `&NodeInstance` (`&mut` if it writes state); INDEX
-over a grid `px: [u32; 2], extent: [u32; 2]`, over items `i: u32, count: u32, area: [u32; 2]`,
-once a run none; ARGS one per input it reads, in the order of its reads: `&E` for a read at its
-own index (a field port read so gives its element), the carried value `&V` otherwise, `Option` of
-either where the input need not be connected; a list's members (`Port::list`) are one argument, pairs
-in their order ending in `()`: `(FIRST, (SECOND, ()))`; its first write of one value at its own index is
-returned, WRITES one `&mut Vec<..>` per other write, in write order.
-
-WGSL (`apis/wgsl/mod.rs`): over a grid `fn $self.NAME(px: vec2<u32>, extent: vec2<u32>, ...)`,
+Whole in `apis/wgsl/mod.rs`. Over a grid `fn $self.NAME(px: vec2<u32>, extent: vec2<u32>, ...)`,
 over items `fn $self.NAME(i: u32, count: u32, area: vec2<u32>, ...)`, then one argument per
 input read at its own index, in the order of its reads (its zero value when not connected);
 once a run `fn $self.NAME()`. An input read at any index is not an argument:

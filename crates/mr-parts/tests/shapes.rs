@@ -244,15 +244,15 @@ fn $self.scatter(px: vec2<u32>, extent: vec2<u32>) {
 fn scatters() -> Node {
     node(
         vec![list("b"), list("size")],
-        vec![list("u1"), list("u2"), list("near")],
+        ["u1", "u2", "near"].map(|o| list(o).sized(flat_of(1))).into(),
         vec![decl(
             "scatter",
             Domain::Grid(flat_of(1)),
             vec![at(0, Access::AtAny)],
             vec![
-                out(0, mr_core::Out::Scatter(Combine::Unique, flat_of(1))),
-                out(1, mr_core::Out::Scatter(Combine::Unique, flat_of(1))),
-                out(2, mr_core::Out::Scatter(Combine::Nearest, flat_of(1))),
+                out(0, mr_core::Out::Scatter(Combine::Unique)),
+                out(1, mr_core::Out::Scatter(Combine::Unique)),
+                out(2, mr_core::Out::Scatter(Combine::Nearest)),
             ],
         )],
         |_| Box::new(Scatters),
@@ -485,15 +485,15 @@ fn spread_skewed() -> Node {
 fn spread_cpu() -> Node {
     native(
         vec![list("v"), list("b"), list("size")],
-        vec![list("u1"), list("u2"), list("near")],
+        ["u1", "u2", "near"].map(|o| list(o).sized(flat_of(2))).into(),
         vec![decl(
             "spread",
             Domain::Grid(flat_of(2)),
             vec![at(0, Access::AtOwn), at(1, Access::AtAny)],
             vec![
-                out(0, mr_core::Out::Scatter(Combine::Unique, flat_of(2))),
-                out(1, mr_core::Out::Scatter(Combine::Unique, flat_of(2))),
-                out(2, mr_core::Out::Scatter(Combine::Nearest, flat_of(2))),
+                out(0, mr_core::Out::Scatter(Combine::Unique)),
+                out(1, mr_core::Out::Scatter(Combine::Unique)),
+                out(2, mr_core::Out::Scatter(Combine::Nearest)),
             ],
         )],
         |_| Box::new(planted::Spread),
@@ -595,13 +595,13 @@ fn raster(at: &'static str) -> &'static str {
 fn drawn() -> Node {
     node(
         vec![list("v"), list("b"), list("size")],
-        vec![list("u"), list("odd"), list("total")],
+        vec![list("u").sized(rows_of(2)), list("odd"), list("total")],
         vec![
             decl(
                 "draw",
                 In::v.items(),
                 vec![at(0, Access::AtOwn), at(1, Access::AtAny), Read::State],
-                vec![out(0, mr_core::Out::Scatter(Combine::Unique, rows_of(2))), Write::State, out(1, mr_core::Out::Emit)],
+                vec![out(0, mr_core::Out::Scatter(Combine::Unique)), Write::State, out(1, mr_core::Out::Emit)],
             ),
             decl("total", Domain::Once, vec![Read::State], vec![out(2, mr_core::Out::One)]),
         ],
@@ -644,10 +644,10 @@ fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, v: u32, px: vec2<u32>) {
 ";
 
 fn drawn_near_writing(more: Option<Write>) -> Node {
-    let mut writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique, rows_of(1))), out(1, mr_core::Out::Scatter(Combine::Nearest, rows_of(1)))];
+    let mut writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique)), out(1, mr_core::Out::Scatter(Combine::Nearest))];
     writes.extend(more);
     let f = decl("draw", In::v.items(), vec![at(0, Access::AtOwn)], writes);
-    node(vec![list("v"), list("size")], vec![list("u"), list("near")], vec![f], |_| Box::new(Near), raster(NEAR))
+    node(vec![list("v"), list("size")], vec![list("u").sized(rows_of(1)), list("near").sized(rows_of(1))], vec![f], |_| Box::new(Near), raster(NEAR))
 }
 
 fn drawn_near() -> Node {
@@ -778,10 +778,10 @@ fn bands_wide() -> Node {
 fn bands_drawn() -> Node {
     let f = FnDecl {
         band: 64,
-        ..decl("draw", In::v.items(), vec![at(0, Access::AtAny)], vec![out(0, mr_core::Out::Scatter(Combine::Unique, rows_of(1)))])
+        ..decl("draw", In::v.items(), vec![at(0, Access::AtAny)], vec![out(0, mr_core::Out::Scatter(Combine::Unique))])
     };
     let at = "fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, px: vec2<u32>) {}\n";
-    node(vec![list("v"), list("size")], vec![list("u")], vec![f], |_| Box::new(Hand), raster(at))
+    node(vec![list("v"), list("size")], vec![list("u").sized(rows_of(1))], vec![f], |_| Box::new(Hand), raster(at))
 }
 
 /// Over the items `a`: `run[i]` and `flat[i]` tell the grid the call knows, the first it
@@ -808,16 +808,16 @@ fn $self.areas(i: u32, count: u32, area: vec2<u32>, a: u32) {
 ";
 
 fn areas() -> Node {
-    let writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique, rows_of(1))), out(1, mr_core::Out::Scatter(Combine::Unique, flat_of(1)))];
+    let writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique)), out(1, mr_core::Out::Scatter(Combine::Unique))];
     let f = decl("areas", In::a.items(), vec![at(0, Access::AtOwn)], writes);
-    node(vec![list("a"), list("size")], vec![list("run"), list("flat")], vec![f], |_| Box::new(Areas), AREAS)
+    node(vec![list("a"), list("size")], vec![list("run").sized(rows_of(1)), list("flat").sized(flat_of(1))], vec![f], |_| Box::new(Areas), AREAS)
 }
 
 /// `spread` whose first scatter is into a grid half as long: the others keep their own.
 fn spread_half() -> Node {
     const HALF: mr_core::Shape = mr_core::Shape::new("half", |w| [w[0] * w[1] / 2, 1]);
     let mut c = spread_cpu();
-    c.functions[0].writes[0] = out(0, mr_core::Out::Scatter(Combine::Unique, Extent { input: 2, shape: &HALF }));
+    c.outputs[0].extent = Some(Extent { input: 2, shape: &HALF });
     c
 }
 

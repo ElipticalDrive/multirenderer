@@ -1,7 +1,7 @@
 //! What the ports of a node hold of their types ([`Held`]), and the node as declared so: each port of
 //! a type stating parts as the type holding them ([`declared`]), each of a type of members standing
 //! as its members held ([`expand`]).
-use crate::{Need, Node, PartBits, Port, Read, Write};
+use crate::{GridSize, Need, Node, PartBits, Port, Read, Write};
 
 /// What one node's ports hold: per input and per output (by name), the bits of the parts held
 /// ([`crate::Parts::bits`]); a port not listed holds none.
@@ -86,22 +86,19 @@ pub(crate) fn expand(decl: &mut Node, held: &Held) {
         let asked: Vec<usize> = at.iter().copied().filter(|&m| self::asked(&decl.outputs, port, part(m))).collect();
         let p = &mut decl.inputs[i];
         (p.need, p.stored) = (Need::Optional, None);
+        // The size of a grid stated from the port is stated from its one member asked.
+        let stated = |size: &mut GridSize| match (size, &asked[..]) {
+            (GridSize::Extent { input, .. }, &[m]) if *input == i => *input = m,
+            _ => {}
+        };
+        decl.outputs.iter_mut().filter_map(|o| o.extent.as_mut()).for_each(stated);
         for f in &mut decl.functions {
-            // A domain over the port is over its one member asked (the items of that member), and
-            // the size of a grid stated from the port, run over or written, is stated from it.
-            if let [m] = asked[..] {
-                if let crate::Domain::Items { input } = &mut f.domain
-                    && *input == i
-                {
-                    *input = m;
-                }
-                for size in f.extents_mut() {
-                    if let crate::Extent { input, .. } = size
-                        && *input == i
-                    {
-                        *input = m;
-                    }
-                }
+            f.extents_mut().for_each(stated);
+            // A domain over the port is over its one member asked (the items of that member).
+            if let ([m], crate::Domain::Items { input }) = (&asked[..], &mut f.domain)
+                && *input == i
+            {
+                *input = *m;
             }
             let reads = std::mem::take(&mut f.reads);
             for r in reads {

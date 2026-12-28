@@ -240,6 +240,14 @@ impl<T> Emitted<T> {
     pub fn put(&mut self, item: T) {
         self.0.push(item);
     }
+    /// How many it holds.
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    /// Whether it holds none.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
     /// Takes in what `other` holds.
     pub fn join(&mut self, mut other: Self) {
         self.0.append(&mut other.0);

@@ -89,11 +89,11 @@ fn laid_over(over: GridSize) -> Node {
         FnDecl { writes: vec![out(0, mr_core::Out::One)], ..FnDecl::new("lay", Domain::Grid(GRID)) },
         FnDecl {
             reads: vec![own(0)],
-            writes: vec![out(1, mr_core::Out::One), out(2, mr_core::Out::Scatter(Combine::Unique, TURNED))],
+            writes: vec![out(1, mr_core::Out::One), out(2, mr_core::Out::Scatter(Combine::Unique))],
             ..FnDecl::new("tilt", Domain::Grid(over))
         },
     ];
-    sized(vec![list("x")], vec![list("v"), list("w"), list("u")], functions, |k| Box::new(laid::Laid::new(k)), [laid::CODE, LAID])
+    sized(vec![list("x")], vec![list("v"), list("w"), list("u").sized(TURNED)], functions, |k| Box::new(laid::Laid::new(k)), [laid::CODE, LAID])
 }
 
 /// Items over `a`, each into the grid of the knobs: `v` at i holds a + 1, where i is in the grid.
@@ -118,9 +118,9 @@ fn $self.strew(i: u32, count: u32, area: vec2<u32>, a: u32) {
 ";
 
 fn strewn() -> Node {
-    let writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique, GRID))];
+    let writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique))];
     let f = FnDecl { reads: vec![own(0)], writes, ..FnDecl::new("strew", In::a.items()) };
-    sized(vec![cut("a")], vec![list("v")], vec![f], |_| Box::new(Strewn), ["", STREWN])
+    sized(vec![cut("a")], vec![list("v").sized(GRID)], vec![f], |_| Box::new(Strewn), ["", STREWN])
 }
 
 /// Once: the whole grid of the knobs, each value the sum of the indices up to it.

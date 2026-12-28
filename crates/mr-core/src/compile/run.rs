@@ -1066,7 +1066,7 @@ impl CompiledPipeline {
     pub(super) fn scatters(&self, n: usize, f: usize) -> Vec<(usize, Combine)> {
         let instance = &self.plan.instances[n];
         let into = |w: &Write| match *w {
-            Write::Output { port, how: Out::Scatter(c, _) } => Some((instance.slots[port], c)),
+            Write::Output { port, how: Out::Scatter(c) } => Some((instance.slots[port], c)),
             _ => None,
         };
         instance.decl.functions[f].writes.iter().filter_map(into).collect()
@@ -1149,6 +1149,7 @@ impl CompiledPipeline {
     fn at_once(&mut self, n: usize, f: usize, shares: &[Cells], members: &[Placed]) -> Vec<Share> {
         self.bring_read(n, f);
         let extent = self.known_extent(n, f);
+        let grids = self.grids(n, f);
         let fitted = self.fitted(n, f, extent);
         let decl = &self.plan.instances[n].decl.functions[f];
         // Over items, what is read at a call's own index is given as the member's piece of it;
@@ -1178,6 +1179,7 @@ impl CompiledPipeline {
             let mut io = io_of(&self.plan, &self.slots, (n, f), (extent, cells), given, (&self.counted.open_calls, &self.feeds, &self.numbers));
             io.share = matches!(decl.domain, Domain::Items { .. }).then(|| (shares[k].clone(), items));
             io.keys_wanted = wanted.clone();
+            io.grids = grids.clone();
             for (i, slot) in instance.bound.iter().enumerate() {
                 let piece = slot.and_then(|s| self.pieces.get(&s)).filter(|p| p.len() == members.len());
                 if let Some(piece) = piece.map(|p| &p[k].1) {

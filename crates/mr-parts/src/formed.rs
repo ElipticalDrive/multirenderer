@@ -2,8 +2,9 @@
 //! once by the edge type ([`Taken`], [`Given`]), used by the code the attribute on a node's
 //! functions writes (`mr_macros::functions`), which no node names. One form comes from the other
 //! here: a finished buffer is read by a closure ([`Taken::taken`]), a closure is run over every
-//! cell into a buffer ([`Given::made`]).
-use mr_core::{InputRole, Io};
+//! cell into a buffer ([`Given::made`]), or per item of a set ([`Items`]) into sinks each of which
+//! its output's edge type makes and takes the value of ([`Lands`]).
+use mr_core::{Cells, Emitted, InputRole, Io, Nearest, PartBits, Unique};
 use std::any::Any;
 
 /// An edge type whose inputs are asked through its functions: what stands for a carried value
@@ -157,6 +158,65 @@ pub fn members<'a, T: Taken>(io: &'a Io, role: impl InputRole) -> impl Iterator<
 pub trait Each<E> {
     /// The value at the caller's own cell: asked once, called per cell in any order.
     fn own(self) -> impl Fn([u32; 2]) -> E + Sync;
+}
+
+/// What is asked over an edge carrying a set by the function run over its items.
+pub trait Items<E> {
+    /// How many items the set has.
+    fn count(&self) -> usize;
+    /// Which of them the call is given: all, or a member's piece of them.
+    fn given(&self) -> Cells;
+    /// The item of an index in the whole set, of those given: asked once, called per item in any
+    /// order.
+    fn own(self) -> impl Fn(usize) -> E + Sync;
+}
+
+/// An edge type whose outputs a function may put values into by the sink `S` ([`mr_core::Sink`]).
+pub trait Lands<S>: Sized {
+    /// The sink, holding nothing yet: over a grid of `extent` (of a set, any), its elements holding
+    /// the parts set in `bits`.
+    fn sink(extent: [u32; 2], bits: PartBits) -> S;
+    /// The value an edge carries of what landed in `sink`.
+    fn landed(sink: S, bits: PartBits) -> Self;
+}
+
+/// An edge type of one value per cell of a grid, as a sink over a grid needs it, stated once for
+/// those keeping one of what lands on a cell.
+pub trait Gridded: Sized {
+    /// What one cell holds.
+    type Element: Clone;
+    /// What a cell nothing lands on holds, the parts set in `bits` among it.
+    fn empty(bits: PartBits) -> Self::Element;
+    /// The value an edge carries of `values`, one per cell, row by row.
+    fn gridded(values: Vec<Self::Element>, bits: PartBits) -> Self;
+}
+
+impl<V: Gridded> Lands<Nearest<V::Element>> for V {
+    fn sink(extent: [u32; 2], bits: PartBits) -> Nearest<V::Element> {
+        Nearest::new(extent, V::empty(bits))
+    }
+    fn landed(sink: Nearest<V::Element>, bits: PartBits) -> V {
+        V::gridded(sink.into_values(), bits)
+    }
+}
+
+impl<V: Gridded> Lands<Unique<V::Element>> for V {
+    fn sink(extent: [u32; 2], bits: PartBits) -> Unique<V::Element> {
+        Unique::new(extent, V::empty(bits))
+    }
+    fn landed(sink: Unique<V::Element>, bits: PartBits) -> V {
+        V::gridded(sink.into_values(), bits)
+    }
+}
+
+/// Items put into a set.
+impl<T: Send + Sync + 'static> Lands<Emitted<T>> for crate::list::Value<T> {
+    fn sink(_: [u32; 2], _: PartBits) -> Emitted<T> {
+        Emitted::default()
+    }
+    fn landed(sink: Emitted<T>, _: PartBits) -> Self {
+        crate::list::collect(sink.into_values())
+    }
 }
 
 /// The one cell `0` of a grid, where its reader runs inside the loop of its writer: the value

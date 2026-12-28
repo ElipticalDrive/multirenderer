@@ -40,26 +40,28 @@
 //!     input that need not be connected or exists only with a feature, `None` where the
 //!     node is made without it (the read its declaration lost, `mr_core::Knobs::left_out`);
 //!   - its first write of one value at its own index is the value returned (`()` if none);
-//!     WRITES one per other output write, in write order: `&mut Vec<E>` it pushes onto (one
-//!     value at its own index: exactly one per call; emitted items: any number), `&mut
-//!     Vec<(u32, f32, E)>` for a scatter (index, distance, value; the nearest wins, among
-//!     equally near ones the first pushed, the first call first; where the system asks, the
-//!     built code hands it the distance that won at each index, `mr_core::Group::put_keys`;
-//!     a node's own `call` does so through `mr_core::Io::put_keys`);
+//!     WRITES one per other output write, in write order, each the sink it puts into: `&mut
+//!     mr_core::Emitted<E>` (one value at its own index: exactly one per call; emitted items: any
+//!     number), and for a scatter `&mut` the sink of its combine, `mr_core::Nearest<E>`,
+//!     `mr_core::Unique<E>` or `mr_core::Combined<E>` (where the system asks, the built code hands
+//!     it the keys that won, `mr_core::Group::put_keys`; a node's own `call` does so through
+//!     `mr_core::Io::write_keys`);
 //! - a node's function written in one of the two forms (`mr_core::Signature`, by the attribute
 //!   `mr_macros::functions`): `fn NAME(&self, CHOICES, EXTENT, ARGS)`, its choices and the
 //!   extent `[u32; 2]` of what it gives only where it takes them, ARGS as above but an input read
 //!   at its own index as its edge type's `own(&E)` of the value there (what answers the type's
-//!   functions for that cell); one giving a closure over a grid is asked at `px`
-//!   (`NAME(..)(px)`), one giving open functions gives its value of them as above, and one
+//!   functions for that cell), and the set it runs over as its edge type's `items(&V)`; one giving
+//!   a closure over a grid is asked at `px` (`NAME(..)(px)`), one over items once, before the loop,
+//!   its closure called with each item's index and WRITES, one giving open functions gives its value of them as above, and one
 //!   called one at a time (`&mut self`) gives its output's value;
 //! - a function running its calls in bands (`mr_core::FnDecl::band` above 1): none; its
 //!   node's own `call` runs the bands in order, each as a loop over its calls (it reads nothing
 //!   at its own index, so nothing is built for it);
 //! - an edge type: `at(&V, usize) -> &E`, the value at an index of a grid (row by row);
 //!   `collect(Vec<E>) -> V`, the value of the elements written, in order;
-//!   `scattered([w, h], impl FnMut(u32) -> Option<E>) -> V`, a scatter's
-//!   value, `f` giving what landed on each index of its grid (none: the type's empty value);
+//!   `empty() -> E`, what an index of a grid scattered into holds where nothing lands;
+//!   `items(&V)`, the set as a function written from its signature asks it by the item
+//!   (`mr_parts::formed::Items`);
 //!   `len(&V) -> usize`, the number of items of a value a function runs over;
 //!   `own(&E) -> W`, where a function written in one of the two forms reads it at its own index:
 //!   the element as what its reader asks, implementing the type's trait and handed by value;
@@ -248,7 +250,7 @@ fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>
             continue;
         }
         if how == Access::AtOwn {
-            stated(slot, "at");
+            stated(slot, if decl.asks_items() { "items" } else { "at" });
         } else if how == Access::Calls && open(plan, slot) {
             stated(slot, "open");
         }
@@ -263,7 +265,10 @@ fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>
         match how {
             Out::One if decl.gives_finished() => {}
             Out::One | Out::Emit => stated(slot, "collect"),
-            Out::Scatter(..) => stated(slot, "scattered"),
+            Out::Scatter(_) => {
+                stated(slot, "empty");
+                stated(slot, "collect");
+            }
             Out::Whole(_) | Out::Callable => unreachable!("a whole grid, or open functions of a function not open: refused by `meta::use_misfit`"),
         };
     }
@@ -375,7 +380,8 @@ fn among(own: String, members: Vec<String>) -> String {
 /// instance `me`, its index `index` (none: empty) and its arguments `args`. One written per index
 /// takes its choices, its node instance, its index and its arguments; one written in one of the
 /// two forms ([`mr_core::Signature`]) its node instance, its choices, the parts what it gives holds
-/// and the extent where it takes them and its arguments, and over a grid gives a closure, asked at the cell.
+/// and the extent where it takes them and its arguments, and over a grid gives a closure, asked at
+/// the cell; over items one asked once ([`source`]).
 fn called(plan: &Plan, n: usize, f: usize, call: &str, me: String, index: &str, args: Vec<String>) -> String {
     let decl = &plan.instances[n].decl.functions[f];
     let chosen = choices(plan, n);
@@ -391,9 +397,10 @@ fn called(plan: &Plan, n: usize, f: usize, call: &str, me: String, index: &str, 
             let chosen = form.choices.then(|| some(chosen).unwrap_or("::mr_core::No".to_string()));
             let extent = form.extent.then(|| "extent".to_string());
             // A constant set, by the type of the output it gives holding what that holds.
-            let held = form.held.then(|| {
-                let gives = decl.writes.iter().find_map(|w| w.output()).expect("told what it gives holds, it gives an output");
-                format!("{}()", port_fn(plan, plan.instances[n].slots[gives.0], "none").unwrap_or_else(|why| panic!("{why}")))
+            let held = form.held.map(|gives| {
+                let instance = &plan.instances[n];
+                let port = instance.decl.outputs.iter().position(|o| o.name == gives).expect("an output of its node");
+                format!("{}()", port_fn(plan, instance.slots[port], "none").unwrap_or_else(|why| panic!("{why}")))
             });
             let args = [me].into_iter().chain(chosen).chain(held).chain(extent).chain(args).collect::<Vec<_>>().join(", ");
             let at = if matches!(decl.domain, Domain::Grid(_)) { "(px)" } else { "" };
@@ -545,6 +552,11 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                         }
                     };
                     if optional { format!("Some({value})") } else { value }
+                } else if how == Access::AtOwn && decl.asks_items() {
+                    // The set it runs over, asked by the item.
+                    let items = named_fn(&plan.ports[slot].holding(took), "items")?;
+                    let v = self.taken(slot, get, (held, took), optional, None)?;
+                    format!("{items}({v}{})", if optional { ".expect(\"items this run\")" } else { "" })
                 } else if how == Access::AtOwn {
                     // At its index of the value as its code takes it: the `at` of the type
                     // holding the parts taken.
@@ -623,8 +635,10 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
     let me = w.instance(n, if decl.writes_state() { "instance_mut" } else { "instance" });
     let me = if decl.writes_state() { format!("&mut *{me}") } else { format!("&*{me}") };
     let mut body = String::new();
-    let mut args = w.args(n, f, &mut body)?;
-    // Per output write: the list it gathers into (`oK`), and how its value is made after.
+    let args = w.args(n, f, &mut body)?;
+    // Per output write: the sink it puts into (`oK`, the value returned into a list), handed to it,
+    // and how its value is made after.
+    let mut sinks: Vec<String> = vec![];
     let returned = decl.writes.iter().position(|x| matches!(x.output(), Some((_, Out::One))));
     // The loop over its domain and the index passed.
     let (index, looped): (&str, fn(&str) -> String) = match decl.domain {
@@ -654,105 +668,85 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
         Domain::Open => unreachable!("refused by `buildable`"),
     };
     let mut lists = String::new();
+    // Said of the sinks before each call.
+    let mut before = String::new();
     let mut after = String::new();
-    // What is said of the lists before any becomes a value.
+    // What is said of the sinks before any becomes a value.
     let mut counted = String::new();
     // The grids it states after its own (none but over a grid): each scatter's, in write order.
     let mut grids = matches!(decl.domain, Domain::Grid(_)) as usize;
     for (k, x) in decl.writes.iter().enumerate() {
         let Some((port, how)) = x.output() else { continue };
         let slot = instance.slots[port];
-        writeln!(lists, "    let mut o{k} = Vec::new();").unwrap();
+        let unread = matches!(x, Write::Unread { .. });
+        let sink = match how {
+            _ if Some(k) == returned => "Vec::new()".to_string(),
+            Out::Scatter(combine) => {
+                // One nothing reads is over no grid: what is put lands nowhere.
+                let extent = if unread { "[0, 0]".to_string() } else { format!("g.extents[{grids}]") };
+                grids += 1;
+                let empty = port_fn(plan, slot, "empty")?;
+                match combine {
+                    Combine::Nearest => {
+                        // Among equally near ones the lowest item's wins.
+                        writeln!(before, "        o{k}.of_item(i as u32);").unwrap();
+                        format!("::mr_core::Nearest::new({extent}, {empty}())")
+                    }
+                    Combine::Unique => format!("::mr_core::Unique::new({extent}, {empty}())"),
+                    // By this API's code of the combine the element's type states.
+                    Combine::Stated => format!("::{}::extension::combined({extent})", module_path!()),
+                }
+            }
+            _ => "::mr_core::Emitted::default()".to_string(),
+        };
+        writeln!(lists, "    let mut o{k} = {sink};").unwrap();
         if Some(k) != returned {
-            args.push(format!("&mut o{k}"));
+            sinks.push(format!("&mut o{k}"));
         }
-        if let Write::Unread { .. } = x {
-            // Nothing is made of it. Its list stays, an argument of the code; what its elements are
+        if unread {
+            // Nothing is made of it. Its sink stays, an argument of the code; what its elements are
             // is said by the type's own code, never run. Returned, its calls alone are counted.
-            grids += matches!(how, Out::Scatter(..)) as usize;
-            let of = match how {
-                Out::One if decl.gives_finished() => continue,
-                Out::Scatter(..) => format!("{}([0, 0], |_| o{k}.pop().map(|(_, _, v)| v))", port_fn(plan, slot, "scattered")?),
-                _ if Some(k) == returned => continue,
-                _ => format!("{}(o{k})", port_fn(plan, slot, "collect")?),
-            };
-            writeln!(after, "    if false {{\n        let _ = {of};\n    }}").unwrap();
+            if Some(k) != returned {
+                let collect = port_fn(plan, slot, "collect")?;
+                writeln!(after, "    if false {{\n        let _ = {collect}(o{k}.into_values());\n    }}").unwrap();
+            }
             continue;
         }
         w.binds.push(Bind::Output(slot));
         let b = w.binds.len() - 1;
         let value = match how {
             Out::One if decl.gives_finished() => format!("o{k}.pop().expect(\"called once\")"),
-            Out::One | Out::Emit => {
+            // The one returned is in its form already.
+            Out::One if Some(k) == returned => format!("{}(o{k})", port_fn(plan, slot, "collect")?),
+            Out::One | Out::Emit | Out::Scatter(_) => {
                 let collect = port_fn(plan, slot, "collect")?;
-                if how == Out::One && Some(k) != returned {
+                if let (Out::One, Some(returned)) = (how, returned) {
                     let name = &instance.decl.outputs[port].name;
-                    writeln!(counted, "    assert_eq!(o{k}.len(), o{}.len(), \"`{name}`: one value per call\");", returned.expect("one is returned")).unwrap();
+                    writeln!(counted, "    assert_eq!(o{k}.len(), o{returned}.len(), \"`{name}`: one value per call\");").unwrap();
                 }
-                // The one returned is in its form already.
-                match formed(plan, n, slot, "v") {
-                    v if v == "v" || Some(k) == returned => format!("{collect}(o{k})"),
-                    v => format!("{collect}(o{k}.into_iter().map(|v| {v}).collect())"),
-                }
-            }
-            Out::Scatter(combine, _) => {
-                let grid = grids;
-                grids += 1;
-                let scattered = port_fn(plan, slot, "scattered")?;
-                // A nearest-wins scatter's keys, handed where the system asks for them.
-                let keys = if combine.keyed() {
+                if let Out::Scatter(Combine::Nearest) = how {
+                    // Its keys, handed where the system asks for them.
                     w.binds.push(Bind::Keys(slot));
                     let kb = w.binds.len() - 1;
-                    format!(
-                        "\n        if g.wants_keys({kb}) {{\n            \
-                         let [w, h] = g.extents[{grid}];\n            \
-                         let mut nearest = vec![None; w as usize * h as usize];\n            \
-                         for (k, l) in landed.iter().enumerate() {{\n                \
-                         if let (Some(d), Some((e, _))) = (nearest.get_mut(k), l) {{\n                    \
-                         *d = Some(*e);\n                }}\n            }}\n            \
-                         g.put_keys({kb}, &nearest);\n        }}"
-                    )
-                } else {
-                    String::new()
-                };
-                // How a value lands where one landed before, and what an index nothing lands
-                // on holds (empty: what the field states).
-                let ext = format!("::{}::extension", module_path!());
-                let set = "landed[k] = Some((d, v));";
-                let (land, empty) = match combine {
-                    Combine::Nearest => {
-                        let nearer = "landed[k].as_ref().is_none_or(|(e, _)| d < *e)";
-                        (format!("if {nearer} {{\n                {set}\n            }}"), String::new())
-                    }
-                    Combine::Unique => (set.to_string(), String::new()),
-                    // The fold through this API's code of the combine the element's type states.
-                    Combine::Stated => {
-                        let c = plan.ports[slot].stored.and_then(|s| s.combine);
-                        let c = c.expect("refused when the node instance was made: its type states a combine");
-                        let at = extension::COMBINES.iter().position(|x| x.0 == c.name);
-                        let at = at.expect("refused when the node instance was made: the extension holds it");
-                        let fold = format!("let v = match landed[k].take() {{\n                \
-                                            Some((_, a)) => {ext}::combined(a, v, {at}),\n                \
-                                            None => v,\n            }};");
-                        let empty = format!(".or_else(|| Some((0.0, {ext}::empty())))");
-                        (format!("{fold}\n            {set}"), empty)
-                    }
-                };
-                format!(
-                    "{{\n        let mut landed = Vec::new();\n        for (k, d, v) in o{k} {{\n            \
-                     let k = k as usize;\n            if landed.len() <= k {{\n                \
-                     landed.resize_with(k + 1, || None);\n            }}\n            \
-                     {land}\n        }}{keys}\n        \
-                     {scattered}(g.extents[{grid}], |k| landed.get_mut(k as usize).and_then(Option::take){empty}.map(|(_, v)| {}))\n    }}",
-                    formed(plan, n, slot, "v")
-                )
+                    writeln!(after, "    if g.wants_keys({kb}) {{\n        g.put_keys({kb}, &o{k});\n    }}").unwrap();
+                }
+                match formed(plan, n, slot, "v") {
+                    v if v == "v" => format!("{collect}(o{k}.into_values())"),
+                    v => format!("{collect}(o{k}.into_values().into_iter().map(|v| {v}).collect())"),
+                }
             }
             Out::Whole(_) | Out::Callable => unreachable!("refused by `buildable`"),
         };
         writeln!(after, "    let value = {value};\n    g.put({b}, value);").unwrap();
     }
     let call = element(plan, n, f)?;
-    let value = called(plan, n, f, &call, me, index, args);
+    let value = if decl.asks_items() {
+        // Its closure, asked once for all its items.
+        writeln!(w.pre, "    let each = {};", called(plan, n, f, &call, me, "", args)).unwrap();
+        format!("each({})", std::iter::once("i".to_string()).chain(sinks).collect::<Vec<_>>().join(", "))
+    } else {
+        called(plan, n, f, &call, me, index, args.into_iter().chain(sinks).collect())
+    };
     let (value, keep) = match returned.map(|k| (k, decl.writes[k])) {
         // The value itself, as its stand-alone form writes it.
         Some((k, _)) if decl.gives_finished() => (value, format!("o{k}.push(value);")),
@@ -763,7 +757,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
         }
         Some((_, Write::State)) | None => (value, "let () = value;".into()),
     };
-    writeln!(body, "        let value = {value};\n        {keep}").unwrap();
+    writeln!(body, "{before}        let value = {value};\n        {keep}").unwrap();
     let looped = looped(&body);
     // Its nodes taken first: asked only whether their objects are of the types its code takes
     // (`Group::probing`), it returns then.

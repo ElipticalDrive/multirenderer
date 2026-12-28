@@ -631,7 +631,7 @@ fn row(how: Out) -> Node {
             io.put::<Set>(0, vec![7; io.extent[0] as usize]);
         }
     }
-    let mut c = Node { inputs: vec![num("beside"), pair("p").reads("a")], outputs: vec![set_port("out")], ..read("a") };
+    let mut c = Node { inputs: vec![num("beside"), pair("p").reads("a")], outputs: vec![set_port("out").sized(crate::Extent { input: 1, shape: &ROW })], ..read("a") };
     c.functions[0].reads = vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtAny }];
     c.functions[0].writes = vec![Write::Output { port: 0, how }];
     Node { new: crate::instance_maker(|_| Box::new(Row)), ..c }
@@ -643,7 +643,7 @@ fn row(how: Out) -> Node {
 #[test]
 fn a_grid_written_is_sized_by_the_one_member_read() {
     let size = crate::Extent { input: 1, shape: &ROW };
-    for how in [Out::Whole(size), Out::Scatter(crate::Combine::Unique, size)] {
+    for how in [Out::Whole(size), Out::Scatter(crate::Combine::Unique)] {
         let mut lib = lib();
         lib.nodes_mut().push(("row", crate::node_maker(move || row(how))));
         lib.nodes_mut().push(("source", crate::node_maker(|| node(false, num("out")))));

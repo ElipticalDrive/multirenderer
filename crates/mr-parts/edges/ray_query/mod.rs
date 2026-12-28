@@ -15,8 +15,8 @@
 //! never asked of a query.
 //!
 //! Code per set held: a function takes the set its hits hold as a value, `held` (its node
-//! instance's own at run time, [`Held`], in code built together a constant, `laid::read_by`), one
-//! called per item by [`holdings`]; in WGSL the hit's struct is the port's element
+//! instance's own at run time, [`Held`], in code built together a constant, `laid::read_by`); in
+//! WGSL the hit's struct is the port's element
 //! (`$type.PORT`, fields by name: `t`, `cx`, `cy`, `cz`, each part's, `material`; a part not
 //! given is zero), and `$as.PORT.FROM(h)` keeps of a hit what PORT's holds.
 use std::collections::HashMap;
@@ -490,7 +490,7 @@ pub fn place(ray: &Ray, t: f32, cell: [i32; 3], n: [f32; 3]) -> [f32; 2] {
 }
 
 /// Calls `$m!` with the parts hits declare, each `(TYPE, "name", NAME)` in the order of their
-/// bits (`NAME` the type's own name, the code [`holdings_code`] chooses naming it so),
+/// bits (`NAME` the type's own name, the path of a set of them naming it so),
 /// and the arguments after it; the crate's tests plant one more after the first ([`planted`],
 /// [`planted_part`]).
 macro_rules! declared {
@@ -1176,7 +1176,7 @@ impl Family for Hits {
         };
         let port = Port::of::<laid::Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back()
             .code("scalar", laid::read_by(held))
-            .code("scalar", concat!(module_path!(), "::laid::{len, collect, scattered, narrow, to, own}"))
+            .code("scalar", concat!(module_path!(), "::laid::{len, collect, empty, narrow, to, own}"))
             .code("wgsl", CELL_WGSL)
             .stored(stored)
             .splits::<laid::HitField>()
@@ -1331,39 +1331,12 @@ pub fn put<Q: Finds + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole,
 
 crate::formed::called!(Value, Finds);
 
-/// The function of a node called per item of a list, per set its hits hold, for scalar code built
-/// together, which names its types: `holdings!(NAME<GENERICS>(ARGS) -> R);` makes a module `holds`
-/// holding the node's other public functions, a module `parts` naming each declared part by its
-/// type's own name and a type `Holds<O>` whose `NAME` calls the node's generic `NAME` with ARGS and,
-/// last, the set `O::NONE` (a node instance's own `call` gives the set its knobs hold, [`Held`]):
-/// one instance for every set where the set is known at run time and each choice a constant where
-/// built. [`holdings_code`] names the one its output holds.
-macro_rules! holdings {
-    ($f:ident <$($g:ident: $b:path),*> ($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?) => {
-        pub mod holds {
-            $crate::edges::ray_query::declared!(holdings_names);
-            #[allow(unused_imports)]
-            pub use super::*;
-            /// The element function with its hits holding `O`.
-            #[allow(dead_code)]
-            pub struct Holds<O>(std::marker::PhantomData<O>);
-            impl<O: mr_core::Set> Holds<O> {
-                #[inline]
-                #[allow(clippy::too_many_arguments)]
-                pub fn $f<$($g: $b + ?Sized),*>($($a: $t),*) $(-> $r)? {
-                    super::$f($($a,)* <O as mr_core::Set>::NONE)
-                }
-            }
-        }
-    };
-}
-pub(crate) use holdings;
-
-/// The module `parts` of [`holdings`].
+/// The module `parts` naming the declared parts for the paths of the sets of them
+/// ([`laid::read_by`]).
 macro_rules! holdings_names {
     ([$(($x:ty, $n:literal, $id:ident)),*]) => {
         /// The declared parts, each by its type's own name, and the set `R` with the part before
-        /// it not held (`Skip`): the code choosing a `Holds` names a part only where it is held.
+        /// it not held (`Skip`): the path of a set names a part only where it is held.
         pub mod parts {
             $(pub type $id = $x;)*
             pub type Skip<R> = mr_core::Not<<R as $crate::edges::ray_query::Before>::Part, R>;
@@ -1373,7 +1346,7 @@ macro_rules! holdings_names {
 pub(crate) use holdings_names;
 
 /// Of the set of the declared parts after one (each held or not; none after the last), that
-/// part: the code choosing a `Holds` names a part not held so.
+/// part: the path of a set names a part not held so.
 pub trait Before {
     type Part;
 }
@@ -1400,36 +1373,6 @@ macro_rules! before {
 }
 pub(crate) use before;
 declared!(before);
-
-/// The scalar code naming the element function of the module [`holdings`] makes:
-/// `holdings_code!("NAME", "hits")` or `holdings_code!("NAME", ["OTHER", ..], "hits")` (the
-/// node's other functions it names), `NAME` of the `Holds` what output `hits` holds chooses, part by
-/// part.
-macro_rules! holdings_code {
-    ($f:literal, [$($m:literal),*], $hits:literal) => {
-        $crate::edges::ray_query::declared!(holdings_lines, [$f [$($m),*]], $hits)
-    };
-    ($f:literal, $hits:literal) => {
-        $crate::edges::ray_query::holdings_code!($f, [], $hits)
-    };
-}
-pub(crate) use holdings_code;
-
-/// The lines of [`holdings_code`]: the set held by output `hits`, each part `Has` where it holds it,
-/// else `Skip` (`Not`, unnamed).
-macro_rules! holdings_lines {
-    ([$(($x:ty, $n:literal, $id:ident)),*], [$f:literal [$($m:literal),*]], $hits:literal) => {
-        concat!(
-            module_path!(), "::holds::{Holds::<\n",
-            $("$holds ", $hits, ".", $n, "\n::mr_core::Has<::", module_path!(), "::holds::parts::", stringify!($id),
-                ",\n$else\n::", module_path!(), "::holds::parts::Skip<\n$end\n",)*
-            "::mr_core::Nil", $($crate::edges::ray_query::holdings_lines!(@close $id),)*
-            "\n>::", $f, $(", ", $m,)* "}\n"
-        )
-    };
-    (@close $id:ident) => { ">" };
-}
-pub(crate) use holdings_lines;
 
 /// One of two queries asks the one it is ([`crate::formed::Among`]).
 impl<A: Finds, B: Finds> Finds for crate::formed::Among<A, B> {

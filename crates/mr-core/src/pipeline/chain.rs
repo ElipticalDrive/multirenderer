@@ -118,7 +118,7 @@ fn closes(lib: &Library, c: &Node) -> Option<Closes> {
     let out = carried(c)?;
     let refined = c.inputs.iter().find(|i| i.name == out.carries[0])?;
     let port = c.outputs.iter().position(|o| o.name == out.name)?;
-    let to = &c.inputs[c.functions.iter().find_map(|f| f.grid_written(port))?.input()?];
+    let to = &c.inputs[c.functions.iter().find_map(|f| f.grid_written(&c.outputs, port))?.input()?];
     let (_, ty) = crate::meta::type_of(lib, c)?;
     let same = c.same(&ty).find(|g| g.contains(&refined.name) && !g.contains(&to.name))?;
     let viewed = c.inputs.iter().any(|i| i.name != refined.name && i.typed() == to.typed() && same.contains(&i.name));
@@ -147,7 +147,7 @@ fn stated_by(pipeline: &BuiltPipeline, lib: &Library, end: &End) -> Option<(Stri
             && let Some(port) = c.outputs.iter().position(|o| o.name == end.port)
         {
             let fed = |input: &str| pipeline.edges.iter().find(|e| e.to.instance == instance.id && e.to.port == input).map(|e| pipeline.sources(&e.from));
-            match c.functions.iter().find_map(|f| f.grid_written(port)) {
+            match c.functions.iter().find_map(|f| f.grid_written(&c.outputs, port)) {
                 Some(grid) => {
                     let input = &c.inputs[grid.input()?];
                     return Some((input.category_name(), fed(input.name)?.into_iter().next()?));

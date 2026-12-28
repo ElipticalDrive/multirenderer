@@ -615,7 +615,7 @@ impl Written {
             Write::Output { port: p, how } if p == port => Some(how),
             _ => None,
         });
-        Written { how, over: c.functions.iter().find_map(|f| f.grid_written(port)).map(|e| StatedBy::of(c, e)) }
+        Written { how, over: c.functions.iter().find_map(|f| f.grid_written(&c.outputs, port)).map(|e| StatedBy::of(c, e)) }
     }
 }
 

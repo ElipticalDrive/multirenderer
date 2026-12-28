@@ -142,7 +142,7 @@ pub(crate) fn misfit(c: &Node) -> Option<String> {
     };
     let runs = c.functions.iter().find_map(|f| Some(format!("`{}` runs over its input `{}`, a list, which has several values and no one size", f.name, over(f)?)));
     let sized = || c.functions.iter().find_map(|f| {
-        let of = f.extents().find_map(|size| list(size.input()?))?;
+        let of = f.extents(&c.outputs).find_map(|size| list(size.input()?))?;
         Some(format!("`{}` states the size of a grid from its input `{of}`, a list, which has several values and no one size", f.name))
     });
     runs.or_else(sized).or_else(|| {

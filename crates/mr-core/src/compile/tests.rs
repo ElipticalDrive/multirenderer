@@ -856,9 +856,9 @@ fn a_scatter_its_api_runs_several_times_per_call_writes_nothing_but_scatters() {
     twice.facts.repeats = &[crate::Combine::Unique];
     lib.apis_mut().push(("twice", twice));
     let instance = |apis: Vec<&'static str>, beside: Option<Write>| {
-        let mut writes = vec![Write::Output { port: 0, how: Out::Scatter(crate::Combine::Unique, crate::Extent { input: 0, shape: &FOUR }) }];
+        let mut writes = vec![Write::Output { port: 0, how: Out::Scatter(crate::Combine::Unique) }];
         writes.extend(beside);
-        let mut c = node(false, set_port("grid"));
+        let mut c = node(false, set_port("grid").sized(crate::Extent { input: 0, shape: &FOUR }));
         c.inputs = vec![set_port("in")];
         if matches!(beside, Some(Write::Output { .. })) {
             c.outputs.push(Port::of::<u32>("one"));

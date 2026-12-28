@@ -311,7 +311,7 @@ fn whole(port: &Port) -> bool {
 /// is not asked, so one that stops reading it stays found.
 fn builds(c: &Node) -> Vec<usize> {
     let once = |f: &FnDecl| f.domain == Domain::Once && f.pure && f.writes == [Write::State];
-    let reads = |f: &FnDecl| (0..c.inputs.len()).filter(|&i| f.reads_input(i)).collect::<Vec<_>>();
+    let reads = |f: &FnDecl| (0..c.inputs.len()).filter(|&i| f.reads_input(&c.outputs, i)).collect::<Vec<_>>();
     let fits = |f: &FnDecl| {
         let read = reads(f);
         once(f) && read.iter().any(|&i| whole(&c.inputs[i])) && read.iter().all(|&i| stood(&c.inputs[i]).changes.is_none())
@@ -323,7 +323,7 @@ fn builds(c: &Node) -> Vec<usize> {
 /// function not pure, or one changing its state by what it was (it reads the state it writes) and
 /// reading no changes, as one drawing a jitter anew each run does.
 fn moves(c: &Node) -> bool {
-    let changes = |f: &FnDecl| (0..c.inputs.len()).any(|i| f.reads_input(i) && stood(&c.inputs[i]).changes.is_some());
+    let changes = |f: &FnDecl| (0..c.inputs.len()).any(|i| f.reads_input(&c.outputs, i) && stood(&c.inputs[i]).changes.is_some());
     c.functions.iter().any(|f| !f.pure || f.writes_state() && f.reads.contains(&Read::State) && !changes(f))
 }
 
@@ -479,7 +479,7 @@ fn folds(c: &Node) -> Vec<usize> {
         f.pure
             && f.reads.contains(&Read::State)
             && f.writes.contains(&Write::State)
-            && (0..c.inputs.len()).any(|i| f.reads_input(i) && of_changes(&c.inputs[i]))
+            && (0..c.inputs.len()).any(|i| f.reads_input(&c.outputs, i) && of_changes(&c.inputs[i]))
             && !(0..c.outputs.len()).any(|o| f.writes_output(o) && of_changes(&c.outputs[o]))
     };
     (0..c.functions.len()).filter(|&f| fits(&c.functions[f])).collect()

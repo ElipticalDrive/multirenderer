@@ -159,7 +159,7 @@ impl CompiledPipeline {
         let same = match self.unchanged.kept.as_ref().expect("counted").read.get(&(n, f)) {
             Some([all, others]) => *all == self.inputs_mark(n, f, 0, true) || *others == self.inputs_mark(n, f, 0, false) && self.no_changes(n, f),
             // Not run in this compiled pipeline yet: all it reads is new.
-            None => !instance.bound.iter().enumerate().any(|(input, slot)| slot.is_some() && decl.reads_input(input)),
+            None => !instance.bound.iter().enumerate().any(|(input, slot)| slot.is_some() && decl.reads_input(&instance.decl.outputs, input)),
         };
         let written = super::bind::written(instance, f);
         if !same || !written.iter().all(|&s| self.of_changes(s) || self.last[s].native.is_some() || !self.last[s].held.is_empty()) {
@@ -302,7 +302,7 @@ impl CompiledPipeline {
     /// The slots of changes function `f` of node instance `n` reads.
     fn changes_read(&self, n: usize, f: usize) -> impl Iterator<Item = usize> + '_ {
         let instance = &self.plan.instances[n];
-        let read = instance.bound.iter().enumerate().filter(move |(input, _)| instance.decl.functions[f].reads_input(*input));
+        let read = instance.bound.iter().enumerate().filter(move |(input, _)| instance.decl.functions[f].reads_input(&instance.decl.outputs, *input));
         read.filter_map(|(_, slot)| *slot).filter(move |&s| self.of_changes(s))
     }
 
@@ -333,10 +333,11 @@ impl CompiledPipeline {
 
     /// [`CompiledPipeline::mark`] of its inputs alone.
     fn inputs_mark(&self, n: usize, f: usize, depth: usize, changes: bool) -> Vec<u64> {
-        let decl = &self.plan.instances[n].decl.functions[f];
+        let instance = &self.plan.instances[n];
+        let decl = &instance.decl.functions[f];
         let mut mark = vec![];
-        for (input, slot) in self.plan.instances[n].bound.iter().enumerate() {
-            if decl.reads_input(input) && (changes || !slot.is_some_and(|s| self.of_changes(s))) {
+        for (input, slot) in instance.bound.iter().enumerate() {
+            if decl.reads_input(&instance.decl.outputs, input) && (changes || !slot.is_some_and(|s| self.of_changes(s))) {
                 mark.push(slot.map_or(0, |s| self.slot_count(s, depth)));
             }
         }

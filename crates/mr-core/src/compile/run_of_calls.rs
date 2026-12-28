@@ -156,7 +156,7 @@ impl CompiledPipeline {
             .filter(|&slot| {
                 calls.iter().any(|&(m, g)| {
                     let other = &instances[m];
-                    (0..other.bound.len()).any(|i| other.bound[i] == Some(slot) && other.decl.functions[g].reads_input(i))
+                    (0..other.bound.len()).any(|i| other.bound[i] == Some(slot) && other.decl.functions[g].reads_input(&other.decl.outputs, i))
                 })
             })
             .collect();
@@ -365,7 +365,7 @@ impl CompiledPipeline {
             .writes
             .iter()
             .filter_map(|w| match *w {
-                Write::Output { port, how: Out::Scatter(_, x) } => Some((instance.slots[port], x)),
+                Write::Output { port, how: Out::Scatter(_) } => Some((instance.slots[port], instance.decl.outputs[port].extent?)),
                 _ => None,
             })
             .collect();

@@ -81,11 +81,17 @@ pub fn none() -> Vec<Known> {
     vec![]
 }
 
+/// The extents of the grids function `f` of `c` scatters into, per output.
+fn grids(c: &Node, knobs: &Knobs, f: usize, inputs: &[Option<&Value>]) -> Vec<[u32; 2]> {
+    let words = |i: usize| Some((c.inputs.get(i)?.stored?.upload)(inputs.get(i).copied().flatten()?));
+    c.functions[f].scatters(&c.outputs).into_iter().map(|e| e.and_then(|e| e.of(knobs, words)).unwrap_or([0, 0])).collect()
+}
+
 /// The extent of the grid function `f` of `c` knows, stated from its inputs' values or from
 /// `knobs`, its node's ([0, 0] when it states none or the input is not given).
 fn extent(c: &Node, knobs: &Knobs, f: usize, inputs: &[Option<&Value>]) -> [u32; 2] {
     let words = |i: usize| Some((c.inputs.get(i)?.stored?.upload)(inputs.get(i).copied().flatten()?));
-    c.functions[f].known_extent().and_then(|e| e.of(knobs, words)).unwrap_or([0, 0])
+    c.functions[f].known_extent(&c.outputs).and_then(|e| e.of(knobs, words)).unwrap_or([0, 0])
 }
 
 /// `c` with every port holding every part its type gives on demand ([`crate::Parts`]), and its
@@ -266,7 +272,7 @@ fn call_all((c, knobs): (&Node, &Knobs), instance: &mut dyn crate::DynInstance, 
         let stored_in = c.inputs.iter().map(|p| p.stored.as_ref()).collect();
         let stored_out = c.outputs.iter().map(|p| p.stored.as_ref()).collect();
         let timer = crate::Timer::default();
-        let mut io = Io { inputs: inputs.to_vec(), outputs: (0..c.outputs.len()).map(|_| None).collect(), ports: [&c.inputs, &c.outputs], extent, cells: crate::Cells::whole(extent), share: None, unread: vec![], keys_wanted: vec![], keys: vec![], open_calls: Default::default(), stored_in, stored_out, newer: &[], numbers: vec![], timer: Some(&timer) };
+        let mut io = Io { inputs: inputs.to_vec(), outputs: (0..c.outputs.len()).map(|_| None).collect(), ports: [&c.inputs, &c.outputs], extent, grids: grids(c, knobs, f, inputs), cells: crate::Cells::whole(extent), share: None, unread: vec![], keys_wanted: vec![], keys: vec![], open_calls: Default::default(), stored_in, stored_out, newer: &[], numbers: vec![], timer: Some(&timer) };
         catch_unwind(AssertUnwindSafe(|| instance.call(f, &mut io))).map_err(|p| format!("`{}` panicked: {}", c.functions[f].name, said(&p)))?;
         for (p, v) in io.outputs.into_iter().enumerate() {
             if let Some(v) = v {

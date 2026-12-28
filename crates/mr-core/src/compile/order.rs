@@ -193,7 +193,7 @@ fn blocks(
     for (e, it) in iterated.iter().enumerate() {
         let (n, i) = it.input;
         let readers: Vec<usize> = (0..instances[n].decl.functions.len())
-            .filter(|&f| instances[n].decl.functions[f].reads_input(i))
+            .filter(|&f| instances[n].decl.functions[f].reads_input(&instances[n].decl.outputs, i))
             .map(|f| index[&(n, f)])
             .collect();
         let (wn, wf) = plan.writer[&it.slot];
