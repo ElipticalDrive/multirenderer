@@ -33,10 +33,10 @@ pub struct Picture {
     asked: Asked<Made>,
     /// The frames shown no more: large, they are let go of by the thread making the next.
     spent: Vec<Arc<Vec<Output>>>,
-    /// The window's device could not open what the pipeline of this number gave
-    /// ([`Session::counts`]): it is asked for as words.
+    /// The window's device could not open what the pipeline gave, begun so many times
+    /// ([`Session::beginnings`]): it is asked for as words, until one begins again.
     ///
-    /// [`Session::counts`]: crate::session::Session::counts
+    /// [`Session::beginnings`]: crate::session::Session::beginnings
     refused: Option<u64>,
     /// Why the value comes as words, as said last.
     said: Option<String>,
@@ -382,7 +382,7 @@ impl Ui {
         // What of the value's way here is new: its words read back, a frame to ask for, why.
         let (mut worded, mut again, mut told, mut shared) = (None, false, None, None);
         if let (Some(v), Some((stored, look, max)), Some(key)) = (value, &shown, &key) {
-            let ((pipeline, frame), size) = (session.counts(), session.size());
+            let (begun, frame, size) = (session.beginnings(), session.counts().1, session.size());
             let pointed_by = editor.view.pointed.filter(|(t, _)| Some(*t) == counted.map(|c| c.0)).map(|p| p.1);
             let points = overlays && (pointed_by.is_some() || r.hover_pos().is_some() && !r.dragged());
             // The observer's picture alone is made of no words here.
@@ -397,7 +397,7 @@ impl Ui {
                     None => (None, None, None),
                 };
                 if let Some(why) = refused {
-                    picture.refused = Some(pipeline);
+                    picture.refused = Some(begun);
                     told = Some(why);
                 }
                 match image {
@@ -423,7 +423,7 @@ impl Ui {
                 }
                 picture.shown = Some(Drawn { texture, made: of, outputs, field, not });
             }
-            let refused = picture.refused == Some(pipeline);
+            let refused = picture.refused == Some(begun);
             let output = |d: &Drawn| d.outputs.iter().find(|o| o.name == v.name).cloned();
             let lacks = |d: &Drawn| words && !refused && output(d).is_some_and(|o| wordless(&o));
             let stale = picture.shown.as_ref().is_none_or(|p| (&p.made.1, p.made.2) != (look, *max) || p.made.0 != frame && frozen.is_none() || lacks(p));

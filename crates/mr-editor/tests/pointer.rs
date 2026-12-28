@@ -13,6 +13,7 @@ use mr_editor::{
     choose::Choice,
     doc::{FUSIONS, Item, Made, Timing, row_label},
     docks::{self, Group, Place},
+    said::Kind,
     ui::panes::Pane,
 };
 
@@ -459,10 +460,13 @@ fn a_tile_is_flown_by_every_key() {
     let now = view(&h);
     assert_eq!((now.1, now.2, now.3), (!was.1, !was.2, !was.3));
     [Key::Z, Key::O, Key::P].iter().for_each(|k| h.key(*k));
-    let started = h.app.editor.shown().unwrap().session.counts().0;
+    // Restarted in its place: its renderer says so, no other pipeline is started, frames come.
+    let restarted = |h: &Hand| h.app.editor.log.iter().filter(|l| l.kind == Kind::Restart && l.text == "restarted").count();
+    let (was, (started, frames)) = (restarted(&h), h.app.editor.shown().unwrap().session.counts());
     h.key(Key::R);
-    assert_eq!(h.app.editor.shown().unwrap().session.counts().0, started + 1);
     h.settle();
+    let now = h.app.editor.shown().unwrap().session.counts();
+    assert!(restarted(&h) == was + 1 && now.0 == started && now.1 > frames, "{started} {frames} {now:?}");
     // Escape gives the keyboard back.
     h.key(Key::Escape);
     let eye = pose(&h).eye;

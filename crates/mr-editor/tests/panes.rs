@@ -119,14 +119,15 @@ fn a_node_given_two_storages_is_told_of_and_nothing_is_wrong() {
         assert_eq!(told, usize::from(n.id == a.instance), "{}: {lines:?}", n.id);
     }
     assert!(open(&e).session.reasons().is_empty());
-    // Another pipeline's code of the same pipeline has nothing new to say of it.
-    let compiled = said(&e, Kind::Compiled).len();
-    make(&mut e, &["restart"]);
-    until_shown(&mut e, SIZE, "frames of another pipeline", |e| {
-        said(e, Kind::Compiled).len() > compiled && e.compiled() && open(e).session.status().is_some_and(|s| !s.ran.is_empty())
-    });
-    assert_eq!(open(&e).session.status().unwrap().apart, apart);
-    assert_eq!(said(&e, Kind::Other).iter().filter(|l| **l == a.to_string()).count(), 1);
+    // Neither the pipeline restarted nor another compiled of the same has anything new to say of it.
+    for (line, kind) in [("restart", Kind::Restart), ("option fuse 0", Kind::Compiled)] {
+        let done = |e: &Editor| said(e, kind).iter().filter(|l| *l == "restarted" || *l == "compiled").count();
+        let before = done(&e);
+        make(&mut e, &[line]);
+        until_shown(&mut e, SIZE, line, |e| done(e) > before && e.compiled() && open(e).session.status().is_some_and(|s| !s.ran.is_empty()));
+        assert_eq!(open(&e).session.status().unwrap().apart, apart, "{line}");
+        assert_eq!(said(&e, Kind::Other).iter().filter(|l| **l == a.to_string()).count(), 1, "{line}");
+    }
 }
 
 #[test]
@@ -215,7 +216,9 @@ fn a_failure_appears_and_clears_on_restart() {
     make(&mut e, &["restart"]);
     until_shown(&mut e, SIZE, "the restart", |e| e.compiled() && matches!(open(e).session.state(), State::Runs { .. } | State::Building));
     assert!(group(&e, "reasons").is_none());
-    assert_eq!(said(&e, Kind::Restart).len(), 1);
+    // Asked for, then done; it did not fail again on the way.
+    assert_eq!(said(&e, Kind::Restart), ["restarting", "restarted"]);
+    assert_eq!(said(&e, Kind::Failure).len(), 1);
 }
 
 #[test]

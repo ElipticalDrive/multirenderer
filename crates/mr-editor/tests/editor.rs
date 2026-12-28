@@ -29,6 +29,7 @@ use mr_editor::{
     docks::{Docks, Group, Place, Side},
     editor::{Asking, Running},
     prefs::{self, Kept, Scales, Was},
+    said::Kind,
     script::{self, Script, Step},
     session::{Drive, Leaving, Session, State},
     ui::{keys, panes::Pane},
@@ -733,9 +734,30 @@ fn a_failure_is_kept_until_restart() {
     }
     assert_eq!((s.state(), s.counts()), (State::Failed(why), n));
     // Restarted, the knob is in it: it draws the view from far off.
-    s.restart(&away);
-    until(&mut s, &away, "the restart", |s| matches!(s.state(), State::Runs { .. } | State::Building));
+    let runs = |s: &Session| matches!(s.state(), State::Runs { .. } | State::Building);
+    s.restart();
+    until(&mut s, &away, "the restart", runs);
     another(&mut s, &away);
+    assert_eq!(s.counts().0, n.0, "restarted by another pipeline");
+    // It runs again once its first run came, and that run is of what is so as it is restarted,
+    // said before the restart or after: of what it failed by, it would fail again.
+    s.follow(&edited(&g, "knob cam reach 1000"), &away);
+    until(&mut s, &away, "the failure again", |s| matches!(s.state(), State::Failed(_)));
+    let frames = s.counts().1;
+    s.restart();
+    std::thread::sleep(Duration::from_millis(100));
+    s.follow(&edited(&g, "knob cam reach 5000"), &away);
+    let said = until(&mut s, &away, "the restart with another knob", runs);
+    assert!(s.counts().1 > frames, "said to run before its first run");
+    s.follow(&edited(&g, "knob cam reach 1000"), &away);
+    until(&mut s, &away, "the third failure", |s| matches!(s.state(), State::Failed(_)));
+    let frames = s.counts().1;
+    s.restart();
+    std::thread::sleep(Duration::from_millis(100));
+    let nearer = until(&mut s, &drive, "the restart near", runs);
+    assert!(s.counts().1 > frames, "said to run before its first run");
+    let said: Vec<_> = said.iter().chain(&nearer).filter(|l| matches!(l.kind, Kind::Failure | Kind::Restart)).map(|l| l.text.as_str()).collect();
+    assert_eq!(said, ["restarted", "restarted"]);
     assert_eq!(s.counts().0, n.0, "restarted by another pipeline");
 }
 
@@ -3396,7 +3418,7 @@ fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
     s.shown_at([32, 20]);
     let mut said = until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());
     let (started, first) = s.counts();
-    s.restart(&drive);
+    s.restart();
     said.extend(until(&mut s, &drive, "a run after the restart", |s| s.counts().1 > first && matches!(s.state(), State::Runs { .. })));
     assert_eq!(s.counts().0, started, "restarted by another pipeline");
     let warned: Vec<_> = said.iter().filter(|w| w.text.starts_with("warning: ")).collect();

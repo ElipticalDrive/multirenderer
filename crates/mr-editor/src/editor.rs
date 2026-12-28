@@ -1155,9 +1155,8 @@ impl Editor {
                 self.asked = None;
             }
             Command::Restart(which) => {
-                let drive = Drive { pose: self.pose.as_ref(), paused: self.paused, held: self.held, cap: self.cap, want: self.want, launch: self.launch, chain: &self.chain };
                 let at = self.find(&which)?;
-                self.graphs[at].session.restart(&drive);
+                self.graphs[at].session.restart();
                 let name = self.graphs[at].name(&self.graphs);
                 self.note(&name, Said::new(Kind::Restart, "", "restarting"));
             }

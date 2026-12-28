@@ -215,7 +215,7 @@ fn a_source_opened_with_settings_keeps_them_in_every_worker_started_for_it() {
 
     // Restarted, it starts over in its worker: the settings stay.
     let frames = s.counts().1;
-    s.restart(&drive);
+    s.restart();
     until(&mut s, &drive, "the restart", |s| s.counts().1 > frames && !matches!(s.state(), State::Compiling { .. }));
     assert_eq!(s.counts().0, 1, "restarted by another pipeline");
     until(&mut s, &drive, "a frame of the restarted one", |s| toned(s, 6.0));

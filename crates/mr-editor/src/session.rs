@@ -272,6 +272,8 @@ enum Restarts {
     No,
     Asked,
     UnderWay,
+    /// Restarted after so many frames, the first since not taken yet.
+    Begins { frames: u64 },
 }
 
 /// What a driver does next.
@@ -453,6 +455,7 @@ fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, li
     let mut loading = false;
     loop {
         let mut given = None;
+        let mut over = None;
         let mut frame = None;
         let (mut asks, mut withheld) = (false, false);
         // The driver's turn giving a frame, and each part of it the driver ran itself.
@@ -461,17 +464,12 @@ fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, li
             Next::Stop => return,
             Next::Status => {}
             Next::Restart => {
-                let over = renderer.restart().wait();
-                let mut s = shared.lock();
-                s.restarts = Restarts::No;
-                (s.got.failure, s.got.unset) = (over.as_ref().err().cloned(), false);
-                if let Ok(over) = over {
-                    s.got.said.extend(over.refused);
-                    s.got.restarted = Some(over.compiled);
-                    restarted = over.restarted;
+                let mut how = renderer.restart().wait();
+                if let Ok(how) = &mut how {
+                    restarted = std::mem::take(&mut how.restarted);
                 }
-                // Its next run is its first.
-                (first, told) = (true, None);
+                // Its next run is its first; it is told of with its status, asked for below.
+                (over, first, told) = (Some(how), true, None);
             }
             Next::Frame { pose, size, held, around, wanted, shared: shares, mut set } => {
                 if let Some(settings) = set.build.take() {
@@ -567,6 +565,16 @@ fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, li
         let mut s = shared.lock();
         s.asking &= given.is_none();
         first &= given.is_none() || withheld;
+        if let Some(over) = over {
+            s.restarts = if over.is_ok() { Restarts::Begins { frames: s.got.frames } } else { Restarts::No };
+            // The time it stood failed is no run missed.
+            s.pace.restart();
+            (s.got.failure, s.got.unset) = (over.as_ref().err().cloned(), false);
+            if let Ok(over) = over {
+                s.got.said.extend(over.refused);
+                s.got.restarted = Some(over.compiled);
+            }
+        }
         let got = &mut s.got;
         match given {
             Some(Ok(given)) => {
@@ -684,8 +692,9 @@ struct Run {
     around: Arc<Around>,
     shared: Arc<Shared>,
     driver: Option<JoinHandle<()>>,
-    /// Frames taken.
+    /// Frames taken, and how often it was restarted.
     frames: u64,
+    restarted: u64,
     outputs: Arc<Vec<Output>>,
     failure: Option<Failure>,
     building: bool,
@@ -777,6 +786,7 @@ impl Run {
             shared,
             driver,
             frames: 0,
+            restarted: 0,
             outputs: Arc::default(),
             failure: None,
             building: false,
@@ -844,12 +854,16 @@ impl Run {
     /// or a failure came.
     fn take(&mut self, written: &mut Vec<(String, String)>, say: &mut Vec<Said>) -> Option<Vec<(String, String)>> {
         let mut s = self.shared.lock();
+        if matches!(s.restarts, Restarts::Begins { frames } if s.got.frames > frames || s.got.failure.is_some()) {
+            s.restarts = Restarts::No;
+        }
         let got = &mut s.got;
         say.extend(got.said.drain(..).map(|t| Said::new(Kind::Refused, "", t)));
         let came = got.frames != self.frames || got.failure.is_some() && self.failure.is_none();
         self.frames = got.frames;
         self.failure.clone_from(&got.failure);
         if let Some(compiled) = got.restarted.take() {
+            self.restarted += 1;
             if compiled.is_some() {
                 self.told.builds = 0;
             }
@@ -930,7 +944,7 @@ impl Run {
     /// it failed.
     fn restart(&mut self) -> bool {
         let mut s = self.shared.lock();
-        if self.driver.is_none() || self.unmade() || s.restarts != Restarts::No || s.got.unset {
+        if self.driver.is_none() || self.unmade() || matches!(s.restarts, Restarts::Asked | Restarts::UnderWay) || s.got.unset {
             return false;
         }
         (s.restarts, s.got.failure) = (Restarts::Asked, None);
@@ -952,11 +966,12 @@ impl Run {
     }
 
     /// Whether an output asked for is still to come in a frame, its pipeline's code not computing
-    /// it yet, or a pipeline handed is not taken over yet. No output while paused: no frame is
-    /// asked for, so none brings it.
+    /// it yet, a pipeline handed is not taken over yet, or the first run after a restart is not
+    /// taken: what it came to is not known. No output while paused: no frame is asked for, so none
+    /// brings it.
     fn awaits(&self) -> bool {
         let s = self.shared.lock();
-        s.got.failure.is_none() && (s.restarts != Restarts::No || s.takes() || s.build.is_some() || self.given.is_some() || !s.got.took.is_empty() || !s.paused && (s.got.awaited || s.got.answered > self.frames || s.asks_more()))
+        s.restarts != Restarts::No || s.got.failure.is_none() && (s.takes() || s.build.is_some() || self.given.is_some() || !s.got.took.is_empty() || !s.paused && (s.got.awaited || s.got.answered > self.frames || s.asks_more()))
     }
 
     /// Whether a frame is under way, was given and not taken, or is to come for a knob or with
@@ -1054,10 +1069,13 @@ pub struct Session {
     /// The frame's size applied, and one asked for since when.
     size: Option<[u32; 2]>,
     resting: Option<([u32; 2], Instant)>,
+    /// A restart is asked for ([`Session::restart`]), made at the next look.
+    to_restart: bool,
     /// When a restart was asked of the driver of the one running, until that comes to it.
     restarting: Option<Instant>,
-    /// Pipelines started, frames given, all told.
+    /// Pipelines started, those restarted in their place, frames given, all told.
     started: u64,
+    restarted: u64,
     frames: u64,
     rates: (Option<f64>, Option<f64>),
     around: Arc<Around>,
@@ -1425,8 +1443,10 @@ impl Session {
             reasons: vec![],
             size: None,
             resting: None,
+            to_restart: false,
             restarting: None,
             started: 0,
+            restarted: 0,
             frames: 0,
             rates: (drive.cap, drive.want),
             around: Arc::new(around.clone()),
@@ -1926,10 +1946,17 @@ impl Session {
         Said::new(Kind::File, output, format!("output {output}: {said}"))
     }
 
-    /// Restarts the renderer of the pipeline running ([`Isolated::restart`]), which goes on in its
-    /// place: its state starts over, nothing compiled where that can. The pipeline is compiled anew
-    /// where what runs is not of it, was never made, is restarted already or does not answer.
-    pub fn restart(&mut self, drive: &Drive) {
+    /// Has the renderer of the pipeline running restarted ([`Isolated::restart`]), which goes on in
+    /// its place: its state starts over, nothing compiled where that can. The pipeline is compiled
+    /// anew where what runs is not of it, was never made, is restarted already or does not answer.
+    /// It is made at the next [`Session::tick`], once its driver is told all that is so then (the
+    /// pose, the knobs, the worlds): its first run is of that, not of what the last one failed by.
+    pub fn restart(&mut self) {
+        self.to_restart = true;
+    }
+
+    /// Makes the restart asked for.
+    fn restart_now(&mut self, drive: &Drive) {
         let shown = self.next.is_none() && self.reasons.is_empty();
         match self.current.as_mut().is_some_and(|run| shown && run.restart()) {
             true => self.restarting = Some(Instant::now()),
@@ -2014,6 +2041,9 @@ impl Session {
         }
         self.rebuild(drive, say);
         self.restate(drive, say);
+        if std::mem::take(&mut self.to_restart) {
+            self.restart_now(drive);
+        }
         if let Some(since) = self.restarting {
             let held_up = self.current.as_ref().is_some_and(Run::holds_up);
             if !held_up || since.elapsed() >= ANSWERS {
@@ -2058,9 +2088,11 @@ impl Session {
             }
         }
         if let Some(run) = &mut self.current {
-            let before = run.frames;
-            if let Some(refused) = run.take(&mut self.written, say) {
-                self.frames += run.frames - before;
+            let (frames, restarted) = (run.frames, run.restarted);
+            let refused = run.take(&mut self.written, say);
+            self.restarted += run.restarted - restarted;
+            if let Some(refused) = refused {
+                self.frames += run.frames - frames;
                 if let Some(f) = &run.failure {
                     say.push(failed(f));
                 }
@@ -2182,6 +2214,11 @@ impl Session {
     /// Pipelines started and frames given, all told.
     pub fn counts(&self) -> (u64, u64) {
         (self.started, self.frames)
+    }
+
+    /// How often a pipeline began, all told: started, or restarted in its place.
+    pub fn beginnings(&self) -> u64 {
+        self.started + self.restarted
     }
 
     /// The frame's size applied (`None`: the pipeline's own).
