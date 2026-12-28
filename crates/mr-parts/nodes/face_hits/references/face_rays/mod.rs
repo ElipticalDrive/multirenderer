@@ -1,8 +1,8 @@
 //! The reference of faces seen through a camera: each pixel's camera ray met with every face
-//! of the set from its front, up to the reach asked (`edges::view_reach`) along it; the nearest kept; a miss where none is met.
-//! It covers its type's corner cases ([`face_hits::TIE`], [`EDGE`]) by knobs of their
-//! names; left free, those met at equal t by `rank` in the order of the set, and at an edge first
-//! the side the ray falls on as it is cast.
+//! of the set from its front, up to the reach asked (`edges::view_reach`) along it; the nearest
+//! kept; a miss where none is met. It covers its type's corner cases ([`face_hits::TIE`], [`EDGE`])
+//! by knobs of their names; left free, those met at equal t by `rank` in the order of the set, and
+//! at an edge first the side the ray falls on as it is cast.
 mod known;
 
 use crate::edges::{
@@ -54,7 +54,8 @@ impl NodeInstance {
         move |px| self.nearest(held, &camera.ray(px, extent), camera.exact(px, extent), faces, far)
     }
 
-    /// The nearest of `faces` along `ray`, up to `far`, which is `exact` without rounding, its hit holding `held`.
+    /// The nearest of `faces` along `ray`, up to `far`, which is `exact` without rounding, its hit
+    /// holding `held`.
     fn nearest<O: Members>(&self, held: O, ray: &Cast, exact: Option<Through>, faces: &[Face], far: f32) -> Hit<O> {
         let answers = |near: Vec<(f32, Face)>| {
             let near = self.tie.nearest(near.into_iter(), faces::tie_key).into_iter();

@@ -1,6 +1,7 @@
-//! How far a thing may stand from a point and still hide a light with a direction from it, in units of
-//! distance: held by one node instance and asked by every node casting rays towards the world's lights,
-//! the references too. A light with a place hides behind what stands before it, however far.
+//! How far a thing may stand from a point and still hide a light with a direction from it, in units
+//! of distance: held by one node instance and asked by every node casting rays towards the world's
+//! lights, the references too. A light with a place hides behind what stands before it, however
+//! far.
 crate::held::edge! {
     /// What an edge of this type answers.
     trait LightReach {

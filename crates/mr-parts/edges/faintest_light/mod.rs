@@ -1,5 +1,5 @@
-//! How faint a light still counts, in stops below white (n: strength 2^-n), a whole number: held by one
-//! node instance and asked by every node lit by the world's lights (`lights::faintest`), the
+//! How faint a light still counts, in stops below white (n: strength 2^-n), a whole number: held by
+//! one node instance and asked by every node lit by the world's lights (`lights::faintest`), the
 //! references too. Lights nobody says so of are not all lights.
 crate::held::edge! {
     /// What an edge of this type answers.

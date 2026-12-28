@@ -1,5 +1,6 @@
 //! Known answers, worked by hand: a sky of another light on each side, lights whose strengths are sums
-//! of a few powers of two, so that every sum is exact; of lights counting down to 2^-24, 2^-25 is too faint and 1/8 is not.
+//! of a few powers of two, so that every sum is exact; of lights counting down to 2^-24, 2^-25 is
+//! too faint and 1/8 is not.
 use std::sync::Arc;
 
 use crate::edges::{

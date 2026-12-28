@@ -1,4 +1,5 @@
-//! How far from the eye the world's media are seen, its knob: one node instance holds it for all following a ray through them.
+//! How far from the eye the world's media are seen, its knob: one node instance holds it for all
+//! following a ray through them.
 use crate::nodes::media_reaches::Out;
 
 crate::held::node! {

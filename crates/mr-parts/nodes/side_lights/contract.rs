@@ -16,7 +16,8 @@ mr_core::node_type! {
     fields: &[MetaField::IS_COMPARED],
 }
 
-/// The inputs of a node of this type: the view, the sky's light, the lights and how faint one counts.
+/// The inputs of a node of this type: the view, the sky's light, the lights and how faint one
+/// counts.
 pub(crate) fn ports() -> Vec<Port> {
     vec![camera_data::port(In::view), sky::lit::port(In::sky), lights::reading(In::lights).goes_on(list::any::<lights::Light>(), "the sky's light alone"), faintest_light::port(In::faintest)]
 }

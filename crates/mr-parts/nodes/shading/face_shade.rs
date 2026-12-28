@@ -32,8 +32,8 @@ pub struct NodeInstance {
 #[mr_macros::functions]
 impl NodeInstance {
     /// Each pixel's colour: lit, the sky on a miss and the colour times the light on the face's
-    /// side and of the ambient lights; unlit (then neither the lights, the sky nor how faint one counts are given), black
-    /// and the colour as it is.
+    /// side and of the ambient lights; unlit (then neither the lights, the sky nor how faint one
+    /// counts are given), black and the colour as it is.
     #[function(gives = Out::colour)]
     #[allow(clippy::too_many_arguments)]
     #[inline]

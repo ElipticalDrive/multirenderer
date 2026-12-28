@@ -279,8 +279,9 @@ impl Kept {
     }
 }
 
-/// The strength from which on a light counts at a point: 2^-`stops`, those the node's input `faintest`
-/// answers, held only to the powers an `f32` writes in full (WGSL: `$self.counts`, [`counts_wgsl!`]).
+/// The strength from which on a light counts at a point: 2^-`stops`, those the node's input
+/// `faintest` answers, held only to the powers an `f32` writes in full (WGSL: `$self.counts`,
+/// [`counts_wgsl!`]).
 #[inline]
 pub fn faintest(stops: f32) -> f32 {
     f32::from_bits(((127 - (stops as i32).clamp(-127, 126)) as u32) << 23)

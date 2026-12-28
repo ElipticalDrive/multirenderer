@@ -2,10 +2,11 @@
 //! taking nothing ([`edge!`]), and the node giving a knob of its own at an output of that type
 //! ([`node!`]). A value read so is compiled as the reader's own knob would be.
 
-/// `edge! { trait NAME { fn FUNCTION; } "CATEGORY", "WHAT IT SAYS", from "NODE" in "API" }`: all an edge type of
-/// one held number states of itself: its closure ([`crate::formed::closure!`]), a number as what
-/// answers it, `held`, the value of an edge holding one (for known answers), its port, listing the
-/// node holding it, its dynamic code for the API named, and `edge_type`. It states no empty value, so it is never carried late.
+/// `edge! { trait NAME { fn FUNCTION; } "CATEGORY", "WHAT IT SAYS", from "NODE" in "API" }`: all an
+/// edge type of one held number states of itself: its closure ([`crate::formed::closure!`]), a
+/// number as what answers it, `held`, the value of an edge holding one (for known answers), its
+/// port, listing the node holding it, its dynamic code for the API named, and `edge_type`. It
+/// states no empty value, so it is never carried late.
 macro_rules! edge {
     ($(#[$doc:meta])* trait $name:ident { $(#[$does:meta])* fn $f:ident; } $category:literal, $says:literal, from $holder:literal in $api:literal) => {
         $crate::formed::closure! {
@@ -45,8 +46,9 @@ macro_rules! edge {
 }
 pub(crate) use edge;
 
-/// `node! { OUTPUT: EDGE_TYPE.FUNCTION = SETTING("KNOB", DEFAULT, RANGE, "DOC") in "NATIVE", "SHADING" }`:
-/// all a node holding a number states: its knob (made by a function of [`crate::setting`]), given at
+/// `node! { OUTPUT: EDGE_TYPE.FUNCTION = SETTING("KNOB", DEFAULT, RANGE, "DOC") in "NATIVE",
+/// "SHADING" }`: all a node holding a number states: its knob (made by a function of
+/// [`crate::setting`]), given at
 /// `OUTPUT`, in the two APIs named, that of the host and that of shaders.
 macro_rules! node {
     ($out:ident: $edge:ident.$f:ident = $setting:ident($knob:literal, $default:literal, $range:tt, $doc:literal) in $native:literal, $shading:literal) => {

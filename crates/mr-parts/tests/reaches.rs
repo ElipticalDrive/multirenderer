@@ -1,9 +1,10 @@
-//! How far the camera's ray goes, a light reaches a point and a ray gathers media, each held by one node
-//! instance (`farthest_seen`, `farthest_shadow` and `farthest_media`): what stands beyond the first is not seen, behind
-//! what lets light through either, beyond the second it shadows nothing, beyond the third no medium is
-//! seen, in every technique as in its reference; at the upper end of the second every
-//! storage and walk of cells still answers rightly and its rays end; one set while running shows as
-//! compiled at its value; and a setting of the name the view had for one is refused.
+//! How far the camera's ray goes, a light reaches a point and a ray gathers media, each held by one
+//! node instance (`farthest_seen`, `farthest_shadow` and `farthest_media`): what stands beyond the
+//! first is not seen, behind what lets light through either, beyond the second it shadows nothing,
+//! beyond the third no medium is seen, in every technique as in its reference; at the upper end of
+//! the second every storage and walk of cells still answers rightly and its rays end; one set while
+//! running shows as compiled at its value; and a setting of the name the view had for one is
+//! refused.
 use mr_core::{Options, CompiledPipeline};
 use mr_testing::{all_on_gpu, built, compiled, run_stored, link, on_gpu, set_field, pipeline, unopened};
 use mr_parts::parts::{
@@ -173,8 +174,8 @@ pub(super) fn panes(path: &str) -> Option<mr_parts::NewFeed> {
     }
 }
 
-/// The picture of the renderer of `name` with `fields` of its view set, media seen up to `reach` and `parts` in the place of
-/// nodes', of [`panes`].
+/// The picture of the renderer of `name` with `fields` of its view set, media seen up to `reach`
+/// and `parts` in the place of nodes', of [`panes`].
 fn picture(name: &str, fields: &[(&str, f64)], reach: f64, parts: &[(&str, &str)], gpu: bool) -> Option<Vec<f32>> {
     let mut g = pipeline(name);
     fields.iter().for_each(|&(f, v)| set_field(&mut g, "view", f, Some(v)));
@@ -298,8 +299,8 @@ fn a_wall_is_seen_as_far_as_the_view_reaches_by_every_way_of_hits() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// A reach set while running gives the picture of the pipeline compiled at its value, on the CPU and
-/// the GPU, and another than before.
+/// A reach set while running gives the picture of the pipeline compiled at its value, on the CPU
+/// and the GPU, and another than before.
 #[test]
 fn a_reach_set_while_running_shows_as_compiled_at_its_value() {
     let _keep = mr_core::Keep::new();

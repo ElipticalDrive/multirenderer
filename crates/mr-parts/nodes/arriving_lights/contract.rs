@@ -85,8 +85,8 @@ impl Asking {
 /// The inputs of a node of this type: the view, the sky's light, the colours of surfaces, the light of
 /// the lights and of the side they look to, the query (its hits holding their orientation, and with
 /// textures on meshes their place in the texture map, with transparency where the ray leaves them),
-/// the pictures refining what a surface lets through, the light the materials let through, and how far
-/// the lights reach, as far as the truth looks.
+/// the pictures refining what a surface lets through, the light the materials let through, and how
+/// far the lights reach, as far as the truth looks.
 pub(crate) fn ports() -> Vec<Port> {
     vec![
         camera_data::port(In::view),

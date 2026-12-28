@@ -53,12 +53,12 @@ pub(crate) fn own() -> OwnFacts {
 
 /// The inputs of a node of this type: the shaded colours, the view, the camera,
 /// the query, and what the media do over a stretch, the textures refining the light let through,
-/// the light the materials let through and how far media are seen, all read only with the feature `media`: a view asking it is
-/// refused where nobody gives the stretches or the light let through, and where nobody gives the
-/// textures only if it asks too for what they may refine ([`REFINED`]). Whether the view goes on
-/// through surfaces, with media between them and with textures, it reads as the view says it: what
-/// the colour given shows of each is its shading's to support. Which side of a cell its rays meet it
-/// reads only where a texture may say something there.
+/// the light the materials let through and how far media are seen, all read only with the feature
+/// `media`: a view asking it is refused where nobody gives the stretches or the light let through,
+/// and where nobody gives the textures only if it asks too for what they may refine ([`REFINED`]).
+/// Whether the view goes on through surfaces, with media between them and with textures, it reads
+/// as the view says it: what the colour given shows of each is its shading's to support. Which side
+/// of a cell its rays meet it reads only where a texture may say something there.
 pub(crate) fn ports() -> Vec<Port> {
     vec![
         field::port::<Rgb>(In::colour),
@@ -104,9 +104,9 @@ pub(crate) fn cells_knob(default: f64) -> mr_core::KnobDecl {
     mr_core::KnobDecl { default: Some(default), ..CELLS }
 }
 
-/// How a node follows a ray through the cells letting light through: up to `cells` of them, and only where it goes `on` behind the first, the
-/// view asking for transparency and not for media between surfaces, by textures too where it asks
-/// for them.
+/// How a node follows a ray through the cells letting light through: up to `cells` of them, and
+/// only where it goes `on` behind the first, the view asking for transparency and not for media
+/// between surfaces, by textures too where it asks for them.
 #[derive(Clone, Copy)]
 pub struct Follows {
     pub cells: u32,

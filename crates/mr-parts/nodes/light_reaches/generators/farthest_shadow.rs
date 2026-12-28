@@ -1,4 +1,5 @@
-//! How far from a point a thing may stand and still shadow it, its knob: one node instance holds it for all casting rays towards the lights.
+//! How far from a point a thing may stand and still shadow it, its knob: one node instance holds it
+//! for all casting rays towards the lights.
 use crate::nodes::light_reaches::Out;
 
 crate::held::node! {

@@ -3,10 +3,11 @@
 //! [`Mark::Seen`], nearest first, its priority 1 / (1 + the distance at which it is first come into).
 //!
 //! A cell is seen where the ray of a sample of the view runs through it (through more than a
-//! point) before it leaves the first cell that hides, or goes farther than the reach asked (`edges::view_reach`). A cell hides
-//! where it is not empty and, where the source tells what it gave (`told`), lies in a box given: what stands in
-//! the place of a part not there yet hides nothing, and neither does a place nothing stands in. Where
-//! nothing is told the volume alone says it.
+//! point) before it leaves the first cell that hides, or goes farther than the reach asked
+//! (`edges::view_reach`). A cell hides where it is not empty and, where the source tells what it
+//! gave (`told`), lies in a box given: what stands in the place of a part not there yet hides
+//! nothing, and neither does a place nothing stands in. Where nothing is told the volume alone says
+//! it.
 //!
 //! What a node reads more to say what is seen (lights, what mirrors) is another optional input
 //! of the type. Its nodes share how they are declared and run ([`node`]), what hides

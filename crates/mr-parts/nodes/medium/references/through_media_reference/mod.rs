@@ -57,8 +57,8 @@ impl NodeInstance {
         beside::on_each_side(query, far, free, self.rank, |q| self.walked(px, c, ray, q, stretch, far, lets))
     }
 
-    /// The colour `c` of pixel `px` seen along `ray` through the media up to `far`, crossed before the first
-    /// thing `query` meets that `lets` says light does not go on behind.
+    /// The colour `c` of pixel `px` seen along `ray` through the media up to `far`, crossed before
+    /// the first thing `query` meets that `lets` says light does not go on behind.
     #[allow(clippy::too_many_arguments)]
     fn walked<Q: Finds + ?Sized, M: Stretches + ?Sized>(&self, px: [u32; 2], c: Rgb, ray: &Ray, query: &Q, stretch: &M, far: f32, lets: &impl Passes) -> Rgb {
         let (met, ends) = self.met(ray, query, far, lets);
@@ -77,8 +77,9 @@ impl NodeInstance {
 #[mr_macros::functions]
 impl NodeInstance {
     /// Each pixel's colour: the one given, seen along the camera's ray through the world's media where
-    /// the node is made with them (then what they do over a stretch and how far they are followed are given, and the light the
-    /// materials let through and the textures refining it), else as it is.
+    /// the node is made with them (then what they do over a stretch and how far they are followed
+    /// are given, and the light the materials let through and the textures refining it), else as it
+    /// is.
     #[function(gives = Out::colour)]
     #[allow(clippy::too_many_arguments)]
     #[inline]

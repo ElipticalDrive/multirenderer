@@ -192,6 +192,13 @@ fn unlit_nothing_holds_or_computes_the_orientation() {
     }
 }
 
+/// How many of the inputs a node may go without the one call of `function` in `built` is given.
+fn given(built: &str, function: &str) -> usize {
+    let [_, call] = built.split(function).collect::<Vec<_>>()[..] else { panic!("one call of {function}:\n{built}") };
+    call.lines().next().map_or(0, |line| line.matches("Some(").count())
+}
+
+/// Lit, the shading is given the lights and the sky.
 #[test]
 fn lit_it_is_held_and_built_only_where_read() {
     let mut images = vec![];
@@ -206,7 +213,7 @@ fn lit_it_is_held_and_built_only_where_read() {
         let all = sources.join("\n");
         match how {
             How::CpuApart => {}
-            How::CpuFused => assert!(all.contains("parts::Orientation") && all.contains("b4, Some(b5), Some(b6),"), "{how:?}:\n{all}"),
+            How::CpuFused => assert!(all.contains("parts::Orientation") && given(&all, "::colour(") >= 2, "{how:?}:\n{all}"),
             How::GpuApart | How::GpuFused => assert!(all.contains("Hit_orientation"), "{how:?}:\n{all}"),
         }
         images.push((how, output(&f, "image")));

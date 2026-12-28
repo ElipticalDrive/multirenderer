@@ -1,7 +1,7 @@
 //! The reference of primary rays: each pixel's camera ray asked of the query, up to the
-//! reach asked (`edges::view_reach`) along it; a miss where nothing is met. Its hits give the place on the face
-//! themselves, as primary rays' do. A ray meeting an edge of cells exactly (the corner case
-//! [`EDGE`]) falls on the side it is cast, or is answered on any.
+//! reach asked (`edges::view_reach`) along it; a miss where nothing is met. Its hits give the place
+//! on the face themselves, as primary rays' do. A ray meeting an edge of cells exactly (the corner
+//! case [`EDGE`]) falls on the side it is cast, or is answered on any.
 mod known;
 
 use crate::edges::{

@@ -1,4 +1,5 @@
-//! How far from the eye things are seen, its knob: one node instance holds it for all following a pixel's ray.
+//! How far from the eye things are seen, its knob: one node instance holds it for all following a
+//! pixel's ray.
 use crate::nodes::view_reaches::Out;
 
 crate::held::node! {

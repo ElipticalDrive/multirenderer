@@ -97,7 +97,8 @@ $end
 "
 );
 
-/// The node: the parts of a stretch and whether the shares of a light are asked per colour, media are lit and lights shine through textures.
+/// The node: the parts of a stretch and whether the shares of a light are asked per colour, media
+/// are lit and lights shine through textures.
 pub struct NodeInstance {
     steps: u32,
     coloured: bool,
@@ -105,8 +106,8 @@ pub struct NodeInstance {
     textures: bool,
 }
 
-/// Its media lit by the world's lights, how strong one counts and the shares seen of them (only with
-/// lighting), asked over any stretch.
+/// Its media lit by the world's lights, how strong one counts and the shares seen of them (only
+/// with lighting), asked over any stretch.
 pub struct Marched<L> {
     media: media::Value,
     lit: Option<(lights::Kept, f32, L)>,
@@ -127,8 +128,8 @@ impl<L: Shares> Stretches for Marched<L> {
 
 #[mr_macros::functions]
 impl NodeInstance {
-    /// Its media: the lights, how faint one counts and their shares are given only with lighting, the textures they shine
-    /// through only with light textures too.
+    /// Its media: the lights, how faint one counts and their shares are given only with lighting,
+    /// the textures they shine through only with light textures too.
     #[function(gives = Out::stretch)]
     #[inline]
     pub fn stretch<L: Shares>(

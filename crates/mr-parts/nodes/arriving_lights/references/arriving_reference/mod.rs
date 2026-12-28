@@ -8,8 +8,8 @@
 //! `layers` of them, and composited from the farthest in f64 (`ray_query::panes::through`), as along
 //! the camera's ray. Beside it the truth that one ray estimates: the mean of the same light over every
 //! direction of the surface's side ([`directions::about`], as dense as the cosine to its orientation;
-//! over the whole sphere where it has none), as far as the view's lights reach (`edges::light_reach`),
-//! whatever the pixel, run and seed.
+//! over the whole sphere where it has none), as far as the view's lights reach
+//! (`edges::light_reach`), whatever the pixel, run and seed.
 mod known;
 
 use crate::directions;
@@ -28,7 +28,8 @@ use crate::nodes::arriving_lights::{self, Asking, In, Out};
 use mr_core::{Node, Port, Ray};
 
 /// The node: its seed, how far its rays go, the most surfaces met along one, the view's number
-/// (how many runs `advance` began), what surfaces are asked by and whether pictures are read at the coordinates stated.
+/// (how many runs `advance` began), what surfaces are asked by and whether pictures are read at the
+/// coordinates stated.
 pub struct NodeInstance {
     seed: u32,
     reach: f32,

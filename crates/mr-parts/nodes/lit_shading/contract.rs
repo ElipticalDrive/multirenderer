@@ -73,8 +73,8 @@ pub(crate) fn own() -> OwnFacts {
 /// arriving from other surfaces (with bounces too); what the media do over a stretch (only with
 /// media between surfaces; whether there are media the view says); and only with transparency the
 /// query (its hits holding their orientation, where the ray leaves them and with textures on meshes
-/// their place in the texture map), the light let through, the pictures refining it and how far things
-/// are seen; how far media are, only with media between surfaces.
+/// their place in the texture map), the light let through, the pictures refining it and how far
+/// things are seen; how far media are, only with media between surfaces.
 pub(crate) fn ports() -> Vec<Port> {
     let hits = [LIGHTING, pictures::TEXTURES, TRANSPARENCY].into_iter()
         .fold(field::parted::<ray_query::Hits>(In::hits), |hits, with| hits.reads_with(ray_query::ORIENTATION, with))

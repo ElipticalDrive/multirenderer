@@ -128,8 +128,8 @@ pub fn setting() -> Result<Option<u32>, String> {
 /// The furthest the user puts full white from [`WHITE_POINT`], in cd/m2: at 80 (sRGB's) and at 480.
 const WHITE_OFFSETS: [f64; 2] = [-123.0, 277.0];
 
-/// The user's offset of full white from [`WHITE_POINT`], in cd/m2 (`--white=OFFSET` among `args`): 0
-/// where none is given.
+/// The user's offset of full white from [`WHITE_POINT`], in cd/m2 (`--white=OFFSET` among `args`):
+/// 0 where none is given.
 pub fn white_offset(args: &[String]) -> Result<f64, String> {
     let Some(said) = args.iter().find_map(|a| a.strip_prefix("--white=")) else { return Ok(0.0) };
     let [least, most] = WHITE_OFFSETS;
