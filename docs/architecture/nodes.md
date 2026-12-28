@@ -11,13 +11,13 @@
 - A node states the default value of each of its knobs: any value, not necessarily off (owner,
   2026-12-23). One stated without a default has the global one, 0, and a warning says so (owner,
   2026-12-24).
-- Whatever could be tuned is a knob or is derived, never a number fixed in code, in nodes too;
-  the fixed numbers of a node's own layout may stay, each named with why. A knob whose nature
-  is logarithmic is logarithmic (owner, 2026-12-23): its range is walked evenly in ratio, its value
-  still the plain number. A knob working in steps states the step's size in its own natural unit (1:
-  whole numbers); the system takes a value to the nearest step in one place, before any code reads
-  it, compiled or set live alike, and refuses nothing for lying between steps; a value outside its
-  range is still accepted (owner, 2026-12-10, 2026-12-23).
+- Whatever could be tuned is a knob or is derived, never a number fixed in code, in nodes too; the
+  fixed numbers of a node's own layout may stay, each named with why. A knob whose nature is
+  logarithmic is logarithmic (owner, 2026-12-23): its range is walked evenly in ratio, its value
+  still the plain number. A knob working in steps states the step's size in its own natural unit;
+  the system takes a value to the nearest step in one place, before any code reads it, compiled or
+  set live alike, and refuses nothing for lying between steps; a value outside its range is still
+  accepted (owner, 2026-12-10, 2026-12-23).
 
 ### N2 Loops are bounded
 
@@ -76,44 +76,42 @@ to run regardless states so, or reads something that moves (owner, 2026-12-24).
 
 ### N7 Scatters
 
-- **◇** A scatter writes into a grid whose size it states for the run from a value it reads (the
-  output's size the camera data carries: one element per pixel) or from its own knobs (owner,
-  2026-12-25); the API gives every index the empty value first and combines what lands. A scatter
-  whose API runs the function several times per call writes nothing but scatters; any other scatter
-  may sit beside other writes (owner, 2026-11-30).
+- **◇** A scatter writes into a grid whose size it states for the run from a value it reads or from
+  its own knobs (owner, 2026-12-25); the API gives every index the empty value first and combines
+  what lands. A scatter whose API runs the function several times per call writes nothing but
+  scatters; any other scatter may sit beside other writes (owner, 2026-11-30).
 - **◇** A scatter may combine as its element's type states. The type states its combine once, naming
   no API: the combine's name, whether the order values land in changes the result, whether it works
   word by word (two elements combine word with word, each pair by the named combine of one word),
   and the element an index nothing lands on holds. Each API's extension holds the combine's code
   under that name; a node scattering so in an API whose extension lacks it is refused, naming the
   type and the API. The rounds join such a scatter by the same combine, earlier rounds first, on the
-  host or on the device holding it. An API landing values in any order (WGSL's atomics) refuses an
-  ordered combine by name, and its results differ from another order's only by the rounding of the
-  combine; a check of one bounds that, asking no bit equality. One more combine is one statement in
-  a type and one entry in each API's extension. **◇** An API refuses by name a stated combine it
-  cannot land: WGSL lands one word at a time (an element of several words only where its combine
-  works word by word, each word by the code of the one-word combine), every grid starting at zero,
-  so a combine of a wider element that is not word by word, or with a non-zero empty element, is
-  refused there.
+  host or on the device holding it. An API landing values in any order refuses an ordered combine by
+  name, and its results differ from another order's only by the rounding of the combine; a check of
+  one bounds that, asking no bit equality. One more combine is one statement in a type and one entry
+  in each API's extension. **◇** An API refuses by name a stated combine it cannot land. One landing
+  one word at a time lands an element of several words only where its combine works word by word,
+  each word by the code of the one-word combine, and one whose grids all start at zero refuses a
+  non-zero empty element.
 - A function over the domain once per run has no index: it reads the whole of an input (and may
   index it by a counter of its own, an abstraction compilation removes); "at its own index" stated
   on one is a mismatch of facts (owner, 2026-11-30).
 
 ### N8, N9 Work that creates work
 
-**Work that creates work** (a tile split into smaller tiles) is given out by the node, which never
-runs it itself; **◇** the system runs it, as follows.
+**Work that creates work** is given out by the node, which never runs it itself; **◇** the system
+runs it, as follows.
 
 - **◇** In a pipeline: the node emits the new work into an output bound back to its input by an
   edge marked `iterated`. That input states another input of its node it starts as: it holds that
   one's value in the first round, and the value the round before wrote in each round after. The
   system repeats the functions of the cycle (those on a path from the input's readers to the value's
   writer) as one block until the iterated edge carries no items.
-- **◇** A node states, on the write, that the items it emits are work that ends when fed back (tiles
-  that shrink to a pixel), apart from items merely emitted. An iterated edge carries only such work:
-  from items merely emitted it is a type mismatch, so a node whose output type equals an input's (a
-  filter of a set) is never fed back to itself by that alone (owner, 2026-11-30: an iterated edge
-  carries a set of items; anything else on one is a type mismatch).
+- **◇** A node states, on the write, that the items it emits are work that ends when fed back, apart
+  from items merely emitted. An iterated edge carries only such work: from items merely emitted it
+  is a type mismatch, so a node whose output type equals an input's is never fed back to itself by
+  that alone (owner, 2026-11-30: an iterated edge carries a set of items; anything else on one is a
+  type mismatch).
 - An iterated edge closes a cycle within one run: a way back from its reader to its writer through
   edges that are not late or asynchronous. One closing none (the only way back is a late or
   asynchronous edge, or there is none) is a type mismatch; feedback through late or asynchronous
@@ -133,7 +131,6 @@ runs it itself; **◇** the system runs it, as follows.
 - An iterated edge, and a join after the rounds, need the stored form of what they carry or join:
   the system counts, copies and joins values only through it. Without one it is a type mismatch
   (owner, 2026-12-01).
-- **◇** Each round ends (calls are bounded); that the rounds end is the node's to ensure (tiles
-  shrink to a pixel).
+- **◇** Each round ends (calls are bounded); that the rounds end is the node's to ensure.
 - Keeping the rounds and their joins on a device that holds the values, with no wait between rounds,
   is an optimisation, made after correctness (owner, 2026-11-30).

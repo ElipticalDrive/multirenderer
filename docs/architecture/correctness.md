@@ -14,18 +14,16 @@ node](node-checks.md).
 - Quality is subjective, but an objective number is wanted, which also guards against quality
   regressions. **◇** It is this scale.
 - A score says how many elements are equal and how far off the others are, in the type's own
-  measure, so a wrong cell and a distance one rounding step away are told apart. No tolerance is
-  fixed (owner, 2026-11-30).
+  measure. No tolerance is fixed (owner, 2026-11-30).
 - A score is compared with the last one recorded for the same check, with no fixed floors. Some
   techniques and knobs lower quality in exchange for something else; that is a trade and is
   tolerated (owner, 2026-11-30). A score worse than its record fails nothing: it is reported as an
   output of the test, so that whoever runs it gets the feedback (owner, 2026-12-23). **◇** Lost
   coverage is no lower score: an output recorded and no longer compared, or fewer elements compared
   than recorded, fails until recorded anew.
-  - A check that makes no score where the node has code (a refusal, a failed run) is a failure,
-    said with the error. Only what cannot be reached on this machine (a device that cannot be
-    opened, or lacks a capability the code declares) leaves it not checked; the error says which
-    kind it is where it arises.
+  - A check that makes no score where the node has code is a failure, said with the error. Only what
+    cannot be reached on this machine (a device that cannot be opened, or lacks a capability the
+    code declares) leaves it not checked; the error says which kind it is where it arises.
 - Over random inputs a score is a distribution, not one number: of the inputs fuzzed, how often each
   score occurred. It is recorded and shown for every technique, since it says more than a single
   score; where one number is needed, it is taken from the distribution by standard statistical
@@ -94,8 +92,8 @@ the rules: its results are scored against nothing (owner, 2026-11-30, 2026-12-23
 ### Q19–Q21 Speed is judged against what is requested; pipelines are sampled
 
 - A pipeline's speed, timing and consistency are judged against those requested. What is requested
-  is set at run time by what the user asks of the software: "60 fps", say, which naturally means
-  perfect consistency, one picture exactly every 16.666... ms.
+  is set at run time by what the user asks of the software. A requested rate naturally means perfect
+  consistency: one picture exactly once in each period of that rate.
 - These judgements are made per circumstance. Renderers perform differently in different
   circumstances, and judging one once is not a fair test.
 - Not every pipeline can be verified by enumeration: pipelines are sampled.

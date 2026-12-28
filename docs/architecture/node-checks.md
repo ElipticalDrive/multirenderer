@@ -97,10 +97,9 @@
 
 ### Q12 What a contract leaves free scores fully
 
-- **◇** A contract that leaves freedom (any box holding every cell, a set of faces in any order with
-  hidden ones allowed) is judged by what it shows, so the freedoms allowed score fully. Likewise a
-  node that gives the same result as another is accepted in its place as an alias, for
-  consistency (owner, 2026-11-28).
+- **◇** A contract that leaves freedom is judged by what it shows, so the freedoms allowed score
+  fully. Likewise a node that gives the same result as another is accepted in its place as an alias,
+  for consistency (owner, 2026-11-28).
 
 ### Q13 Regions, modes and settings
 

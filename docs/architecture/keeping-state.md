@@ -17,11 +17,9 @@ values reach it: [Timing](timing.md).
 - **◇** State belongs to its node, and a waiting value to the edge it waits on. Where a switch
   makes two sections of one, one of two, or moves a node into another, the state goes with its
   node and the value is read over its edge, by the same rule.
-- State is made from something however far back that lies, in its own section or in another it
-  reads (owner, 2026-12-25), late edges included: a history of a colour whose lighting was
-  switched off starts over, a loaded world stays. A history that starts over begins with the
-  present colour, so there is neither a ghost of the old picture nor a dip to black (owner,
-  2026-12-24).
+- State is made from something however far back that lies, in its own section or in another it reads
+  (owner, 2026-12-25), late edges included. A history that starts over begins with the present
+  colour, so there is neither a ghost of the old picture nor a dip to black (owner, 2026-12-24).
 - When a node instance is swapped for another node, what it held in memory is dropped with it: its own
   state and what was made from it start over, by the rule above; the loaded world and the state of
   node instances not made from it stay (owner, 2026-12-24).

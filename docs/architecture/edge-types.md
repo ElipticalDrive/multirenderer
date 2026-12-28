@@ -53,11 +53,10 @@ far.
   types.
 - **◇** A type is stated as what any future producer must provide, never as what today's one
   producer happens to do.
-- So of the camera: a technique that moves its rays (by jitter, say) gives out a camera edge, the
-  first camera changed as its rays are. Shading, or anything else, is given that one, and no reader
-  knows or asks which camera it receives (owner, 2026-12-26). **◇** Which camera a reader is given
-  is the pipeline's wiring: no type states which one its hits were cast with, and nothing compares
-  two.
+- A technique that moves the camera's rays gives out a camera edge, the first camera changed as its
+  rays are. Whatever reads it is given that one, and no reader knows or asks which camera it
+  receives (owner, 2026-12-26). **◇** Which camera a reader is given is the pipeline's wiring: no
+  type states which one its hits were cast with, and nothing compares two.
 - Screen fields are one generic type with the value type as a parameter; each value type makes a
   distinct type, and what is written once per type is written once for all of them.
 
@@ -89,21 +88,21 @@ far.
   observing any edge, the cap on the pace of output and the judgements against a requested speed,
   and meshes, are all proven while the foundation is built, before scaling (owner, 2026-11-30).
 - A converter is an ordinary node, of a node type that changes the form or the edge type of data and
-  not its information; one that adds a choice (colours from hits) is of another node type. It stands
+  not its information; one that adds a choice is of another node type. It stands
   only where the pipeline puts it: the system inserts none ([G9]) (architect, 2026-12-27).
 
 ### T14 Optional functions, parts and identity
 
-- **◇** A query that only makes a data structure faster (is this whole cube empty?) is an optional
-  function of its type, with a default; the consumer's code is chosen at compile time from what its
-  input offers. It is not a type of its own.
+- **◇** A query that only makes a data structure faster is an optional function of its type, with a
+  default; the consumer's code is chosen at compile time from what its input offers. It is not a
+  type of its own.
 - An edge type may state a capability function that not every provider gives. A consumer states that
   it requires it; bound to a provider without it, it is given the type's default, and where the type
   has none the pipeline is refused, naming both nodes and the function (owner, 2026-12-01;
   architect, 2026-12-27).
-- What a type tells that some providers must do extra work to give (the real orientation of the
-  surface a ray hit, for one) is paid for only where a consumer uses it: the work and what carries
-  it are removed at compilation from every pipeline that does not (owner, 2026-12-01).
+- What a type tells that some providers must do extra work to give is paid for only where a consumer
+  uses it: the work and what carries it are removed at compilation from every pipeline that does not
+  (owner, 2026-12-01).
 - A type may state parts that providers give on demand; an edge's value holds the parts its readers
   state they read, traced back through the nodes that carry them; nothing else holds or computes
   them (proposal accepted by the owner, 2026-12-01).
@@ -114,23 +113,27 @@ far.
   - A port read with a part by one reader and without it by another gives one value, with the part;
     the reader that does not read it ignores it. Nothing is computed twice and no node is made twice
     for it (proposal accepted by the owner, 2026-12-01).
-  - A part may name the parts of the same value it is computed from (a hit's place on the face, from
-    its orientation); asking it asks them too, on every edge that holds it, so whoever asks it gets
-    a right one (accepted by the owner, 2026-12-07).
-  - **◇** A type may give, once, the parts that follow from what each of its values holds (where a
-    ray leaves the cell it hit, from the cell and the ray); such a part is computed only where a
-    reader reads it, and a node whose values differ states them itself (2026-12-24).
+  - A part may name the parts of the same value it is computed from; asking it asks them too, on
+    every edge that holds it, so whoever asks it gets a right one (accepted by the owner,
+    2026-12-07).
+  - **◇** A type may give, once, the parts that follow from what each of its values holds; such a
+    part is computed only where a reader reads it, and a node whose values differ states them itself
+    (2026-12-24).
   - **◇** A type may hold its parts as members, each a value of its own with its own stored form: a
     node reading a part is given that member alone, and a member no node reads is neither fed,
     stored nor bound (derived from the world as one edge, 2026-12-08).
   - **◇** A part may itself have parts, by the same rule: a member may be a type with parts given on
     demand or with members of its own, read as `PORT.PART.PART`, to any depth (derived from the
     world as one edge, 2026-12-08).
+  - **◇** An edge may join a whole and the type of one of its members, either way, and then carries
+    that member alone. It is valid only where one member alone is of that type, and a member the
+    giver lacks is refused.
 - What crosses an edge has an identity: which data it refers to (owner, 2026-12-24). It is a line of
   descent: the most recent place, going backwards, where the data was split into copies, what that
   was split from in turn, and so on back to where it entered.
-  - What is too coarse for another edge type to own it (a world, a view) has no identity. A type of
-    named members has none, its members have, and a member may hold members itself.
+  - The world and the view have no identity, nor has anything else too coarse for another edge type
+    to own it. A type of named members has none, its members have, and a member may hold members
+    itself.
   - Two walks over one storage give the same data. Two storages of one world are two copies of it:
     nothing guarantees them the same.
   - **◇** Which inputs the data of an output comes from is stated once: by the node type where every

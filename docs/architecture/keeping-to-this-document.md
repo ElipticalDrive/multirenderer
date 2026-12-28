@@ -5,6 +5,8 @@
 - The owner and the agent may both change this document. A change by the agent is never
   short-sighted (owner, 2026-12-26).
 - The document looks forward, is concise and clear, and repeats nothing (owner, 2026-12-26).
+- It holds no examples: it describes concisely, in unambiguous terms, so that none is needed (the
+  architect, 2026-12-27).
 - It is prose in numbered sections. A number stands on a section, is never changed and never used
   again; a new section takes the next free number of its letter (owner, 2026-12-26).
 - **◇** A rule is changed in this order: the prose of its section first; then what cites the section
@@ -29,7 +31,7 @@
     nodes of that type share (owner, 2026-12-08);
   - with fusion off, sampled valid pipelines run, and their fused outputs' ideal-ness is measured.
 - They judge code: what a part's code refers to (paths, items, identifiers). Texts shown to people
-  (a type's sentence, hints, labels) and comments are outside them.
+  and comments are outside them.
 
 ### K6 Progress
 

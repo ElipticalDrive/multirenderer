@@ -36,5 +36,5 @@ How what an asynchronous edge carries is asked for and handed over. When a secti
 - **◇** A reader that says nothing of what it wants subscribes to each next value as it has room
   for it ([G18]). What is wanted of an edge is what its readers ask for together, and everything
   where none of them asks ([G27]); a passive reader ([G30]) takes what that brings.
-- Data transferred synchronously is simpler and is routed more directly (owner, 2026-12-26):
-  **◇** a ray's steps through a volume are reads in place, no requests.
+- Data transferred synchronously is simpler and is routed more directly (owner, 2026-12-26): **◇**
+  it is read in place, with no requests.

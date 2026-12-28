@@ -14,13 +14,13 @@
   covering it ([Q9]). A node says what makes it unique and holds the
   implementation (owner, 2026-12-27). Its functions' facts are no part of the contract: they say how
   and not what (owner, 2026-11-30).
-- A role is one specific use of what comes in or goes out, as fine as background against foreground:
-  the edge type says what the data is, the role how it is used. The contract gives each role a name,
-  a unique value and one edge type, the same in every node; data of another type reaches it
-  through a node instance between them. A node describes each of its inputs and outputs by a role, never
-  by a name or a number of its own; a role that does not exist does not compile. Its inputs are told
-  apart by role, never by their place among all of them: an edge is connected by the role, and a
-  node instance's code reads by it (architect, 2026-12-27).
+- A role is one specific use of what comes in or goes out, however fine: the edge type says what the
+  data is, the role how it is used. The contract gives each role a name, a unique value and one edge
+  type, the same in every node; data of another type reaches it through a node instance between them.
+  A node describes each of its inputs and outputs by a role, never by a name or a number of its own;
+  a role that does not exist does not compile. Its inputs are told apart by role, never by their
+  place among all of them: an edge is connected by the role, and a node instance's code reads by it
+  (architect, 2026-12-27).
 - A node may have any number of inputs of one role. They are a list, in the order the pipeline
   gives them, and that order is the one a node and its reference go by where one decides
   something. A node reading fewer of them than are connected reads the first of the list; the
@@ -67,19 +67,17 @@
   node states its type and names its inputs and outputs by the type's roles; one lacking a
   required input, or giving a role another edge type, or whose metadata does not fit its type's
   form, is refused with a plain message (owner, 2026-12-01).
-- What job of its type a node does (an effect, a projection) is what its reference says: the type's
-  declaration names the field and lists no values, so a new job arrives with its reference and
-  touches no file of the type (owner, 2026-12-04). **◇** Nodes are searched by their job, never
-  matched by it.
+- What job of its type a node does is what its reference says: the type's declaration names the
+  field and lists no values, so a new job arrives with its reference and touches no file of the type
+  (owner, 2026-12-04). **◇** Nodes are searched by their job, never matched by it.
 - The checks know two more duties a node may have besides the reference and one compared with it: a
   generator makes sampled values of an edge type, and a probe turns an output of closures into
   stored values. A type's metadata form says which of its values carry which of these meanings; a
-  type may add fields of its own (a subtype, a policy) (owner, 2026-12-01). A source's reference:
-  [Q14].
-- **◇** A node instance whose type only its own technique has (a discovery round) is checked the same way:
-  its reference is the simplest node instance of that type, and where one round's choices are the node instance's own,
-  what the rounds leave when run to the end is compared. Corner cases such a reference cannot state
-  are covered by the technique's stated policy, and by comparing the node's other
+  type may add fields of its own (owner, 2026-12-01). A source's reference: [Q14].
+- **◇** A node instance whose type only its own technique has is checked the same way: its reference
+  is the simplest node instance of that type, and where one round's choices are the node instance's
+  own, what the rounds leave when run to the end is compared. Corner cases such a reference cannot
+  state are covered by the technique's stated policy, and by comparing the node's other
   implementations with its CPU one (the owner left the choice open, 2026-11-30).
 
 ### Q10 A reference is trusted through known answers
@@ -109,10 +107,9 @@
 - Corner cases and edge cases are the same thing, and may be the domain of any reference. Whatever
   of a node no reference covers is flagged, so that what has references can be tracked; references
   may be a little behind (owner, 2026-12-01).
-- A casting algorithm determines its own corner-case policy (a ray starting on a face shared by two
-  cells, a ray starting exactly on a surface, at t = 0, a graze, a tie), and that policy dictates
-  how it handles such situations. The reference emulates the policy of the technique it checks, so
-  future techniques with other policies are each verified against their own. This is no change of
+- A casting algorithm determines its own corner-case policy, and that policy dictates how it handles
+  such situations. The reference emulates the policy of the technique it checks, so future
+  techniques with other policies are each verified against their own. This is no change of
   architecture (owner, 2026-11-30).
 - The definition of a node type describes each corner case that can arise in it, with the list of
   its possible answers and whether it may be left free. It is not fixed for ever: a case is added
@@ -131,16 +128,16 @@
   named, wherever its score or its description is shown. A score counts as official only where a
   reference exists that does the same work (owner, 2026-12-25). **◇** One a technique says nothing
   of marks it alike.
-- A policy may leave a case free ("any of the tied"): the reference then gives every answer the case
-  allows, and a result that is one of them scores equal. The score names the cases left free; a
-  technique that wants the case decided pays for it and states the decided mode (proposal accepted
-  by the owner, 2026-12-01). The reference gives them by a rank, a knob it declares: with the case
-  free it answers, of each element, the one of that rank among the distinct answers allowed. The
-  check runs ranks 0, 1, 2, ... until one gives no answer that is new for any element; the union is
-  the answers allowed. A reference with a case that can be left free declares its rank and the most
-  answers it gives of an element, else it is refused naming its node type; one still giving new
-  answers past that many is refused, saying so. It stays a node of the same type, its outputs no
-  sets (owner, 2026-12-02).
+- A policy may leave a case free: the reference then gives every answer the case allows, and a
+  result that is one of them scores equal. The score names the cases left free; a technique that
+  wants the case decided pays for it and states the decided mode (proposal accepted by the owner,
+  2026-12-01). The reference gives them by a rank, a knob it declares: with the case free it
+  answers, of each element, the one of that rank among the distinct answers allowed. The check runs
+  ranks 0, 1, 2, ... until one gives no answer that is new for any element; the union is the answers
+  allowed. A reference with a case that can be left free declares its rank and the most answers it
+  gives of an element, else it is refused naming its node type; one still giving new answers past
+  that many is refused, saying so. It stays a node of the same type, its outputs no sets (owner,
+  2026-12-02).
 - The score stays a measurement here as everywhere, never pass or fail (owner, 2026-12-25): a
   technique giving another answer to a case than the one it states fails nothing. It is said beside
   its score, naming the case, as a score worse than its record is.

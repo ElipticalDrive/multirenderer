@@ -5,8 +5,8 @@
 - Features are knobs of the view that affect what the output image contains. Their declarations stay
   in code the parts share: a feature has no directory of its own (owner, 2026-12-26).
 - A feature is a property of what the renderer is meant to give, or a technique that directly alters
-  it (shadows, transparency, a picture on a face); it is no thing in the code. What exists there is
-  its implementation in the nodes that support it (owner, 2026-12-24).
+  it; it is no thing in the code. What exists there is its implementation in the nodes that support
+  it (owner, 2026-12-24).
 - Whatever is a property of the picture and costs more to give is a feature (owner, 2026-12-26).
 - Features (lighting, textures, meshes, levels of detail, transparency, animation, world edits,
   debug views, HDR (a headroom above none, requested like any feature) and later ones) need not be
@@ -19,10 +19,10 @@
 - Animation of meshes, lighting integrated with meshes, transparent meshes and transparent voxels
   (transparent: conducting some amount of light, not necessarily all), the emulation of refraction,
   and every other particular effect of light are each a feature (owner, 2026-11-30). So are bloom,
-  the emulation of light's interaction with fluids (haze and fog, the cyan tint under water) and
-  every other interaction of light with a surface (owner, 2026-12-01). **◇** The media between the
-  surfaces a ray passes, each surface's light dimmed only by those before it, are a feature beside
-  the media themselves, and mean nothing without them.
+  the emulation of light's interaction with fluids and every other interaction of light with a
+  surface (owner, 2026-12-01). **◇** The media between the surfaces a ray passes, each surface's
+  light dimmed only by those before it, are a feature beside the media themselves, and mean nothing
+  without them.
 - While the foundation is built, the mechanism of features is built and proven (lighting first) with
   one mesh path; the other features arrive in scaling, as additions of features. The exception is a
   feature whose later addition would leave technical debt: where the debt can only be avoided by
@@ -89,12 +89,11 @@
   feature it does not support is refused before compilation, the reason naming the output and the
   edge into the reader at which support is lost. The same holds at every interface (a pipeline's
   inputs and outputs, a gate, what the editor feeds and takes). **◇** What an edge type declares of
-  its kinds of information (below) knows no node; lighting, for one, concerns colour. At a
-  pipeline's output, which has no input on the other side, what shows or takes it asks, as any
-  input does; an output nobody asks is asked nothing. Nothing is stated per port: no port carries a
-  list of features. **◇** An input does not ask for a feature that its own node brings to that kind
-  of information itself: a node adding the light of a medium to colours takes colours without it.
-  Where inputs expected to be of the same data hold different amounts of it, each feature is
+  its kinds of information (below) knows no node; lighting concerns colour. At a pipeline's output,
+  which has no input on the other side, what shows or takes it asks, as any input does; an output
+  nobody asks is asked nothing. Nothing is stated per port: no port carries a list of features.
+  **◇** An input does not ask for a feature that its own node brings to that kind of information
+  itself. Where inputs expected to be of the same data hold different amounts of it, each feature is
   supported as far as the least accommodating of them supports it (owner, 2026-12-24): by the rule
   above, as each of them is asked.
 - Nothing by silence (owner, 2026-12-07; worded since 2026-12-13 by the rule of 2026-12-12 above):

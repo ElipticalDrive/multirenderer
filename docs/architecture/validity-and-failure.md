@@ -11,9 +11,8 @@
 - Not every input of a node need be connected: some are optional, and some are alternative
   interfaces.
 - A node that cannot support a connection makes the pipeline invalid, with the reason shown.
-- A connection may be invalid for a technical reason (a node whose state cannot be moved to
-  where its function is asked to run, for one). The refusal says plainly that the action is invalid
-  and states the technical reason; no message misleads about why (owner, 2026-12-01).
+- A connection may be invalid for a technical reason. The refusal says plainly that the action is
+  invalid and states the technical reason; no message misleads about why (owner, 2026-12-01).
 
 ### L4 What makes a pipeline invalid
 
@@ -35,10 +34,10 @@
 ### L7 Inputs given different copies are shown
 
 - Inputs of one node expected to be of the same data ([Edge types](edge-types.md), its identity) but
-  given different copies of it, or one holding more than another (a mesh joined in), are shown as
-  information when the pipeline is built (owner, 2026-12-24). It is no warning and never a refusal:
-  the node works on what it is given and handles nothing itself. Having several storages of one
-  world shows nothing by itself.
+  given different copies of it, or one holding more than another, are shown as information when the
+  pipeline is built (owner, 2026-12-24). It is no warning and never a refusal: the node works on
+  what it is given and handles nothing itself. Having several storages of one world shows nothing by
+  itself.
   - **◇** The line names the node, its two inputs, where their lines of descent part, and the
     features one side lacks. The command line and the editor both show it.
   - **◇** Two inputs are of the same data where each line of either is a line of the other, or that

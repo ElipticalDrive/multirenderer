@@ -12,8 +12,7 @@ or [a node](add-node.md) of its own. What speed may never cost: [S1].
    device, after three it leaves out. For a cost paid in those three, or lost in a run's time, a
    loop around the function alone, built by `--release` and not committed.
 3. Find the promise that allows the change, in the contract (`scripts/contract.py KIND`) or the
-   type's doc: that a batch names no cell twice, say. Without one the meaning changes:
-   [Changing a part](change-a-part.md).
+   type's doc. Without one the meaning changes: [Changing a part](change-a-part.md).
 4. Write it once, where all that gain by it draw on it ([A11]). What does not gain neither runs it
    nor tests for it while running.
 5. Time it against BASE, built in a checkout of its own, both by `scripts/check.py release`: on

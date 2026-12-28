@@ -8,9 +8,8 @@
 ### C3 Compile-time options
 
 - Any technique that does not significantly affect the deterministic functions of a pipeline's
-  execution (fusion, how code is built, caching, the order of work the system chooses, and the
-  like) is taken during compilation as an optional feature that the user can control if they wish
-  (owner, 2026-11-29). **◇** Each such option has a default, and turning it off still runs
+  execution is taken during compilation as an optional feature that the user can control if they
+  wish (owner, 2026-11-29). **◇** Each such option has a default, and turning it off still runs
   every valid pipeline.
 
 ### C4–C10 Fusion
@@ -29,9 +28,8 @@
 - Whether two nodes are fused may make no difference to the result's speed, because the existing
   compilers optimise across the boundary either way; the pipeline may later also state overrides of
   those compilers' own choices (owner, 2026-11-29; not designed yet).
-- Fused and unfused outputs need not be identical bit for bit (a GPU driver, for one, may merge a
-  multiply and an add differently once code is merged). No tolerance is fixed: the user controls the
-  degree of fusion, and so exactly how things look and work.
+- Fused and unfused outputs need not be identical bit for bit. No tolerance is fixed: the user
+  controls the degree of fusion, and so exactly how things look and work.
 - Hand-written fusions may exist, but outside the architecture: everything runs and works properly
   without them. As they accumulate they show how to write a better general fuser, which is known,
   ongoing upkeep.
@@ -71,12 +69,12 @@
   equivalent, the gap is recorded and closed by a better general rule or compiler.
 - No cost from composition while running: no runtime flags in hot paths, no wider records or extra
   passes for those who do not use them.
-- A pipeline that is slow because of what was asked of it (a poor data structure for its algorithm, a
-  costly shading model) is accepted as slow.
+- A pipeline that is slow because of what was asked of it is accepted as slow.
 - **◇** Hand-written equivalents remain the yardstick where they exist. Differences beyond
   measurement noise are logged, explained or not.
-- New hand-written versions are not made by default to check speed: an educated estimate (shader
-  alone, known costs, existing yardsticks) that lands in the ballpark is enough; one is written only
-  when numbers look clearly off and the cause cannot be found otherwise (owner, 2026-11-29).
+- New hand-written versions are not made by default to check speed: an educated estimate from the
+  shader alone, known costs and existing yardsticks that lands in the ballpark is enough; one is
+  written only when numbers look clearly off and the cause cannot be found otherwise (owner,
+  2026-11-29).
 - Performance data is gathered in the background and nothing waits for it. Its format accepts new
   measures and new methods without invalidating old data.

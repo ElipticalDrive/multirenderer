@@ -61,10 +61,10 @@ states as default ([G12]). A synchronous one may say another run than the same: 
 - Every edge type states its default mode, synchronous or asynchronous, and whether it supports the
   other (owner, 2026-12-26). **◇** It is stated once, in the type's own declaration; no node type
   and no input states a mode.
-- A world is asynchronous only ([G36]). What is very small, as a ray's query, is synchronous (owner,
-  2026-12-26). **◇** So are values read with others of the same view (hits, a camera, light), which
-  support nothing else. What may take long to rebuild (a volume, faces, triangles) is synchronous by
-  default and supports both.
+- A world is asynchronous only ([G36]). A ray's query, being very small, is synchronous, as is
+  whatever else is very small (owner, 2026-12-26). **◇** So are hits, cameras, light and whatever
+  else is read with others of the same view, which support nothing else. Volumes, faces, triangles
+  and whatever else may take long to rebuild are synchronous by default and support both.
 - **◇** An edge in a pipeline that says nothing has its type's default. A pipeline may say the other
   mode where the type supports it; where it does not, the edge is refused before code is made, by
   name. The library checks that a type claiming to support asynchronous edges has what they need, an
@@ -83,29 +83,28 @@ states as default ([G12]). A synchronous one may say another run than the same: 
   and in the first run after the extent of its value's own grid changes (a grid of another size
   cannot be carried), the input takes the empty value of its type (no items, a grid of empty
   elements) (owner, 2026-11-30), or, where the input states another input it starts as, that one's
-  value of the same run, as a history begins with the present colour (owner, 2026-12-24). The same
-  statement gives an input fed by an iterated edge its first round's value ([Nodes](nodes.md)). A
-  value with no grid extent of its own (a closure, a set of items, an input value) is carried across
-  any change of size. Inputs such as the world and the view are set from outside the pipeline and
-  never change during a run, so they are read as they are at every point, late or not (owner,
-  2026-12-02). The view's number (which of the view's values this one is, counted from the first)
-  belongs to the view and is fed with it from outside; no node keeps a count of its own for it
-  (owner, 2026-12-07).
+  value of the same run (owner, 2026-12-24). The same statement gives an input fed by an iterated
+  edge its first round's value ([Nodes](nodes.md)). A value with no grid extent of its own is
+  carried across any change of size. Inputs such as the world and the view are set from outside the
+  pipeline and never change during a run, so they are read as they are at every point, late or not
+  (owner, 2026-12-02). The view's number (which of the view's values this one is, counted from the
+  first) belongs to the view and is fed with it from outside; no node keeps a count of its own for
+  it (owner, 2026-12-07).
   - The late value of a closure is the closure over its node's state as it stood at the end of the
     run before; the system keeps that state, paying a copy only where the state is written before
     the caller runs (owner, 2026-11-30).
-  - The empty value of a type of closures is stated by the edge type, as code per API (a query:
-    every ray misses; a volume: no cell). A type that states none, or has neither it nor a stored
-    form, cannot be carried late or asynchronously (owner, 2026-11-30). **◇** That is a type
-    mismatch, not a gap.
+  - The empty value of a type of closures is stated by the edge type, as code per API: the empty
+    query misses every ray, and the empty volume holds no cell. A type that states none, or has
+    neither it nor a stored form, cannot be carried late or asynchronously (owner, 2026-11-30).
+    **◇** That is a type mismatch, not a gap.
 
 ### G15, G16 Asynchronous edges
 
-- *Asynchronous*: an edge whose arrival is not known at compile time relative to its reader's
-  runs (loading from disk or the network, a slow rebuild, any writer at a pace of its own). Any
-  input takes one whose type supports it ([G12]). The node sees nothing different in the input itself;
-  **◇** it reads the value in whichever of its runs it arrived. The nondeterminism this brings is
-  fundamental to nondeterministic features such as networking and disk access, and accepted.
+- *Asynchronous*: an edge whose arrival is not known at compile time relative to its reader's runs
+  (any writer at a pace of its own). Any input takes one whose type supports it ([G12]). The node
+  sees nothing different in the input itself; **◇** it reads the value in whichever of its runs it
+  arrived. The nondeterminism this brings is fundamental to what is nondeterministic by nature, and
+  accepted.
 
 ### G17 The producer of an asynchronous edge
 

@@ -1,9 +1,8 @@
 # Adding a node
 
 **When.** A technique of a node type that exists; else [the node type](add-node-type.md) comes
-first. The same algorithm as an existing node is a [knob](add-knob.md) of that one, not a
-second node. A further reference of a type (a subtype, a policy) is added in the same way,
-copied from a reference.
+first. The same algorithm as an existing node is a [knob](add-knob.md) of that one, not a second
+node. A further reference of a type is added in the same way, copied from a reference.
 
 **Steps.**
 

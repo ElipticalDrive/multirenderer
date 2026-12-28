@@ -16,10 +16,9 @@ What an [edge type](edge-types.md) states of dividing its data and of sending it
   that was split: splitting gives a bundle of values of the split type, and the bundle is joined
   back by the opposite of the function that split it, which the bundle carries with it and which the
   user may override (owner, 2026-12-22).
-- A node over a grid with no input in pieces (primary rays, sized by the view) may stand on a work
-  group too: its own grid's size gives the pieces, by the split its output's type states, the same
-  rule as for a node with an input in pieces. Where that type states no split, it is refused, naming
-  the type (owner, 2026-12-23).
+- A node over a grid with no input in pieces may stand on a work group too: its own grid's size
+  gives the pieces, by the split its output's type states, the same rule as for a node with an input
+  in pieces. Where that type states no split, it is refused, naming the type (owner, 2026-12-23).
 - A grid written by a scatter on a work group is written whole by each member and joined by the
   scatter's own combine, where that combine does not depend on the order of what lands; an ordered
   one is refused, naming it (owner, 2026-12-23).

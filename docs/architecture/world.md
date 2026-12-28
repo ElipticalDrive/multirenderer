@@ -5,8 +5,8 @@ What its parts hold: [lights, media, textures](world-parts.md).
 ### G8 The world's input
 
 - The world's input only provides information: it states what exists and selects nothing for a view
-  (owner, 2026-12-09). Choosing what matters for a view (which lights reach a pixel, how much
-  detail) is rendering, done by nodes in the pipeline. How its regions are loaded: below.
+  (owner, 2026-12-09). Choosing what matters for a view is rendering, done by nodes in the pipeline.
+  How its regions are loaded: below.
 - Only what supplies an authoritative world can give a measure of completeness, and only where that
   world may be compared with another (owner, 2026-12-24).
 - **◇** Which world feeds an input is chosen by whatever uses the renderer (its pipeline's code, the
@@ -47,8 +47,8 @@ What its parts hold: [lights, media, textures](world-parts.md).
   received. Regions whose sides are powers of two are only cheaper: whoever answers may handle them
   by faster code (owner, 2026-12-26).
   - **◇** A piece of information is a part the edge's type states, given on demand as any part is
-    ([Edge types](edge-types.md)); detail, where a world offers it, is one of them. A wish naming
-    no part asks for all the edge holds.
+    ([Edge types](edge-types.md)); the detail a world offers is such a part. A wish naming no part
+    asks for all the edge holds.
   - **◇** No region is refused, widened or narrowed for its shape. Information the edge does not
     hold, or the source cannot give there, is marked as a region that failed is.
 
@@ -62,9 +62,9 @@ What its parts hold: [lights, media, textures](world-parts.md).
   - Receivers of one edge each hold the union of what they want (owner, 2026-12-26). **◇** A region
     stays while one of them wants it; any other may go when space is needed.
   - **◇** Where nobody states a wish, everything is wanted, and this costs nothing.
-  - **◇** A storage may provide a region to another storage on the same edge, only what was
-    asked for. The source and the providers behind it (memory, disk, a generator, a server) are a
-    chain, each passing on what it cannot give; they decide only how a region asked for is got.
+  - **◇** A storage may provide a region to another storage on the same edge, only what was asked
+    for. The source and the providers behind it are a chain, each passing on what it cannot give;
+    they decide only how a region asked for is got.
   - **◇** A region that cannot be given is marked *cannot ever* or *not now*; the second is asked
     for again. Empty space is a region given, no failure. The mark reaches whoever stated the wish,
     never a technique.
@@ -114,9 +114,8 @@ What its parts hold: [lights, media, textures](world-parts.md).
 ### G35 Strategy and loading beside the renderer
 
 - The strategy and the loading are asynchronous wherever they can be. Where a storage and its
-  strategy or the loading stand on different processors, a storage on the GPU and a strategy on the
-  CPU say, careful code makes the crossing work well and allows no arbitrary exceptions. It is a
-  hard problem (owner, 2026-12-26).
+  strategy or the loading stand on different processors, careful code makes the crossing work well
+  and allows no arbitrary exceptions. It is a hard problem (owner, 2026-12-26).
   - **◇** The picture waits for neither. A strategy reads none of its storage's state, so it runs at
     a pace of its own, as a function of any node may that reads none
     ([Timing](timing.md), everything asynchronous).

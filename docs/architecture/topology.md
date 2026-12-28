@@ -86,14 +86,13 @@ Not decided.
   can be compiled together), the device slots it reaches on the host, and how to open a back end on
   one. The core names no API and no device; adding an API touches only its own files. Value types of
   the core itself are declared by every API that needs them.
-- Some APIs share resources across APIs (CUDA with Vulkan, for example), so nodes of different APIs
-  in one unit can share data.
+- Some APIs share resources across APIs, so nodes of different APIs in one unit can share data.
 
 ## Units and their nodes
 
 ### D7–D9 A unit and its nodes
 
-**Units.** A unit of the topology is a domain of separate executive control, such as a coprocessor.
+**Units.** A unit of the topology is a domain of separate executive control.
 
 - A unit lives on one or more specific devices, and every node within it runs on that unit's
   devices. Nodes carry no device outside their unit: inside it a node chooses its API (how it
@@ -101,9 +100,9 @@ Not decided.
   runs on.
 - **◇** A pipeline says which unit drives which nodes, the compiler places control accordingly, and
   no node knows which unit drives it.
-- Rules may say which features of the pipeline a kind of unit offers; a GPU unit, for one, may
-  simply refuse something ("you can't do that here"). **◇** What a unit offers follows from the APIs
-  its devices support, not from naming a kind of device.
+- Rules may say which features of the pipeline a kind of unit offers; one may simply refuse
+  something. **◇** What a unit offers follows from the APIs its devices support, not from naming a
+  kind of device.
 
 ### D10 A closure runs where its caller runs
 
@@ -125,14 +124,14 @@ Not decided.
 May come later than the rest.
 
 - A node runs on any single one of its unit's devices, chosen by the node, or is split across
-  several (screen tiles, ray batches).
+  several.
 - **◇** A split node runs a share of its calls on each of its devices: a function over a grid covers
   the part the system gives it and writes one value per index of it, or scatters ([T21]); the system
   joins the shares through each output's stored form. Only work whose every call depends on its own
   index alone and writes no state splits; closures run where their callers run, so a node of only
   those splits trivially.
 
-### D14, D15 Devices that cannot allocate while they work (a GPU)
+### D14, D15 Devices that cannot allocate while they work
 
 - A node's state grows by readback: the node's code there says how much room it needs, the system
   reads that back and, when more is needed, gives the node larger room with its old contents moved
@@ -142,8 +141,7 @@ May come later than the rest.
   room holds, the system gives more and runs the call again from the node's state as it was before
   the call, so a call that writes state may emit too.
 - Every API whose values are words in the device's buffers runs by these two rules, whatever its
-  code can do. Whether an API's code can allocate while it runs matters only for an API whose values
-  are its own language's (owner, 2026-12-01).
+  code can do (owner, 2026-12-01).
 - APIs and nodes may hold state and memory of their own; some APIs rely on such things. A node is
   agnostic to any state changing except that which an edge connecting it to that state explicitly
   describes (owner, 2026-12-01).

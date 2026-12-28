@@ -37,7 +37,7 @@ The system's four parts are the library, the pipeline, the builder and the edito
 | **Caller** |  | Whatever calls the renderer, and is in charge (see [The pipeline](pipeline.md)). |
 | **View** |  | The caller's statement of what it wants: camera, image, the colour leaving the renderer, and the features requested. |
 | **World** |  | The data rendered, held in world parts (voxels, meshes, lights, materials, textures). |
-| **Feature** |  | An optional property of what the renderer is meant to give (lighting, textures, media, transparency, ...), no thing in the code: a node implements it. *Supported*: a node or pipeline can give it. *Requested*: asked by the view, a build knob (see [Features](features.md)). |
+| **Feature** |  | An optional property of what the renderer is meant to give, no thing in the code: a node implements it. *Supported*: a node or pipeline can give it. *Requested*: asked by the view, a build knob (see [Features](features.md)). |
 | **Technique** | O7 | A way of rendering or of doing part of it. Often several nodes in a pipeline; never a unit the system knows. |
 
 ## Where it runs
@@ -46,8 +46,8 @@ The system's four parts are the library, the pipeline, the builder and the edito
 |---|---|---|
 | **Topology** | O20 | The machines and units a pipeline uses (see [Topology and devices](topology.md)). |
 | **Machine** |  | One computer of the topology. |
-| **Device** | O8 | A slot of the run's device configuration (`cpu`, `gpu`, `gpu1`, ...). Devices are generic (see [Topology and devices](topology.md)). |
-| **API** | O9, O10 | The interface by which software speaks to a device's hardware (scalar code, WGSL through wgpu, AVX2, AVX-512). Rasterisation is a technique, not an API: it is a node type or a group of them, whose code uses the hardware rasteriser through an API that reaches it (owner, 2026-11-29); **◇** likewise hardware ray queries. |
+| **Device** | O8 | A slot of the run's device configuration. Devices are generic (see [Topology and devices](topology.md)). |
+| **API** | O9, O10 | The interface by which software speaks to a device's hardware. Rasterisation is a technique, not an API: it is a node type or a group of them, whose code uses the hardware rasteriser through an API that reaches it (owner, 2026-11-29); **◇** likewise hardware ray queries. |
 | **Back end** | O11 | A pairing of device and API, nothing more; it is not a form of execution. |
 | **Unit** | O21 | A domain of control in the topology: a CPU or a group of CPUs, or a GPU's domain of control (owner, 2026-12-21). |
 | **Batch** |  | A buffer of data passed between users: data, never a way of running. |

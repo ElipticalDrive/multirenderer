@@ -26,7 +26,7 @@
   the client, which needs no administrator rights. A lost piece leaves a hole of zeros; a type's
   encoding and decoding may do what they please, but must work with those zeros (owner, 2026-11-30).
   **◇** A knob of the gate chooses resending instead (the piece arrives late, as over a reliable
-  connection); further knobs (jitter, reordering) are added as wanted.
+  connection); further knobs are added as wanted.
 
 ### I4 A gate keeps its edge's timing
 

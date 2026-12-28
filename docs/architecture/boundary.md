@@ -2,13 +2,12 @@
 
 ### G6 The pipeline meets the rest only at its input and output nodes
 
-- The pipeline meets the rest of the pipeline's code only at named **input nodes** and **output nodes**,
-  which mark its boundary. Whatever uses the renderer (its pipeline, the worker, a viewer such as
-  the editor) lets the user connect its own functions to them: the render coordinates come in from
-  it; a screen output goes to one display or to several (the first by default), to a file, to
-  nothing (headless) or to something else. The renderer is agnostic to where its inputs come from
-  and what its outputs are used for; everything beyond the boundary is for whatever uses the
-  renderer to decide (owner, 2026-11-30).
+- The pipeline meets the rest of the pipeline's code only at named **input nodes** and **output
+  nodes**, which mark its boundary. Whatever uses the renderer (its pipeline, the worker, a viewer
+  such as the editor) lets the user connect its own functions to them: the render coordinates come
+  in from it; a screen output goes wherever it is connected, by default to the first display. The
+  renderer is agnostic to where its inputs come from and what its outputs are used for; everything
+  beyond the boundary is for whatever uses the renderer to decide (owner, 2026-11-30).
 - Any edge type can be an input or an output of a pipeline: the boundary, of that type, between the
   pipeline and the code outside it on the machine and device where that input or output lies.
   Outside code is treated as a node there, calling and called through the boundary's edge. A send to
@@ -48,13 +47,12 @@
 - The camera data describes everything the renderer needs to know about what it is to render, given
   the world. The lens shift and every other property of the camera itself are part of it and arrive
   at its input node, never as a knob of a node inside the pipeline (owner, 2026-12-01).
-- A world neither contains nor offers views (owner, 2026-12-07). What restricts or prepares a view
-  (only level or only orthographic views, for a node accepting no other; lights placed for the
-  viewer's convenience from what is in view) is a knob of the view input, work of the editor's side,
-  never a node instance of the renderer: the view input describes which view inside the world is rendered.
-  The day (hour, latitude, day of the year) describes the world to be rendered, so it is a knob of
-  the world input (owner, 2026-12-08); a world's sky and lights following it are the editor setting
-  the pipeline's inputs by itself, no part of the pipeline.
+- A world neither contains nor offers views (owner, 2026-12-07). What restricts a view to what a
+  node accepts, or prepares it for the viewer's convenience, is a knob of the view input, work of
+  the editor's side, never a node instance of the renderer: the view input describes which view
+  inside the world is rendered. The day (hour, latitude, day of the year) describes the world to be
+  rendered, so it is a knob of the world input (owner, 2026-12-08); a world's sky and lights
+  following it are the editor setting the pipeline's inputs by itself, no part of the pipeline.
 - The size of a render is a knob of the view, arriving with the view's data at its input node, and
   is agnostic to where the picture is used. Nothing states a display's size: fitting the picture to
   a window or a screen is done by whoever shows it. Changing the size may require a rebuild. The
@@ -87,8 +85,7 @@ display of wider gamut (owner, 2026-12-08). A renderer solving for more accuracy
 is slowed down, and a fixed point lets free choices at compile time (smaller numbers) take the rest.
 The form is stated by the colour type, so the core still knows no colour: **◇** as the form its
 values are written in (see [Edge types](edge-types.md)), so every colour written is in it and no
-node makes it so itself. A precedent is scRGB's 16-bit form (linear and signed, 1.0 at 8192: 13
-bits after the point, up to about 7.5).
+node makes it so itself.
 
 - The view carries three knobs for it: the white point (a default of 203 cd/m², BT.2408's reference
   white, and the user's offset from it); the headroom above white, in whole bits (none: SDR; h bits:

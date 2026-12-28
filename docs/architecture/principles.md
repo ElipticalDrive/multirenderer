@@ -26,8 +26,7 @@ real-time, or that need the disk or the network because their data exceeds memor
 Worlds larger than memory are in scope (owner, 2026-12-13): a world need not be held whole by the
 renderer or by any one machine. How its parts arrive: [Loading a world in parts](world.md).
 
-**Out of scope.** Other scene representations as the world (splats, signed distance fields, neural
-fields).
+**Out of scope.** Other scene representations as the world.
 
 ### V10–V12 Platforms
 
@@ -96,8 +95,8 @@ The architecture is settled properly before it is built on.
 ### A15, A16 Reuse without redundancy
 
 Redundancy is the same algorithm written again to accommodate a combination of features. The same
-algorithm once per device, API or mechanism, or in versions that differ in something essential
-(precision, layout, a trade-off), is not redundant.
+algorithm once per device, API or mechanism, or in versions that differ in precision, in layout, in
+a trade-off or in anything else essential, is not redundant.
 
 ## Philosophy
 
