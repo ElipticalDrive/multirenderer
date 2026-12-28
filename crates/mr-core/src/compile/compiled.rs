@@ -933,6 +933,21 @@ impl CompiledPipeline {
             }
             let shadow_copy = shadow_copies(&plan, &full, &rounds, &states, &shadow_engines);
             let opened = engines.clone();
+            // Functions running apart from their node instance's others need no object of the node
+            // where the part runs none of them (what they say has no hearer), nor where each is
+            // called on the one beside it.
+            let run = if demand.idle || pipeline.halves.is_empty() { vec![] } else { used_and_read(&plan, &kept).0 };
+            for (n, instance) in plan.instances.iter_mut().enumerate() {
+                let functions = 0..instance.decl.functions.len();
+                if pipeline.half(&instance.id).is_none() || instance.decl.apart().len() < functions.len() {
+                    continue;
+                }
+                let own = |f: usize| feature_own.iter().find(|(call, _)| *call == (n, f)).map_or(f, |o| o.1);
+                let on_beside = |f: usize| instance.decl.beside.as_ref().is_some_and(|(first, _)| own(f) >= *first);
+                if functions.clone().all(|f| !run.contains(&(n, f)) || on_beside(f)) {
+                    super::system::stands_uncalled(&mut instance.decl);
+                }
+            }
             let make = move |pipeline: &BuiltPipeline, lib: &Library, (arrivals, gates, inputs): Around| {
                 let given = Given { arrivals, gates, inputs };
                 // The node instance objects not made for a check; a gate's link that cannot be

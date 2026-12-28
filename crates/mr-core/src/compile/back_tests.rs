@@ -14,7 +14,7 @@ crate::parts! {
     Kind {
         Source = "source", Joins = "joins", Asks = "asks", Passive = "passive", Halves = "halves",
         EndsSource = "ends_source", EndsReceiver = "ends_receiver", Wishes = "wishes",
-        Keeps = "keeps", Other = "other", All = "all",
+        Keeps = "keeps", Other = "other", All = "all", SaysApart = "says_apart",
     }
 }
 
@@ -81,6 +81,133 @@ impl DynInstance for Halves {
         }
         let seen = io.value(1).map_or(vec![], |v| v.downcast_ref::<List>().expect("a list").0.clone());
         io.put(1, Said(seen));
+    }
+}
+
+/// Per object made of a node, how often it was called and dropped.
+type Uses = Arc<Mutex<Vec<[u32; 2]>>>;
+
+/// A node's object counting its uses, and which of those made it is.
+struct Used(Box<dyn DynInstance>, Uses, usize);
+
+impl DynInstance for Used {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        self.1.lock().unwrap()[self.2][0] += 1;
+        self.0.call(f, io);
+    }
+}
+
+impl Drop for Used {
+    fn drop(&mut self) {
+        self.1.lock().unwrap()[self.2][1] += 1;
+    }
+}
+
+/// Gives the number of its run; by a function of its own, reading of its node instance what that
+/// gave or was told and no state, says it to its source: a function that runs apart from the other.
+struct SaysApart(u32);
+
+impl DynInstance for SaysApart {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        if f == 0 {
+            self.0 += 1;
+            return io.put(0, List(vec![self.0]));
+        }
+        Says.call(0, io);
+    }
+}
+
+/// What the function apart of [`SaysApart`] is called on where its node states an object beside.
+struct Says;
+
+impl DynInstance for Says {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let of = |v: &Value| v.downcast_ref::<List>().map(|l| &l.0).or(v.downcast_ref::<Said>().map(|s| &s.0)).expect("a list or what is said").clone();
+        io.put(1, Said(io.value(1).map_or(vec![], of)));
+    }
+}
+
+/// The library with `says_apart` ([`SaysApart`]), counting the uses of each object made of it, its
+/// function apart called on one `beside` it or on its own, and reading what its node instance was
+/// `told`, else what that gave.
+fn counting_uses(heard: &Heard, uses: &Uses, beside: bool, told: bool) -> Library {
+    let (mut lib, uses) = (library(heard), uses.clone());
+    let new = crate::instance_maker(move |_| {
+        let mut all = uses.lock().unwrap();
+        all.push([0; 2]);
+        Box::new(Used(Box::new(SaysApart(0)), uses.clone(), all.len() - 1))
+    });
+    let f = |reads, writes, pure, name| FnDecl { reads, writes, apis: vec!["native"], pure, ..FnDecl::new(name, Domain::Once) };
+    let input = |input| Read::Input { input, how: Access::AtAny };
+    let put = |port| Write::Output { port, how: Out::One };
+    let seen = if told { wish("seen").reads_own(crate::PortRole::of("told")) } else { list("seen").passive().reads_own(crate::PortRole::of("out")) };
+    let node = Node {
+        inputs: vec![list("in").strategies([strategy("some")]), seen.optional(), wish("told").hears("in")],
+        outputs: vec![list("out"), wish("wish").says("in")],
+        functions: vec![
+            f(vec![input(0), input(2), Read::State], vec![put(0), Write::State], false, "count"),
+            // Reading what was told, its part runs nothing where nothing tells; else it runs without
+            // a function nobody hears.
+            f(vec![input(1)], vec![put(1)], !told, "say"),
+        ],
+        beside: beside.then(|| (1, crate::instance_maker(|_| Box::new(Says)))),
+        doc: "",
+        ..Node::new(new)
+    };
+    lib.nodes_mut().push(("says_apart", crate::node_maker(move || node.clone())));
+    lib
+}
+
+/// No object of a node is made that is not called, though a function of it runs apart from the
+/// others: one where nobody hears what that says, or where it is called on another beside; else one
+/// for each. Each is dropped once. Heard only after a switch, the function has what it runs on.
+#[test]
+fn a_function_apart_has_an_object_of_its_node_only_where_it_is_called_on_it() {
+    for (beside, told) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (heard, uses) = (Heard::default(), Uses::default());
+        let lib = counting_uses(&heard, &uses, beside, told);
+        let read = |hears: bool| {
+            let s = Pipeline::default();
+            let (says, shows) = (s.add(Kind::SaysApart).named("says"), s.add(Kind::Joins).named("shows"));
+            match hears {
+                true => says.read("in", s.add(Kind::Source).named("s").out("out")).asynchronous(),
+                false => {
+                    let (given, deaf) = (s.input(&list("").category_name()).named("given"), s.add(Kind::Joins).named("deaf"));
+                    ["a", "b"].iter().for_each(|i| _ = deaf.read(*i, given));
+                    says.read("in", deaf.out("out"))
+                }
+            };
+            ["a", "b"].iter().for_each(|i| _ = shows.read(*i, says.out("out")).asynchronous());
+            s.output(shows.out("out")).named("out");
+            s.built().unwrap_or_else(|e| panic!("{e}"))
+        };
+        let compile = |hears| CompiledPipeline::compile_with(&read(hears), &lib, unmerged(true)).unwrap_or_else(|e| panic!("{e:?}"));
+        let take = || std::mem::take(&mut *uses.lock().unwrap());
+        // How many are there, each called, and those dropped before.
+        let there = |dropped: usize| {
+            let uses = uses.lock().unwrap().clone();
+            assert!(uses.iter().all(|u| u[0] > 0), "beside {beside}, told {told}: one never called: {uses:?}");
+            assert!(uses.iter().enumerate().all(|(k, u)| u[1] == u32::from(k < dropped)), "beside {beside}, told {told}: {uses:?}");
+            uses.len() - dropped
+        };
+        let mut p = compile(false);
+        ask(&mut p, 4);
+        assert_eq!(there(0), 1, "beside {beside}, told {told}, nobody hears");
+        p.restart().unwrap_or_else(|e| panic!("{e}"));
+        ask(&mut p, 4);
+        assert_eq!(there(1), 1, "beside {beside}, told {told}, started over");
+        if told {
+            p.take_pipeline(&read(true));
+            p.finish_builds();
+            p.took_pipeline().expect("compiled").unwrap();
+            ask(&mut p, 8);
+            assert!(!last(&heard).is_empty(), "beside {beside}: heard after the switch");
+        }
+        drop(p);
+        assert!(take().iter().all(|u| u[1] == 1), "beside {beside}, told {told}: each dropped once");
+        let mut p = compile(true);
+        ask(&mut p, 8);
+        assert_eq!(there(0), if beside { 1 } else { 2 }, "beside {beside}, told {told}, heard");
     }
 }
 

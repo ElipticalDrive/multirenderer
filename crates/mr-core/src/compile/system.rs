@@ -5,7 +5,8 @@ use crate::{Node, DynInstance, FnDecl, Io, Knobs, Library, Port, model::{Domain,
 use super::node_instances::{Making, Object};
 
 /// A node instance made only by the system and never called natively: what native code needs of it,
-/// the system gives without it.
+/// the system gives without it. Or one standing for a node instance's object in a part that calls
+/// none ([`stands_uncalled`]).
 struct NotCalled;
 
 impl DynInstance for NotCalled {
@@ -21,6 +22,19 @@ impl DynInstance for NotCalled {
 /// Their [`crate::Node::new`]: the system makes its node instances' objects itself.
 fn made_by_the_system(_: &Knobs) -> Box<dyn DynInstance> {
     Box::new(NotCalled)
+}
+
+/// From now on `decl`, of a node instance whose object another part has, makes none of its node: its
+/// functions here run apart from the others ([`crate::Node::apart`]), so have no state of it, and
+/// none is called on it. A part that comes to call one is compiled anew, with an object of its own
+/// ([`is_uncalled`]).
+pub(super) fn stands_uncalled(decl: &mut Node) {
+    decl.new = crate::instance_maker(made_by_the_system);
+}
+
+/// Whether `object` only stands for a node instance's, never called.
+pub(super) fn is_uncalled(object: &dyn DynInstance) -> bool {
+    object.as_any().is::<NotCalled>()
 }
 
 /// A stored value open functions read, given where they are made again over words that

@@ -385,6 +385,9 @@ impl CompiledPipeline {
             // holds what it asks of it now.
             let (own, was) = (self.states[n].owner, old.states[m].owner);
             let alike = made_alike(instance, &old.plan.instances[m]) && if apart { own.or(was).is_none() } else { own == was };
+            // One standing uncalled in a part that ran nothing is no object to go on with.
+            let stood = |object: &dyn DynInstance| super::system::is_uncalled(object);
+            let alike = alike && (!stood(&*old.dynamic[m]) || stood(&*self.dynamic[n]));
             if alike && self.far_run(n).is_none() {
                 continue;
             }
