@@ -804,7 +804,7 @@ fn halve(c: Counts) -> Node {
     let new = move |k: &mr_core::Knobs| -> Box<dyn DynInstance> {
         Box::new(Halve { counts: c.clone(), read: k.holds(In::r#in, "twice"), next: k.gives(Out::next, "twice"), seen: k.gives(Out::seen, "twice") })
     };
-    node(vec![one("in").starts_as(In::first), one("first").optional()], vec![one("next").gives("twice"), one("seen").carries(In::r#in)], over_items("halve", vec![Out::next.write(mr_core::Out::Work), emit(1)]), new, "", HALVE)
+    node(vec![one("in").starts_as(In::first), one("first").optional()], vec![one("next").gives("twice").work(), one("seen").carries(In::r#in)], over_items("halve", vec![Out::next.write(mr_core::Out::Emit), emit(1)]), new, "", HALVE)
 }
 
 /// Its items again, carried.
@@ -829,7 +829,7 @@ $end
 
 fn again() -> Node {
     let new = |k: &mr_core::Knobs| -> Box<dyn DynInstance> { Box::new(Again(k.holds(In::x, "twice"), k.gives(Out::out, "twice"))) };
-    node(vec![one("x")], vec![one("out").carries(In::x)], over_items("again", vec![Out::out.write(mr_core::Out::Work)]), new, "", AGAIN)
+    node(vec![one("x")], vec![one("out").carries(In::x).work()], over_items("again", vec![Out::out.write(mr_core::Out::Emit)]), new, "", AGAIN)
 }
 
 /// Per item v, or v + the part where that is read.

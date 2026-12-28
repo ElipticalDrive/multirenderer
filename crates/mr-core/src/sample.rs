@@ -88,11 +88,11 @@ struct Made {
 /// An input to bind (node, input) and the output (node, port) it must be bound to, if any.
 type Pending = (usize, usize, Option<(usize, usize)>);
 
-/// Whether output `port` of `c` carries emitted work that ends when fed back ([`Out::Work`]):
+/// Whether output `port` of `c` carries emitted work that ends when fed back ([`Port::work`](field@crate::Port::work)):
 /// the only output an iterated edge is bound from. Items merely emitted (a filter whose output
 /// type equals its input's) are wired between a writer and a reader, never fed back.
 fn work(c: &Node, port: usize) -> bool {
-    c.functions.iter().any(|f| f.writes.contains(&Write::Output { port, how: Out::Work }))
+    c.outputs[port].work
 }
 
 /// Whether `c` has code for an API that compiles code together.

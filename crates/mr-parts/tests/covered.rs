@@ -57,7 +57,6 @@ fn read(access: Access) -> &'static str {
 fn written(how: Out) -> Option<&'static str> {
     match how {
         Out::One => Some("one value written at its own index"),
-        Out::Work => Some("work emitted that is fed back"),
         Out::Callable => Some("a value of functions given"),
         Out::Scatter(Combine::Nearest, _) => Some("values scattered, the nearest kept"),
         Out::Emit | Out::Whole(_) | Out::Scatter(Combine::Unique | Combine::Stated, _) => None,
@@ -95,6 +94,7 @@ fn ways(c: &Node) -> Vec<&'static str> {
         }));
         ways.extend(kept(c, f));
     }
+    ways.extend(c.outputs.iter().filter(|p| p.work).map(|_| "work emitted that is fed back"));
     ways.extend(c.settles.map(|_| "state built up over runs"));
     ways.extend(c.asks.as_ref().map(|_| "state asked of its node instance from elsewhere"));
     ways

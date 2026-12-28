@@ -1004,13 +1004,13 @@ fn library() -> Library {
     let summed_all = Node { new: mr_core::instance_maker(|_| Box::new(SummedAll)), ..plus.clone() };
     let halving = FnDecl {
         reads: vec![In::before.read(Access::AtOwn), Read::State],
-        writes: vec![Out::numbers.write(mr_core::Out::Work), Write::State],
+        writes: vec![Out::numbers.write(mr_core::Out::Emit), Write::State],
         ..FnDecl { domain: Domain::Items { input: 1 }, ..f(vec![], false) }
     };
     let total = FnDecl { name: "total", reads: vec![Read::State], writes: vec![Out::more.write(mr_core::Out::One)], ..f(vec![], true) };
     let halves = Node {
         inputs: vec![numbers("numbers"), numbers("before").starts_as(In::numbers)],
-        outputs: vec![numbers("numbers"), numbers("more")],
+        outputs: vec![numbers("numbers").work(), numbers("more")],
         functions: vec![halving, total],
         doc: "Halves numbers until none is left.",
         ..Node::new(mr_core::instance_maker(|_| Box::new(Halves(0))))

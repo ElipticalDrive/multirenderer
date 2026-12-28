@@ -1204,7 +1204,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     // discard.
     for w in &decl.writes {
         if let Write::Output { port, how } = *w
-            && how.emits()
+            && how == Out::Emit
         {
             let slot = instance.slots[port];
             let element = element(&ports[slot]);
@@ -1223,7 +1223,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
         }
     }
     for &(m, p) in &emit_names {
-        let emitted_here = m == n && decl.writes.iter().any(|w| matches!(*w, Write::Output { port, how } if port == p && how.emits()));
+        let emitted_here = m == n && decl.writes.iter().any(|w| matches!(*w, Write::Output { port, how } if port == p && how == Out::Emit));
         if !emitted_here {
             let element = element(&instances[m].decl.outputs[p]);
             entry += &format!("fn n{m}_emit_{p}(e: {element}) {{}}\n");

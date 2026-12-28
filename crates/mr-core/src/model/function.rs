@@ -209,11 +209,6 @@ pub enum Out {
     One,
     /// Zero or more items into a set.
     Emit,
-    /// Zero or more items of work into a set, which ends when fed back: bound to the input the
-    /// node runs over by an iterated edge, a round's work leads to less, until none is emitted
-    /// (a tile split into smaller tiles, until none is left to split). Apart from that
-    /// statement, as [`Out::Emit`]; only such a write may be fed back to itself.
-    Work,
     /// A value of open functions that readers call.
     Callable,
     /// Values written at any indices of the output, a grid of the size stated, any number per
@@ -224,13 +219,6 @@ pub enum Out {
     /// may follow from those before it, as errors passed on along the rows): its node's own
     /// [`DynInstance::call`] in a native API, never code built together.
     Whole(GridSize),
-}
-
-impl Out {
-    /// Whether the write emits items into a set ([`Out::Emit`] or [`Out::Work`]).
-    pub fn emits(self) -> bool {
-        matches!(self, Out::Emit | Out::Work)
-    }
 }
 
 /// How a scatter combines the values landing on one index. The list grows when a technique

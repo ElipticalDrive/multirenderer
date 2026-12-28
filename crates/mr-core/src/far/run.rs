@@ -955,7 +955,7 @@ impl Run {
             hold(&mut self.told.asked, &whole.to_string(), path, crate::parts::given(port));
             let how = match over {
                 Some(_) => Out::Callable,
-                None => written.how.filter(|o| o.emits()).unwrap_or(Out::One),
+                None => written.how.filter(|o| *o == Out::Emit).unwrap_or(Out::One),
             };
             self.told.opened.extend(over.clone().map(|over| (whole.to_string(), over)));
             let grid = written.over.map(|by| GridThere { instance: from.instance.clone(), by, here: None });

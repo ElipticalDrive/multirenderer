@@ -30,19 +30,18 @@ pub(crate) fn lacked(c: &Node, r: &Node) -> Option<String> {
     Some(format!("which requires the input `{}` (`{}`), where the node {own}", p.name, carried(p)))
 }
 
-/// The iterated edges `c`'s type lets it close on itself, as (output, input) pairs: an output one
-/// of its functions writes as emitted items, bound back to an input of the same carried type
+/// The iterated edges `c`'s type lets it close on itself, as (output, input) pairs: an output
+/// of items of work ([`crate::Port::work`](field@crate::Port::work)), bound back to an input of the same carried type
 /// that one of its functions runs over as items and that states what it starts as (the k-th such
 /// output with the k-th such input of its type). Declared facts alone decide it; a check runs the
 /// node with each closed, what the input starts as fed in its stead, to the end of the rounds:
 /// such an output is the node's own choice of each round's work and is not compared, its other
 /// outputs are compared as the rounds leave them.
 pub(crate) fn iterations(c: &Node) -> Vec<(usize, usize)> {
-    let emitted = |o: usize| c.functions.iter().any(|f| f.writes.iter().any(|w| matches!(w, Write::Output { port, how: Out::Work } if *port == o)));
     let over = |i: usize| c.inputs[i].starts_as.is_some() && c.functions.iter().any(|f| f.domain == Domain::Items { input: i });
     let mut used = vec![];
     let mut pairs = vec![];
-    for o in (0..c.outputs.len()).filter(|&o| emitted(o)) {
+    for o in (0..c.outputs.len()).filter(|&o| c.outputs[o].work) {
         if let Some(i) = (0..c.inputs.len()).find(|&i| c.inputs[i].typed() == c.outputs[o].typed() && over(i) && !used.contains(&i)) {
             used.push(i);
             pairs.push((o, i));

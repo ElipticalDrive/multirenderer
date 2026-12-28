@@ -637,6 +637,10 @@ pub(crate) fn check_declaration(c: &crate::Node, lib: &Library) -> Result<(), St
                 port.name
             ));
         }
+        let emitted = |f: &crate::FnDecl| f.how_written(p) == Some(Out::Emit);
+        if port.work && !c.functions.iter().any(emitted) {
+            return Err(format!("output `{}` is stated to be work that ends when fed back, and is not items emitted", port.name));
+        }
     }
     for f in &c.functions {
         for r in &f.reads {

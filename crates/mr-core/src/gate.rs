@@ -654,7 +654,7 @@ pub(crate) fn expand(
                 crosses: Crosses::Edge {
                     port: Box::new(port.clone()),
                     how: match how {
-                        Some(o) if o.emits() => o,
+                        Some(Out::Emit) => Out::Emit,
                         _ => Out::One,
                     },
                     does: *does,

@@ -182,12 +182,12 @@ fn $self.total() -> u32 {
 fn tree_decls(nearest: bool) -> (Vec<Port>, Vec<FnDecl>) {
     let mut writes = vec![
         out(3, mr_core::Out::One),
-        out(0, mr_core::Out::Work),
+        out(0, mr_core::Out::Emit),
         out(1, mr_core::Out::Emit),
         out(2, mr_core::Out::Scatter(Combine::Unique, flat(1))),
         Write::State,
     ];
-    let mut outputs = vec![list("next"), list("seen"), planted::divided::<planted::EveryNth>(list("mark")), list("last"), list("total")];
+    let mut outputs = vec![list("next").work(), list("seen"), planted::divided::<planted::EveryNth>(list("mark")), list("last"), list("total")];
     if nearest {
         writes.push(out(5, mr_core::Out::Scatter(Combine::Nearest, flat(1))));
         outputs.push(list("near"));
@@ -255,14 +255,14 @@ fn stepping(items: In) -> FnDecl {
         "step",
         items.items(),
         vec![items.read(Access::AtOwn), In::more.read(Access::AtAny)],
-        vec![out(3, mr_core::Out::One), out(0, mr_core::Out::Work), out(1, mr_core::Out::Work), out(2, mr_core::Out::Emit)],
+        vec![out(3, mr_core::Out::One), out(0, mr_core::Out::Emit), out(1, mr_core::Out::Emit), out(2, mr_core::Out::Emit)],
     )
 }
 
 fn step() -> Node {
     node(
         vec![fed("in", In::first), fed("more", In::more_first).optional(), list("first").optional(), list("more_first").optional()],
-        vec![list("a"), list("b"), list("seen"), list("last")],
+        vec![list("a").work(), list("b").work(), list("seen"), list("last")],
         vec![stepping(In::r#in)],
         |_| Box::new(Step(In::r#in)),
         STEP,
@@ -463,14 +463,14 @@ fn $self.pass(i: u32, count: u32, area: vec2<u32>, v: u32) {
 /// A filter stating its items as work that ends when fed back: it is fed back only in cycles
 /// whose work `tree` ends.
 fn pass() -> Node {
-    let f = decl("pass", In::r#in.items(), vec![at(0, Access::AtOwn), at(1, Access::AtAny)], vec![out(0, mr_core::Out::Work)]);
-    node(vec![list("in"), list("grid")], vec![list("out")], vec![f], |_| Box::new(Pass), PASS)
+    let f = decl("pass", In::r#in.items(), vec![at(0, Access::AtOwn), at(1, Access::AtAny)], vec![out(0, mr_core::Out::Emit)]);
+    node(vec![list("in"), list("grid")], vec![list("out").work()], vec![f], |_| Box::new(Pass), PASS)
 }
 
 /// `pass` stating plainly emitted items: a filter whose output type equals its input's.
 fn filter() -> Node {
     let mut c = pass();
-    c.functions[0].writes = vec![out(0, mr_core::Out::Emit)];
+    c.outputs[0].work = false;
     c.inputs[0].starts_as = Some("first");
     c.inputs.push(list("first").optional());
     c
@@ -502,13 +502,13 @@ impl DynInstance for Tally {
 }
 
 fn tally() -> Node {
-    let mut grow = decl("grow", In::r#in.items(), vec![at(0, Access::AtOwn), Read::State], vec![out(0, mr_core::Out::Work), Write::State]);
+    let mut grow = decl("grow", In::r#in.items(), vec![at(0, Access::AtOwn), Read::State], vec![out(0, mr_core::Out::Emit), Write::State]);
     let mut total = decl("total", Domain::Once, vec![Read::State], vec![out(1, mr_core::Out::One)]);
     let mut count = decl("count", Domain::Open, vec![Read::State], vec![out(2, mr_core::Out::Callable)]);
     for f in [&mut grow, &mut total, &mut count] {
         f.apis = vec![apis().0];
     }
-    node(vec![fed("in", In::first), list("first").optional()], vec![list("next"), list("total"), Port::of::<Counted>("count")], vec![grow, total, count], |_| Box::new(Tally(0)), "")
+    node(vec![fed("in", In::first), list("first").optional()], vec![list("next").work(), list("total"), Port::of::<Counted>("count")], vec![grow, total, count], |_| Box::new(Tally(0)), "")
 }
 
 /// Hands on what the open functions it takes give for 0.

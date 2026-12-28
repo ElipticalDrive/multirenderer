@@ -262,7 +262,7 @@ fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>
         let slot = instance.slots[port];
         match how {
             Out::One if decl.gives_finished() => {}
-            Out::One | Out::Emit | Out::Work => stated(slot, "collect"),
+            Out::One | Out::Emit => stated(slot, "collect"),
             Out::Scatter(..) => stated(slot, "scattered"),
             Out::Whole(_) | Out::Callable => unreachable!("a whole grid, or open functions of a function not open: refused by `meta::use_misfit`"),
         };
@@ -683,7 +683,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
         let b = w.binds.len() - 1;
         let value = match how {
             Out::One if decl.gives_finished() => format!("o{k}.pop().expect(\"called once\")"),
-            Out::One | Out::Emit | Out::Work => {
+            Out::One | Out::Emit => {
                 let collect = port_fn(plan, slot, "collect")?;
                 if how == Out::One && Some(k) != returned {
                     let name = &instance.decl.outputs[port].name;

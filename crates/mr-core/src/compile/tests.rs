@@ -222,7 +222,7 @@ impl DynInstance for Halve {
 fn halve() -> Node {
     Node {
         inputs: vec![set_port("in").starts_as(crate::PortRole::of("first")), set_port("first").optional()],
-        outputs: vec![set_port("next"), set_port("done")],
+        outputs: vec![set_port("next").work(), set_port("done")],
         functions: vec![FnDecl {
             reads: vec![Read::Input {
                 input: 0,
@@ -231,7 +231,7 @@ fn halve() -> Node {
             writes: vec![
                 Write::Output {
                     port: 0,
-                    how: Out::Work,
+                    how: Out::Emit,
                 },
                 Write::Output {
                     port: 1,
@@ -2486,7 +2486,8 @@ fn opened_or_stored() -> Library {
     };
     let turns = move || Node {
         inputs: vec![port("in").starts_as(crate::PortRole::of("first")), port("first")],
-        ..part(Some(Access::AtAny), Out::Work)
+        outputs: vec![port("out").work()],
+        ..part(Some(Access::AtAny), Out::Emit)
     };
     let mut lib = lib();
     lib.nodes_mut().extend([

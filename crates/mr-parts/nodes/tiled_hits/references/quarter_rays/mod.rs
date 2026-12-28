@@ -90,7 +90,7 @@ fn run(instance: &NodeInstance, io: &mut Io) {
 pub fn node() -> Node {
     Node {
         inputs: vec![camera::port(In::camera), voxel_volume::port(In::volume), ray_query::port(In::query), tiles::port(In::tiles).starts_as(In::first), camera_data::port(In::view), tiles::port(In::first).optional()],
-        outputs: vec![tiles::port(Out::children), ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query))],
+        outputs: vec![tiles::port(Out::children).work(), ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query))],
         knobs: vec![EDGE.knob(0.0), ray_query::rank_knob(0.0)],
         functions: vec![FnDecl {
             reads: vec![
@@ -99,7 +99,7 @@ pub fn node() -> Node {
                 In::tiles.read(Access::AtOwn),
             ],
             writes: vec![
-                Out::children.write(mr_core::Out::Work),
+                Out::children.write(mr_core::Out::Emit),
                 Out::hits.write(mr_core::Out::Scatter(Combine::Unique, In::view.extent(&camera_data::PIXELS))),
             ],
             apis: vec!["scalar"],

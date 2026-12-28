@@ -108,7 +108,7 @@ runs it, as follows.
   one's value in the first round, and the value the round before wrote in each round after. The
   system repeats the functions of the cycle (those on a path from the input's readers to the value's
   writer) as one block until the iterated edge carries no items.
-- **◇** A node states, on the write, that the items it emits are work that ends when fed back, apart
+- **◇** A node states, on the output, that the items it emits are work that ends when fed back, apart
   from items merely emitted. An iterated edge carries only such work: from items merely emitted it
   is a type mismatch, so a node whose output type equals an input's is never fed back to itself by
   that alone (owner, 2026-11-30: an iterated edge carries a set of items; anything else on one is a

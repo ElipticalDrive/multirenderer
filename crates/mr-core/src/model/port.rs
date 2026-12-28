@@ -86,6 +86,9 @@ pub struct Port {
     /// are ([`Port::sized`]). What one cell is its type says; a function giving the output in
     /// one of the two forms ([`crate::Signature`]) runs over it.
     pub extent: Option<GridSize>,
+    /// For an output of items emitted: whether they are work that ends when fed back
+    /// ([`Port::work`](fn@Port::work)).
+    pub work: bool,
     /// For an output: the optional functions of its type its node gives itself (the others
     /// are its type's default where a reader calls them).
     pub offers: Vec<&'static str>,
@@ -367,6 +370,7 @@ impl Port {
             type_fns: vec![],
             functions: &[],
             extent: None,
+            work: false,
             offers: vec![],
             uses: vec![],
             empty: None,
@@ -407,7 +411,7 @@ impl Port {
             // Its node's.
             name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, within: _, on_broken: _, offers: _, uses: _,
             only_with: _, carries: _, reads: _, only_while: _, needed_while: _, gives: _, truth_of: _, towards: _, labelled: _, receiver: _,
-            says: _, hears: _, holds_asked: _, handed_on: _, extent: _,
+            says: _, hears: _, holds_asked: _, handed_on: _, extent: _, work: _,
         } = self.clone();
         Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
@@ -867,6 +871,14 @@ impl Port {
     /// may name is checked ([`crate::meta::refused`]).
     pub fn starts_as(mut self, input: impl InputRole) -> Port {
         self.starts_as = Some(input.name());
+        self
+    }
+    /// An output of items of work, which ends when fed back: bound to the input the node runs over
+    /// by an iterated edge, a round's work leads to less, until none is emitted (a tile split into
+    /// smaller tiles, until none is left to split). Only such an output may be fed back to its own
+    /// node.
+    pub fn work(mut self) -> Port {
+        self.work = true;
         self
     }
     /// An input given back what its node's output `output`, of the same type, was kept as on disk

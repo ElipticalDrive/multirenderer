@@ -84,18 +84,18 @@ pub(super) fn rounds_of(
             let p = plan.instances[wn].slots.iter().position(|&s| s == it.slot).expect("its writer's");
             let from = &it.from;
             let how = how_written(wn, wf, p);
-            if !how.is_some_and(Out::emits) {
+            if how != Some(Out::Emit) {
                 errors.push(Invalid::new(
                     Why::TypeMismatch,
                     &it.at,
                     format!("mismatched types: an iterated edge carries a set of items, and {from} ({}) is not items emitted", port.category_name()),
                 ));
-            } else if how != Some(Out::Work) {
+            } else if !plan.instances[wn].decl.outputs[p].work {
                 errors.push(Invalid::new(
                     Why::TypeMismatch,
                     &it.at,
                     format!(
-                        "mismatched types: an iterated edge carries work that ends when fed back, and {from} ({}) is items emitted without that statement (Out::Work)",
+                        "mismatched types: an iterated edge carries work that ends when fed back, and {from} ({}) is items emitted without that statement (`Port::work`)",
                         port.category_name()
                     ),
                 ));
@@ -132,11 +132,11 @@ pub(super) fn rounds_of(
                     // The last round's value is the one the slot holds; open functions run
                     // over their node instance's state, which is the last round's.
                     Out::One | Out::Whole(_) | Out::Callable => continue,
-                    Out::Emit | Out::Work | Out::Scatter(..) if plan.ports[slot].stored.is_some() => {
+                    Out::Emit | Out::Scatter(..) if plan.ports[slot].stored.is_some() => {
                         collect.push((slot, how));
                         continue;
                     }
-                    Out::Emit | Out::Work | Out::Scatter(..) => plan.ports[slot].category_name(),
+                    Out::Emit | Out::Scatter(..) => plan.ports[slot].category_name(),
                 };
                 errors.push(Invalid::new(
                     Why::TypeMismatch,
@@ -183,7 +183,7 @@ impl CompiledPipeline {
                 // Read back at the round's end check where held as words (a host read).
                 let words = self.host_words(slot);
                 match how {
-                    Out::Emit | Out::Work => joined.entry(slot).or_default().extend(words),
+                    Out::Emit => joined.entry(slot).or_default().extend(words),
                     Out::Scatter(combine, _) => {
                         // Of equally near values the earlier round's, whatever their items.
                         let keys = if combine.keyed() { self.host_keys(slot) } else { vec![] };
@@ -270,12 +270,12 @@ impl CompiledPipeline {
                 Keys::Held(_, buf, _) => Some(buf),
                 Keys::Handed(_) => unreachable!("a value held as words has its keys held there"),
             },
-            Out::Scatter(..) | Out::Emit | Out::Work | Out::One | Out::Whole(_) | Out::Callable => None,
+            Out::Scatter(..) | Out::Emit | Out::One | Out::Whole(_) | Out::Callable => None,
         };
         let Some(d) = on_device.get_mut(&slot) else {
             let d = match how {
                 // Room for the items of rounds to come, beside this round's.
-                Out::Emit | Out::Work => {
+                Out::Emit => {
                     let buf = backend.alloc(count.max(1) * words);
                     if count > 0 {
                         backend.join(Join::Append { from: &from, into: &buf, at: 0, count }, words);
@@ -291,8 +291,8 @@ impl CompiledPipeline {
         };
         assert_eq!(d.e, e, "a value joined over rounds moved between engines");
         match how {
-            Out::Emit | Out::Work if count == 0 => {}
-            Out::Emit | Out::Work => {
+            Out::Emit if count == 0 => {}
+            Out::Emit => {
                 if d.len + count > d.room {
                     d.room = (d.len + count).max(2 * d.room);
                     let buf = backend.alloc(d.room * words);

@@ -874,7 +874,7 @@ fn sources(pipeline: &BuiltPipeline, part_of: &[SectionId], producers: usize, ed
             // A value handed on whole: emitted items stay emitted, open functions open,
             // anything else is one value.
             source.outs.push(match how {
-                Some(o) if o.emits() || o == Out::Callable => o,
+                Some(o @ (Out::Emit | Out::Callable)) => o,
                 _ => Out::One,
             });
             source.ports.push(port);

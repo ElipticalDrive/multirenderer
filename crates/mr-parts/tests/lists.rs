@@ -140,11 +140,11 @@ fn halves() -> Node {
     let out = |port, how| Write::Output { port, how };
     let f = FnDecl {
         reads: vec![In::r#in.read(Access::AtOwn)],
-        writes: vec![out(0, mr_core::Out::Work), out(1, mr_core::Out::Work), out(2, mr_core::Out::Emit)],
+        writes: vec![out(0, mr_core::Out::Emit), out(1, mr_core::Out::Emit), out(2, mr_core::Out::Emit)],
         apis: vec![apis().0],
         ..FnDecl::new("halve", In::r#in.items())
     };
-    let outputs = vec![words("out"), words("more"), words("seen")];
+    let outputs = vec![words("out").work(), words("more").work(), words("seen")];
     Node { outputs, ..node(vec![words("in").starts_as(In::first), words("first").optional()], vec![f], |_| Box::new(Halves)) }
 }
 

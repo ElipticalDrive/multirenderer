@@ -223,7 +223,7 @@ impl<I: InGrid, E: Element> Extend<(I, E)> for Combined<E> {
     }
 }
 
-/// A sink of [`Out::Emit`] and [`Out::Work`]: the items put into a set, in the order put, those of
+/// A sink of [`Out::Emit`]: the items put into a set, in the order put, those of
 /// a sink joined after those of the one it joins.
 #[derive(Clone, Debug)]
 pub struct Emitted<T>(Vec<T>);

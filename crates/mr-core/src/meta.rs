@@ -654,7 +654,7 @@ fn use_misfit(apis: &[(&'static str, ApiDecl)], name: &str, c: &Node) -> Option<
             let item = match how {
                 // Its code gives the value itself.
                 Out::One if f.gives_finished() => continue,
-                Out::One | Out::Emit | Out::Work => "collect",
+                Out::One | Out::Emit => "collect",
                 Out::Scatter(..) => "scattered",
                 Out::Whole(_) => {
                     return Some(said(format!("writes the whole grid of its output `{}` by one call: only its node instance's own object does", port.name)));
