@@ -81,7 +81,7 @@ const SETTINGS: &[KnobDecl] = &[
     setting::seed(0.0, "which edits"),
 ];
 
-/// The solid cube in its shell of panes as a world the program feeds input nodes with.
+/// The solid cube in its shell of panes as a world the pipeline feeds input nodes with.
 pub fn world() -> crate::World {
     crate::edges::the_world::world::<Shape>(
         "A solid cube of size cells a side in a shell of panes letting through 7/8 of the light, less where their texture transmission says so; then `edits` cells a value. Colours, a picture, a sky and side lights.",

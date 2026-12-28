@@ -3,13 +3,13 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{Value, backend::{Buf, Join, Plan}, model::{Combine, Out, Write}};
-use super::{Program, failure::{Invalid, Why}, order::Block};
+use super::{CompiledPipeline, failure::{Invalid, Why}, order::Block};
 
-/// An edge marked `iterated`, while compiling: the input it binds (node, input), the input of that
-/// node it starts as and the slot it carries.
+/// An edge marked `iterated`, while compiling: the input it binds (node instance, input), the input
+/// of that node instance it starts as and the slot it carries.
 pub(super) struct Iterated {
     pub(super) at: String,
-    /// The output it carries, as the structure names it.
+    /// The output it carries, as the pipeline names it.
     pub(super) from: String,
     pub(super) input: (usize, usize),
     pub(super) start: usize,
@@ -47,7 +47,8 @@ struct OnDevice {
     best: Option<Buf>,
 }
 
-/// An input an iterated edge feeds: (node, input), its first value's slot and the slot fed.
+/// An input an iterated edge feeds: (node instance, input), its first value's slot and the slot
+/// fed.
 #[derive(Clone, Copy)]
 pub(super) struct Fed {
     pub(super) input: (usize, usize),
@@ -69,7 +70,7 @@ pub(super) fn rounds_of(
     let mut errors = vec![];
     let mut all = vec![];
     let how_written = |n: usize, f: usize, p: usize| {
-        plan.nodes[n].decl.functions[f].writes.iter().find_map(|w| match *w {
+        plan.instances[n].decl.functions[f].writes.iter().find_map(|w| match *w {
             Write::Output { port, how } if port == p => Some(how),
             _ => None,
         })
@@ -80,7 +81,7 @@ pub(super) fn rounds_of(
             let it = &iterated[e];
             let port = &plan.ports[it.slot];
             let (wn, wf) = plan.writer[&it.slot];
-            let p = plan.nodes[wn].slots.iter().position(|&s| s == it.slot).expect("its writer's");
+            let p = plan.instances[wn].slots.iter().position(|&s| s == it.slot).expect("its writer's");
             let from = &it.from;
             let how = how_written(wn, wf, p);
             if !how.is_some_and(Out::emits) {
@@ -108,28 +109,28 @@ pub(super) fn rounds_of(
                     ),
                 ));
             }
-            let first = plan.nodes[it.input.0].bound[it.input.1].expect("checked: bound");
+            let first = plan.instances[it.input.0].bound[it.input.1].expect("checked: bound");
             fed.push(Fed { input: it.input, first, slot: it.slot, copy: plan.copies.get(&first).copied() });
         }
         let at = &iterated[edges[0]].at;
         // The body's outputs read after its rounds: by functions outside it, or the system.
         let mut read_after: HashSet<usize> = outputs.iter().map(|o| o.1).collect();
-        for (m, node) in plan.nodes.iter().enumerate() {
-            let outside = (0..node.decl.functions.len()).filter(|&g| !body.contains(&(m, g)));
+        for (m, instance) in plan.instances.iter().enumerate() {
+            let outside = (0..instance.decl.functions.len()).filter(|&g| !body.contains(&(m, g)));
             read_after.extend(outside.flat_map(|g| plan.slots_read(m, g)).map(|(_, s)| s));
         }
         let mut collect = vec![];
         let mut written: Vec<&(usize, usize)> = body.iter().collect();
         written.sort();
         for &(n, f) in written {
-            for (p, &slot) in plan.nodes[n].slots.iter().enumerate() {
+            for (p, &slot) in plan.instances[n].slots.iter().enumerate() {
                 let Some(how) = how_written(n, f, p) else { continue };
                 if !read_after.contains(&slot) {
                     continue;
                 }
                 let unjoined = match how {
                     // The last round's value is the one the slot holds; open functions run
-                    // over their node's state, which is the last round's.
+                    // over their node instance's state, which is the last round's.
                     Out::One | Out::Whole(_) | Out::Callable => continue,
                     Out::Emit | Out::Work | Out::Scatter(..) if plan.ports[slot].stored.is_some() => {
                         collect.push((slot, how));
@@ -139,7 +140,7 @@ pub(super) fn rounds_of(
                 };
                 errors.push(Invalid::new(
                     Why::TypeMismatch,
-                    format!("{}.{}", plan.nodes[n].id, plan.nodes[n].decl.outputs[p].name),
+                    format!("{}.{}", plan.instances[n].id, plan.instances[n].decl.outputs[p].name),
                     format!(
                         "mismatched types: read after the rounds of {at}, its rounds' values are joined, and the system joins values only through their stored form, of which {unjoined} has none"
                     ),
@@ -151,7 +152,7 @@ pub(super) fn rounds_of(
     (all, errors)
 }
 
-impl Program {
+impl CompiledPipeline {
     /// Runs the block `span` of the schedule, cycles closed by iterated edges, in rounds: each
     /// input fed takes its first value, then what its edge carried the round before, until no
     /// iterated edge carries items; each output read after the rounds joins every round's
@@ -195,12 +196,12 @@ impl Program {
                 break;
             }
             for f in &fed {
-                self.plan.nodes[f.input.0].bound[f.input.1] = Some(f.slot);
+                self.plan.instances[f.input.0].bound[f.input.1] = Some(f.slot);
             }
         }
         self.round = 0;
         for f in self.rounds[k].fed.clone() {
-            self.plan.nodes[f.input.0].bound[f.input.1] = Some(f.first);
+            self.plan.instances[f.input.0].bound[f.input.1] = Some(f.first);
         }
         for (slot, d) in on_device {
             // The joined value replaces every form of the last round's.
@@ -232,7 +233,7 @@ impl Program {
     }
 
     /// `slot` the join of `grids`, the whole grids the shares of its writer scattered into, in
-    /// order, each with its keys where they are asked for ([`Program::keyed`]).
+    /// order, each with its keys where they are asked for ([`CompiledPipeline::keyed`]).
     pub(super) fn joined_by_combine(&mut self, slot: usize, combine: Combine, grids: Vec<(Value, Vec<u32>)>) {
         let stored = self.plan.ports[slot].stored.expect("checked: a scatter in shares has a stored form");
         let mut joint = None;
@@ -306,7 +307,7 @@ impl Program {
                     Combine::Unique => Join::Unique { from: &from, into: &d.buf, count },
                     Combine::Stated => {
                         let c = self.plan.ports[slot].stored.and_then(|s| s.combine);
-                        let combine = c.expect("refused when the node was made: its type states a combine").name;
+                        let combine = c.expect("refused when the node instance was made: its type states a combine").name;
                         Join::Stated { from: &from, into: &d.buf, count, combine }
                     }
                 };
@@ -320,7 +321,7 @@ impl Program {
     /// The native code of the combine `slot`'s type states, which its scatter is joined by on
     /// the host: what an engine's extension holds of it ([`crate::ApiDecl::combines`]).
     pub(super) fn native_combine(&self, slot: usize) -> crate::NativeCombine {
-        let c = self.plan.ports[slot].stored.and_then(|s| s.combine).expect("refused when the node was made: a stated scatter's type states a combine");
+        let c = self.plan.ports[slot].stored.and_then(|s| s.combine).expect("refused when the node instance was made: a stated scatter's type states a combine");
         let code = self.engines.iter().find_map(|e| match c.in_api(e.combines) {
             Some(crate::CombineCode::Native(f)) => Some(f),
             Some(crate::CombineCode::Text(_)) | None => None,
@@ -342,20 +343,20 @@ impl Program {
         self.rounds.iter().any(|r| r.collect.iter().any(|&(s, how)| s == slot && matches!(how, Out::Scatter(c, _) if c.keyed())))
     }
 
-    /// Per output of node `n`, whether function `f` hands the keys of its nearest-wins scatter
-    /// there.
+    /// Per output of node instance `n`, whether function `f` hands the keys of its nearest-wins
+    /// scatter there.
     pub(super) fn keys_wanted(&self, (n, f): (usize, usize)) -> Vec<bool> {
         let asked: Vec<usize> = self.scatters(n, f).into_iter().filter(|&(s, c)| c.keyed() && self.keyed(s)).map(|s| s.0).collect();
-        self.plan.nodes[n].slots.iter().map(|s| asked.contains(s)).collect()
+        self.plan.instances[n].slots.iter().map(|s| asked.contains(s)).collect()
     }
 
-    /// The keys a native call of node `n` handed, by slot, of `keys` per output: those `wanted`.
-    /// One not handed fails the call.
+    /// The keys a native call of node instance `n` handed, by slot, of `keys` per output: those
+    /// `wanted`. One not handed fails the call.
     pub(super) fn handed(&self, n: usize, wanted: &[bool], keys: Vec<Option<Vec<u32>>>) -> HashMap<usize, Vec<u32>> {
-        let node = &self.plan.nodes[n];
+        let instance = &self.plan.instances[n];
         let taken = |(p, keys): (usize, Option<Vec<u32>>)| {
-            let keys = keys.unwrap_or_else(|| panic!("{} did not hand the keys of its nearest-wins scatter `{}`", node.id, node.decl.outputs[p].name));
-            (node.slots[p], keys)
+            let keys = keys.unwrap_or_else(|| panic!("{} did not hand the keys of its nearest-wins scatter `{}`", instance.id, instance.decl.outputs[p].name));
+            (instance.slots[p], keys)
         };
         keys.into_iter().enumerate().filter(|k| wanted[k.0]).map(taken).collect()
     }
@@ -378,7 +379,7 @@ impl Program {
     }
 
     /// Whether the items in `slot` are none: by the count of its value held as words (known
-    /// after its batch's end check), else of its Rust value through its stored form.
+    /// after its run of calls' end check), else of its Rust value through its stored form.
     pub(super) fn is_empty(&self, slot: usize) -> bool {
         let s = &self.slots[slot];
         match (&s.native, s.held.first()) {

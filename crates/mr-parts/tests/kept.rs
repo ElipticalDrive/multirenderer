@@ -1,24 +1,25 @@
-//! Structures derived from the world are kept while nothing they are made from changes, and
+//! Pipelines derived from the world are kept while nothing they are made from changes, and
 //! patched by what changed: the spine on the CPU (spine), with a storage taking all its changes
 //! in one call (brick_map), with its walk on the GPU
-//! reading the storage kept on the CPU and all on the GPU (settings placing its nodes). The world reaches the storage as a list of changes, which the
-//! storage applies cell by cell. Counted by `Program::ran` (the functions a frame ran) and
-//! `Program::uploaded` (bytes written from the host in a frame): a frame in which no input
+//! reading the storage kept on the CPU and all on the GPU (settings placing its node instances).
+//! The world reaches the storage as a list of changes, which the storage applies cell by cell.
+//! Counted by `CompiledPipeline::ran` (the functions a run called) and
+//! `CompiledPipeline::uploaded` (bytes written from the host in a run): a run in which no input
 //! changed runs neither the inputs nor the storage, uploads nothing, and its image is the one
-//! before (the camera, writing its state, runs in every frame, and what reads it); a frame
+//! before (the camera, writing its state, runs in every run, and what reads it); a run
 //! changing a few cells runs the storage's update over those changes and what reads the
 //! storage, and uploads no more than the changes or the words they changed; its image is the
-//! one a program made anew from the patched world gives. Before, every function of the
-//! schedule ran in every frame (`Program::calls`), the storage's update over an empty list of
-//! changes included. With the view's knob `skip_unchanged` off the steady
-//! frame runs the inputs and the storage again; with writing whole (`Options::write_changed` off) the edit's
-//! frame uploads more; the images are the same either way. What is kept is of the cells now held:
-//! a storage lets go of those that left. A component keeping what it makes on disk answers,
-//! given that back, as when it makes it anew.
+//! one a pipeline made anew from the patched world gives. Before, every function of the
+//! schedule ran in every run (`CompiledPipeline::calls`), the storage's update over an empty list
+//! of changes included. With the view's knob `skip_unchanged` off the steady
+//! run calls the inputs and the storage again; with writing whole (`Options::write_changed` off)
+//! the edit's run uploads more; the images are the same either way. What is kept is of the cells
+//! now held: a storage lets go of those that left. A node keeping what it makes on disk
+//! answers, given that back, as when it makes it anew.
 use mr_testing::unopened;
 use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
 
-use mr_core::{Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, Io, Library, Need, Options, Port, Program, Read, Write, check};
+use mr_core::{Node, Domain, DynInstance, FnDecl, BuiltPipeline, InputElement, Io, Library, Need, Options, Port, CompiledPipeline, Read, Write, scoring};
 use mr_parts::image::Image;
 use mr_parts::parts::ChangesFaces;
 
@@ -29,30 +30,30 @@ const SCREEN: [u32; 2] = [160, 100];
 /// A world as cells and their materials (no entry: empty).
 type World = BTreeMap<[i32; 3], u32>;
 
-/// A program of a structure, its inputs given their first values but `world`, set per frame.
+/// A pipeline's code of a pipeline, its inputs given their first values but `world`, set per run.
 struct Run {
-    p: Program,
+    p: CompiledPipeline,
     element: InputElement,
 }
 
 impl Run {
-    /// `None` where a device of the structure cannot be opened.
-    fn new(structure: &str) -> Option<Run> {
-        Run::with(structure, Options::default(), true)
+    /// `None` where a device of the pipeline cannot be opened.
+    fn new(pipeline: &str) -> Option<Run> {
+        Run::with(pipeline, Options::default(), true)
     }
 
     /// [`Run::new`] compiled with `options`, skipping what did not change on or off.
-    fn with(structure: &str, options: Options, skips: bool) -> Option<Run> {
-        let g = asking(&mr_testing::structure(structure), &mr_parts::library(), skips);
-        // Built code in place from the first frame: no build swapped in between frames.
+    fn with(pipeline: &str, options: Options, skips: bool) -> Option<Run> {
+        let g = asking(&mr_testing::pipeline(pipeline), &mr_parts::library(), skips);
+        // Built code in place from the first run: no build swapped in between runs.
         let wait = Options { ..options };
-        let mut p = match Program::compile_with(&g, &mr_parts::library(), wait) {
+        let mut p = match CompiledPipeline::compile_with(&g, &mr_parts::library(), wait) {
             Ok(p) => p,
             Err(e) if unopened(&e) => {
-                eprintln!("SKIPPED {structure}: {e:?}");
+                eprintln!("SKIPPED {pipeline}: {e:?}");
                 return None;
             }
-            Err(e) => panic!("{structure}: {e:?}"),
+            Err(e) => panic!("{pipeline}: {e:?}"),
         };
         let mut element = None;
         for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
@@ -66,8 +67,8 @@ impl Run {
         Some(Run { p, element: element.expect("a world input") })
     }
 
-    /// One frame with `changes`: its image, the functions it ran, the bytes it uploaded.
-    fn frame(&mut self, changes: &World) -> (Image, Vec<String>, usize) {
+    /// One run with `changes`: its image, the functions it ran, the bytes it uploaded.
+    fn run_once(&mut self, changes: &World) -> (Image, Vec<String>, usize) {
         let words = changes.iter().flat_map(|(c, &m)| [c[0] as u32, c[1] as u32, c[2] as u32, m]).collect();
         self.p.set_input("world.volume", &self.element, words).unwrap();
         let out = self.p.next_values().unwrap();
@@ -77,16 +78,16 @@ impl Run {
 }
 
 /// `g`, skipping what did not change on or off at its views.
-fn asking(g: &BuiltStructure, lib: &Library, skips: bool) -> BuiltStructure {
+fn asking(g: &BuiltPipeline, lib: &Library, skips: bool) -> BuiltPipeline {
     if skips { g.clone() } else { mr_testing::without(g, lib, SKIP) }
 }
 
 /// The knob's name.
 const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
 
-/// The first world's volume the structure's world source gives (all of it, as changes).
-fn first_world(structure: &str) -> World {
-    let g = mr_testing::structure(structure);
+/// The first world's volume the pipeline's world source gives (all of it, as changes).
+fn first_world(pipeline: &str) -> World {
+    let g = mr_testing::pipeline(pipeline);
     let inputs = mr_parts::inputs_of(&g);
     let (_, _, w) = mr_testing::feeder(&inputs).values(&[]).into_iter().find(|v| v.0 == "world.volume").unwrap();
     w.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect()
@@ -105,111 +106,111 @@ fn kept(ran: &[String]) -> bool {
 }
 
 #[test]
-fn a_structure_is_kept_while_nothing_changes_and_patched_by_what_changed() {
+fn a_pipeline_is_kept_while_nothing_changes_and_patched_by_what_changed() {
     let _keep = mr_core::Keep::new();
     let mut shown = 0;
-    for structure in ["spine", "spine store=brick_map", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
-        let mut world = first_world(structure);
-        let Some(mut run) = Run::new(structure) else { continue };
+    for pipeline in ["spine", "spine store=brick_map", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
+        let mut world = first_world(pipeline);
+        let Some(mut run) = Run::new(pipeline) else { continue };
         let calls = run.p.calls();
-        let (_, first, _) = run.frame(&world);
-        eprintln!("{structure}: the first frame ran {first:?}");
-        let (before, _, _) = run.frame(&World::new());
+        let (_, first, _) = run.run_once(&world);
+        eprintln!("{pipeline}: the first run called {first:?}");
+        let (before, _, _) = run.run_once(&World::new());
         // Steady: the world's changes, the view, colours and lighting as they were.
-        let (steady, ran, bytes) = run.frame(&World::new());
-        eprintln!("{structure}: steady frame ran {ran:?} of {calls:?}, uploaded {bytes} bytes");
-        assert!(kept(&ran), "{structure}: a frame in which nothing changed runs an input or the storage: {ran:?}");
-        assert_eq!(bytes, 0, "{structure}: a frame in which nothing changed uploads nothing");
-        assert_eq!(steady.matching(&before), 1.0, "{structure}: the steady frame's image changed");
+        let (steady, ran, bytes) = run.run_once(&World::new());
+        eprintln!("{pipeline}: steady run called {ran:?} of {calls:?}, uploaded {bytes} bytes");
+        assert!(kept(&ran), "{pipeline}: a run in which nothing changed runs an input or the storage: {ran:?}");
+        assert_eq!(bytes, 0, "{pipeline}: a run in which nothing changed uploads nothing");
+        assert_eq!(steady.matching(&before), 1.0, "{pipeline}: the steady run's image changed");
 
         let patch = few(&world);
-        let (image, ran, bytes) = run.frame(&patch);
+        let (image, ran, bytes) = run.run_once(&patch);
         world.extend(patch.clone());
-        eprintln!("{structure}: a frame of {} changes ran {ran:?}, uploaded {bytes} bytes", patch.len());
+        eprintln!("{pipeline}: a run of {} changes ran {ran:?}, uploaded {bytes} bytes", patch.len());
         let update = calls.iter().find(|c| c.ends_with(".update")).expect("a storage's update");
-        assert!(ran.contains(update), "{structure}: the edit's frame runs {update}: {ran:?}");
+        assert!(ran.contains(update), "{pipeline}: the edit's run calls {update}: {ran:?}");
         // The changes cross (16 bytes each), or the words they change of the state kept on
         // the CPU (a cell's material, a brick's count where one empties or fills).
-        assert!(bytes <= 16 * patch.len(), "{structure}: {bytes} bytes uploaded for {} changes", patch.len());
-        let Some(mut fresh) = Run::new(structure) else { return };
-        let (expected, _, _) = fresh.frame(&world);
-        assert_eq!(image.matching(&expected), 1.0, "{structure}: the patched image differs from a program made anew");
+        assert!(bytes <= 16 * patch.len(), "{pipeline}: {bytes} bytes uploaded for {} changes", patch.len());
+        let Some(mut fresh) = Run::new(pipeline) else { return };
+        let (expected, _, _) = fresh.run_once(&world);
+        assert_eq!(image.matching(&expected), 1.0, "{pipeline}: the patched image differs from a pipeline made anew");
 
         // The world's changes emptied: the storage's update runs over none.
-        let (after, ran, bytes) = run.frame(&World::new());
-        eprintln!("{structure}: the changes emptied ran {ran:?}, uploaded {bytes} bytes");
-        assert!(!ran.contains(update), "{structure}: {update} runs over no changes: {ran:?}");
-        let (again, ran, bytes2) = run.frame(&World::new());
-        assert!(kept(&ran) && bytes2 == 0, "{structure}: not steady again after the edit: {ran:?}, {bytes2} bytes");
-        assert_eq!(again.matching(&after), 1.0, "{structure}: the image changed with nothing changed");
-        assert_eq!(again.matching(&expected), 1.0, "{structure}: the kept image differs from a program made anew");
+        let (after, ran, bytes) = run.run_once(&World::new());
+        eprintln!("{pipeline}: the changes emptied ran {ran:?}, uploaded {bytes} bytes");
+        assert!(!ran.contains(update), "{pipeline}: {update} runs over no changes: {ran:?}");
+        let (again, ran, bytes2) = run.run_once(&World::new());
+        assert!(kept(&ran) && bytes2 == 0, "{pipeline}: not steady again after the edit: {ran:?}, {bytes2} bytes");
+        assert_eq!(again.matching(&after), 1.0, "{pipeline}: the image changed with nothing changed");
+        assert_eq!(again.matching(&expected), 1.0, "{pipeline}: the kept image differs from a pipeline made anew");
         shown += 1;
     }
-    assert!(shown > 0, "no structure ran");
+    assert!(shown > 0, "no pipeline ran");
 }
 
-/// The steady frame's and the edit's frame's image, functions run and bytes uploaded.
-type Frames = [(Image, Vec<String>, usize); 2];
+/// The steady run's and the edit's run's image, functions run and bytes uploaded.
+type Runs = [(Image, Vec<String>, usize); 2];
 
-/// A first frame, then a steady one and one editing a few cells, with `options`, skipping what
+/// A first run, then a steady one and one editing a few cells, with `options`, skipping what
 /// did not change on or off.
-fn steady_and_edit(structure: &str, options: Options, skips: bool) -> Option<Frames> {
-    let world = first_world(structure);
-    let mut run = Run::with(structure, options, skips)?;
-    run.frame(&world);
-    run.frame(&World::new());
-    let steady = run.frame(&World::new());
-    Some([steady, run.frame(&few(&world))])
+fn steady_and_edit(pipeline: &str, options: Options, skips: bool) -> Option<Runs> {
+    let world = first_world(pipeline);
+    let mut run = Run::with(pipeline, options, skips)?;
+    run.run_once(&world);
+    run.run_once(&World::new());
+    let steady = run.run_once(&World::new());
+    Some([steady, run.run_once(&few(&world))])
 }
 
 #[test]
 fn the_knob_off_and_writing_whole_give_the_same_images_and_counts_its_difference() {
     let _keep = mr_core::Keep::new();
     let (mut shown, mut more) = (0, 0);
-    for structure in ["spine", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
-        let Some(on) = steady_and_edit(structure, Options::default(), true) else { continue };
+    for pipeline in ["spine", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
+        let Some(on) = steady_and_edit(pipeline, Options::default(), true) else { continue };
         let whole = Options { write_changed: false, ..Options::default() };
-        let (Some(all), Some(whole)) = (steady_and_edit(structure, Options::default(), false), steady_and_edit(structure, whole, true)) else { continue };
-        for (k, frame) in ["steady", "edit"].iter().enumerate() {
-            assert_eq!(all[k].0.matching(&on[k].0), 1.0, "{structure}: the {frame} frame's image with skipping off");
-            assert_eq!(whole[k].0.matching(&on[k].0), 1.0, "{structure}: the {frame} frame's image writing whole");
+        let (Some(all), Some(whole)) = (steady_and_edit(pipeline, Options::default(), false), steady_and_edit(pipeline, whole, true)) else { continue };
+        for (k, one_run) in ["steady", "edit"].iter().enumerate() {
+            assert_eq!(all[k].0.matching(&on[k].0), 1.0, "{pipeline}: the {one_run} run's image with skipping off");
+            assert_eq!(whole[k].0.matching(&on[k].0), 1.0, "{pipeline}: the {one_run} run's image writing whole");
         }
         let (ran, ran_all) = (on[0].1.len(), all[0].1.len());
-        eprintln!("{structure}: steady frame ran {ran} functions skipping, {ran_all} not");
-        assert!(kept(&on[0].1) && !kept(&all[0].1), "{structure}: skipping off runs the input and the storage: {:?}", all[0].1);
-        assert!(ran_all > ran, "{structure}: skipping off runs more: {ran_all} against {ran}");
+        eprintln!("{pipeline}: steady run called {ran} functions skipping, {ran_all} not");
+        assert!(kept(&on[0].1) && !kept(&all[0].1), "{pipeline}: skipping off runs the input and the storage: {:?}", all[0].1);
+        assert!(ran_all > ran, "{pipeline}: skipping off runs more: {ran_all} against {ran}");
         let (bytes, bytes_whole) = (on[1].2, whole[1].2);
-        eprintln!("{structure}: the edit's frame uploaded {bytes} bytes writing changed words, {bytes_whole} whole");
-        assert!(bytes_whole >= bytes, "{structure}: writing whole uploads less: {bytes_whole} against {bytes}");
+        eprintln!("{pipeline}: the edit's run uploaded {bytes} bytes writing changed words, {bytes_whole} whole");
+        assert!(bytes_whole >= bytes, "{pipeline}: writing whole uploads less: {bytes_whole} against {bytes}");
         more += (bytes_whole > bytes) as usize;
         shown += 1;
     }
-    assert!(shown > 0, "no structure ran");
-    // A structure whose world crosses to a device writes more whole (none does on the CPU only).
-    assert!(more > 0 || shown == 1, "writing whole uploaded no more on any structure");
+    assert!(shown > 0, "no pipeline ran");
+    // A pipeline whose world crosses to a device writes more whole (none does on the CPU only).
+    assert!(more > 0 || shown == 1, "writing whole uploaded no more on any pipeline");
 }
 
-/// The knob set while the program runs, off, on and off again, over steady frames and edits:
-/// each frame's image is that of the program never switched, off runs every function in every
-/// frame, and on, its first run runs everything (over no changes, all but what runs once per
+/// The knob set while the pipeline runs, off, on and off again, over steady runs and edits:
+/// each run's image is that of the pipeline never switched, off runs every function in every
+/// run, and on, its first run runs everything (over no changes, all but what runs once per
 /// change) and those after what they would.
 #[test]
-fn the_knob_switched_while_running_changes_no_frame() {
+fn the_knob_switched_while_running_changes_no_run() {
     let _keep = mr_core::Keep::new();
     let mut shown = 0;
-    for structure in ["spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
-        let world = first_world(structure);
-        let (Some(mut still), Some(mut switched)) = (Run::new(structure), Run::new(structure)) else { continue };
-        let g = mr_testing::structure(structure);
+    for pipeline in ["spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
+        let world = first_world(pipeline);
+        let (Some(mut still), Some(mut switched)) = (Run::new(pipeline), Run::new(pipeline)) else { continue };
+        let g = mr_testing::pipeline(pipeline);
         let view = mr_testing::input_of(&g, "camera data");
-        // A program's first run calls everything (an open function compiled into its callers is
+        // A pipeline's first run calls everything (an open function compiled into its callers is
         // no call of its own).
-        let (_, calls, _) = still.frame(&world);
-        switched.frame(&world);
-        // Per frame, whether the knob is on and whether cells change.
-        let frames = [(true, false), (true, true), (false, false), (false, false), (false, true), (true, false), (true, false), (true, true), (false, true), (false, false), (true, true), (true, false), (true, false)];
+        let (_, calls, _) = still.run_once(&world);
+        switched.run_once(&world);
+        // Per run, whether the knob is on and whether cells change.
+        let all_runs = [(true, false), (true, true), (false, false), (false, false), (false, true), (true, false), (true, false), (true, true), (false, true), (false, false), (true, true), (true, false), (true, false)];
         let (mut edit, mut before) = (few(&world), true);
-        for (k, (on, edits)) in frames.into_iter().enumerate() {
+        for (k, (on, edits)) in all_runs.into_iter().enumerate() {
             if on != before {
                 switched.p.set_knob(view, SKIP, f64::from(u8::from(on))).unwrap();
             }
@@ -217,58 +218,58 @@ fn the_knob_switched_while_running_changes_no_frame() {
             if edits {
                 edit.values_mut().for_each(|m| *m = if *m == 1 { 2 } else { 1 });
             }
-            let (a, b) = (still.frame(&changes), switched.frame(&changes));
-            assert_eq!(a.0.matching(&b.0), 1.0, "{structure}: frame {k}'s image");
+            let (a, b) = (still.run_once(&changes), switched.run_once(&changes));
+            assert_eq!(a.0.matching(&b.0), 1.0, "{pipeline}: run {k}'s image");
             match on && before {
-                true => assert_eq!(a.1, b.1, "{structure}: frame {k} runs what the one never switched does"),
+                true => assert_eq!(a.1, b.1, "{pipeline}: run {k} runs what the one never switched does"),
                 false => {
                     // On, the storage's update, once per change, has nothing to run over none.
                     let idle = |c: &String| on && !edits && c.ends_with(".update");
                     let all: Vec<_> = calls.iter().filter(|c| !idle(c)).cloned().collect();
-                    assert_eq!(b.1, all, "{structure}: frame {k} runs everything");
+                    assert_eq!(b.1, all, "{pipeline}: run {k} runs everything");
                 }
             }
             before = on;
         }
         shown += 1;
     }
-    assert!(shown > 0, "no structure ran");
+    assert!(shown > 0, "no pipeline ran");
 }
 
 /// A node reading its view for the features it requests alone is made with them and not run
 /// again when the view changes: of the world's faces, their node given the view, once nothing runs
-/// again, a frame whose view moved (the world unchanged) runs nothing of the faces, and they are
-/// the frame's before.
+/// again, a run whose view moved (the world unchanged) runs nothing of the faces, and they are
+/// the run's before.
 #[test]
 fn a_view_read_for_its_features_alone_runs_nothing_again_when_it_moves() {
     assert_eq!(runs_when_the_view_moves(false), 0, "read for its features alone");
     assert_eq!(runs_when_the_view_moves(true), 2, "a planted copy whose function reads the view runs at each move");
 }
 
-/// The runs of the faces' function over two frames moving the view, once nothing ran again, of
+/// The runs of the faces' function over two runs moving the view, once nothing ran again, of
 /// `exposed_faces` planted with an input of the view (`reading`: its function reads it); the faces
-/// of each such frame are the frame's before where none ran.
+/// of each such run are the run's before where none ran.
 fn runs_when_the_view_moves(reading: bool) -> usize {
     let g = mr_testing::built(|s| {
         let view = s.input("camera data").named("view").field("w", 16).field("h", 16);
         let faces = s.add(ChangesFaces::ExposedFaces).named("faces");
         faces.changes(s.input("world").named("world"));
-        faces.node().read(In::view, view);
+        faces.instance().read(In::view, view);
         s.output(faces.faces).named("faces");
     });
     let mut lib = mr_parts::library();
-    let mut c = lib.component("exposed_faces").unwrap();
-    c.inputs.extend(lib.component("pinhole_camera").unwrap().inputs.into_iter().filter(|p| p.name == "view"));
+    let mut c = lib.node("exposed_faces").unwrap();
+    c.inputs.extend(lib.node("pinhole_camera").unwrap().inputs.into_iter().filter(|p| p.name == "view"));
     if reading {
         c.functions[0].reads.push(mr_core::Read::Input { input: c.inputs.len() - 1, how: mr_core::Access::AtAny });
     }
-    mr_testing::remade(&mut lib, "exposed_faces", mr_core::component_maker(move || Component { is: None, ..c.clone() }));
-    let mut p = Program::compile_with(&g, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    mr_testing::remade(&mut lib, "exposed_faces", mr_core::node_maker(move || Node { is: None, ..c.clone() }));
+    let mut p = CompiledPipeline::compile_with(&g, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
         p.set_input(&name, &el, w).unwrap();
     }
-    let runs = |p: &Program| p.ran().iter().filter(|f| f.starts_with("faces.")).count();
-    // The frames until nothing runs again (a frame of the inputs as given).
+    let runs = |p: &CompiledPipeline| p.ran().iter().filter(|f| f.starts_with("faces.")).count();
+    // The runs until nothing runs again (a run of the inputs as given).
     let mut first = p.next_values().unwrap();
     let made = runs(&p);
     let mut steady = false;
@@ -307,7 +308,7 @@ fn whole(port: &Port) -> bool {
 /// The functions of `c` making its state of values given whole: once a run, pure, writing the
 /// state alone, reading such a value and no changes. Whether one reads the state it replaces
 /// is not asked, so one that stops reading it stays found.
-fn builds(c: &Component) -> Vec<usize> {
+fn builds(c: &Node) -> Vec<usize> {
     let once = |f: &FnDecl| f.domain == Domain::Once && f.pure && f.writes == [Write::State];
     let reads = |f: &FnDecl| (0..c.inputs.len()).filter(|&i| f.reads_input(i)).collect::<Vec<_>>();
     let fits = |f: &FnDecl| {
@@ -319,20 +320,20 @@ fn builds(c: &Component) -> Vec<usize> {
 
 /// Whether `c` gives other values from run to run while its inputs stand still, as it declares: a
 /// function not pure, or one changing its state by what it was (it reads the state it writes) and
-/// reading no changes, as one drawing a jitter anew each frame does.
-fn moves(c: &Component) -> bool {
+/// reading no changes, as one drawing a jitter anew each run does.
+fn moves(c: &Node) -> bool {
     let changes = |f: &FnDecl| (0..c.inputs.len()).any(|i| f.reads_input(i) && stood(&c.inputs[i]).changes.is_some());
     c.functions.iter().any(|f| !f.pure || f.writes_state() && f.reads.contains(&Read::State) && !changes(f))
 }
 
-/// Adds node `id` of component `name` to `g`, each of its inputs (but one `given` an output)
+/// Adds node instance `id` of node `name` to `g`, each of its inputs (but one `given` an output)
 /// read from what stands still: a stored value from an input node, open functions from the
-/// first component giving them that stands still itself ([`moves`]) and can be fed so. Refused,
+/// first node giving them that stands still itself ([`moves`]) and can be fed so. Refused,
 /// naming the type, where an input it needs has no such maker that is not fed by changes; with
 /// `changing`, an input of changes is read from an input node too.
-fn fed_still(lib: &Library, g: &mut BuiltStructure, id: &str, name: &str, given: Option<(usize, &str)>, path: &[&str], changing: bool) -> Result<(), String> {
-    let c = lib.component(name).expect("a component of the library");
-    g.nodes.push(mr_testing::node_of(id, name));
+fn fed_still(lib: &Library, g: &mut BuiltPipeline, id: &str, name: &str, given: Option<(usize, &str)>, path: &[&str], changing: bool) -> Result<(), String> {
+    let c = lib.node(name).expect("a node of the library");
+    g.instances.push(mr_testing::instance_of(id, name));
     for (i, input) in c.inputs.iter().enumerate() {
         let port = stood(input);
         let own = format!("{id}_{}", input.name);
@@ -340,18 +341,18 @@ fn fed_still(lib: &Library, g: &mut BuiltStructure, id: &str, name: &str, given:
             Some((at, from)) if at == i => from.to_string(),
             _ if whole(input) || changing && port.changes.is_some() => {
                 let ty = input.category_name();
-                // The one there is, of a type of which a structure has one.
+                // The one there is, of a type of which a pipeline has one.
                 match g.inputs.iter().find(|i| input.one_input && i.ty == ty) {
                     Some(there) => there.name.clone(),
                     None => {
-                        g.inputs.push(mr_testing::input_node(&own, &ty, &[]));
+                        g.inputs.push(mr_testing::input_instance(&own, &ty, &[]));
                         own
                     }
                 }
             }
             _ => {
-                let gives = |c: &Component| c.outputs.iter().find(|o| o.typed() == port.typed()).map(|o| o.name);
-                let made = lib.components().iter().filter(|(n, _)| port.stored.is_none() && *n != name && !path.contains(n)).find_map(|(maker, make)| {
+                let gives = |c: &Node| c.outputs.iter().find(|o| o.typed() == port.typed()).map(|o| o.name);
+                let made = lib.nodes().iter().filter(|(n, _)| port.stored.is_none() && *n != name && !path.contains(n)).find_map(|(maker, make)| {
                     let make = make();
                     let out = gives(&make).filter(|_| !moves(&make))?;
                     let mut tried = g.clone();
@@ -371,13 +372,13 @@ fn fed_still(lib: &Library, g: &mut BuiltStructure, id: &str, name: &str, given:
     Ok(())
 }
 
-/// The structure of node `c` of component `name` fed by what stands still, and with `changing` by
-/// changes ([`fed_still`]), each output shown, an open one through the probe of its type, on the
+/// The pipeline of node instance `c` of node `name` fed by what stands still, and with `changing`
+/// by changes ([`fed_still`]), each output shown, an open one through the probe of its type, on the
 /// device its code is for.
-fn still_structure(lib: &Library, name: &str, changing: bool) -> Result<BuiltStructure, String> {
-    let mut g = BuiltStructure::default();
+fn still_pipeline(lib: &Library, name: &str, changing: bool) -> Result<BuiltPipeline, String> {
+    let mut g = BuiltPipeline::default();
     fed_still(lib, &mut g, "c", name, None, &[], changing)?;
-    let c = lib.component(name).expect("a component of the library");
+    let c = lib.node(name).expect("a node of the library");
     let native: Vec<&str> = lib.native_apis();
     let mut on_device = vec![];
     for (p, port) in c.outputs.iter().enumerate() {
@@ -387,10 +388,10 @@ fn still_structure(lib: &Library, name: &str, changing: bool) -> Result<BuiltStr
             continue;
         }
         let made = lib.made();
-        let (probe, at) = check::probe_of(&made, port.typed()).ok_or_else(|| format!("its output `{}` has no probe", port.name))?;
+        let (probe, at) = scoring::probe_of(&made, port.typed()).ok_or_else(|| format!("its output `{}` has no probe", port.name))?;
         let id = format!("probe{p}");
         fed_still(lib, &mut g, &id, probe.name, Some((at, &from)), &[], changing)?;
-        mr_testing::show(&mut g, port.name, &format!("{id}.{}", probe.component.outputs[0].name));
+        mr_testing::show(&mut g, port.name, &format!("{id}.{}", probe.node.outputs[0].name));
         if !c.functions.iter().any(|f| f.writes_output(p) && f.apis.iter().any(|a| native.contains(a))) {
             on_device.push(id);
         }
@@ -402,26 +403,26 @@ fn still_structure(lib: &Library, name: &str, changing: bool) -> Result<BuiltStr
 }
 
 /// The functions [`builds`] finds that need the state they replace, and so run in every run:
-/// `COMPONENT.FUNCTION` and why.
+/// `NODE.FUNCTION` and why.
 const NEED_THEIR_STATE: &[(&str, &str)] = &[];
 
-/// Every component of the library making its state of a value given whole makes it once: with
+/// Every node of the library making its state of a value given whole makes it once: with
 /// the same inputs in three runs, the first makes it and the third does not, unless it is
-/// listed with the reason it needs the state it replaces. One structure per component.
+/// listed with the reason it needs the state it replaces. One pipeline per node.
 #[test]
 fn a_state_made_of_a_value_given_whole_is_not_made_again_while_it_stands() {
     let _keep = mr_core::Keep::new();
-    // What feeds a node may be a generator, which stands in a structure as a technique.
+    // What feeds a node may be a generator, which stands in a pipeline as a technique.
     let shipped = mr_parts::library();
-    let lib = shipped.components().iter().fold(shipped.clone(), |lib, (name, make)| with(&lib, name, make()));
+    let lib = shipped.nodes().iter().fold(shipped.clone(), |lib, (name, make)| with(&lib, name, make()));
     let (mut shown, mut again, mut left) = (0, vec![], vec![]);
-    for (name, make) in lib.components() {
+    for (name, make) in lib.nodes() {
         let c = make();
         let found = builds(&c);
         if found.is_empty() {
             continue;
         }
-        let g = match still_structure(&lib, name, false) {
+        let g = match still_pipeline(&lib, name, false) {
             Ok(g) => g,
             Err(why) => {
                 // Only what cannot be fed without changes is left out: it reads open functions.
@@ -456,22 +457,22 @@ fn a_state_made_of_a_value_given_whole_is_not_made_again_while_it_stands() {
     assert!(again.is_empty(), "made again of the same values: {again:?}");
     let stale: Vec<_> = NEED_THEIR_STATE.iter().filter(|(l, _)| !left.iter().any(|(s, ran)| s == l && *ran)).collect();
     assert!(stale.is_empty(), "listed, but not made again: {stale:?}");
-    assert!(shown > 0, "no component makes its state of a value given whole");
+    assert!(shown > 0, "no node makes its state of a value given whole");
 }
 
-/// `lib` with `c` in the place of its component `name`. A generator belongs outside a structure:
-/// its functions stand in one as those of a component stating nothing.
-fn with(lib: &Library, name: &str, c: Component) -> Library {
+/// `lib` with `c` in the place of its node `name`. A generator belongs outside a pipeline:
+/// its functions stand in one as those of a node stating nothing.
+fn with(lib: &Library, name: &str, c: Node) -> Library {
     let meta = if c.meta.contains(&("is", "generator")) { &[] } else { c.meta };
-    let c = Component { meta, ..c };
+    let c = Node { meta, ..c };
     let mut lib = lib.clone();
-    mr_testing::remade(&mut lib, name, mr_core::component_maker(move || c.clone()));
+    mr_testing::remade(&mut lib, name, mr_core::node_maker(move || c.clone()));
     lib
 }
 
 /// The functions of `c` folding changes into its state: pure, reading changes and the state it
 /// writes, and giving no changes.
-fn folds(c: &Component) -> Vec<usize> {
+fn folds(c: &Node) -> Vec<usize> {
     let of_changes = |p: &Port| stood(p).changes.is_some();
     let fits = |f: &FnDecl| {
         f.pure
@@ -484,7 +485,7 @@ fn folds(c: &Component) -> Vec<usize> {
 }
 
 /// `c`, its state kept on the host, with a function more that writes its state in every run, as it was.
-fn written_every_run(c: &Component) -> Component {
+fn written_every_run(c: &Node) -> Node {
     let (mut c, last) = (c.clone(), c.functions.len());
     c.functions.push(FnDecl {
         reads: vec![Read::State],
@@ -494,22 +495,22 @@ fn written_every_run(c: &Component) -> Component {
         ..FnDecl::new("rewrite", Domain::Once)
     });
     let new = c.new.clone();
-    c.new = mr_core::node_maker(move |k| {
+    c.new = mr_core::instance_maker(move |k| {
         mr_parts::planted::around(new(k), move |inner, f, io| if f != last { inner.call(f, io) })
     });
     c
 }
 
-/// Per frame, every output's name and words, and the functions run.
+/// Per run, every output's name and words, and the functions run.
 type Given = Vec<(Vec<(String, Vec<u32>)>, Vec<String>)>;
 
 /// An input of changes: its name, its element and the words of the whole world.
 type Changing = (String, InputElement, Vec<u32>);
 
-/// `g` as a program over 16 x 16, skipping what need not run or not, its other inputs given their
+/// `g` as a pipeline over 16 x 16, skipping what need not run or not, its other inputs given their
 /// first values, and its inputs of changes. `None` where a device it needs cannot be opened.
-fn changing(lib: &Library, g: &BuiltStructure, skips: bool) -> Option<(Program, Vec<Changing>)> {
-    // Nothing built: no build swapped in between frames.
+fn changing(lib: &Library, g: &BuiltPipeline, skips: bool) -> Option<(CompiledPipeline, Vec<Changing>)> {
+    // Nothing built: no build swapped in between runs.
     let options = Options { fuse: false, ..Options::default() };
     let mut p = mr_testing::made(&asking(g, lib, skips), lib, options)?;
     mr_parts::set_size(&mut p, [16, 16]).unwrap();
@@ -529,25 +530,25 @@ fn changing(lib: &Library, g: &BuiltStructure, skips: bool) -> Option<(Program, 
     Some((p, changing))
 }
 
-/// The frames of [`over_changes`]: the whole world, three empty changes, an edit and an empty change.
-const FRAMES: [&str; 6] = ["world", "none", "none", "none", "edit", "none"];
+/// The runs of [`over_changes`]: the whole world, three empty changes, an edit and an empty change.
+const RUNS: [&str; 6] = ["world", "none", "none", "none", "edit", "none"];
 
-/// The frames of [`FRAMES`] in which function `f` of node `c`, folding changes into its state, is to
-/// run, as `ran` lists what each ran, in order: those a change came in, and those before whose
-/// turn of it another function writing the node's state ran since it last did. The first frame,
+/// The runs of [`RUNS`] in which function `f` of node instance `c`, folding changes into its state,
+/// is to run, as `ran` lists what each ran, in order: those a change came in, and those before
+/// whose turn of it another function writing the node's state ran since it last did. The first run,
 /// which runs all, says the order of the turns.
-fn to_run(c: &Component, f: usize, ran: &[&[String]]) -> Vec<bool> {
+fn to_run(c: &Node, f: usize, ran: &[&[String]]) -> Vec<bool> {
     let name = |k: usize| format!("c.{}", c.functions[k].name);
     let others: Vec<String> = (0..c.functions.len()).filter(|&k| k != f && c.functions[k].writes_state()).map(name).collect();
     let turns = ran[0];
     let late = ran.iter().flat_map(|r| r.iter()).find(|n| others.contains(n) && !turns.contains(n));
-    assert!(late.is_none(), "{late:?} runs, and not in the first frame: its turn is not known");
+    assert!(late.is_none(), "{late:?} runs, and not in the first run: its turn is not known");
     let mut moved = false;
-    let frames = FRAMES.iter().zip(ran).map(|(frame, ran)| {
+    let all_runs = RUNS.iter().zip(ran).map(|(one_run, ran)| {
         let mut runs = false;
         for turn in turns {
             if *turn == name(f) {
-                runs = *frame != "none" || moved;
+                runs = *one_run != "none" || moved;
                 moved &= !runs;
             } else if others.contains(turn) && ran.contains(turn) {
                 moved = true;
@@ -555,21 +556,21 @@ fn to_run(c: &Component, f: usize, ran: &[&[String]]) -> Vec<bool> {
         }
         runs
     });
-    frames.collect()
+    all_runs.collect()
 }
 
 /// What `g` gives over the whole world, three empty changes, an edit of a few cells and an empty
-/// change ([`FRAMES`]), its other inputs still, skipping what need not run or not. `None` where a device it
-/// needs cannot be opened.
-fn over_changes(lib: &Library, g: &BuiltStructure, skips: bool) -> Option<Given> {
+/// change ([`RUNS`]), its other inputs still, skipping what need not run or not. `None` where a
+/// device it needs cannot be opened.
+fn over_changes(lib: &Library, g: &BuiltPipeline, skips: bool) -> Option<Given> {
     let (mut p, changing) = changing(lib, g, skips)?;
     let edit = |world: &[u32]| {
         let cells = world.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect();
         few(&cells).iter().flat_map(|(c, &m)| [c[0] as u32, c[1] as u32, c[2] as u32, m]).collect()
     };
-    let frames = FRAMES.map(|frame| {
+    let all_runs = RUNS.map(|one_run| {
         for (name, element, world) in &changing {
-            let words = match frame {
+            let words = match one_run {
                 "world" => world.clone(),
                 "edit" => edit(world),
                 _ => vec![],
@@ -579,40 +580,40 @@ fn over_changes(lib: &Library, g: &BuiltStructure, skips: bool) -> Option<Given>
         let out = p.next_values().unwrap_or_else(|e| panic!("{e}"));
         (out.into_iter().map(|o| (o.name, o.words.to_vec())).collect(), p.ran())
     });
-    Some(frames.into())
+    Some(all_runs.into())
 }
 
-/// The first frame in which skipping gives other outputs than running every function does.
+/// The first run in which skipping gives other outputs than running every function does.
 fn differs(skipping: &Given, all: &Given) -> Option<usize> {
     skipping.iter().zip(all).position(|(a, b)| a.0 != b.0)
 }
 
 /// Every pure function of the library folding changes into its state gives over empty changes
 /// what it gave before them, so none that counts its runs or learns from its own last output
-/// states itself pure: skipped in the frames of no change and run in the others, its structure
-/// gives what it gives with every function run in every frame. It runs in exactly the frames in
+/// states itself pure: skipped in the runs of no change and run in the others, its pipeline
+/// gives what it gives with every function run in every run. It runs in exactly the runs in
 /// which a change came or something else it reads moved: here its node's state, where another
 /// function wrote it since its last run ([`to_run`]). One whose node has no other function writing
-/// the state runs in the frames of a change alone; beside one that writes it in every run, planted, in
-/// every frame.
+/// the state runs in the runs of a change alone; beside one that writes it in every run, planted,
+/// in every run.
 #[test]
 fn a_function_folding_changes_gives_the_same_not_run_over_an_empty_one() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let (mut shown, mut alone, mut wrong) = (0, 0, vec![]);
-    let folding: Vec<(&str, Component)> = lib.components().iter().map(|(name, make)| (*name, make())).filter(|c| !folds(&c.1).is_empty()).collect();
+    let folding: Vec<(&str, Node)> = lib.nodes().iter().map(|(name, make)| (*name, make())).filter(|c| !folds(&c.1).is_empty()).collect();
     let on_host = folding.iter().find(|(_, c)| c.functions.iter().all(|f| f.apis == ["scalar"])).expect("one whose state is on the host");
     let beside = (on_host.0, written_every_run(&on_host.1));
     for (name, c) in folding.iter().chain([&beside]) {
         let found = folds(c);
         let lib = with(&lib, name, c.clone());
-        let g = still_structure(&lib, name, true).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let g = still_pipeline(&lib, name, true).unwrap_or_else(|why| panic!("{name}: {why}"));
         let (Some(skipping), Some(all)) = (over_changes(&lib, &g, true), over_changes(&lib, &g, false)) else {
             eprintln!("SKIPPED {name}: a device it needs cannot be opened");
             continue;
         };
-        if let Some(frame) = differs(&skipping, &all) {
-            wrong.push(format!("{name}: other outputs in frame {frame}"));
+        if let Some(one_run) = differs(&skipping, &all) {
+            wrong.push(format!("{name}: other outputs in run {one_run}"));
         }
         for f in found {
             let function = format!("c.{}", c.functions[f].name);
@@ -623,12 +624,12 @@ fn a_function_folding_changes_gives_the_same_not_run_over_an_empty_one() {
                 alone += 1;
             }
             if ran != expected {
-                wrong.push(format!("{name}: `{function}` ran in the frames {ran:?}, not {expected:?}"));
+                wrong.push(format!("{name}: `{function}` ran in the runs {ran:?}, not {expected:?}"));
             }
             shown += 1;
         }
     }
-    eprintln!("{shown} functions folding changes, {alone} of them alone writing their node's state");
+    eprintln!("{shown} functions folding changes, {alone} of them alone writing their node instance's state");
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert!(alone > 0 && shown > alone, "no function folds changes alone, or none beside another writing the state");
 }
@@ -636,7 +637,7 @@ fn a_function_folding_changes_gives_the_same_not_run_over_an_empty_one() {
 /// Gives one element of the stored form held, its first number how often it ran.
 struct Counting(u32, mr_core::Stored);
 
-impl DynNode for Counting {
+impl DynInstance for Counting {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
         let mut words = vec![0; self.1.words];
@@ -646,28 +647,28 @@ impl DynNode for Counting {
 }
 
 /// A technique giving a face told by a count of its runs, planted as pure: it stands still over
-/// empty changes, and its structure gives other faces than running it does.
+/// empty changes, and its pipeline gives other faces than running it does.
 #[test]
 fn a_function_counting_its_runs_planted_as_pure_is_found() {
     let _keep = mr_core::Keep::new();
     let mut lib = mr_parts::library();
-    let mut c = lib.component("exposed_faces").unwrap();
+    let mut c = lib.node("exposed_faces").unwrap();
     let faces = c.outputs[0].stored.unwrap();
-    c.new = mr_core::node_maker(move |_| Box::new(Counting(0, faces)));
+    c.new = mr_core::instance_maker(move |_| Box::new(Counting(0, faces)));
     c.functions[0].pure = false;
     assert!(folds(&c).is_empty(), "it states that it runs regardless");
     c.functions[0].pure = true;
     assert_eq!(folds(&c), [0]);
-    mr_testing::remade(&mut lib, "exposed_faces", mr_core::component_maker(move || c.clone()));
-    let g = still_structure(&lib, "exposed_faces", true).unwrap();
+    mr_testing::remade(&mut lib, "exposed_faces", mr_core::node_maker(move || c.clone()));
+    let g = still_pipeline(&lib, "exposed_faces", true).unwrap();
     let [skipping, all] = [true, false].map(|skip| over_changes(&lib, &g, skip).expect("on the host"));
     assert!(differs(&skipping, &all).is_some(), "the same faces, not run: {:?}", skipping[2].1);
 }
 
-/// The bytes this process's threads freed, each its own. What a node holds is what dropping it
-/// frees, whatever it holds it in: counted where memory is given back, so no component says it.
-/// The libraries are Rust dylibs, whose allocator is the standard library's own; it frees by the
-/// C library's `free`, and that of an executable stands before the C library's.
+/// The bytes this process's threads freed, each its own. What a node instance holds is what
+/// dropping it frees, whatever it holds it in: counted where memory is given back, so no node says
+/// it. The libraries are Rust dylibs, whose allocator is the standard library's own; it frees by
+/// the C library's `free`, and that of an executable stands before the C library's.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod freed {
     use std::{cell::Cell, ffi::c_void};
@@ -713,27 +714,27 @@ mod freed {
 }
 
 /// What a [`Weighed`] node says of itself: the words of its bindings after its last call, and,
-/// once its program let go of it, the node.
+/// once its pipeline let go of it, the node.
 #[derive(Default)]
 struct Scale {
     words: usize,
-    node: Option<Box<dyn DynNode>>,
+    instance: Option<Box<dyn DynInstance>>,
 }
 
 /// A node that says after each of its calls how many words its bindings hold, and leaves its
-/// node to be weighed where its program drops it.
+/// node to be weighed where its pipeline drops it.
 struct Weighed {
-    inner: Option<Box<dyn DynNode>>,
+    inner: Option<Box<dyn DynInstance>>,
     scale: Arc<Mutex<Scale>>,
 }
 
 impl Weighed {
-    fn inner(&self) -> &dyn DynNode {
+    fn inner(&self) -> &dyn DynInstance {
         &**self.inner.as_ref().expect("held until dropped")
     }
 }
 
-impl DynNode for Weighed {
+impl DynInstance for Weighed {
     fn call(&mut self, function: usize, io: &mut Io) {
         self.inner.as_mut().expect("held until dropped").call(function, io);
         self.scale.lock().unwrap().words = self.inner().words().iter().map(Vec::len).sum();
@@ -750,20 +751,20 @@ impl Drop for Weighed {
     fn drop(&mut self) {
         // Not where a call failed: the test fails by that.
         if let Ok(mut scale) = self.scale.lock() {
-            scale.node = self.inner.take();
+            scale.instance = self.inner.take();
         }
     }
 }
 
-/// What the node of `c`, component `name`, holds over `values` of the world's changes: the words
-/// of its bindings after each, and its bytes after the last, what its program held with it
+/// What the node instance of `c`, node `name`, holds over `values` of the world's changes: the
+/// words of its bindings after each, and its bytes after the last, what its pipeline held with it
 /// dropped before it. `None` where a device it needs cannot be opened.
-fn weighed(lib: &Library, name: &str, c: &Component, values: &[World]) -> Option<(Vec<usize>, usize)> {
+fn weighed(lib: &Library, name: &str, c: &Node, values: &[World]) -> Option<(Vec<usize>, usize)> {
     let scale = Arc::new(Mutex::new(Scale::default()));
     let (new, said) = (c.new.clone(), scale.clone());
-    let new = mr_core::node_maker(move |k| Box::new(Weighed { inner: Some(new(k)), scale: said.clone() }));
-    let lib = with(lib, name, Component { new, ..c.clone() });
-    let g = still_structure(&lib, name, true).unwrap_or_else(|why| panic!("{name}: {why}"));
+    let new = mr_core::instance_maker(move |k| Box::new(Weighed { inner: Some(new(k)), scale: said.clone() }));
+    let lib = with(lib, name, Node { new, ..c.clone() });
+    let g = still_pipeline(&lib, name, true).unwrap_or_else(|why| panic!("{name}: {why}"));
     let (mut p, changing) = changing(&lib, &g, true)?;
     let words = values.iter().map(|value| {
         let changes: Vec<u32> = value.iter().flat_map(|(c, &m)| [c[0] as u32, c[1] as u32, c[2] as u32, m]).collect();
@@ -775,8 +776,8 @@ fn weighed(lib: &Library, name: &str, c: &Component, values: &[World]) -> Option
     });
     let words = words.collect();
     drop(p);
-    let node = scale.lock().unwrap().node.take().unwrap_or_else(|| panic!("{name}: its node outlives its program"));
-    Some((words, freed::by_dropping(node)))
+    let instance = scale.lock().unwrap().instance.take().unwrap_or_else(|| panic!("{name}: its node instance outlives its pipeline"));
+    Some((words, freed::by_dropping(instance)))
 }
 
 /// How many times what a node made afresh from the cells now held holds a kept one may, in words
@@ -810,21 +811,22 @@ fn moving_on() -> (Vec<World>, Vec<World>) {
     (windows, values)
 }
 
-/// Whether component `c`, `name`, keeps state changes reach: a function of it writes its state,
-/// and it reads changes itself or, through open functions, what does ([`still_structure`]).
-fn keeps_changes(lib: &Library, name: &str, c: &Component) -> bool {
-    let reads = |c: &Component| c.inputs.iter().any(|i| stood(i).changes.is_some());
+/// Whether node `c`, `name`, keeps state changes reach: a function of it writes its state,
+/// and it reads changes itself or, through open functions, what does ([`still_pipeline`]).
+fn keeps_changes(lib: &Library, name: &str, c: &Node) -> bool {
+    let reads = |c: &Node| c.inputs.iter().any(|i| stood(i).changes.is_some());
     c.functions.iter().any(FnDecl::writes_state) && {
-        let g = still_structure(lib, name, true).unwrap_or_else(|why| panic!("{name}: {why}"));
-        g.nodes.iter().any(|n| reads(&lib.component(&n.component).expect("a component of the library")))
+        let g = still_pipeline(lib, name, true).unwrap_or_else(|why| panic!("{name}: {why}"));
+        g.instances.iter().any(|n| reads(&lib.node(&n.node).expect("a node of the library")))
     }
 }
 
-/// What component `c`, `name`, holds over the moving window ([`moving_on`]) that departed cells
+/// What node `c`, `name`, holds over the moving window ([`moving_on`]) that departed cells
 /// alone ask for: each value after which its words, and each end of the walk (before the jump
-/// and after it) where its bytes, are over [`LOOSE`] times those of a node given only the cells
-/// now held. With the most times it held of each. `None` where a device it needs cannot be opened.
-fn departed_held(lib: &Library, name: &str, c: &Component) -> Option<(Vec<String>, [f64; 2])> {
+/// and after it) where its bytes, are over [`LOOSE`] times those of a node instance given only the
+/// cells now held. With the most times it held of each. `None` where a device it needs cannot be
+/// opened.
+fn departed_held(lib: &Library, name: &str, c: &Node) -> Option<(Vec<String>, [f64; 2])> {
     let (windows, values) = moving_on();
     let (mut wrong, mut most) = (vec![], [0.0f64; 2]);
     let mut hold = |k: usize, unit: usize, kept: usize, afresh: usize| {
@@ -847,17 +849,17 @@ fn departed_held(lib: &Library, name: &str, c: &Component) -> Option<(Vec<String
     Some((wrong, most))
 }
 
-/// Every component keeping state changes reach ([`keeps_changes`]) holds what the cells now held
+/// Every node keeping state changes reach ([`keeps_changes`]) holds what the cells now held
 /// ask for, not what every cell it ever held did ([`departed_held`]).
 #[test]
 fn a_storage_lets_go_of_the_cells_that_left() {
-    // The components side by side: each is weighed on the thread its programs run on.
+    // The nodes side by side: each is weighed on the thread its pipelines run on.
     const THREADS: usize = 8;
     let _keep = mr_core::Keep::new();
-    // What feeds a node may be a generator, which stands in a structure as a technique.
+    // What feeds a node may be a generator, which stands in a pipeline as a technique.
     let shipped = mr_parts::library();
-    let lib = shipped.components().iter().fold(shipped.clone(), |lib, (name, make)| with(&lib, name, make()));
-    let judged = |(name, make): &(&'static str, mr_core::MakeComponent)| {
+    let lib = shipped.nodes().iter().fold(shipped.clone(), |lib, (name, make)| with(&lib, name, make()));
+    let judged = |(name, make): &(&'static str, mr_core::MakeNode)| {
         let c = make();
         if !keeps_changes(&lib, name, &c) {
             return None;
@@ -873,27 +875,27 @@ fn a_storage_lets_go_of_the_cells_that_left() {
     let held: Vec<Vec<String>> = std::thread::scope(|s| {
         let work = || {
             let _keep = mr_core::Keep::new();
-            std::iter::from_fn(|| lib.components().get(next.fetch_add(1, Ordering::Relaxed))).filter_map(judged).collect::<Vec<_>>()
+            std::iter::from_fn(|| lib.nodes().get(next.fetch_add(1, Ordering::Relaxed))).filter_map(judged).collect::<Vec<_>>()
         };
         let threads: Vec<_> = (0..THREADS).map(|_| s.spawn(work)).collect();
-        threads.into_iter().flat_map(|t| t.join().expect("the components of a thread")).collect()
+        threads.into_iter().flat_map(|t| t.join().expect("the nodes of a thread")).collect()
     });
-    eprintln!("{} components compared", held.len());
+    eprintln!("{} nodes compared", held.len());
     let wrong = held.concat();
     assert!(wrong.is_empty(), "{wrong:#?}");
-    assert!(!held.is_empty(), "no component keeps state of changes");
+    assert!(!held.is_empty(), "no node keeps state of changes");
 }
 
-/// A component giving no words, planted to hold more with every change, is found by its bytes.
+/// A node giving no words, planted to hold more with every change, is found by its bytes.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[test]
 fn a_node_holding_more_with_every_change_is_found() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
-    let c = lib.component("exposed_faces").unwrap();
+    let c = lib.node("exposed_faces").unwrap();
     assert!(keeps_changes(&lib, "exposed_faces", &c));
     let of = c.new.clone();
-    let new = mr_core::node_maker(move |k| {
+    let new = mr_core::instance_maker(move |k| {
         // Letting go of nothing: each call it holds eight times the room of one window's cells
         // more.
         let mut ever: Vec<Vec<[u32; 4]>> = vec![];
@@ -902,15 +904,15 @@ fn a_node_holding_more_with_every_change_is_found() {
             inner.call(function, io);
         })
     });
-    let (wrong, [words, bytes]) = departed_held(&lib, "exposed_faces", &Component { new, ..c }).expect("on the host");
+    let (wrong, [words, bytes]) = departed_held(&lib, "exposed_faces", &Node { new, ..c }).expect("on the host");
     assert_eq!(words, 0.0, "it gives no words");
     assert_eq!(wrong.len(), 2, "after the walk and after the jump, {bytes} times the bytes: {wrong:#?}");
 }
 
-/// Every component given back what it kept on disk answers as when it makes that anew.
+/// Every node given back what it kept on disk answers as when it makes that anew.
 #[test]
-fn a_component_given_back_what_it_kept_answers_as_made_anew() {
+fn a_node_given_back_what_it_kept_answers_as_made_anew() {
     let lib = mr_parts::library();
-    let wrong: Vec<String> = lib.made().parts.iter().filter_map(|p| check::given_back(&lib, p.name, &p.component).err()).collect();
+    let wrong: Vec<String> = lib.made().parts.iter().filter_map(|p| scoring::given_back(&lib, p.name, &p.node).err()).collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

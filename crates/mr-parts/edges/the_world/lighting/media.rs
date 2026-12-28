@@ -1,10 +1,10 @@
-//! A world's media, as the world ideally looks, once a frame: a list of any number of media,
+//! A world's media, as the world ideally looks, once a run: a list of any number of media,
 //! each a participating medium fully described: what it takes away of the light per unit
 //! of distance per colour channel (`extinction`, thinning with height where `halving` is not 0),
 //! which share of that it scatters (`scattering`), with which phase (`anisotropy`), the light it
 //! gives of its own (`emission`) and its index of refraction (`ior`). Each field has a value
 //! meaning nothing ([`Medium::everywhere`] holds them), so a technique reads only what it uses.
-//! The description is data of the world; whether a frame shows it is the feature [`MEDIA`]
+//! The description is data of the world; whether a run shows it is the feature [`MEDIA`]
 //! requested with the view.
 //!
 //! Where a medium is, the cells say: medium 0 of the list lies around them, wherever no cell is,
@@ -13,7 +13,7 @@
 //! (0: even, the constant shape). What a ray meets of one, its optical depth over a stretch, is
 //! written here once for every reader ([`Medium::depth`], in WGSL [`depth_wgsl!`], in f64
 //! [`Medium::depth_exact`]), so a new shape is one more field and one more factor here, never a
-//! component of its own.
+//! node of its own.
 use mr_core::{ApiType, Category, DataCheck, Difference, Element, Field, Number, Port, Role, Vec3};
 
 use crate::double::{self, Double};

@@ -22,8 +22,8 @@ fn no_mark_is_unstated() {
     }
 }
 
-/// An edge of a running program, explained, says how it came out (the program's reason) and, under
-/// it, what that word means.
+/// An edge of a running pipeline, explained, says how it came out (the pipeline's reason) and,
+/// under it, what that word means.
 #[test]
 fn a_compiled_edge_is_explained_with_its_words_meaning() {
     let name = "plain";
@@ -37,7 +37,7 @@ fn a_compiled_edge_is_explained_with_its_words_meaning() {
     while !e.compiled() || e.shown().unwrap().session.status().is_none() {
         e.graphs.iter_mut().for_each(|o| o.session.shown_at([64, 40]));
         e.frame();
-        assert!(t.elapsed() < Duration::from_secs(600), "no program");
+        assert!(t.elapsed() < Duration::from_secs(600), "no pipeline");
         std::thread::sleep(Duration::from_millis(1));
     }
     let g = e.shown().unwrap().doc.graph().clone();
@@ -59,26 +59,26 @@ fn a_compiled_edge_is_explained_with_its_words_meaning() {
     assert!(words > 0, "no wire came out in a word");
 }
 
-/// Every port of every component, explained under the pointer, says its type's sentence.
+/// Every port of every node, explained under the pointer, says its type's sentence.
 #[test]
 fn a_port_is_explained_with_its_types_sentence() {
     let mut e = Editor::launched(Launch::TestThread);
     let lib = mr_parts::library();
-    let names: Vec<&str> = lib.components().iter().map(|c| c.0).collect();
+    let names: Vec<&str> = lib.nodes().iter().map(|c| c.0).collect();
     assert!(!names.is_empty());
-    let adds = names.iter().enumerate().map(|(k, name)| format!("add-node n{k} {name}"));
+    let adds = names.iter().enumerate().map(|(k, name)| format!("add-instance n{k} {name}"));
     for l in ["pause".to_string(), "new".into()].into_iter().chain(adds) {
         e.push(Command::parse(&l).unwrap());
     }
     assert_eq!(e.settle(), Vec::<String>::new());
     let g = e.shown().unwrap().doc.graph().clone();
     let mut ports = 0;
-    for n in &g.nodes {
-        let about = e.library.node(&g, n);
+    for n in &g.instances {
+        let about = e.library.instance(&g, n);
         for (list, input) in [(&about.inputs, true), (&about.outputs, false)] {
             for p in list {
                 let doc = p.ty_doc.as_ref().unwrap_or_else(|| panic!("{}.{}: its type has no sentence", n.id, p.name));
-                let end = mr_core::structure::End { node: n.id.clone(), port: p.name.clone() };
+                let end = mr_core::pipeline::End { instance: n.id.clone(), port: p.name.clone() };
                 let said = match explain::at(&e, Some(&explain::Pointed::Port(end, input))) {
                     Explained::Said(l) => l.join("\n"),
                     Explained::Legend => panic!("the legend, not the port"),

@@ -1,13 +1,12 @@
 //! The nodes there are, as Rust values: per node type an enum of its nodes, any of them
-//! ([`Nodes`]), and the node types ([`NodeTypes`]). A program places a node by its value
-//! (`s.add(TYPE::NODE)`) and a component names its reference by one, so one misspelled does not
+//! ([`Nodes`]), and the node types ([`NodeTypes`]). A pipeline places a node by its value
+//! (`s.add(TYPE::NODE)`) and a node names its reference by one, so one misspelled does not
 //! compile. A value's text is the node's name in the library ([`Part::name`]); text is resolved to
 //! the value by `FromStr` ([`Nodes`], [`NodeTypes`]), which refuses one that names none, saying
 //! the nearest there is.
 //!
-//! `build.rs` writes the list from the directories of the parts and the type each node states
-//! (`pub type Is`): a node added is a value here with no line of its own.
-use mr_core::structure::{Node, Part, resolved};
+//! `build.rs` writes the list from the directories of the node types: a node added is a value here with no line of its own.
+use mr_core::pipeline::{NodeInstance, Part, resolved};
 
 /// The enums of the node types listed: each type's module and name, and its nodes' names in the
 /// library and as values.
@@ -89,7 +88,7 @@ macro_rules! nodes {
 include!(concat!(env!("OUT_DIR"), "/nodes.rs"));
 
 impl Nodes {
-    /// It as a program names it, in this module: `TYPE::NODE`.
+    /// It as a pipeline names it, in this module: `TYPE::NODE`.
     pub fn value(self) -> String {
         // As `Debug` writes it: `TYPE(NODE)`.
         format!("{self:?}").replace('(', "::").replace(')', "")
@@ -98,7 +97,7 @@ impl Nodes {
 
 /// A node placed by it is of no stated type: it may be of any.
 impl Part for Nodes {
-    type Is<'s> = Node<'s>;
+    type Is<'s> = NodeInstance<'s>;
     fn name(&self) -> &'static str {
         Nodes::name(*self)
     }

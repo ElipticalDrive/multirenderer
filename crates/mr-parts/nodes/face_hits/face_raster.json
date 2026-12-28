@@ -1,0 +1,4 @@
+{
+  "does": "The nearest front face hit through each pixel, faces scattered into the screen.",
+  "reference": "references/face_rays"
+}

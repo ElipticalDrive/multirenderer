@@ -87,7 +87,7 @@ impl ElementPart for Orientation {
     fn read(w: &[u32]) -> [f32; 3] {
         [f32::from_bits(w[0]), f32::from_bits(w[1]), f32::from_bits(w[2])]
     }
-    /// In steps of [`math::UNIT_STEP`] (2^-24, absolute: the most of its three components'
+    /// In steps of [`math::UNIT_STEP`] (2^-24, absolute: the most of its three coordinates'
     /// differences, rounded up to whole steps).
     fn differ(a: &[f32; 3], b: &[f32; 3]) -> Option<Difference> {
         (a.map(f32::to_bits) != b.map(f32::to_bits)).then(|| Difference { kind: ORIENTATION, steps: Some(math::unit_steps(a, b).max(1)) })
@@ -274,8 +274,8 @@ pub(crate) fn entry_of(ray: &Ray, cell: [i32; 3]) -> Option<(f32, [f32; 3])> {
 /// [`Steps`]). A query whose hits are not cells (a thin triangle's) gives them itself.
 const FOLLOWS: mr_core::Follows = mr_core::Follows { parts: &[EXIT, MAPPED, STRETCH, STEPS], native: followed, code: &[("wgsl", FOLLOWS_WGSL)] };
 
-/// [`FOLLOWS`] in WGSL: around a query's `cast`, its hit given what follows ([`Hit::followed`],
-/// [`exit_of`]).
+/// [`FOLLOWS`] in WGSL: around a query's `side_as_rounded`, its hit given what follows
+/// ([`Hit::followed`], [`exit_of`]).
 const FOLLOWS_WGSL: &str = "// A query's hit given what follows from it (ray_query::Hit::followed).
 fn $self.PORT.given_cast(ray: Ray, tmin: f32, tmax: f32) -> $type.PORT {
     var h = $self.PORT.cast(ray, tmin, tmax);
@@ -437,9 +437,9 @@ impl ElementPart for Direction {
     fn read(w: &[u32]) -> [f32; 3] {
         [f32::from_bits(w[0]), f32::from_bits(w[1]), f32::from_bits(w[2])]
     }
-    /// In steps of [`math::UNIT_STEP`] of its length (the most of its three components'
-    /// differences over the longer one's largest component, rounded up to whole steps), so a
-    /// component near zero counts by the whole direction, not by its own size.
+    /// In steps of [`math::UNIT_STEP`] of its length (the most of its three coordinates'
+    /// differences over the longer one's largest coordinate, rounded up to whole steps), so a
+    /// node near zero counts by the whole direction, not by its own size.
     fn differ(a: &[f32; 3], b: &[f32; 3]) -> Option<Difference> {
         let size = (0..3).map(|k| f64::from(a[k].abs().max(b[k].abs()))).fold(0.0, f64::max);
         let most = (0..3).map(|k| (f64::from(a[k]) - f64::from(b[k])).abs()).fold(0.0, f64::max);
@@ -847,7 +847,7 @@ pub(crate) const fn axis_hit(t: f32, cell: [i32; 3], normal: [i8; 3], material: 
 /// keep.
 pub(crate) const BEHIND: f32 = 1.0 / 1024.0;
 
-/// The knob of [`BEHIND`], of a component naming the cells of what it meets by [`cell_behind`] and of
+/// The knob of [`BEHIND`], of a node naming the cells of what it meets by [`cell_behind`] and of
 /// the reference judging it: another value names other cells.
 pub(crate) const fn behind_knob(default: f64) -> mr_core::KnobDecl {
     let doc = "how far past a hit along the ray, at the least, in units of length, the point naming its cell is taken";
@@ -1045,14 +1045,14 @@ struct Words {
     empty: &'static [(&'static str, &'static str)],
 }
 
-/// The fields of the parts set in `held`.
+/// The fields of the parts set in `first_listed`.
 fn fields_held(held: mr_core::PartBits) -> Vec<(&'static str, Number)> {
     let mut out = vec![];
     Full::fields_held(held, &mut out);
     out
 }
 
-/// [`Words`] of the set holding the parts set in `held`, made once.
+/// [`Words`] of the set holding the parts set in `first_listed`, made once.
 fn words(held: mr_core::PartBits) -> Words {
     static MADE: OnceLock<Mutex<HashMap<mr_core::PartBits, Words>>> = OnceLock::new();
     let mut made = MADE.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
@@ -1147,8 +1147,8 @@ pub(crate) fn nearest_wins<S: Members, T>(
     (values, near)
 }
 
-/// The hits of a descent over tiles: `step` of each item (its index, the item count, the item,
-/// a list for the children it gives, a list for the pixel and the hit of each pixel it
+/// The hits of a descent over tiles: `entered_is_hit` of each item (its index, the item count, the
+/// item, a list for the children it gives, a list for the pixel and the hit of each pixel it
 /// settles) over `size` pixels; the children and the hits (the last landed on a pixel wins).
 pub fn settled<S: Members, T, C>(
     gives: S,
@@ -1225,7 +1225,7 @@ fn upload_field(v: &mr_core::Value) -> Vec<u32> {
     v.downcast_ref::<laid::Value>().expect("a field of hits").stored()
 }
 
-/// The field of hits holding the parts set in `held` of its stored form.
+/// The field of hits holding the parts set in `first_listed` of its stored form.
 fn download_field(words: &[u32], _: Option<mr_core::Value>, held: mr_core::PartBits) -> mr_core::Value {
     Box::new(Arc::new(laid::HitField::from_stored(held, words)) as laid::Value)
 }
@@ -1236,13 +1236,13 @@ pub fn to<A: Set, B: Set>(e: &Hit<A>) -> Hit<B> {
     e.to()
 }
 
-/// The hit holding the parts set in `held` of its stored words.
+/// The hit holding the parts set in `first_listed` of its stored words.
 fn stored_hit(w: &[u32], held: mr_core::PartBits) -> Hit<Held> {
     let none = Hit::of(Held::new(held), f32::from_bits(w[0]), [w[1] as i32, w[2] as i32, w[3] as i32], w[w.len() - 1] as u16);
     Hit { parts: Full::read_held(held, &w[4..], none.parts), ..none }
 }
 
-/// How two hits holding the parts set in `held` differ, by their stored words: a wrong cell
+/// How two hits holding the parts set in `first_listed` differ, by their stored words: a wrong cell
 /// (another cell or material, or a hit for a miss); else each part held in its own measure
 /// ([`ElementPart::differ`]), and t in rounding steps; where t is the same, another triangle
 /// named ([`WRONG_TRIANGLE`]; at another t it follows from the t).
@@ -1326,7 +1326,7 @@ impl<T: Finds + ?Sized> Finds for Arc<T> {
     }
 }
 
-/// Its dynamic form: each call counted.
+/// Its dynamic code: each call counted.
 impl<T: Finds> Finds for Indirect<T> {
     fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
         self.tick();
@@ -1334,14 +1334,14 @@ impl<T: Finds> Finds for Indirect<T> {
     }
 }
 
-/// The query carried, as its dynamic form (scalar code calling it at run time).
+/// The query carried, as its dynamic code (scalar code calling it at run time).
 #[inline]
 pub fn open(v: &Value) -> &(dyn Native + 'static) {
     &**v
 }
 
 /// Hands `q`, a provider's own query (what its element function makes), over on output `port` as
-/// its dynamic form: one instance for every set its readers ask.
+/// its dynamic code: one instance for every set its readers ask.
 #[inline]
 pub fn put<Q: Finds + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole, q: Q) {
     io.write::<Value>(port, Arc::new(Indirect(q, io.open_calls().clone())));
@@ -1349,17 +1349,17 @@ pub fn put<Q: Finds + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole,
 
 /// Element functions of a caller per set held by the query it calls (`I`, its hits' parts) and
 /// by the hits it writes (`O`), for scalar code built together, which names its types:
-/// `holdings!(NAME<GENERICS>(ARGS) -> R);` makes a module `holds` holding the component's other
+/// `holdings!(NAME<GENERICS>(ARGS) -> R);` makes a module `holds` holding the node's other
 /// public functions, a module `parts` naming each declared part by its type's own name and a
-/// type `Holds<I, O>` whose `NAME` calls the component's generic `NAME` with `I` and `O` fixed
+/// type `Holds<I, O>` whose `NAME` calls the node's generic `NAME` with `I` and `O` fixed
 /// (ARGS, R and the bounds of GENERICS name them; each generic may be unsized): one function
 /// however many parts are declared. [`holdings_code`] names the one its ports' holdings choose.
 /// `holdings!(NAME<GENERICS>(ARGS) -> R; [FEATURES])`: the features it supports inside itself
 /// stated as `featured!` states them (`crate::featured`), and `Holds<I, O, F>` the set `F` of
 /// them fixed too, the generic `NAME` given the set of features last.
 /// `holdings!(NAME<GENERICS>(ARGS) -> R; sets)`: of a function making hits, the generic `NAME`
-/// given the sets as values last (`(I::NONE, O::NONE)`; a node's own `call` gives the sets its
-/// knobs hold, [`Held`]), so its code is one instance for every set where the set is known at
+/// given the sets as values last (`(I::NONE, O::NONE)`; a node instance's own `call` gives the sets
+/// its knobs hold, [`Held`]), so its code is one instance for every set where the set is known at
 /// run time and each choice a constant where built.
 macro_rules! holdings {
     ($f:ident <$($g:ident: $b:path),*> ($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?; sets) => {
@@ -1488,10 +1488,10 @@ pub(crate) use holdings_leaf;
 
 /// The scalar code naming the element functions of the modules [`holdings`] makes:
 /// `holdings_code!("NAME", "hits")` or `holdings_code!("NAME", ["OTHER", ..], "hits")` (the
-/// component's other functions it names), `NAME` of the `Holds` the holdings of output `hits`
+/// node's other functions it names), `NAME` of the `Holds` the holdings of output `hits`
 /// and of input `query` (if it calls one: `.., "hits", "query"`) choose, its `I` and `O` chosen
 /// part by part. `holdings_code!(..; [FEATURE NAMES])`: of [`holdings`] stating features, `F`
-/// the set the node's features choose (`featured_code!` alike).
+/// the set the node instance's features choose (`featured_code!` alike).
 macro_rules! holdings_code {
     ($f:literal, [$($m:literal),*], $hits:literal $(, $q:literal)? $(; [$($n:tt)*])?) => {
         $crate::edges::ray_query::declared!(holdings_lines, [$f [$($m),*] [$($($n)*)?]], $hits $(, $q)?)
@@ -1548,7 +1548,7 @@ fn misses() -> mr_core::Value {
     Box::new(Arc::new(Misses) as Value)
 }
 
-/// The query port of the set holding the parts set in `held`; the stored form of what it
+/// The query port of the set holding the parts set in `first_listed`; the stored form of what it
 /// answers with a list of hits, as a field of them.
 fn query_variant(held: mr_core::PartBits) -> Port {
     let w = words(held);
@@ -1571,8 +1571,8 @@ fn query_variant(held: mr_core::PartBits) -> Port {
 }
 
 /// A port carrying a ray query (as declared: its hits holding no part). Its empty value: every
-/// ray misses. Its WGSL code: `cast` returns the port's element (`$type.PORT`), the hit holding
-/// what the port holds.
+/// ray misses. Its WGSL code: `side_as_rounded` returns the port's element (`$type.PORT`), the hit
+/// holding what the port holds.
 pub fn port(role: impl Role) -> Port {
     // A walk with code on every device; cells, whose hits have an exit; triangles, whose faces
     // lie along no axis and whose hits have weights; and triangles with code on every device.
@@ -1646,36 +1646,36 @@ pub enum Contact {
 /// How a ray meets faces, edges and corners of cells ([`Contact`]): a corner case of every node type
 /// giving a ray query over cells, exercised by [`CONTACTS`].
 pub const CONTACT: mr_core::Case = mr_core::Case {
-    name: "contact",
+    name: "ray_touches_cell",
     doc: "how a ray meets faces, edges and corners: 0 touch, 1 step (Contact), 2 any",
-    answers: &[mr_core::Mode { value: 0.0, name: "touch" }, mr_core::Mode { value: 1.0, name: "step" }],
-    any: any(2.0),
+    answers: &[mr_core::Mode { value: 0.0, name: "touched_is_hit" }, mr_core::Mode { value: 1.0, name: "entered_is_hit" }],
+    any: any(2.0, "either_is_hit"),
     made: &[CONTACTS],
 };
 
 /// The order faces met at once are crossed in ([`Rules::crossing`]): a corner case of the same types.
 pub const CROSSING: mr_core::Case = mr_core::Case {
-    name: "crossing",
+    name: "faces_met_at_once",
     doc: "the order faces met at once are crossed in: 0 xyz, 1 xzy, 2 yxz, 3 yzx, 4 zxy, 5 zyx, 6 any, 7 by the ray's way (crossing::place)",
     answers: &[
-        mr_core::Mode { value: 0.0, name: "xyz" },
-        mr_core::Mode { value: 1.0, name: "xzy" },
-        mr_core::Mode { value: 2.0, name: "yxz" },
-        mr_core::Mode { value: 3.0, name: "yzx" },
-        mr_core::Mode { value: 4.0, name: "zxy" },
-        mr_core::Mode { value: 5.0, name: "zyx" },
-        mr_core::Mode { value: 7.0, name: "way" },
+        mr_core::Mode { value: 0.0, name: "crossed_xyz" },
+        mr_core::Mode { value: 1.0, name: "crossed_xzy" },
+        mr_core::Mode { value: 2.0, name: "crossed_yxz" },
+        mr_core::Mode { value: 3.0, name: "crossed_yzx" },
+        mr_core::Mode { value: 4.0, name: "crossed_zxy" },
+        mr_core::Mode { value: 5.0, name: "crossed_zyx" },
+        mr_core::Mode { value: 7.0, name: "crossed_by_ray_way" },
     ],
-    any: any(6.0),
+    any: any(6.0, "crossed_in_any_order"),
     made: &[],
 };
 
 /// Which of the cells touched at equal `t` is hit ([`Tie`]): a corner case of the same types.
 pub const TIE: mr_core::Case = mr_core::Case {
-    name: "tie",
+    name: "hits_at_one_distance",
     doc: "of cells touched at equal t: 0 held (half-open, the first listed), 1 the first by (x, y, z) of the closed cells (Tie), 2 any of those touched",
-    answers: &[mr_core::Mode { value: 0.0, name: "held" }, mr_core::Mode { value: 1.0, name: "first" }],
-    any: any(2.0),
+    answers: &[mr_core::Mode { value: 0.0, name: "first_listed" }, mr_core::Mode { value: 1.0, name: "first_by_position" }],
+    any: any(2.0, "any_of_them"),
     made: &[],
 };
 
@@ -1727,7 +1727,7 @@ impl Crossing {
 pub struct Rules {
     pub contact: Contact,
     /// The order in which faces met at once (through an edge or a corner) are crossed: the
-    /// corner case `crossing`; its free mode `any` is what rounded distances decide.
+    /// corner case `faces_met_at_once`; its free mode `any` is what rounded distances decide.
     pub crossing: Crossing,
     pub tie: Tie,
 }
@@ -1738,12 +1738,12 @@ impl Default for Rules {
     }
 }
 
-/// The orders of [`Crossing::Axes`], in the values' order of the knob `crossing`.
+/// The orders of [`Crossing::Axes`], in the values' order of the knob `faces_met_at_once`.
 const CROSSINGS: [[usize; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
 
 /// The free answer of a case of hits: the value `value` of the knob covering it.
-pub const fn any(value: f64) -> Option<mr_core::Mode> {
-    Some(mr_core::Mode { value, name: "any" })
+pub const fn any(value: f64, name: &'static str) -> Option<mr_core::Mode> {
+    Some(mr_core::Mode { value, name })
 }
 
 /// The rank of a reference of hits ([`rank_knob`]).
@@ -1769,20 +1769,20 @@ pub(crate) struct Allowed {
 impl Allowed {
     /// What the knobs say.
     pub fn of(k: &mr_core::Knobs) -> Allowed {
-        let contacts = match k.get("contact") {
+        let contacts = match k.get("ray_touches_cell") {
             2.0 => vec![Contact::Touch, Contact::Step],
             v => vec![Contact::of(v)],
         };
-        let crossings = match k.get("crossing") {
+        let crossings = match k.get("faces_met_at_once") {
             6.0 => CROSSINGS.map(Crossing::Axes).to_vec(),
             7.0 => vec![Crossing::Way],
             v => vec![Crossing::Axes(CROSSINGS[v.clamp(0.0, 5.0) as usize])],
         };
-        let tied = k.get("tie") == 2.0;
+        let tied = k.get("hits_at_one_distance") == 2.0;
         let mut rules = vec![];
         for &contact in &contacts {
             for &crossing in &crossings {
-                let ties = match k.get("tie") {
+                let ties = match k.get("hits_at_one_distance") {
                     // A walk stepping is half-open in either mode.
                     2.0 if contact == Contact::Touch => vec![Tie::Held, Tie::First],
                     1.0 => vec![Tie::First],
@@ -1819,7 +1819,7 @@ impl Rules {
     /// axes the ray moves on, so a cell only touched is met or not and of faces met at once any is
     /// crossed first; half-open along one it does not ([`Tie::Held`]).
     pub(crate) fn boxes() -> mr_core::Cases {
-        let keeps = [("contact", "any"), ("crossing", "any"), ("tie", "held")].map(|(case, mode)| mr_core::Keeps { case, mode, apis: &[] });
+        let keeps = [("ray_touches_cell", "either_is_hit"), ("faces_met_at_once", "crossed_in_any_order"), ("hits_at_one_distance", "first_listed")].map(|(case, mode)| mr_core::Keeps { case, mode, apis: &[] });
         mr_core::Cases { keeps: keeps.to_vec(), ..Default::default() }
     }
 
@@ -1829,7 +1829,7 @@ impl Rules {
     /// device's rounding).
     pub(crate) fn stepping() -> mr_core::Cases {
         let keeps = |case, mode, apis| mr_core::Keeps { case, mode, apis };
-        mr_core::Cases { keeps: vec![keeps("contact", "step", &[]), keeps("tie", "held", &[]), keeps("crossing", "way", &["scalar"]), keeps("crossing", "any", &["wgsl"])], ..Default::default() }
+        mr_core::Cases { keeps: vec![keeps("ray_touches_cell", "entered_is_hit", &[]), keeps("hits_at_one_distance", "first_listed", &[]), keeps("faces_met_at_once", "crossed_by_ray_way", &["scalar"]), keeps("faces_met_at_once", "crossed_in_any_order", &["wgsl"])], ..Default::default() }
     }
 }
 
@@ -1952,7 +1952,7 @@ impl Binned {
     }
 }
 
-/// Whether the ray meets the closed box from `lo` to `hi` within `reach`: [`touch`] of
+/// Whether the ray meets the closed box from `lo` to `hi` within `reach`: [`touched_is_hit`] of
 /// [`CLOSED`] over a box of any size, step for step.
 fn meets(lo: [f32; 3], hi: [f32; 3], ray: &Ray, reach: Reach) -> bool {
     let (mut t0, mut t1) = (reach.from, reach.to);
@@ -2004,8 +2004,9 @@ pub(crate) fn allow_all<O: Members>(answers: &mut Vec<Option<Hit<O>>>, near: &[H
     near.iter().for_each(|h| allow(answers, Some(*h)));
 }
 
-/// What is hit of several things met at equal t: the answers of the corner case `tie` of hits of
-/// sets seen through a camera, by the names their node types give them.
+/// What is hit of several things met at equal t: the answers of the corner case
+/// `hits_at_one_distance` of hits of sets seen through a camera, by the names their node types give
+/// them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Equal {
     /// The least by the things' own order.
@@ -2021,9 +2022,9 @@ impl Equal {
     /// The answer to `case` its knob's `value` picks.
     pub fn of(case: &mr_core::Case, value: f64) -> Equal {
         match case.answers.iter().chain(&case.any).find(|m| m.value == value).map(|m| m.name) {
-            Some("first") => Equal::First,
-            Some("last") => Equal::Last,
-            Some("any") => Equal::Any,
+            Some("first_listed") => Equal::First,
+            Some("last_listed") => Equal::Last,
+            Some("any_of_them") => Equal::Any,
             _ => Equal::Ordered,
         }
     }
@@ -2054,8 +2055,8 @@ pub(crate) fn or_miss<O: Members>(near: Vec<Hit<O>>) -> Vec<Option<Hit<O>>> {
     if near.is_empty() { vec![None] } else { near.into_iter().map(Some).collect() }
 }
 
-/// The distinct answers of a ray's hits with the case `edge` of its camera left free: `cast`, then
-/// those of its `sides` ([`crate::sides::allowed`]).
+/// The distinct answers of a ray's hits with the case `ray_through_cell_edge` of its camera left
+/// free: `side_as_rounded`, then those of its `sides` ([`crate::sides::allowed`]).
 pub(crate) fn allowed<O: Members>(cast: Vec<Option<Hit<O>>>, sides: impl Iterator<Item = Vec<Option<Hit<O>>>>) -> Vec<Option<Hit<O>>> {
     crate::sides::allowed(cast, sides, |all, a| allow(all, a))
 }
@@ -2109,8 +2110,8 @@ fn touch<O: Members>((cell, material): Cell, ray: &Ray, reach: Reach, rules: Rul
 }
 
 /// The first cell of `cells` a walk stepping face by face visits ([`Contact::Step`]), faces met
-/// at once crossed in the order `crossing`, each cell tested on its own: the distances at which
-/// the ray enters and leaves each axis's slab of it. A slab holds the ray's start by them as
+/// at once crossed in the order `faces_met_at_once`, each cell tested on its own: the distances at
+/// which the ray enters and leaves each axis's slab of it. A slab holds the ray's start by them as
 /// `[lo, lo + 1)` holds a point: a face met just where it is asked from is behind it going up, ahead
 /// going down.
 fn stepped_cell<O: Members>(cells: &[([i32; 3], u16)], ray: &Ray, reach: Reach, crossing: [usize; 3], none: O) -> Option<Hit<O>> {
@@ -2206,7 +2207,7 @@ fn a_hit_naming_another_triangle_is_told() {
 /// The walk references' modes of their cases, worked by hand.
 pub(crate) mod worked {
     use super::*;
-    use mr_core::known::{Frame, Known};
+    use mr_core::known::{KnownRun, Known};
 
     /// The cells of a world (at most one run of cells over any (x, z)) and the rays asked of it.
     type World = (Vec<Cell>, Vec<Asked>);
@@ -2218,20 +2219,20 @@ pub(crate) mod worked {
     const Y: usize = 1;
     const Z: usize = 2;
 
-    /// What mode `mode` of case `case` decides where the rays meet cells as `contact` says, every
-    /// other knob at its default.
+    /// What mode `mode` of case `case` decides where the rays meet cells as `ray_touches_cell`
+    /// says, every other knob at its default.
     fn decided(case: &str, mode: &str, contact: &str) -> Vec<World> {
         let ray = |origin, dir| Ray { origin, dir };
         let hit = |t, cell, normal| Some(axis_hit(t, cell, normal, 1));
         let step = match contact {
-            "touch" => false,
-            "step" => true,
+            "touched_is_hit" => false,
+            "entered_is_hit" => true,
             _ => panic!("no answers for contact {contact}"),
         };
         let one = |cell: [i32; 3], asked| (vec![(cell, 1)], asked);
         let far = Reach::to(100.0);
         match (case, mode) {
-            ("contact", "touch" | "step") => {
+            ("ray_touches_cell", "touched_is_hit" | "entered_is_hit") => {
                 // From (1, 0.5, 0.5), on the face x = 1 of the cell at 0: closed, the cell holds the
                 // point, hit at 0 whichever way. Half-open, the point is in (1, 0, 0): +x leaves the
                 // cell behind, -x enters it at once by the face x = 1. From x = -2 its face x = 0 is
@@ -2291,19 +2292,19 @@ pub(crate) mod worked {
                     one([1, 0, 0], vec![(ray([0.5; 3], [1.0, 1.0, 0.0]), Reach::to(0.25), None), (ray([0.5; 3], [1.0, 1.0, 0.0]), Reach::to(0.5), hit(0.5, [1, 0, 0], [-1, 0, 0]))]),
                 ]
             }
-            ("crossing", _) => {
+            ("faces_met_at_once", _) => {
                 // The ways asked, up or down along each axis, and the order the axes are crossed in,
                 // as the mode's name says it; by the ray's way, going up along all, down along all, down
                 // along y alone.
                 let up = |order: [usize; 3]| vec![([1i32; 3], order)];
                 let ways = match mode {
-                    "xyz" => up([X, Y, Z]),
-                    "xzy" => up([X, Z, Y]),
-                    "yxz" => up([Y, X, Z]),
-                    "yzx" => up([Y, Z, X]),
-                    "zxy" => up([Z, X, Y]),
-                    "zyx" => up([Z, Y, X]),
-                    "way" => vec![([1; 3], [Z, Y, X]), ([-1; 3], [X, Y, Z]), ([1, -1, 1], [Y, Z, X])],
+                    "crossed_xyz" => up([X, Y, Z]),
+                    "crossed_xzy" => up([X, Z, Y]),
+                    "crossed_yxz" => up([Y, X, Z]),
+                    "crossed_yzx" => up([Y, Z, X]),
+                    "crossed_zxy" => up([Z, X, Y]),
+                    "crossed_zyx" => up([Z, Y, X]),
+                    "crossed_by_ray_way" => vec![([1; 3], [Z, Y, X]), ([-1; 3], [X, Y, Z]), ([1, -1, 1], [Y, Z, X])],
                     _ => panic!("no answers for {case} {mode}"),
                 };
                 // From the middle of (0, 0, 0) along (1, 1, 1), through the corner (1, 1, 1) at
@@ -2333,14 +2334,14 @@ pub(crate) mod worked {
                 worlds.push(one([2, 0, 0], vec![(ray([0.5; 3], [1.0, 0.0, 0.0]), far, hit(1.5, [2, 0, 0], [-1, 0, 0]))]));
                 worlds
             }
-            ("tie", "held" | "first") => {
+            ("hits_at_one_distance", "first_listed" | "first_by_position") => {
                 // Down the plane x = 1 from (1, 3, 1), on the plane z = 1 too, onto tops at y = 1
                 // (t = 2). Half-open the line is in the cell (1, 0, 1) alone. Closed it is in (0, 0, 1)
                 // and (1, 0, 1), (1, 0, 0) as well: of equal t the lowest (x, y, z). A walk stepping is
                 // half-open in either mode.
                 let down = ray([1.0, 3.0, 1.0], [0.0, -1.0, 0.0]);
                 let up = |cell, material| Some(axis_hit(2.0, cell, [0, 1, 0], material));
-                let first = mode == "first" && !step;
+                let first = mode == "first_by_position" && !step;
                 vec![
                     (vec![([0, 0, 1], 1), ([1, 0, 1], 2)], vec![(down, far, if first { up([0, 0, 1], 1) } else { up([1, 0, 1], 2) })]),
                     (vec![([1, 0, 0], 2), ([0, 0, 1], 1)], vec![(down, far, if first { up([0, 0, 1], 1) } else { None })]),
@@ -2359,21 +2360,25 @@ pub(crate) mod worked {
         const WORLDS: [&str; 8] = ["world 1", "world 2", "world 3", "world 4", "world 5", "world 6", "world 7", "world 8"];
         let mut all = vec![];
         for way in CONTACT.answers {
-            for (case, modes) in [("contact", std::slice::from_ref(way)), ("crossing", CROSSING.answers), ("tie", TIE.answers)] {
+            for (case, modes) in [("ray_touches_cell", std::slice::from_ref(way)), ("faces_met_at_once", CROSSING.answers), ("hits_at_one_distance", TIE.answers)] {
                 for m in modes {
-                    let mut at = vec![("contact", way.name)];
-                    if case != "contact" {
+                    let mut at = vec![("ray_touches_cell", way.name)];
+                    if case != "ray_touches_cell" {
                         at.push((case, m.name));
                     }
                     all.extend(decided(case, m.name, way.name).into_iter().enumerate().map(|(k, (cells, asked))| {
-                        let frames = vec![Frame { inputs: vec![given(&cells)], expect: vec![Some(super::answers(asked))] }];
-                        Known { name: WORLDS[k], at: at.clone(), frames }
+                        let runs = vec![KnownRun { inputs: vec![given(&cells)], expect: vec![Some(super::answers(asked))] }];
+                        Known { name: WORLDS[k], at: at.clone(), runs }
                     }));
                 }
             }
         }
         all
     }
+}
+
+pub fn edge_type() -> crate::EdgeType {
+    crate::EdgeType::of(port).grid_of_family::<Hits>()
 }
 
 #[cfg(test)]
@@ -2627,7 +2632,7 @@ mod tests {
         // One step apart near 1 and near 0: one step each.
         assert_eq!(math::unit_steps(&o(1.0 - step, 0.5), &o(1.0, 0.5)), 1);
         assert_eq!(math::unit_steps(&o(0.5, 0.0), &o(0.5, step)), 1);
-        // Many of the small component's own rounding steps, still one.
+        // Many of the small node's own rounding steps, still one.
         assert_eq!(math::unit_steps(&o(0.5, 1e-9), &o(0.5, 2e-9)), 1);
         assert_eq!(math::unit_steps(&o(0.5, 0.0), &o(0.5, 3.0 * step)), 3);
         assert_eq!(math::unit_steps(&o(0.5, 0.25), &o(0.5, 0.25)), 0);
@@ -2635,7 +2640,7 @@ mod tests {
     }
 
     /// The reduced case of a fused product (one triangle, corners off any grid): the normal's x
-    /// component is a difference of nearly equal products, thousands of its own rounding steps
+    /// node is a difference of nearly equal products, thousands of its own rounding steps
     /// apart when one product is fused, a few steps of 2^-24.
     #[test]
     fn a_fused_product_is_a_few_steps_of_the_orientation() {
@@ -2652,15 +2657,3 @@ mod tests {
         assert!((1..=4).contains(&s), "{s} steps");
     }
 }
-
-pub fn edge_type() -> crate::EdgeType {
-    crate::EdgeType::of(port).grid_of_family::<Hits>()
-}
-
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/ray_query.rs"));
-}
-

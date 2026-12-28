@@ -1,13 +1,13 @@
-//! Why a triangle's orientation differs between APIs by many rounding steps of a component: one
+//! Why a triangle's orientation differs between APIs by many rounding steps of a node: one
 //! triangle with its corners off any grid, one ray from the eye at its middle, through the
-//! triangle query and primary rays on the CPU and the GPU. The normal's component near 0 is the
+//! triangle query and primary rays on the CPU and the GPU. The normal's node near 0 is the
 //! difference of two nearly equal products (26.3376 - 26.3315); the CPU rounds each product
 //! (Rust never fuses), a device may fuse one product into the subtraction (WGSL code is compiled
 //! with contraction allowed), rounding once. Both are within rounding steps of the products, so
 //! within 2^-23 (a step of 1) of the exact orientation here, yet thousands of the small
-//! component's own steps apart.
+//! node's own steps apart.
 use mr_core::math::rounding_steps;
-use mr_core::{BuiltStructure, Options};
+use mr_core::{BuiltPipeline, Options};
 use mr_testing::{built, placed};
 use mr_parts::parts::{QueryHits, TrianglesQuery, ViewCamera};
 
@@ -17,7 +17,7 @@ const TRI: [[f32; 3]; 3] = [
     [-1.544_271_5, 3.478_973_4, -4.876_525],
 ];
 
-fn structure(gpu: bool) -> BuiltStructure {
+fn pipeline(gpu: bool) -> BuiltPipeline {
     let c = TRI;
     let m = [0, 1, 2].map(|a| (c[0][a] + c[1][a] + c[2][a]) / 3.0);
     let eye = [m[0] - 12.0, m[1] + 1.0, m[2] + 0.5];
@@ -48,7 +48,7 @@ fn structure(gpu: bool) -> BuiltStructure {
 
 /// The hit's orientation; `None` where the device does not open here.
 fn orientation(gpu: bool) -> Option<[f32; 3]> {
-    let g = structure(gpu);
+    let g = pipeline(gpu);
     let options = Options::default();
     let p = mr_testing::compiled(&g, &mr_parts::library(), options)?;
     let mut p = mr_testing::fed(p.unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e))));
@@ -59,11 +59,11 @@ fn orientation(gpu: bool) -> Option<[f32; 3]> {
 }
 
 #[test]
-fn a_fused_product_moves_a_small_component_by_thousands_of_its_steps() {
+fn a_fused_product_moves_a_small_node_by_thousands_of_its_steps() {
     let c = TRI;
     let e = |i: usize| [0, 1, 2].map(|a| c[i][a] - c[0][a]);
     let (e1, e2) = (e(1), e(2));
-    // The edges are exact in f32; the normal's x component, and its length, as the CPU has it.
+    // The edges are exact in f32; the normal's x node, and its length, as the CPU has it.
     let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
     let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
     // The rays meet it from behind the normal: the orientation is -n / |n|.
@@ -75,7 +75,7 @@ fn a_fused_product_moves_a_small_component_by_thousands_of_its_steps() {
     let exact = -n64[0] / n64.iter().map(|x| x * x).sum::<f64>().sqrt();
     let cpu = orientation(false).unwrap();
     assert_eq!(cpu[0], rounded, "the CPU rounds each product");
-    // Far apart in the component's steps, each within 2^-23 (a step of 1) of the exact value.
+    // Far apart in the node's steps, each within 2^-23 (a step of 1) of the exact value.
     assert!(fused.iter().all(|&f| rounding_steps(f, rounded) > 1000), "{fused:?} {rounded}");
     for x in fused.iter().chain([&rounded]) {
         assert!((f64::from(*x) - exact).abs() < f64::from(f32::EPSILON), "{x} vs {exact}");

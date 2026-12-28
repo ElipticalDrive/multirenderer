@@ -15,10 +15,10 @@ use mr_core::{Case, Mode, Ray};
 /// rounds it, so this is a case of whoever casts it, not of what the ray is asked of. A ray
 /// beside an edge, however little, is no such ray.
 pub const EDGE: Case = Case {
-    name: "edge",
+    name: "ray_through_cell_edge",
     doc: "of a view's ray meeting an edge of cells exactly: 0 the side it falls on as cast, 1 any side (the one of `rank`)",
-    answers: &[Mode { value: 0.0, name: "cast" }],
-    any: Some(Mode { value: 1.0, name: "any" }),
+    answers: &[Mode { value: 0.0, name: "side_as_rounded" }],
+    any: Some(Mode { value: 1.0, name: "either_side" }),
     ..Case::NONE
 };
 
@@ -170,9 +170,9 @@ pub(crate) fn reached(ray: &Ray, (a, p): Plane) -> f32 {
     (p as f32 - ray.origin[a]) / ray.dir[a]
 }
 
-/// The answers a ray allows with [`EDGE`] left free: `cast`, those of it as it is cast, then those
-/// of each of its `sides`, `new` adding one to the distinct ones. Where all sides see the same, it
-/// met no edge, and `cast` stands alone.
+/// The answers a ray allows with [`EDGE`] left free: `side_as_rounded`, those of it as it is cast,
+/// then those of each of its `sides`, `new` adding one to the distinct ones. Where all sides see
+/// the same, it met no edge, and `side_as_rounded` stands alone.
 pub(crate) fn allowed<T: Clone>(cast: Vec<T>, sides: impl Iterator<Item = Vec<T>>, new: impl Fn(&mut Vec<T>, T)) -> Vec<T> {
     let add = |out: &mut Vec<T>, some: &[T]| some.iter().for_each(|a| new(out, a.clone()));
     let (mut out, mut seen, mut least) = (vec![], vec![], usize::MAX);

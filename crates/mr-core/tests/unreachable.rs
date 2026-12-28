@@ -13,7 +13,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("crates/mr-core/src/compile/failure.rs", "Invalid { why, at: at.to_string(), reason: reason.to_string() }"),
     ("crates/mr-core/src/compile/failure.rs", "Why::PartsNotGiven, Why::Unreachable, Why::NotBuilt, Why::Build, Why::Failed,"),
     ("crates/mr-core/src/compile/failure.rs", "if std::env::var(REQUIRE_GPU).is_ok_and(|v| v == \"1\") { Why::Failed } else { Why::Unreachable }"),
-    ("crates/mr-core/src/compile/program.rs", "errors.push(super::not_opened(engines[e].device, engines[e].api, why, &names));"),
+    ("crates/mr-core/src/compile/compiled.rs", "errors.push(super::not_opened(engines[e].device, engines[e].api, why, &names));"),
     ("crates/mr-parts/apis/wgsl/mod.rs", "return Err(Invalid::new(Why::Unreachable, plan.name(n, f), \"this device offers no hardware ray queries\"));"),
 ];
 

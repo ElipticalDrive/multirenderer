@@ -1,0 +1,3 @@
+{
+  "does": "Reference: the material's colour times the light on the face's side and of the ambient lights; sky on a miss. Unlit: the material's colour, black on a miss."
+}

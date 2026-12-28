@@ -13,7 +13,7 @@ use crate::{
 /// The least width; it grows to fit its entries, up to the window's.
 const WIDTH: f32 = 460.0;
 const HEIGHT: f32 = 430.0;
-/// The size a window of programs opens at.
+/// The size a window of pipelines opens at.
 const WINDOW: [f32; 2] = [1000.0, 700.0];
 const ROW: f32 = 20.0;
 /// A row's height where entries have pictures beside their names.
@@ -32,7 +32,7 @@ pub(crate) struct Picker {
     /// Typed and not moved since: the keys stay at the first file that fits.
     first: bool,
     offset: f32,
-    /// What it lists, as of a filter and a change of the program.
+    /// What it lists, as of a filter and a change of the pipeline.
     groups: Vec<Group>,
     listed: Option<(String, u64, usize, Vec<Fact>)>,
     /// The facet values chosen: only entries having every one are listed.
@@ -43,14 +43,14 @@ pub(crate) struct Picker {
     open: Vec<String>,
     /// The width its entries ask for.
     width: f32,
-    /// The card of the program hovered, else of the one the keys are at once they moved,
+    /// The card of the pipeline hovered, else of the one the keys are at once they moved,
     /// shown beside the list.
     card: Option<Card>,
     /// Whether the keys moved since the pointer last moved.
     keyed: bool,
     /// The branches of the tree of kinds folded or opened against their default.
     toggled: Vec<String>,
-    /// Whether the programs are listed, as the editor keeps it; and a click on `tree | list`.
+    /// Whether the pipelines are listed, as the editor keeps it; and a click on `tree | list`.
     list: bool,
     /// How the list is ordered, as the editor keeps it; and a click on a header over it.
     sort: choose::Sort,
@@ -86,10 +86,10 @@ const INDENT: f32 = 14.0;
 /// What the choice is of, in words.
 fn title(choice: &Choice) -> String {
     match choice {
-        Choice::Node { bound: None } => "a new node of".into(),
-        Choice::Node { bound: Some(crate::gesture::Loose::From(e)) } => format!("a new node taking {e}, of"),
-        Choice::Node { bound: Some(crate::gesture::Loose::Into(e)) } => format!("a new node giving {e}, of"),
-        Choice::Component { id } => format!("the component of {id}"),
+        Choice::NodeInstance { bound: None } => "a new node instance of".into(),
+        Choice::NodeInstance { bound: Some(crate::gesture::Loose::From(e)) } => format!("a new node instance taking {e}, of"),
+        Choice::NodeInstance { bound: Some(crate::gesture::Loose::Into(e)) } => format!("a new node instance giving {e}, of"),
+        Choice::Node { id } => format!("the node of {id}"),
         Choice::Input => "a new input node of type".into(),
         Choice::InputType { name } => format!("the type of {name}"),
         Choice::Output => "a new output node showing".into(),
@@ -171,11 +171,11 @@ impl Picker {
         }
     }
 
-    /// A picker of programs, in a window of its own: the list with room, the card of the
+    /// A picker of pipelines, in a window of its own: the list with room, the card of the
     /// file hovered or keyed beside it. A click keys an entry, a double click or Enter picks it;
     /// Escape or closing the window closes it, picking nothing.
     fn window(&mut self, ctx: &egui::Context, choice: &Choice, (open, picked): (&mut bool, &mut Option<String>), hints: bool) {
-        let id = egui::ViewportId::from_hash_of("programs");
+        let id = egui::ViewportId::from_hash_of("pipelines");
         // As wide as its entries ask with the card beside, up to the editor's window.
         let wide = (self.width + CARD + 40.0).max(WINDOW[0]).min(ctx.content_rect().width() - 2.0 * MARGIN);
         let size = [wide, WINDOW[1]];

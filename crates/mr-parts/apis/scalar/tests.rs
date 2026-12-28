@@ -6,16 +6,16 @@ use std::collections::BTreeSet;
 /// together, it names its types, so a port of a type stating parts that no `$holds` line asks
 /// about is taken as holding what another holds, and fails only where the two differ (a
 /// natively built reader of a called query holding fewer parts than its hits). Of every
-/// component whose code of this API has a `$holds` line: each part of each such input and output is
+/// node whose code of this API has a `$holds` line: each part of each such input and output is
 /// asked about, but one whose holding changes nothing the build names (the type's Rust type and
 /// its code of this API the same with the part as without) and one its port neither reads nor
-/// gives (a port holds only parts its node reads or gives, or carries on).
+/// gives (a port holds only parts its node instance reads or gives, or carries on).
 #[test]
 fn code_chosen_by_holdings_asks_every_port_holding_parts() {
     let lib = crate::library();
     let mut found = vec![];
-    for &(name, _) in lib.components() {
-        let c = lib.component(name).unwrap();
+    for &(name, _) in lib.nodes() {
+        let c = lib.node(name).unwrap();
         for (_, code) in c.code.iter().filter(|(api, _)| *api == "scalar") {
             let asked: BTreeSet<(&str, &str)> =
                 code.lines().filter_map(|l| l.trim().strip_prefix("$holds ")).filter_map(|t| t.trim().rsplit_once('.')).collect();
@@ -63,7 +63,7 @@ fn held(port: &mr_core::Port, out: &mut Vec<mr_core::Port>) {
     }
 }
 
-/// The program at `script`, which stands in for the compiler: a shell script, `text`.
+/// The pipeline at `script`, which stands in for the compiler: a shell script, `text`.
 #[cfg(unix)]
 fn stand_in(script: &std::path::Path, text: &str) -> &'static std::path::Path {
     // Written by a process of its own: a file this one has open for writing, which another

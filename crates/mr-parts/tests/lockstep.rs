@@ -6,8 +6,8 @@
 //! were made from: every one, once, in order. A chain over a grid is fused across its
 //! asynchronous edge by the rules of fusion, and stored with fusion off, giving the values of the
 //! same chain with ordinary edges, its grid of another size in every run. Kept apart, the report
-//! of the edge naming why: an edge from or to the caller's part, a gate, a value the caller sets,
-//! a cycle, more than one value let wait, a reader of two writers, a writer of two readers, a
+//! of the edge naming why: an edge from or to the caller's section, a gate, a value the caller
+//! sets, a cycle, more than one value let wait, a reader of two writers, a writer of two readers, a
 //! reader taking an input node, one keeping a value of its own from run to run, one stating no
 //! purity (a joined group: tests/groups.rs). An edge inside a chain is observed, from the start or
 //! while it runs, the chain staying one part and losing no value; it counts what arrived there.
@@ -15,11 +15,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mr_core::{
-    Access, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, BuiltStructure, Io,
-    KnobDecl, Library, Options, OutputRole, Port, Program, Read, Stored,
+    Access, Node, Domain, DynInstance, EdgeHow, Extent, FnDecl, BuiltPipeline, Io,
+    KnobDecl, Library, Options, OutputRole, Port, CompiledPipeline, Read, Stored,
 };
 use mr_parts::planted;
-use mr_core::structure::{Gate, Input, Node, Output, Part as _, Structure};
+use mr_core::pipeline::{Gate, Input, NodeInstance, Output, Part as _, Pipeline};
 use mr_testing::built;
 
 mr_core::roles! { in { r#in, size, too, m } out { out, v } }
@@ -50,7 +50,7 @@ struct Count {
     runs: Runs,
 }
 
-impl DynNode for Count {
+impl DynInstance for Count {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.count += 1;
         self.runs.lock().unwrap().push(0);
@@ -61,7 +61,7 @@ impl DynNode for Count {
 /// Gives ten times what it reads first and its `id`; nothing where nothing came.
 struct Add(u32, Runs);
 
-impl DynNode for Add {
+impl DynInstance for Add {
     fn call(&mut self, _: usize, io: &mut Io) {
         let gives: Vec<u32> = io.read::<Vec<u32>>(In::r#in).iter().map(|v| v * 10 + self.0).collect();
         if !gives.is_empty() {
@@ -72,8 +72,8 @@ impl DynNode for Add {
 }
 
 /// A planted node taking `inputs`, each asynchronously or not, run once a run.
-fn node(inputs: &[&'static str], pure: bool, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static) -> Component {
-    Component {
+fn instance(inputs: &[&'static str], pure: bool, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static) -> Node {
+    Node {
         inputs: inputs.iter().map(|n| numbers(n)).collect(),
         outputs: vec![numbers("out")],
         knobs: vec![KnobDecl { name: "id", ..Default::default() }],
@@ -84,14 +84,15 @@ fn node(inputs: &[&'static str], pure: bool, new: impl Fn(&mr_core::Knobs) -> Bo
             apis: native(),
             ..FnDecl::new("run", Domain::Once)
         }],
-        ..Component::new("A planted node.", mr_core::node_maker(new))
+        doc: "A planted node instance.",
+        ..Node::new(mr_core::instance_maker(new))
     }
 }
 
 /// A planted node over the grid its input `size` states.
-fn over_grid(name: &'static str, inputs: Vec<Port>, reads: Vec<Read>, code: &'static str, new: fn() -> Box<dyn DynNode>) -> Component {
+fn over_grid(name: &'static str, inputs: Vec<Port>, reads: Vec<Read>, code: &'static str, new: fn() -> Box<dyn DynInstance>) -> Node {
     let size = inputs.iter().position(|p| p.name == "size").expect("a size");
-    Component {
+    Node {
         inputs,
         outputs: vec![numbers("v")],
         functions: vec![FnDecl {
@@ -101,7 +102,8 @@ fn over_grid(name: &'static str, inputs: Vec<Port>, reads: Vec<Read>, code: &'st
             ..FnDecl::new(name, Domain::Grid(Extent { input: size, shape: &planted::FLAT }))
         }],
         code: vec![(native()[0], code)],
-        ..Component::new("A planted node over a grid.", mr_core::node_maker(move |_| new()))
+        doc: "A planted node instance over a grid.",
+        ..Node::new(mr_core::instance_maker(move |_| new()))
     }
 }
 
@@ -109,26 +111,26 @@ fn library(runs: &Runs) -> Library {
     let mut lib = mr_parts::library();
     let count = |size| {
         let runs = runs.clone();
-        mr_core::component_maker(move || {
+        mr_core::node_maker(move || {
             let runs = runs.clone();
-            node(&[], false, move |_| Box::new(Count { size, count: 0, runs: runs.clone() }))
+            instance(&[], false, move |_| Box::new(Count { size, count: 0, runs: runs.clone() }))
         })
     };
     let add = |inputs: &'static [&'static str], pure| {
         let runs = runs.clone();
-        mr_core::component_maker(move || {
+        mr_core::node_maker(move || {
             let runs = runs.clone();
-            node(inputs, pure, move |k| Box::new(Add(k.get("id") as u32, runs.clone())))
+            instance(inputs, pure, move |k| Box::new(Add(k.get("id") as u32, runs.clone())))
         })
     };
-    lib.components_mut().extend([
+    lib.nodes_mut().extend([
         ("count", count(false)),
         ("size", count(true)),
         ("add", add(&["in"], true)),
         ("add_two", add(&["in", "too"], true)),
         ("add_keeping", add(&["in"], false)),
-        (Planted::Ramp.name(), mr_core::component_maker(|| over_grid("ramp_grid", vec![numbers("size")], vec![], planted::RAMP_GRID, || Box::new(planted::RampGrid)))),
-        (Planted::Lift.name(), mr_core::component_maker(|| {
+        (Planted::Ramp.name(), mr_core::node_maker(|| over_grid("ramp_grid", vec![numbers("size")], vec![], planted::RAMP_GRID, || Box::new(planted::RampGrid)))),
+        (Planted::Lift.name(), mr_core::node_maker(|| {
             let inputs = vec![numbers("m"), numbers("size")];
             over_grid("lift", inputs, vec![Read::Input { input: 0, how: Access::AtOwn }], planted::LIFT, || Box::new(planted::Lift))
         })),
@@ -136,16 +138,16 @@ fn library(runs: &Runs) -> Library {
     lib
 }
 
-fn compiled(structure: &BuiltStructure, options: Options) -> (Program, Runs) {
+fn compiled(pipeline: &BuiltPipeline, options: Options) -> (CompiledPipeline, Runs) {
     let runs = Runs::default();
     let options = Options { ..options };
-    let p = Program::compile_with(structure, &library(&runs), options).unwrap_or_else(|e| panic!("{structure}: {e:?}"));
+    let p = CompiledPipeline::compile_with(pipeline, &library(&runs), options).unwrap_or_else(|e| panic!("{pipeline}: {e:?}"));
     (p, runs)
 }
 
 /// The values of output `name` that came, each once, asking until there are `n` (60 s bound a
 /// hang).
-fn came(p: &mut Program, name: &str, n: usize) -> Vec<Vec<u32>> {
+fn came(p: &mut CompiledPipeline, name: &str, n: usize) -> Vec<Vec<u32>> {
     let (mut got, start) = (vec![], Instant::now());
     while got.len() < n {
         assert!(start.elapsed() < Duration::from_secs(60), "values stopped coming: {got:?}");
@@ -157,14 +159,14 @@ fn came(p: &mut Program, name: &str, n: usize) -> Vec<Vec<u32>> {
     got
 }
 
-/// The node `name` of `component`, its knob `id` as given.
-fn part<'s>(s: &'s Structure, name: &str, component: Planted, id: i32) -> Node<'s> {
-    s.add(component).named(name).knob("id", id)
+/// The node instance `name` of `node`, its knob `id` as given.
+fn part<'s>(s: &'s Pipeline, name: &str, node: Planted, id: i32) -> NodeInstance<'s> {
+    s.add(node).named(name).knob("id", id)
 }
 
-/// A chain of three producers read by the caller's part; `waiting` values let wait on the
+/// A chain of three producers read by the caller's section; `waiting` values let wait on the
 /// edges inside it, where stated.
-fn chain(waiting: Option<i32>) -> BuiltStructure {
+fn chain(waiting: Option<i32>) -> BuiltPipeline {
     built(|s| {
         let a = s.add(Planted::Count).named("a");
         let (b, c, r) = (part(s, "b", Planted::Add, 1), part(s, "c", Planted::Add, 2), part(s, "r", Planted::Add, 3));
@@ -180,7 +182,7 @@ fn chain(waiting: Option<i32>) -> BuiltStructure {
 }
 
 /// The report of edge `edge` of `p`.
-fn report(p: &Program, edge: &str) -> mr_core::EdgeShown {
+fn report(p: &CompiledPipeline, edge: &str) -> mr_core::EdgeShown {
     p.edges().iter().find(|e| e.edge == edge).unwrap_or_else(|| panic!("{edge} in {:?}", p.edges())).clone()
 }
 
@@ -204,7 +206,7 @@ fn a_chain_in_lockstep_is_one_task_giving_the_values_it_gives_apart() {
         }
         // Each run's values taken where they were made: one a run.
         let arrived = p.arrived();
-        let of = |node: &str| arrived.iter().find(|a| a.0 == node).expect("counted").1;
+        let of = |instance: &str| arrived.iter().find(|a| a.0 == instance).expect("counted").1;
         assert!(of("a") >= 20 && of("b") >= 20 && of("c") == 20, "{arrived:?}");
         drop(p);
         let inside: Vec<u32> = runs.lock().unwrap().iter().copied().filter(|&id| id != 3).collect();
@@ -254,19 +256,19 @@ fn a_chain_in_lockstep_is_fused_by_the_rules_of_fusion() {
 fn parts_not_provably_in_lockstep_stay_apart_saying_why() {
     // The nodes, the edges into the caller's `r` last; the tasks there are; an edge and why its
     // parts are apart.
-    // What is added to the caller's node `r`.
-    type Added = for<'s> fn(&'s Structure, Node<'s>);
-    fn a<'s>(s: &'s Structure) -> Node<'s> {
+    // What is added to the caller's node instance `r`.
+    type Added = for<'s> fn(&'s Pipeline, NodeInstance<'s>);
+    fn a<'s>(s: &'s Pipeline) -> NodeInstance<'s> {
         s.add(Planted::Count).named("a")
     }
-    fn b<'s>(s: &'s Structure) -> Node<'s> {
+    fn b<'s>(s: &'s Pipeline) -> NodeInstance<'s> {
         s.add(Planted::Add).named("b")
     }
-    fn x<'s>(s: &'s Structure) -> Input<'s> {
+    fn x<'s>(s: &'s Pipeline) -> Input<'s> {
         s.input("Vec<u32>").named("x")
     }
     // `b` reading `from` as it arrives and read so by `r`.
-    fn through<'s>(b: Node<'s>, from: impl Into<Output<'s>>, r: Node<'s>) {
+    fn through<'s>(b: NodeInstance<'s>, from: impl Into<Output<'s>>, r: NodeInstance<'s>) {
         b.read(In::r#in, from).asynchronous();
         r.read(In::r#in, b.out(Out::out)).asynchronous();
     }
@@ -332,13 +334,13 @@ fn parts_not_provably_in_lockstep_stay_apart_saying_why() {
         }, 2, "a.out -> b.in", "`b.run` states no purity"),
     ];
     for (what, added, tasks, edge, why) in cases {
-        // The caller's node `r`, shown, and what the case adds.
-        let structure = built(|s| {
+        // The caller's node instance `r`, shown, and what the case adds.
+        let pipeline = built(|s| {
             let r = part(s, "r", Planted::Add, 3);
             s.output(r.out(Out::out)).named("r");
             added(s, r);
         });
-        let (mut p, _) = compiled(&structure, Options::default());
+        let (mut p, _) = compiled(&pipeline, Options::default());
         let shown = report(&p, edge);
         assert!(matches!(&shown.lockstep, Some(Err(said)) if said.contains(why)), "{what}: {shown}");
         assert!(shown.to_string().contains(why), "{what}: {shown}");
@@ -348,12 +350,12 @@ fn parts_not_provably_in_lockstep_stay_apart_saying_why() {
         }
     }
     // The value of the run before is no asynchronous edge: nothing is said of it.
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let (a, r) = (s.add(Planted::Count).named("a"), part(s, "r", Planted::Add, 3));
         r.read(In::r#in, a.out(Out::out)).late();
         s.output(r.out(Out::out)).named("r");
     });
-    let (p, _) = compiled(&structure, Options::default());
+    let (p, _) = compiled(&pipeline, Options::default());
     assert_eq!((report(&p, "a.out -> r.in").lockstep, p.tasks()), (None, 0));
 }
 

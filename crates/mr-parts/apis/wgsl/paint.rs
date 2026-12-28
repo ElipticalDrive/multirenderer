@@ -126,7 +126,7 @@ fn encode(c: f32) -> u32 {{
 /// The picture of what `value` gives, elements of `stride` words over a grid of `extent`, each
 /// coloured by `code`, in the codes of a display, 1.0 being `white` cd/m2, there when this returns;
 /// or why there is none. All it submits goes in one turn ([`gpu::Queue::turn`]), the opening of the
-/// value with it: the window has a turn for each of its frames, and a picture waits for one of them.
+/// value with it: the window has a turn for each of its runs, and a picture waits for one of them.
 fn picture<V: Borrow<Held>>(
     gpu: &Arc<Gpu>, value: impl FnOnce() -> Result<V, String>, code: &str, stride: usize, [w, h]: [u32; 2], (display, white): (&Display, f64),
 ) -> Result<wgpu::Texture, String> {
@@ -186,7 +186,7 @@ mod tests {
         all[0].chunks_exact(row as usize).flat_map(|r| r[..(words * w) as usize].chunks_exact(words as usize)).map(<[u32]>::to_vec).collect()
     }
 
-    /// Of colours shared by the device programs run on, opened by a window's opened as a window
+    /// Of colours shared by the device pipelines run on, opened by a window's opened as a window
     /// opens it, the picture made there is the one made of the words, within a code: on a display
     /// of each curve, over every step of it, past both its ends, of no number, and over a grid
     /// whose rows are no multiple of what a copy asks. Skipped where no memory is shared, saying why.
@@ -228,7 +228,7 @@ mod tests {
         let white = 250.0;
         let mut shown = 0;
         let library = crate::library();
-        let ports: Vec<_> = library.components().iter().flat_map(|(_, make)| {
+        let ports: Vec<_> = library.nodes().iter().flat_map(|(_, make)| {
             let c = make();
             c.inputs.into_iter().chain(c.outputs)
         }).collect();

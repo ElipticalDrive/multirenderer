@@ -1,37 +1,37 @@
-//! Node types: what a node is to the checks, and the form of its metadata.
+//! Node types: what a node is to the checks, and the fields of its metadata.
 use super::*;
 
-/// What a node is to the checks of components ([`crate::check`]): the four meanings the checks
-/// know. A component states its type ([`Component::is`](field@Component::is));
-/// the checks compare each node with the reference it names, on inputs generators make, open
-/// outputs turned into stored values by probes. A node type's metadata form says which of its
-/// values carry which of the other meanings ([`MetaValue::meaning`]).
+/// What a node instance is to the checks of nodes ([`crate::scoring`]): the four meanings the
+/// checks know. A node states its type ([`Node::is`](field@Node::is));
+/// the checks compare each node instance with the reference it names, on inputs generators make,
+/// open outputs turned into stored values by probes. A node type's metadata fields says which of
+/// its values carry which of the other meanings ([`MetaValue::meaning`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Meaning {
     /// A reference of its type: written for clarity, trusted through its known answers
-    /// ([`Component::known`]) before anything is scored against it; it may also stand in for
+    /// ([`Node::known`]) before anything is scored against it; it may also stand in for
     /// its outputs' types as an input of another check. A source (no inputs) has nothing to be
     /// compared with: its type's references are those of the node types its type declares
     /// ([`NodeType::checked_by`]), taking its outputs, which only probe that a value keeps its edge type's contract (the contract's
     /// test lives with the edge type), each element of their output zero words where kept,
     /// else a breach in its type's measure.
     Reference,
-    /// One compared with the reference it names ([`Component::tested`](field@Component::tested)),
+    /// One compared with the reference it names ([`Node::tested`](field@Node::tested)),
     /// or a source with those its type declares: no value of a form says so ([`crate::meta::means`]).
     Compared,
     /// Makes sampled values of its outputs' types for the checks, an input it has made by other
     /// generators (the hits of a query along a camera's rays); a knob
     /// `seed`, if declared, chooses the sample, and every run may give new values.
     Generator,
-    /// Turns the value on the input it states ([`Component::probes`](field@Component::probes);
+    /// Turns the value on the input it states ([`Node::probes`](field@Node::probes);
     /// mostly a type of open functions) into stored values by calling it at sampled points,
     /// the same points for the same knobs and grid size (a knob `seed`, if declared, chooses
-    /// them). Placed with the component it probes, so it has code in every API it is offered
+    /// them). Placed with the node it probes, so it has code in every API it is offered
     /// for.
     Probe,
 }
 
-/// A value a field of a node type's metadata form allows, and the meaning to the checks it
+/// A value a field of a node type's metadata fields allows, and the meaning to the checks it
 /// carries, if any.
 #[derive(Clone, Copy, Debug)]
 pub struct MetaValue {
@@ -52,8 +52,8 @@ impl MetaValue {
     const PROBE: MetaValue = MetaValue { name: "probe", meaning: Some(Meaning::Probe) };
 }
 
-/// A field of a node type's metadata form: every node of the type states one of its values, or
-/// is given the field's default where the form states one. One whose values carry meanings to the
+/// A field of a node type's metadata fields: every node of the type states one of its values, or
+/// is given the field's default where the fields states one. One whose values carry meanings to the
 /// checks is stated by the nodes that are one of these; one that is a subtype, by its type's
 /// references.
 #[derive(Clone, Copy, Debug)]
@@ -138,7 +138,7 @@ impl EdgeOf {
     }
 }
 
-/// A role of an input of a node type: its name, and its edge type in every component having it.
+/// A role of an input of a node type: its name, and its edge type in every node having it.
 #[derive(Clone, Copy, Debug)]
 pub struct InputOf {
     /// Its role's name.
@@ -170,15 +170,15 @@ impl OutputOf {
     }
 }
 
-/// A node type, declared once as a part of the library: its contract, the roles of the inputs every
-/// component of it requires and of the outputs every one gives, and those a component's other inputs
+/// A node type, declared once as a library part: its contract, the roles of the inputs every
+/// node of it requires and of the outputs every one gives, and those a node's other inputs
 /// and outputs may have, in no order, each with its edge type ([`InputOf`], [`OutputOf`]), and the
-/// form of the metadata every node of it states ([`Component::meta`]). A component states which
-/// type it is of ([`Component::is`](field@Component::is)), and names its ports by the type's roles;
+/// fields of the metadata every node instance of it states ([`Node::meta`]). A node states which
+/// type it is of ([`Node::is`](field@Node::is)), and names its ports by the type's roles;
 /// one that does not fit is refused by the role's name ([`crate::meta::refused`]). Its
-/// `Default` states nothing (no edge types, checks or form): a declaration states what differs
-/// (`..Default::default()`), its form always: it offers a value carrying a meaning to the checks
-/// (one of the fields `is`, such as [`MetaField::IS_COMPARED`]), else every component of the
+/// `Default` states nothing (no edge types, checks or fields): a declaration states what differs
+/// (`..Default::default()`), its fields always: it offers a value carrying a meaning to the checks
+/// (one of the fields `is`, such as [`MetaField::IS_COMPARED`]), else every node of the
 /// type is refused ([`crate::meta::offers_meaning`]), so being unchecked is always stated, by a
 /// value of the form carrying none.
 #[derive(Clone, Debug, Default)]
@@ -189,29 +189,30 @@ pub struct NodeType {
     /// [`node_type!`](crate::node_type) declares with it (of one made by hand, any type of its
     /// own). One without is refused ([`crate::meta::refused`]).
     pub is: Option<TypeId>,
-    /// The inputs every component of it requires: each has them, and needs them connected.
+    /// The inputs every node of it requires: each has them, and needs them connected.
     pub inputs: Vec<InputOf>,
-    /// The roles its components' other inputs may have: whether a component has an input of one,
+    /// The roles its nodes' other inputs may have: whether a node has an input of one,
     /// needs it ([`crate::Port::need`]) or takes a list of them is its own to say.
     pub input_roles: Vec<InputOf>,
     /// Groups of inputs, by name, expected to be of the same data (hits, and the query they were
-    /// asked of): a check feeds the inputs of a group from one source ([`crate::check`]). An
+    /// asked of): a check feeds the inputs of a group from one source ([`crate::scoring`]). An
     /// input stands in one group at most. This, [`NodeType::of`](field@NodeType::of) and
-    /// [`NodeType::before`](field@NodeType::before) are stated of inputs every component requires and
-    /// outputs every one gives; what is so of another a component states ([`crate::OwnFacts`]).
+    /// [`NodeType::before`](field@NodeType::before) are stated of inputs every node requires and
+    /// outputs every one gives; what is so of another a node states ([`crate::OwnFacts`]).
     pub same: Vec<Vec<&'static str>>,
     /// Per output, by name, the inputs its data comes from, by theirs (of hits, the query they were
     /// asked of, not the camera): what its identity is followed back through
     /// ([`crate::identity`]). Asked by [`NodeType::data_of`], which says where none need be stated.
     pub of: Vec<(&'static str, Vec<&'static str>)>,
     /// Inputs that are the value another input had in the run before, by name, each with that
-    /// other one's (the hits of the frame before, of the hits): a check feeds the first what the
-    /// second was fed the run before ([`crate::check`]).
+    /// other one's (the hits of the run before, of the hits): a check feeds the first what the
+    /// second was fed the run before ([`crate::scoring`]).
     pub before: Vec<(&'static str, &'static str)>,
-    /// The outputs every component of it gives.
+    /// The outputs every node of it gives.
     pub outputs: Vec<OutputOf>,
-    /// The roles its components' other outputs may have, as [`NodeType::input_roles`]. One is compared with nothing where the reference judging a
-    /// component does not give it, which its score says ([`crate::check::Untested`]).
+    /// The roles its nodes' other outputs may have, as [`NodeType::input_roles`]. One is compared
+    /// with nothing where the reference judging a node does not give it, which its score says
+    /// ([`crate::scoring::Untested`]).
     pub output_roles: Vec<OutputOf>,
     /// On a source's type (no inputs): the node types whose references check that its outputs
     /// keep their contract; empty where none does, and on every other type.
@@ -219,9 +220,9 @@ pub struct NodeType {
     /// Each corner case known to arise in it, with its possible answers: described here alone. One
     /// is added as a technique brings it up; that only known ones are listed is a known limit.
     pub cases: Vec<crate::Case>,
-    /// The form of the metadata every node of the type states; it offers a value carrying a
+    /// The fields of the metadata every node of the type states; it offers a value carrying a
     /// meaning to the checks ([`crate::meta::offers_meaning`]).
-    pub form: &'static [MetaField],
+    pub fields: &'static [MetaField],
 }
 
 impl NodeType {
@@ -249,12 +250,12 @@ impl NodeType {
         self.all_inputs().find(|i| i.name == role).map(|i| i.edge)
     }
 
-    /// The names of the roles of its outputs, those every component gives first.
+    /// The names of the roles of its outputs, those every node gives first.
     pub fn output_names(&self) -> Vec<&'static str> {
         self.all_outputs().map(|o| o.name).collect()
     }
 
-    /// The roles of its outputs, those every component gives first.
+    /// The roles of its outputs, those every node gives first.
     pub fn all_outputs(&self) -> impl Iterator<Item = &OutputOf> {
         self.outputs.iter().chain(&self.output_roles)
     }

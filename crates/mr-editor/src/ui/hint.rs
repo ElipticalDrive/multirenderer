@@ -1,6 +1,6 @@
 //! The hint line: along a pane's or picker's bottom edge, what the pointer is over and the gestures and keys
 //! the Keys table has for exactly that, now (with what is held); and how to begin in an empty
-//! program.
+//! pipeline.
 use egui::{Color32, FontId, Modifiers, Rect, Ui, Vec2};
 
 use super::{
@@ -78,7 +78,7 @@ pub fn lines(on: On, at: &[At]) -> String {
 
 /// How an entry of the add menu is reached, in words.
 pub(crate) fn reached(entry: &str) -> String {
-    format!("{} over the program's text: {entry}", menu::ADD)
+    format!("{} over the pipeline's text: {entry}", menu::ADD)
 }
 
 /// How to begin where nothing is made yet.
@@ -86,8 +86,8 @@ pub(crate) fn begin(ui: &mut Ui) {
     let tour = crate::script::COMMANDS.iter().find(|c| c.0 == "tour").map_or("", |c| c.2);
     let lines = [
         "Nothing is made yet. To begin:".to_string(),
-        format!("{}: {}, {}; or type its line", menu::ADD, menu::ADD_NODE, menu::ADD_INPUT),
-        "📂 Open in the toolbar: a program".to_string(),
+        format!("{}: {}, {}; or type its line", menu::ADD, menu::ADD_INSTANCE, menu::ADD_INPUT),
+        "📂 Open in the toolbar: a pipeline".to_string(),
         format!("{}, tour: {tour}", keys::PALETTE.names()),
     ];
     ui.weak(lines.join("\n"));

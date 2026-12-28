@@ -1,9 +1,9 @@
-//! The library of parts: components (`components/<name>/`), edge types (`edges/<name>/`) and
-//! APIs (`apis/<name>/`), each in its own directory and found by `build.rs`. Code outside a
-//! part's directory never names it; only the components using an edge type name that type,
-//! and components and edge types name the APIs they have code for.
+//! The library of parts: node types (`nodes/<type>/`) with their nodes, each a file or a directory
+//! there, edge types (`edges/<name>/`) and APIs (`apis/<name>/`), found by `build.rs`. Code outside a
+//! part's own files never names it; only the nodes using an edge type name that type,
+//! and nodes and edge types name the APIs they have code for.
 
-// A program's text names the library as `mr_parts`, built in as through a host.
+// A pipeline's text names the library as `mr_parts`, built in as through a host.
 extern crate self as mr_parts;
 
 include!(concat!(env!("OUT_DIR"), "/parts.rs"));
@@ -45,40 +45,40 @@ macro_rules! far {
     };
 }
 
-/// A renderer written as a Rust program (`programs/<name>.rs`), built into the library.
+/// A renderer written as a Rust program (`pipelines/<name>.rs`), built into the library.
 #[derive(Clone, Copy)]
 pub struct Written {
     /// Its file's name, without the extension.
     pub name: &'static str,
     /// Its file's text, as built in.
     pub text: &'static str,
-    /// Builds its structure in the one given.
-    pub program: fn(&mr_core::Structure),
+    /// Builds its pipeline in the one given.
+    pub pipeline: fn(&mr_core::Pipeline),
 }
 
 impl Written {
-    /// The structure it builds.
-    pub fn built(&self) -> Result<mr_core::BuiltStructure, String> {
-        self.assembled().map(|a| a.structure)
+    /// The pipeline it builds.
+    pub fn built(&self) -> Result<mr_core::BuiltPipeline, String> {
+        self.assembled().map(|a| a.pipeline)
     }
 
     /// What it builds, ready to compile ([`assembled`]); what it defines running its
     /// file's code, as the build derived it ([`mr_core::far::Code`]).
-    pub fn assembled(&self) -> Result<mr_core::structure::Assembled, String> {
+    pub fn assembled(&self) -> Result<mr_core::pipeline::Assembled, String> {
         self.assembled_with(&Default::default())
     }
 
-    /// [`Written::assembled`], the program given `settings` ([`assembled_with`]).
-    pub fn assembled_with(&self, settings: &mr_core::structure::Settings) -> Result<mr_core::structure::Assembled, String> {
-        let mut a = assembled_with(self.program, settings).map_err(|e| format!("{}: {e}", self.name))?;
-        let runs = PROGRAMS_RUN.iter().find(|(n, _)| *n == self.name).map_or(&[][..], |(_, r)| *r);
+    /// [`Written::assembled`], the pipeline given `settings` ([`assembled_with`]).
+    pub fn assembled_with(&self, settings: &mr_core::pipeline::Settings) -> Result<mr_core::pipeline::Assembled, String> {
+        let mut a = assembled_with(self.pipeline, settings).map_err(|e| format!("{}: {e}", self.name))?;
+        let runs = PIPELINES_RUN.iter().find(|(n, _)| *n == self.name).map_or(&[][..], |(_, r)| *r);
         a.running(&runs.iter().map(|r| r.to_string()).collect::<Vec<_>>());
         Ok(a)
     }
 
-    /// The structure it builds given `settings`.
-    pub fn built_with(&self, settings: &mr_core::structure::Settings) -> Result<mr_core::BuiltStructure, String> {
-        self.assembled_with(settings).map(|a| a.structure)
+    /// The pipeline it builds given `settings`.
+    pub fn built_with(&self, settings: &mr_core::pipeline::Settings) -> Result<mr_core::BuiltPipeline, String> {
+        self.assembled_with(settings).map(|a| a.pipeline)
     }
 
     /// What its head comment says it is.
@@ -86,84 +86,84 @@ impl Written {
         head_comment(self.text)
     }
 
-    /// Its text as written anew from the structure it builds ([`mr_core::structure::written`]),
+    /// Its text as written anew from the pipeline it builds ([`mr_core::pipeline::written`]),
     /// under its head comment.
     pub fn rewritten(&self) -> Result<String, String> {
         let library = library();
-        mr_core::structure::written(&self.built()?, &self.description(), |component| typed(&library, component))
+        mr_core::pipeline::written(&self.built()?, &self.description(), |node| typed(&library, node))
     }
 }
 
-/// What the head comment of the program's source `text` (its `//!` lines) says, without its marks.
+/// What the head comment of the pipeline's source `text` (its `//!` lines) says, without its marks.
 pub fn head_comment(text: &str) -> String {
     let lines = text.lines().map_while(|l| l.strip_prefix("//!"));
     lines.map(|l| l.strip_prefix(' ').unwrap_or(l)).collect::<Vec<_>>().join("\n")
 }
 
-/// The component `component` of `library` as the Rust value a program places ([`parts::Nodes`]),
+/// The node `node` of `library` as the Rust value a pipeline places ([`parts::Nodes`]),
 /// where it is one.
-pub fn typed(library: &mr_core::Library, component: &str) -> Option<mr_core::structure::Typed> {
-    let node: parts::Nodes = component.parse().ok()?;
-    let (_, ty) = mr_core::meta::type_of(library, &library.component(component)?)?;
-    Some(mr_core::structure::Typed {
+pub fn typed(library: &mr_core::Library, node: &str) -> Option<mr_core::pipeline::Typed> {
+    let instance: parts::Nodes = node.parse().ok()?;
+    let (_, ty) = mr_core::meta::type_of(library, &library.node(node)?)?;
+    Some(mr_core::pipeline::Typed {
         module: "mr_parts::parts",
-        value: node.value(),
+        value: instance.value(),
         inputs: ty.input_names(),
         outputs: ty.output_names(),
     })
 }
 
-/// What `program` builds, ready to compile ([`mr_core::Structure::assembled`]): its structure, and
-/// the library with the components it defines added, as a program built in this process and one
+/// What `pipeline` builds, ready to compile ([`mr_core::Pipeline::assembled`]): its pipeline, and
+/// the library with the nodes it defines added, as a pipeline's code built in this process and one
 /// built through its host ([`host`]) are compiled.
-pub fn assembled(program: impl FnOnce(&mr_core::Structure)) -> Result<mr_core::structure::Assembled, String> {
-    assembled_with(program, &Default::default())
+pub fn assembled(pipeline: impl FnOnce(&mr_core::Pipeline)) -> Result<mr_core::pipeline::Assembled, String> {
+    assembled_with(pipeline, &Default::default())
 }
 
-/// [`assembled`], `program` given `settings`: those of its own knobs as it builds
-/// ([`mr_core::Structure::given`]), the others applied to what it built ([`set`]).
-pub fn assembled_with(program: impl FnOnce(&mr_core::Structure), settings: &mr_core::structure::Settings) -> Result<mr_core::structure::Assembled, String> {
-    let s = mr_core::Structure::given(settings);
-    program(&s);
+/// [`assembled`], `pipeline` given `settings`: those of its own knobs as it builds
+/// ([`mr_core::Pipeline::given`]), the others applied to what it built ([`set`]).
+pub fn assembled_with(pipeline: impl FnOnce(&mr_core::Pipeline), settings: &mr_core::pipeline::Settings) -> Result<mr_core::pipeline::Assembled, String> {
+    let s = mr_core::Pipeline::given(settings);
+    pipeline(&s);
     let mut made = s.assembled(library())?;
     set(&mut made, settings)?;
     Ok(made)
 }
 
-/// `settings` applied to the structure `made` ([`mr_core::structure::Settings::apply`]), the
+/// `settings` applied to the pipeline `made` ([`mr_core::pipeline::Settings::apply`]), the
 /// settings of an input node a world feeds left to the world ([`feed::fed_inputs`]): the one
-/// place a program's named settings are applied, for a shipped program and a host's alike,
+/// place a pipeline's named settings are applied, for a shipped pipeline and a host's alike,
 /// before anything is compiled or derived from it.
-pub fn set(made: &mut mr_core::structure::Assembled, settings: &mr_core::structure::Settings) -> Result<(), String> {
+pub fn set(made: &mut mr_core::pipeline::Assembled, settings: &mr_core::pipeline::Settings) -> Result<(), String> {
     if settings.is_empty() {
         return Ok(());
     }
-    let fed = feed::fed_inputs(&inputs_of(&made.structure));
+    let fed = feed::fed_inputs(&inputs_of(&made.pipeline));
     let fed: Vec<&str> = fed.iter().map(String::as_str).collect();
-    settings.apply(&mut made.structure, &made.library, &fed)
+    settings.apply(&mut made.pipeline, &made.library, &fed)
 }
 
-/// The renderer of [`programs`] named `name`.
-pub fn program(name: &str) -> Option<Written> {
-    programs().into_iter().find(|p| p.name == name)
+/// The renderer of [`pipelines`] named `name`.
+pub fn pipeline(name: &str) -> Option<Written> {
+    pipelines().into_iter().find(|p| p.name == name)
 }
 
-/// The shipped program whose own file `at` is (this crate's `programs/NAME.rs`), by its path
+/// The shipped pipeline whose own file `at` is (this crate's `pipelines/NAME.rs`), by its path
 /// alone: nothing is read.
-pub fn program_file(at: impl AsRef<std::path::Path>) -> Option<Written> {
+pub fn pipeline_file(at: impl AsRef<std::path::Path>) -> Option<Written> {
     let full = |p: &std::path::Path| p.canonicalize().ok();
     let at = full(at.as_ref())?;
-    let own = |p: &Written| full(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("programs").join(format!("{}.rs", p.name)));
-    programs().into_iter().find(|p| own(p) == Some(at.clone()))
+    let own = |p: &Written| full(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pipelines").join(format!("{}.rs", p.name)));
+    pipelines().into_iter().find(|p| own(p) == Some(at.clone()))
 }
 
-/// The renderer at `at`: the name of one of [`programs`], or the path of its own file
-/// (`programs/<name>.rs`) holding the text built in; `None` where that is a file of anything
+/// The renderer at `at`: the name of one of [`pipelines`], or the path of its own file
+/// (`pipelines/<name>.rs`) holding the text built in; `None` where that is a file of anything
 /// else, a renderer's source not built in among them (built through its host: [`host`]), a copy
 /// of a shipped one elsewhere too: that is its own.
-pub fn program_at(at: impl AsRef<std::path::Path>) -> Result<Option<Written>, String> {
+pub fn pipeline_at(at: impl AsRef<std::path::Path>) -> Result<Option<Written>, String> {
     let at = at.as_ref();
-    if let Some(p) = at.to_str().and_then(program) {
+    if let Some(p) = at.to_str().and_then(pipeline) {
         return Ok(Some(p));
     }
     if at.extension().is_none_or(|x| x != "rs") {
@@ -171,8 +171,8 @@ pub fn program_at(at: impl AsRef<std::path::Path>) -> Result<Option<Written>, St
     }
     let text = std::fs::read_to_string(at).map_err(|e| e.to_string())?;
     let full = |p: &std::path::Path| p.canonicalize().ok();
-    let own = |p: &Written| full(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("programs").join(format!("{}.rs", p.name)));
-    let built = programs().into_iter().find(|p| p.text == text && own(p).is_some_and(|o| full(at) == Some(o)));
+    let own = |p: &Written| full(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pipelines").join(format!("{}.rs", p.name)));
+    let built = pipelines().into_iter().find(|p| p.text == text && own(p).is_some_and(|o| full(at) == Some(o)));
     Ok(built)
 }
 
@@ -189,8 +189,8 @@ pub struct EdgeType {
     pub viewpoints: Vec<Viewpoint>,
     /// How its values are given as a width and height.
     pub dimensions: Vec<Dimensions>,
-    /// How its values hold the frame's number.
-    pub frame_numbers: Vec<FrameNumber>,
+    /// How its values hold the view's number.
+    pub view_numbers: Vec<ViewNumber>,
     /// Which features a value of it uses.
     pub uses: Vec<Uses>,
     /// What lies between two of its values.
@@ -233,9 +233,9 @@ pub fn dimensions() -> Vec<Dimensions> {
     offered(|t| &t.dimensions)
 }
 
-/// Every way an edge type offers to hold the frame's number.
-pub fn frame_numbers() -> Vec<FrameNumber> {
-    offered(|t| &t.frame_numbers)
+/// Every way an edge type offers to hold the view's number.
+pub fn view_numbers() -> Vec<ViewNumber> {
+    offered(|t| &t.view_numbers)
 }
 
 /// Every way an edge type offers to say which features a value of it uses.
@@ -268,7 +268,7 @@ pub struct Viewpoint {
 pub type Look = ([f64; 3], [f64; 3]);
 
 /// A way to give values of one stored type as a width and height, as the command line (`WxH`)
-/// and a window (its size) give a frame's size; edge types offer them
+/// and a window (its size) give an image's size; edge types offer them
 /// ([`EdgeType::dimensions`]), found by type.
 #[derive(Clone, Copy)]
 pub struct Dimensions {
@@ -277,12 +277,12 @@ pub struct Dimensions {
     pub fields: [&'static str; 2],
 }
 
-/// A way a stored type holds the frame's number (which frame this one is, counted from the
-/// first, 1) as a part given on demand: set from outside with its value once a frame, where the
-/// value holds the part ([`frames`]); edge types offer them
-/// ([`EdgeType::frame_numbers`]), found by type.
+/// A way a stored type holds the view's number (which run this one is, counted from the
+/// first, 1) as a part given on demand: set from outside with its value once a run, where the
+/// value holds the part ([`runs`]); edge types offer them
+/// ([`EdgeType::view_numbers`]), found by type.
 #[derive(Clone, Copy)]
-pub struct FrameNumber {
+pub struct ViewNumber {
     pub ty: std::any::TypeId,
     /// The part of the type holding it.
     pub part: &'static str,
@@ -290,9 +290,10 @@ pub struct FrameNumber {
     pub field: &'static str,
 }
 
-/// A world the program feeds input nodes with, value by value, as the program around a structure
-/// does (a structure makes no world of its own): one value of one type (its changes, how it ideally
-/// looks), all from one set of settings, given as its members' values. Each is a part under
+/// A world the pipeline's code feeds input nodes with, value by value, as the pipeline's code
+/// around a pipeline does (a pipeline makes no world of its own): one value of one type (its
+/// changes, how it ideally looks), all from one set of settings, given as its members' values. Each
+/// is a part under
 /// `worlds/` (`pub fn world()` in its `mod.rs`), found by the members it feeds.
 #[derive(Clone)]
 pub struct World {
@@ -389,44 +390,46 @@ pub type NewFeed = fn(&[f64]) -> Feed;
 /// A world's values one by one, each in its stored form.
 pub type Feed = Box<dyn FnMut() -> Vec<u32> + Send>;
 
-/// The input nodes of `structure` as a program of it has them: name and type, an input of a type of
-/// members standing as its members held (`NAME.PART`, [`mr_core::members`]). A structure the parts
+/// The input nodes of `pipeline` as a pipeline of it has them: name and type, an input of a type of
+/// members standing as its members held (`NAME.PART`, [`mr_core::members`]). A pipeline the parts
 /// are not traced in (it does not compile) has them as written.
-pub fn inputs_of(structure: &mr_core::BuiltStructure) -> Vec<(String, String)> {
-    inputs_in(structure, &library())
+pub fn inputs_of(pipeline: &mr_core::BuiltPipeline) -> Vec<(String, String)> {
+    inputs_in(pipeline, &library())
 }
 
-/// [`inputs_of`] of a structure of `lib`.
-fn inputs_in(structure: &mr_core::BuiltStructure, lib: &mr_core::Library) -> Vec<(String, String)> {
-    let traced = mr_core::members::as_compiled(structure, lib).ok();
-    traced.as_ref().map_or(structure, |t| &t.structure).inputs.iter().map(|i| (i.name.clone(), i.ty.clone())).collect()
+/// [`inputs_of`] of a pipeline of `lib`.
+fn inputs_in(pipeline: &mr_core::BuiltPipeline, lib: &mr_core::Library) -> Vec<(String, String)> {
+    let traced = mr_core::members::as_compiled(pipeline, lib).ok();
+    traced.as_ref().map_or(pipeline, |t| &t.pipeline).inputs.iter().map(|i| (i.name.clone(), i.ty.clone())).collect()
 }
 
-/// [`inputs_of`] of a structure of `lib` with every feature an output supports and its views say nothing of asked for: the
-/// inputs a world feeds before it is known what to ask for ([`Feeder::asked`]), one read only for
-/// a feature among them. Where the parts are not traced so, those of `structure` itself.
-pub fn inputs_asking(structure: &mr_core::BuiltStructure, lib: &mr_core::Library) -> Vec<(String, String)> {
-    let Ok((_, outputs)) = mr_core::features::apply(structure, lib) else { return inputs_in(structure, lib) };
+/// [`inputs_of`] of a pipeline of `lib` with every feature an output supports and its views say
+/// nothing of asked for: the inputs a world feeds before it is known what to ask for
+/// ([`Feeder::asked`]), one read only for a feature among them. Where the parts are not traced so,
+/// those of `pipeline` itself.
+pub fn inputs_asking(pipeline: &mr_core::BuiltPipeline, lib: &mr_core::Library) -> Vec<(String, String)> {
+    let Ok((_, outputs)) = mr_core::features::apply(pipeline, lib) else { return inputs_in(pipeline, lib) };
     let supported = |f: &str| outputs.iter().any(|o| o.supported.contains(&f));
-    inputs_with(structure, lib, |i, f| supported(f) && !i.fields.iter().any(|g| g.0 == f))
+    inputs_with(pipeline, lib, |i, f| supported(f) && !i.fields.iter().any(|g| g.0 == f))
 }
 
-/// [`inputs_of`] of a structure of `lib` with every feature its views state switchable ([`mr_core::compile::SWITCHABLE`])
-/// asked for: the inputs any program it is switched to has. One only another combination has takes
-/// its values all the same, held for when a switch brings it ([`mr_core::Program::set_input`]).
-pub fn inputs_switched(structure: &mr_core::BuiltStructure, lib: &mr_core::Library) -> Vec<(String, String)> {
+/// [`inputs_of`] of a pipeline of `lib` with every feature its views state switchable
+/// ([`mr_core::compile::SWITCHABLE`]) asked for: the inputs any pipeline it is switched to has. One
+/// only another combination has takes its values all the same, held for when a switch brings it
+/// ([`mr_core::CompiledPipeline::set_input`]).
+pub fn inputs_switched(pipeline: &mr_core::BuiltPipeline, lib: &mr_core::Library) -> Vec<(String, String)> {
     let said = |f: &(String, f64), feature: &str| f.1 == 1.0 && f.0.strip_prefix(mr_core::compile::SWITCHABLE) == Some(feature);
-    inputs_with(structure, lib, |i, f| i.fields.iter().any(|g| said(g, f)))
+    inputs_with(pipeline, lib, |i, f| i.fields.iter().any(|g| said(g, f)))
 }
 
-/// [`inputs_of`] of a structure of `lib` with every feature `asked` names of an input node asked for; those of `structure`
-/// itself where the parts are not traced so.
+/// [`inputs_of`] of a pipeline of `lib` with every feature `asked` names of an input node asked
+/// for; those of `pipeline` itself where the parts are not traced so.
 fn inputs_with(
-    structure: &mr_core::BuiltStructure,
+    pipeline: &mr_core::BuiltPipeline,
     lib: &mr_core::Library,
-    asked: impl Fn(&mr_core::structure::InputSpec, &str) -> bool,
+    asked: impl Fn(&mr_core::pipeline::InputSpec, &str) -> bool,
 ) -> Vec<(String, String)> {
-    let mut all = structure.clone();
+    let mut all = pipeline.clone();
     for i in &mut all.inputs {
         let parts = mr_core::input::stored_type(lib, &i.ty).ok().and_then(|p| p.parts);
         for &f in parts.map_or(&[][..], |p| p.stated) {
@@ -437,20 +440,21 @@ fn inputs_with(
         }
     }
     let traced = mr_core::members::as_compiled(&all, lib).is_ok();
-    inputs_in(if traced { &all } else { structure }, lib)
+    inputs_in(if traced { &all } else { pipeline }, lib)
 }
 
-/// What input node `name` of `structure`, as written, holds (its type and the parts of it its
-/// readers read, as a program compiled of the structure holds), and the port of that element: a
-/// value set at it whole is of that. A structure the parts are not traced in (it does not compile)
-/// holds none. A structure as compiled says it of itself ([`mr_core::members::AsCompiled::input_held`]);
-/// an input of a type of members stands there as its members, so asked by its written name it is
-/// refused, naming them (each is asked by its name, as [`inputs_of`] gives it).
-pub fn input_held(structure: &mr_core::BuiltStructure, lib: &mr_core::Library, name: &str) -> Result<(mr_core::InputElement, mr_core::Port), String> {
-    if let Ok(traced) = mr_core::members::as_compiled(structure, lib) {
+/// What input node `name` of `pipeline`, as written, holds (its type and the parts of it its
+/// readers read, as a pipeline's code compiled of the pipeline holds), and the port of that
+/// element: a value set at it whole is of that. A pipeline the parts are not traced in (it does not
+/// compile) holds none. A pipeline as compiled says it of itself
+/// ([`mr_core::members::AsCompiled::input_held`]); an input of a type of members stands there as
+/// its members, so asked by its written name it is refused, naming them (each is asked by its name,
+/// as [`inputs_of`] gives it).
+pub fn input_held(pipeline: &mr_core::BuiltPipeline, lib: &mr_core::Library, name: &str) -> Result<(mr_core::InputElement, mr_core::Port), String> {
+    if let Ok(traced) = mr_core::members::as_compiled(pipeline, lib) {
         return traced.input_held(name);
     }
-    let spec = structure.inputs.iter().find(|i| i.name == name).ok_or(format!("no input node `{name}`"))?;
+    let spec = pipeline.inputs.iter().find(|i| i.name == name).ok_or(format!("no input node `{name}`"))?;
     let port = mr_core::input::stored_type(lib, &spec.ty)?;
     Ok((mr_core::InputElement::given(&spec.ty, &port, 0), port.holding(0)))
 }
@@ -469,24 +473,24 @@ pub fn dimensioned(inputs: &[(String, String)]) -> Vec<(String, Dimensions)> {
         .collect()
 }
 
-/// Gives every input node of `program` whose type offers [`Dimensions`] the frame's size `[w, h]`
-/// in those fields, the rest of its value kept (from the next frame).
-pub fn set_size(program: &mut mr_core::Program, [w, h]: [u32; 2]) -> Result<(), String> {
-    for (name, d) in dimensioned(&program.inputs()) {
-        program.set_input_field(&name, d.fields[0], w as f64)?;
-        program.set_input_field(&name, d.fields[1], h as f64)?;
+/// Gives every input node of `pipeline` whose type offers [`Dimensions`] the image's size `[w, h]`
+/// in those fields, the rest of its value kept (from the next run).
+pub fn set_size(pipeline: &mut mr_core::CompiledPipeline, [w, h]: [u32; 2]) -> Result<(), String> {
+    for (name, d) in dimensioned(&pipeline.inputs()) {
+        pipeline.set_input_field(&name, d.fields[0], w as f64)?;
+        pipeline.set_input_field(&name, d.fields[1], h as f64)?;
     }
     Ok(())
 }
 
-/// The words of every input node of `structure` whose type offers [`Dimensions`]: its value in the
-/// structure with the frame's size `[w, h]` set, as a renderer takes inputs whole.
-pub fn sized(structure: &mr_core::BuiltStructure, size: [u32; 2]) -> Result<Vec<mr_core::InputValue>, String> {
+/// The words of every input node of `pipeline` whose type offers [`Dimensions`]: its value in the
+/// pipeline with the image's size `[w, h]` set, as a renderer takes inputs whole.
+pub fn sized(pipeline: &mr_core::BuiltPipeline, size: [u32; 2]) -> Result<Vec<mr_core::InputValue>, String> {
     let lib = library();
     let mut out = vec![];
-    for (name, d) in dimensioned(&inputs_of(structure)) {
-        let spec = structure.inputs.iter().find(|i| i.name == name).expect("an input of the structure");
-        let (element, port) = input_held(structure, &lib, &name)?;
+    for (name, d) in dimensioned(&inputs_of(pipeline)) {
+        let spec = pipeline.inputs.iter().find(|i| i.name == name).expect("an input of the pipeline");
+        let (element, port) = input_held(pipeline, &lib, &name)?;
         let words = mr_core::input::with_fields(&port, None, &spec.fields)?;
         out.push((name, element, mr_core::input::with_fields(&port, words, &d.set(size))?.expect("fields given")));
     }
@@ -533,7 +537,7 @@ pub mod folding;
 pub mod libraries;
 pub mod list;
 pub mod host;
-pub mod frames;
+pub mod view_number;
 pub mod image;
 pub(crate) mod indirect;
 pub mod blend;
@@ -607,7 +611,7 @@ pub(crate) fn observed(ty: &str, parts: &[String]) -> Option<(usize, Observer)> 
     Some((port.stored?.words, observer))
 }
 
-/// What is seen of an output of a frame, for any display ([`image::Seen::on`]), if an edge type's
+/// What is seen of an output of a run, for any display ([`image::Seen::on`]), if an edge type's
 /// observer shows its type and its writer wrote it over a grid (else `extent`, when given, is
 /// taken as that grid).
 pub fn seen(output: &mr_core::compile::Output, extent: Option<[u32; 2]>) -> Option<image::Seen<'_>> {
@@ -615,7 +619,7 @@ pub fn seen(output: &mr_core::compile::Output, extent: Option<[u32; 2]>) -> Opti
     (observer.seen)(&output.words, output.extent.or(extent)?)
 }
 
-/// What is [`seen`] of an output, as an image for the program's SDR display and for files.
+/// What is [`seen`] of an output, as an image for the pipeline's SDR display and for files.
 pub fn show(output: &mr_core::compile::Output, extent: Option<[u32; 2]>) -> Option<image::Image> {
     seen(output, extent).map(image::Seen::image)
 }

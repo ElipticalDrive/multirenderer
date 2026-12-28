@@ -1,23 +1,19 @@
-//! Adding a component, or a new edge type with a node type and a component using it, is adding
-//! their directories: a copy of the tree with only those added builds, lists them and refuses
+//! Adding a node, or a new edge type with a node type and a node using it, is adding
+//! their files: a copy of the tree with only those added builds, lists them and refuses
 //! none (the new node type's metadata form, with a field and values no other type has, is
-//! touched by nothing else; the component's value fits it), as are nodes laid out in their node
-//! type's directory, their facts in JSON. Kept apart from `binding.rs`, whose
+//! touched by nothing else; the node's value fits it). Kept apart from `binding.rs`, whose
 //! tests only read files, since this one builds the copy.
 use std::process::Command;
 
-use crate::binding::{tree_copy, types_with};
-use crate::naming::{PARTS, parts, root, violations_typed};
+use crate::binding::{added, tree_copy};
+use crate::naming::{NODE, Part, root, violations};
 
 #[test]
 fn adding_parts_touches_only_their_files() {
     let tree = tree_copy("add");
-    let fixtures = root().join(PARTS).join("tests/fixtures");
-    let added = parts(&tree)
-        .into_iter()
-        .filter(|(k, n, _)| fixtures.join(k).join(n).is_dir())
-        .collect::<Vec<_>>();
-    assert!(added.iter().any(|p| p.0 == "components") && added.iter().any(|p| p.0 == "nodes") && added.iter().any(|p| p.0 == "edges"));
+    let added = added(&tree);
+    let of = |kind: &str| added.iter().filter(|p| p.kind == kind).count();
+    assert!([NODE, "nodes", "edges", "apis"].map(of).iter().all(|n| *n > 0), "{:?}", [NODE, "nodes", "edges", "apis"].map(of));
 
     // The core optimised: unoptimised, its checks of every part's code took 110 s of CPU (12 s so),
     // more than building it does. On Windows the profile that links there: a library may export
@@ -41,30 +37,19 @@ fn adding_parts_touches_only_their_files() {
         "the copy did not build:\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    for (kind, name, _) in &added {
+    for Part { kind, name, .. } in &added {
         let line = match *kind {
             "edges" => format!("EdgeType {name}"),
             "apis" => format!("Api {name}"),
             "nodes" => format!("NodeType {name}"),
-            _ => format!("Component {name}"),
+            _ => format!("Node {name}"),
         };
         assert!(
-            // A component's line goes on with its metadata.
+            // A node's line goes on with its metadata.
             listed.lines().any(|l| l == line || l.strip_prefix(&line).is_some_and(|rest| rest.starts_with(' '))),
             "`{line}` not listed:\n{listed}"
         );
     }
-    // Those laid out in their node type's directory: each JSON but a procedure's names one.
-    let laid = fixtures.join("nodes/probe_laid");
-    let mut nodes = vec![];
-    for dir in ["", "references", "generators"] {
-        let of = std::fs::read_dir(laid.join(dir)).unwrap().flatten().map(|e| e.path());
-        nodes.extend(of.filter(|p| p.extension().is_some_and(|x| x == "json")).map(|p| p.file_stem().unwrap().to_string_lossy().into_owned()));
-    }
-    assert_eq!(nodes.len(), 4, "{nodes:?}");
-    for line in nodes.iter().map(|n| format!("Component {n}")).chain(["NodeType probe_laid".to_string()]) {
-        assert!(listed.lines().any(|l| l == line || l.strip_prefix(&line).is_some_and(|rest| rest.starts_with(' '))), "`{line}` not listed:\n{listed}");
-    }
-    let v = violations_typed(&tree, None, &types_with(&added));
+    let v = violations(&tree);
     assert!(v.is_empty(), "{}", v.join("\n"));
 }

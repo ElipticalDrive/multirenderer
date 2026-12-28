@@ -1,12 +1,12 @@
-//! What waits on an asynchronous edge: a producer's line and its queues, one per source node and
-//! part reading it, and how values join and are taken.
+//! What waits on an asynchronous edge: a producer's line and its queues, one per source node
+//! instance and section reading it, and how values join and are taken.
 use std::{
     any::TypeId,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     sync::{Arc, Weak},
 };
 
-use crate::{Backend, Buf, Port, compile::{Failure, OutputLabel, Since}, far::Lost, label::Labelled, structure::EdgeSpec, input::{GivenWhole, InputSet}, model::{KnobDecl, Spacing}};
+use crate::{Backend, Buf, Port, compile::{Failure, OutputLabel, Since}, far::Lost, label::Labelled, pipeline::EdgeSpec, input::{GivenWhole, InputSet}, model::{KnobDecl, Spacing}};
 use super::open::HandedClosure;
 
 /// The knobs an asynchronous edge has.
@@ -35,29 +35,29 @@ pub(crate) fn waiting(e: &EdgeSpec) -> Result<Option<u64>, String> {
     }
 }
 
-/// A part of a split structure: the caller's, or the producer of that index.
-pub(crate) type PartId = Option<usize>;
+/// A section of a split pipeline: the caller's, or the producer of that index.
+pub(crate) type SectionId = Option<usize>;
 
-/// A part reading a source, as its queue is kept under: the caller's, or the producer of these
-/// nodes, the same in every program compiled anew that has a producer of just them (its index
-/// there may be another). One of other nodes is another reader, whose queue what waited goes to
-/// ([`super::sections`]).
+/// A section reading a source, as its queue is kept under: the caller's, or the producer of these
+/// node instances, the same in every pipeline compiled anew that has a producer of just them (its
+/// index there may be another). One of other node instances is another reader, whose queue what
+/// waited goes to ([`super::sections`]).
 pub(super) type Reader = Option<Arc<BTreeSet<String>>>;
 
-/// What a producer and the parts reading it share.
+/// What a producer and the sections reading it share.
 #[derive(Default)]
 pub(super) struct Line {
-    /// Whether a part reading it ran; the producer runs only from then.
+    /// Whether a section reading it ran; the producer runs only from then.
     pub(super) started: bool,
-    /// Per source node and part reading it, what waits for that part.
+    /// Per source node instance and section reading it, what waits for that section.
     pub(super) queues: HashMap<(String, Reader), Queue>,
     pub(super) failed: Option<Failure>,
-    /// It has a program to run ([`Shared::program`]): rousing it means something.
-    pub(super) has_program: bool,
-    /// How many changes wait for its program or are being made to it ([`Shared::change`]): it
+    /// It has a pipeline to run ([`Shared::compiled`]): rousing it means something.
+    pub(super) has_pipeline: bool,
+    /// How many changes wait for its pipeline or are being made to it ([`Shared::change`]): it
     /// starts no run meanwhile.
     pub(super) asked: usize,
-    /// Programs are being compiled anew: the producer runs nothing and gives nothing.
+    /// Pipelines are being compiled anew: the producer runs nothing and gives nothing.
     pub(super) paused: bool,
     /// Its first run waits for what it reads to be given a first time ([`super::producer::hold_first`]).
     pub(super) waits_first: bool,
@@ -78,32 +78,34 @@ pub(super) struct Line {
     pub(super) restarted: Vec<String>,
     /// The state made of what it gives that began again since its last run began.
     pub(super) begun_again: Vec<Begun>,
-    /// The run of the producer that began last was made for the parts it owed a value
+    /// The run of the producer that began last was made for the sections it owed a value
     /// ([`Line::owes`]) alone: what it finishes is what was given before, given them again.
     pub(super) again: bool,
-    /// Its input nodes among `set` given whole, and what that is to what its program
+    /// Its input nodes among `set` given whole, and what that is to what its pipeline
     /// still holds of them.
     whole: BTreeMap<String, GivenWhole>,
-    /// Per source node, how many values of it were given: the number of the last ([`Mark::number`]).
+    /// Per source node instance, how many values of it were given: the number of the last
+    /// ([`Mark::number`]).
     given: HashMap<String, u64>,
-    /// Per source node, the number of the first value of it made since what the part takes, or was
-    /// given, last became another ([`News`]): those from it on are made of all of that, those before
-    /// it are not. Beside it how many sections more the news goes on through that its values come
-    /// back to; what goes on through more stands before.
+    /// Per source node instance, the number of the first value of it made since what the section
+    /// takes, or was given, last became another ([`News`]): those from it on are made of all of
+    /// that, those before it are not. Beside it how many sections more the news goes on through
+    /// that its values come back to; what goes on through more stands before.
     pub(super) first: HashMap<String, Vec<(u64, u32)>>,
-    /// It gives nothing and only says what a node of a part that is read wants
+    /// It gives nothing and only says what a node instance of a section that is read wants
     /// ([`super::producer::mark_read`]): it runs for whatever it reads.
     pub(super) says: bool,
 }
 
-/// What is new in a run of a part: what its values are made of is another than in the run before.
-/// A value made again of the same is none, so a section always making a next one says nothing new.
+/// What is new in a run of a section: what its values are made of is another than in the run
+/// before. A value made again of the same is none, so a section always making a next one says
+/// nothing new.
 #[derive(Default)]
 pub(crate) struct News {
-    /// Something was given the part itself: a value set, a knob, a structure, a wish it heard.
+    /// Something was given the section itself: a value set, a knob, a pipeline, a wish it heard.
     pub(crate) given: bool,
-    /// The arriving nodes that took the first value made of news, each with how many sections more
-    /// that goes on through ([`Line::first`]).
+    /// The arriving node instances that took the first value made of news, each with how many
+    /// sections more that goes on through ([`Line::first`]).
     pub(crate) arrived: Vec<(String, u32)>,
 }
 
@@ -113,21 +115,21 @@ pub(super) fn brings(first: Option<&Vec<(u64, u32)>>, was: u64, now: u64) -> Opt
     first?.iter().filter(|f| was < f.0 && f.0 <= now).map(|f| f.1).max()
 }
 
-/// State made of what a node of a part gives, begun again in another part since that one's last run
-/// began: what the part's late edges and input nodes hold for it is none for it
-/// (`Program::leave_out_before`).
+/// State made of what a node instance of a section gives, begun again in another section since that
+/// one's last run began: what the section's late edges and input nodes hold for it is none for it
+/// (`CompiledPipeline::leave_out_before`).
 #[derive(Clone, PartialEq)]
 pub(crate) struct Begun {
-    /// The node giving it, or the source node standing for it.
-    pub(crate) node: String,
-    /// The nodes whose state it is.
-    pub(crate) nodes: Nodes,
-    /// The part's input nodes given whole since: what they hold is for it.
+    /// The node instance giving it, or the source node instance standing for it.
+    pub(crate) instance: String,
+    /// The node instances whose state it is.
+    pub(crate) instances: NodeInstances,
+    /// The section's input nodes given whole since: what they hold is for it.
     pub(crate) given: BTreeSet<String>,
 }
 
-/// What the caller set at a part's input nodes since its last run began: the values, their labels
-/// and which were given whole.
+/// What the caller set at a section's input nodes since its last run began: the values, their
+/// labels and which were given whole.
 pub(super) type Set = (Vec<InputSet>, HashMap<String, Labelled>, BTreeMap<String, GivenWhole>);
 
 impl Line {
@@ -137,7 +139,7 @@ impl Line {
     }
 
     /// Its input node `input`, of those a run of its takes ([`Line::set`]), is, `whole` saying how:
-    /// given whole twice before a run, it replaces what the program holds if either does.
+    /// given whole twice before a run, it replaces what the pipeline holds if either does.
     pub(super) fn set_whole(&mut self, input: &str, whole: GivenWhole) {
         let is = self.whole.entry(input.into()).or_insert(whole);
         if whole == GivenWhole::Replaces {
@@ -146,61 +148,62 @@ impl Line {
         self.given_whole(input);
     }
 
-    /// State of `nodes`, made of what its source node `node` gives, began again.
-    pub(super) fn begins_again(&mut self, node: &str, nodes: &Nodes) {
+    /// State of `instances`, made of what its source node instance `instance` gives, began again.
+    pub(super) fn begins_again(&mut self, instance: &str, instances: &NodeInstances) {
         // Begun twice, it is given whole once more: what was given between is none for it either.
-        self.begun_again.retain(|b| b.node != node || b.nodes != *nodes);
-        self.begun_again.push(Begun { node: node.into(), nodes: nodes.clone(), given: BTreeSet::new() });
+        self.begun_again.retain(|b| b.instance != instance || b.instances != *instances);
+        self.begun_again.push(Begun { instance: instance.into(), instances: instances.clone(), given: BTreeSet::new() });
     }
 
-    /// The far machine lost that it failed by, where that names a fallback: the program holding
+    /// The far machine lost that it failed by, where that names a fallback: the pipeline holding
     /// the run sees to it ([`crate::compile`]).
     pub(super) fn lost(&self) -> Option<&Lost> {
         self.failed.as_ref()?.lost.as_deref().filter(|l| l.fallback.is_some())
     }
 
-    /// The failure the parts reading it take: none of a machine lost that is seen to
+    /// The failure the sections reading it take: none of a machine lost that is seen to
     /// ([`Line::lost`]), of which they see no more than that nothing arrives.
     pub(super) fn fails(&self) -> Option<&Failure> {
         self.failed.as_ref().filter(|_| self.lost().is_none())
     }
 
-    /// The number of the next value of source node `node`: one more than that of the one before,
-    /// whoever reads it and whatever became of that; of one given `again` the one it had.
-    pub(super) fn number(&mut self, node: &str, again: bool) -> u64 {
-        let given = self.given.entry(node.into()).or_default();
+    /// The number of the next value of source node instance `instance`: one more than that of the
+    /// one before, whoever reads it and whatever became of that; of one given `again` the one it
+    /// had.
+    pub(super) fn number(&mut self, instance: &str, again: bool) -> u64 {
+        let given = self.given.entry(instance.into()).or_default();
         if !again || *given == 0 {
             *given += 1;
         }
         *given
     }
 
-    /// Value `number` of source node `node` is the first made of news, which goes on through `on`
-    /// sections more of those its values come back to.
-    pub(super) fn begins(&mut self, node: &str, number: u64, on: u32) {
-        let first = self.first.entry(node.into()).or_default();
+    /// Value `number` of source node instance `instance` is the first made of news, which goes on
+    /// through `on` sections more of those its values come back to.
+    pub(super) fn begins(&mut self, instance: &str, number: u64, on: u32) {
+        let first = self.first.entry(instance.into()).or_default();
         first.retain(|f| f.1 > on);
         first.push((number, on));
     }
 
-    /// The first value of source node `node` made of all its part took and was given so far; none
-    /// where it gave none.
-    pub(super) fn newest(&self, node: &str) -> Option<u64> {
-        self.first.get(node)?.last().map(|f| f.0)
+    /// The first value of source node instance `instance` made of all its section took and was
+    /// given so far; none where it gave none.
+    pub(super) fn newest(&self, instance: &str) -> Option<u64> {
+        self.first.get(instance)?.last().map(|f| f.0)
     }
 
-    /// Whether a part reading it is owed what was given ([`Queue::owe`]).
+    /// Whether a section reading it is owed what was given ([`Queue::owe`]).
     pub(super) fn owes(&self) -> bool {
         self.started && self.queues.values().any(|q| !q.unread && q.is_owed())
     }
 
-    /// What the parts reading it are owed, as one: the nodes that took it, whichever part they are in,
-    /// and those lacking it.
+    /// What the sections reading it are owed, as one: the node instances that took it, whichever
+    /// section they are in, and those lacking it.
     pub(super) fn owed(&self) -> Owed {
         let owed: Vec<&Owed> = self.queues.values().filter(|q| !q.unread && q.is_owed()).filter_map(|q| q.owed.as_ref()).collect();
-        let all = |of: fn(&Owed) -> &Nodes| owed.iter().flat_map(|o| of(o).iter().cloned()).collect::<BTreeSet<_>>().into();
+        let all = |of: fn(&Owed) -> &NodeInstances| owed.iter().flat_map(|o| of(o).iter().cloned()).collect::<BTreeSet<_>>().into();
         let whole = owed.iter().any(|o| o.lacking.is_empty());
-        Owed { but: all(|o| &o.but), lacking: if whole { Nodes::default() } else { all(|o| &o.lacking) } }
+        Owed { but: all(|o| &o.but), lacking: if whole { NodeInstances::default() } else { all(|o| &o.lacking) } }
     }
 
     /// What the caller set since the last run began, taken.
@@ -208,10 +211,10 @@ impl Line {
         (std::mem::take(&mut self.set), std::mem::take(&mut self.entered), std::mem::take(&mut self.whole))
     }
 
-    /// Whether a part reading it wants its next value: one has room for it, whatever waits for the
-    /// others. A part has room while every edge and output it reads here has
+    /// Whether a section reading it wants its next value: one has room for it, whatever waits for
+    /// the others. A section has room while every edge and output it reads here has
     /// ([`Queue::has_room`]). An observation shows what is made for others: it wants a value
-    /// only where nothing else reads any. A part taking only what its own node made,
+    /// only where nothing else reads any. A section taking only what its own node instance made,
     /// took or is told wants none ([`Queue::runs_nobody`]).
     pub(super) fn is_wanted(&self) -> bool {
         let read = || self.queues.iter().filter(|(_, q)| !q.unread && !q.runs_nobody());
@@ -224,22 +227,22 @@ impl Line {
         self.started && has_room.values().any(|&has| has)
     }
 
-    /// How many parts may each have it run, observing it aside: with two, or where the caller asks
-    /// for its values, one may miss some.
+    /// How many sections may each have it run, observing it aside: with two, or where the caller
+    /// asks for its values, one may miss some.
     pub(super) fn readers(&self) -> usize {
         let of = self.queues.iter().filter(|(_, q)| !matches!(q.by, ReadBy::Observation) && !q.runs_nobody());
         of.map(|((_, reader), _)| reader).collect::<HashSet<_>>().len()
     }
 
-    /// Whether the producer is to start nothing now: it stops with its program, a change waits
-    /// for it, programs are being compiled anew, or its first run waits.
+    /// Whether the producer is to start nothing now: it stops with its pipeline, a change waits
+    /// for it, pipelines are being compiled anew, or its first run waits.
     pub(super) fn held(&self) -> bool {
-        !self.has_program || self.asked > 0 || self.paused || self.waits_first
+        !self.has_pipeline || self.asked > 0 || self.paused || self.waits_first
     }
 }
 
 /// What a source's values are made of, per output read asynchronously: its type and, for open
-/// functions, what the ports of the nodes they are made over hold ([`crate::parts`]).
+/// functions, what the ports of the node instances they are made over hold ([`crate::parts`]).
 type Carries = Vec<(TypeId, Vec<crate::parts::Held>)>;
 
 /// Per output read asynchronously, where its type's values are changes ([`Port::changes`]), how
@@ -249,7 +252,7 @@ pub(super) fn changes(ports: &[Port], closures: &[Option<HandedClosure>]) -> Vec
 }
 
 fn carries(ports: &[Port], closures: &[Option<HandedClosure>]) -> Carries {
-    let over = |c: &Option<HandedClosure>| c.iter().flat_map(|c| &c.nodes).map(|n| n.held.clone()).collect();
+    let over = |c: &Option<HandedClosure>| c.iter().flat_map(|c| &c.instances).map(|n| n.held.clone()).collect();
     ports.iter().zip(closures).map(|(p, c)| (p.ty, over(c))).collect()
 }
 
@@ -267,7 +270,7 @@ pub(crate) enum Crossing {
 }
 
 /// A value where it lives: whoever holds the buffer may read it, and its maker writes it again only
-/// once nobody does ([`crate::Program`]'s spare buffers).
+/// once nobody does ([`crate::CompiledPipeline`]'s spare buffers).
 #[derive(Clone)]
 pub(crate) struct There {
     pub(crate) backend: Arc<dyn Backend>,
@@ -300,41 +303,41 @@ impl Default for Crossing {
     }
 }
 
-/// What goes beside a value given another part.
+/// What goes beside a value given another section.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Mark {
     /// The switches it was made since.
     pub(crate) since: Since,
     /// Its labels.
     pub(crate) labels: OfPorts,
-    /// The nodes whose state began again since it was made: its changes are given them again whole,
-    /// so they take none of them from it ([`Queue::begin_again`]).
-    pub(crate) but: Nodes,
+    /// The node instances whose state began again since it was made: its changes are given them
+    /// again whole, so they take none of them from it ([`Queue::begin_again`]).
+    pub(crate) but: NodeInstances,
     /// Which of its source's values it is, counted by the line from one, never by a clock: the
     /// first and the last of them where several values of changes are one, else twice the same.
     /// 0: none given yet.
     pub(crate) number: (u64, u64),
 }
 
-/// Nodes of a structure, by id, in whatever part.
-pub(crate) type Nodes = Arc<BTreeSet<String>>;
+/// Node instances of a pipeline, by id, in whatever section.
+pub(crate) type NodeInstances = Arc<BTreeSet<String>>;
 
 impl Mark {
     /// Whether changes beside it and `other` may be joined: made since the same switches, and for
-    /// the same nodes.
+    /// the same node instances.
     fn alike(&self, other: &Mark) -> bool {
         self.since == other.since && self.but == other.but
     }
 
-    /// Its changes are none for `nodes` either.
-    fn leaves_out(&mut self, nodes: &Nodes) {
-        if !nodes.is_subset(&self.but) {
-            Arc::make_mut(&mut self.but).extend(nodes.iter().cloned());
+    /// Its changes are none for `instances` either.
+    fn leaves_out(&mut self, instances: &NodeInstances) {
+        if !instances.is_subset(&self.but) {
+            Arc::make_mut(&mut self.but).extend(instances.iter().cloned());
         }
     }
 }
 
-/// Per output of a value given another part, its label; none where they are not asked for
+/// Per output of a value given another section, its label; none where they are not asked for
 /// ([`crate::label`]).
 pub(crate) type OfPorts = Option<Arc<[Labelled]>>;
 
@@ -360,10 +363,10 @@ impl Place {
     }
 }
 
-/// The values of a source node waiting for one part reading it.
+/// The values of a source node instance waiting for one section reading it.
 #[derive(Clone)]
 pub(super) struct Queue {
-    /// The places waiting, oldest first: what the producer finished and the part has not taken.
+    /// The places waiting, oldest first: what the producer finished and the section has not taken.
     pub(super) values: VecDeque<Place>,
     /// What they are made of.
     pub(super) carries: Carries,
@@ -372,20 +375,21 @@ pub(super) struct Queue {
     /// Per output, where its type's values are changes, how they join: where one is, a run of
     /// the reader takes every value waiting ([`Queue::take`]).
     changes: Vec<Option<crate::ChangesJoin>>,
-    /// The part reading it wants another only while fewer values than this wait here.
+    /// The section reading it wants another only while fewer values than this wait here.
     most: Option<u64>,
-    /// How many the part took so far.
+    /// How many the section took so far.
     pub(super) taken: u64,
     /// How many were never taken: replaced by a newer value, or made before what would read them
     /// started over ([`Queue::take`]).
     pub(super) replaced: u64,
-    /// The value the part took when its run started, until its arriving node hands it on.
+    /// The value the section took when its run started, until its arriving node instance hands it
+    /// on.
     pub(super) held: Option<Vec<Words>>,
-    /// The number of the value the part took last ([`Mark::number`]): what it holds since.
+    /// The number of the value the section took last ([`Mark::number`]): what it holds since.
     pub(super) number: (u64, u64),
-    /// The switches that value was made since, while the part may hold it.
+    /// The switches that value was made since, while the section may hold it.
     pub(super) took: Option<Since>,
-    /// What the part holds was made before what it now awaits: it holds it no more.
+    /// What the section holds was made before what it now awaits: it holds it no more.
     pub(super) lost: bool,
     /// Where the reader's run may be left ([`super::Feed::next`]): what it took as its run started,
     /// taken again by the next one after a run left.
@@ -393,61 +397,63 @@ pub(super) struct Queue {
     pub(super) again: Option<(Vec<Words>, Mark)>,
     /// The next run of the reader goes on with one left: it takes `again` alone.
     pub(super) left: bool,
-    /// The nodes whose state began again while a run of the producer may have been under way, with
-    /// the number of the run last begun then: what that run and those before it finish later is
-    /// none for them either ([`Queue::begin_again`]).
-    begun_again: Vec<(u64, Nodes)>,
+    /// The node instances whose state began again while a run of the producer may have been under
+    /// way, with the number of the run last begun then: what that run and those before it finish
+    /// later is none for them either ([`Queue::begin_again`]).
+    begun_again: Vec<(u64, NodeInstances)>,
     /// Nothing that runs reads what waits here ([`super::producer::mark_read`]): no run of the
-    /// part takes it, and none is wanted for it.
+    /// section takes it, and none is wanted for it.
     pub(super) unread: bool,
-    /// The part reading it, or state made of what it takes here, holds nothing of what was given
+    /// The section reading it, or state made of what it takes here, holds nothing of what was given
     /// here: it is new, or began anew. A producer with nothing new to make gives it once more what it
     /// gave.
     owed: Option<Owed>,
     pub(super) by: ReadBy,
-    /// Per output, how the part reads it.
+    /// Per output, how the section reads it.
     asks: Vec<Reads>,
-    /// Per output, the back end that alone reads it in the part, as of the part's last run taking a
-    /// value here; none where the host does too, or several do, or it is not known yet.
-    /// Held by its reader's program, not from here.
+    /// Per output, the back end that alone reads it in the section, as of the section's last run
+    /// taking a value here; none where the host does too, or several do, or it is not known yet.
+    /// Held by its reader's pipeline, not from here.
     pub(super) there: Vec<Option<Weak<dyn Backend>>>,
-    /// The node its values are reported under: the source of the edge as drawn (a gate's
-    /// values: its edge's source, [`BuiltStructure::gated`]), or the node making the output.
+    /// The node instance its values are reported under: the source of the edge as drawn (a gate's
+    /// values: its edge's source, [`BuiltPipeline::gated`]), or the node instance making the
+    /// output.
     pub(super) shown: String,
-    /// The node making them.
+    /// The node instance making them.
     pub(super) of: String,
 }
 
-/// What was given a part and is owed it again ([`Queue::owe`]).
+/// What was given a section and is owed it again ([`Queue::owe`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Owed {
-    /// Of changes, the nodes that took them, whom what is given again is none for.
-    pub(super) but: Nodes,
-    /// The nodes of whatever part whose state lacks them: a value that is none for these is not
-    /// what is owed. None named: the part lacks all.
-    pub(super) lacking: Nodes,
+    /// Of changes, the node instances that took them, whom what is given again is none for.
+    pub(super) but: NodeInstances,
+    /// The node instances of whatever section whose state lacks them: a value that is none for
+    /// these is not what is owed. None named: the section lacks all.
+    pub(super) lacking: NodeInstances,
 }
 
-/// How a part reads an output of a node of another.
+/// How a section reads an output of a node instance of another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reads {
-    /// Not at all: another part does, or nobody.
+    /// Not at all: another section does, or nobody.
     Not,
     /// As a value: it wants the next one once it took the last.
     Values,
-    /// As what a node made or its runs took ([`Port::reads_own`](fn@Port::reads_own)), or its source
-    /// told it ([`Port::hears`](fn@Port::hears)), read by a function of that node running apart from
-    /// its others that only says what the node wants: it wants none, and runs once for what waits,
-    /// whether what it said last is heard or not, so what the node wants now takes the place of that.
+    /// As what a node instance made or its runs took ([`Port::reads_own`](fn@Port::reads_own)), or
+    /// its source told it ([`Port::hears`](fn@Port::hears)), read by a function of that node
+    /// instance running apart from its others that only says what the node instance wants: it wants
+    /// none, and runs once for what waits, whether what it said last is heard or not, so what the
+    /// node instance wants now takes the place of that.
     Own,
 }
 
 /// What reads the values of a queue.
 #[derive(Clone, Copy)]
 pub(super) enum ReadBy {
-    /// The reader of an edge as drawn, whose values are reported per source node.
+    /// The reader of an edge as drawn, whose values are reported per source node instance.
     Edge {
-        /// A part made only of gates: what that part took has not yet arrived at the edge's
+        /// A section made only of gates: what that section took has not yet arrived at the edge's
         /// reader, so is reported as no arrival.
         to_gates: bool,
     },
@@ -499,23 +505,24 @@ impl Queue {
         }
     }
 
-    /// How the part reads what it takes here: as values, where it reads any so.
+    /// How the section reads what it takes here: as values, where it reads any so.
     pub(super) fn reads(&self) -> Reads {
         [Reads::Values, Reads::Own].into_iter().find(|how| self.asks.contains(how)).unwrap_or(Reads::Values)
     }
 
-    /// Whether what the part takes here makes nobody run.
+    /// Whether what the section takes here makes nobody run.
     pub(super) fn runs_nobody(&self) -> bool {
         self.reads() != Reads::Values
     }
 
-    /// Whether what its own node made, took or is told waits here for the part, which is to run for it.
+    /// Whether what its own node instance made, took or is told waits here for the section, which
+    /// is to run for it.
     pub(super) fn own_waits(&self) -> bool {
         self.reads() == Reads::Own && (self.again.is_some() || !self.values.is_empty())
     }
 
-    /// Whether a value waits here, which is new to the part. What makes nobody run is so by a rule of
-    /// its own ([`Queue::own_waits`]).
+    /// Whether a value waits here, which is new to the section. What makes nobody run is so by a
+    /// rule of its own ([`Queue::own_waits`]).
     pub(super) fn has_news(&self) -> bool {
         !self.runs_nobody() && (self.again.is_some() || !self.values.is_empty())
     }
@@ -526,7 +533,7 @@ impl Queue {
             Some(was) => Owed {
                 but: Arc::new(&*was.but & &*more.but),
                 lacking: match was.lacking.is_empty() || more.lacking.is_empty() {
-                    true => Nodes::default(),
+                    true => NodeInstances::default(),
                     false => Arc::new(&*was.lacking | &*more.lacking),
                 },
             },
@@ -534,16 +541,16 @@ impl Queue {
         });
     }
 
-    /// A value none for the nodes `but` waits here, or is taken: what is owed of it is owed no more,
-    /// but to those of `but` that lack it.
-    fn serve(&mut self, but: &Nodes) {
+    /// A value none for the node instances `but` waits here, or is taken: what is owed of it is
+    /// owed no more, but to those of `but` that lack it.
+    fn serve(&mut self, but: &NodeInstances) {
         self.owed = self.owed.take().filter(|o| !o.lacking.is_disjoint(but)).map(|o| {
             let lacking = &*o.lacking & &**but;
             Owed { but: Arc::new(&*o.but | &(&*o.lacking - &lacking)), lacking: lacking.into() }
         });
     }
 
-    /// `mark`, of what the part is given again here, none for the nodes that took it.
+    /// `mark`, of what the section is given again here, none for the node instances that took it.
     pub(super) fn owed(&self, mut mark: Mark) -> Mark {
         if let Some(owed) = self.owed.as_ref().filter(|_| self.of_changes()) {
             mark.leaves_out(&owed.but);
@@ -551,12 +558,12 @@ impl Queue {
         mark
     }
 
-    /// Whether the part is to be given again what was given here.
+    /// Whether the section is to be given again what was given here.
     pub(super) fn is_owed(&self) -> bool {
         self.owed.is_some() && self.again.is_none() && self.values.is_empty()
     }
 
-    /// It goes on as the queue `now` of a structure compiled anew: read as that says.
+    /// It goes on as the queue `now` of a pipeline compiled anew: read as that says.
     pub(super) fn read_as(&mut self, now: &Queue) {
         if self.asks != now.asks {
             self.asks.clone_from(&now.asks);
@@ -607,16 +614,17 @@ impl Queue {
         self.values.push_back(Place { values: vec![value], mark, pile: None, piled: 0 });
     }
 
-    /// It, just made, going on with what waited `before` for the sections whose nodes the part
-    /// reading it has now, each beside those of that part's nodes the values are none for. Of
-    /// changes all are taken, one section's after the other's; of any other values one section's
-    /// are the other's too, but for what it took already, and the most that waited are.
-    pub(super) fn after(mut self, before: Vec<(Queue, Nodes)>) -> Queue {
+    /// It, just made, going on with what waited `before` for the sections whose node instances the
+    /// section reading it has now, each beside those of that section's node instances the values
+    /// are none for. Of changes all are taken, one section's after the other's; of any other values
+    /// one section's are the other's too, but for what it took already, and the most that waited
+    /// are.
+    pub(super) fn after(mut self, before: Vec<(Queue, NodeInstances)>) -> Queue {
         self.taken = before.iter().map(|(q, _)| q.taken).min().unwrap_or(0);
         self.number = before.iter().map(|(q, _)| q.number).max().unwrap_or((0, 0));
         self.replaced = before.iter().map(|(q, _)| q.replaced).max().unwrap_or(0);
         if self.of_changes() {
-            // Held by the nodes that took them, what was given is owed the others alone.
+            // Held by the node instances that took them, what was given is owed the others alone.
             self.owed = None;
             for (q, none) in &before {
                 q.owed.iter().for_each(|o| self.owe(&Owed { but: Arc::new(&*o.but | &**none), lacking: o.lacking.clone() }));
@@ -662,7 +670,7 @@ impl Queue {
         self.again.iter().cloned().chain(self.values.iter().filter_map(of)).collect()
     }
 
-    /// What a run of the part reading it takes: the oldest value waiting; where an output's
+    /// What a run of the section reading it takes: the oldest value waiting; where an output's
     /// type states that its values are changes, every value waiting (but for those made since a
     /// switch the oldest was not, or since a state reading them began again, the next run's), an output of such a type
     /// holding theirs joined by the type's join in one call, oldest first (the cost of the sum
@@ -690,26 +698,26 @@ impl Queue {
     }
 
     /// The changes that wait, and those the producer's runs up to number `begun` finish later, are
-    /// none for `nodes`, whose state began again and is given them again whole; for whatever else
-    /// reads them they are what they were.
-    pub(super) fn begin_again(&mut self, nodes: &Nodes, begun: u64) {
+    /// none for `instances`, whose state began again and is given them again whole; for whatever
+    /// else reads them they are what they were.
+    pub(super) fn begin_again(&mut self, instances: &NodeInstances, begun: u64) {
         if !self.of_changes() {
             return;
         }
-        self.begun_again.push((begun, nodes.clone()));
+        self.begun_again.push((begun, instances.clone()));
         let waiting = self.values.iter_mut().map(|p| &mut p.mark);
-        waiting.chain(self.again.iter_mut().map(|a| &mut a.1)).for_each(|m| m.leaves_out(nodes));
+        waiting.chain(self.again.iter_mut().map(|a| &mut a.1)).for_each(|m| m.leaves_out(instances));
     }
 
     /// What goes beside a value the producer's run number `run` finished, `mark`, as it is to wait
     /// here ([`Queue::begin_again`]).
     pub(super) fn finished(&mut self, mut mark: Mark, run: u64) -> Mark {
         self.begun_again.retain(|(begun, _)| run <= *begun);
-        self.begun_again.iter().for_each(|(_, nodes)| mark.leaves_out(nodes));
+        self.begun_again.iter().for_each(|(_, instances)| mark.leaves_out(instances));
         mark
     }
 
-    /// What the part took as its run started changes nothing.
+    /// What the section took as its run started changes nothing.
     pub(super) fn takes_no_change(&mut self) {
         if let Some(held) = &mut self.held {
             no_change(&self.changes, held);
@@ -723,7 +731,7 @@ impl Queue {
         self.held.take().into_iter().chain(kept).chain(waiting).collect()
     }
 
-    /// No value waits, and none the part took is one any more.
+    /// No value waits, and none the section took is one any more.
     pub(super) fn clear(&mut self) {
         self.owe(&Owed::default());
         self.values.clear();

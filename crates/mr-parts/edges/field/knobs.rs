@@ -3,7 +3,7 @@
 //! default is no part of it: each knob is a function of the default, which the node having it states.
 use mr_core::KnobDecl;
 
-/// The knobs of a blend with the last frame.
+/// The knobs of a blend with the last run.
 pub(crate) mod history {
     use super::*;
 
@@ -12,7 +12,7 @@ pub(crate) mod history {
         KnobDecl {
             name: "weight",
             default: Some(default),
-            doc: "the new frame's share of the blend (1: no history)",
+            doc: "the new run's share of the blend (1: no history)",
             range: Some((0.0, 1.0)),
             ..KnobDecl::NONE
         }

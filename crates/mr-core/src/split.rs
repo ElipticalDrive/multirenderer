@@ -8,49 +8,49 @@
 //! crossing pieces and what happens where the answer lies in another. A type whose stored form
 //! says it all, each element standing alone, states only the reach ([`Port::splits_as_stored`]).
 //! A type stating none is not split, on a work group or over devices. A type may state several
-//! algorithms, each of a name of its own ([`Split::NAME`]): a `split` a program states divides by
-//! the one it names ([`crate::structure::Node::by`]), else by the type's first; any division
+//! algorithms, each of a name of its own ([`Split::NAME`]): a `split` a pipeline states divides by
+//! the one it names ([`crate::pipeline::NodeInstance::by`]), else by the type's first; any division
 //! joins, so what is joined does not depend on the one named.
 //!
 //! **The split type.** What a piece is is a type of its own ([`Split::Piece`]): the members'
-//! nodes take it and write it, and splitting gives a bundle of its values. A type whose pieces
-//! are values of its own form (some of a field's cells are a field) says so by naming its own value
-//! as its piece, and pays nothing for it: no piece of it is made where the members read the
-//! whole. Of another type, each member is given its own piece, made by [`Split::piece`]. A node
-//! given a whole where it takes a piece, or a piece where it takes a whole, is refused saying
-//! which it is given and which it takes.
+//! node instances take it and write it, and splitting gives a bundle of its values. A type whose
+//! pieces are values of its own form (some of a field's cells are a field) says so by naming its
+//! own value as its piece, and pays nothing for it: no piece of it is made where the members read
+//! the whole. Of another type, each member is given its own piece, made by [`Split::piece`]. A node
+//! instance given a whole where it takes a piece, or a piece where it takes a whole, is refused
+//! saying which it is given and which it takes.
 //!
 //! **The join a bundle carries.** A bundle is joined by the opposite of the function that split
-//! it: the bundle a work group's nodes write of the piece type of a split upstream of it (whose
-//! pieces reach the bundle through nodes on work groups, no join between; the nearest) carries
-//! that split's join (its type's [`Split::join`]), and a `join` uses what the bundle
-//! carries, looking nothing up by the type it reads. A bundle of a type that is its own piece
-//! (whatever split went in) carries its own type's join, as the bundle of a type another split
-//! went in carries that type's. So the join carried is the split's exactly where the members
+//! it: the bundle a work group's node instances write of the piece type of a split upstream of it
+//! (whose pieces reach the bundle through node instances on work groups, no join between; the
+//! nearest) carries that split's join (its type's [`Split::join`]), and a `join` uses what the
+//! bundle carries, looking nothing up by the type it reads. A bundle of a type that is its own
+//! piece (whatever split went in) carries its own type's join, as the bundle of a type another
+//! split went in carries that type's. So the join carried is the split's exactly where the members
 //! write the split's piece type; else the written type's own, and a bundle of a piece type no
 //! split upstream of it made has no join: refused. So stages split in series over the same
 //! units (one work group, or several of the same members) each join by their own split; a part
 //! whose type is made of what it gives, a circle of splits and joins, is refused by the edge
-//! closing the circle. A program may override the join on
-//! the joining part ([`Joins`], [`joining`]), checked to take that piece type and give that
+//! closing the circle. A pipeline may override the join on
+//! the joining section ([`Joins`], [`joining`]), checked to take that piece type and give that
 //! whole; nothing is stated or paid without one. A bundle of a type of no split of its own is
-//! read by a join, or by a node on a work group of the same members, each member given the piece
-//! its own member wrote: nothing joins it or divides it anew. Read on a group of other members it
-//! would be, and is refused.
+//! read by a join, or by a node instance on a work group of the same members, each member given the
+//! piece its own member wrote: nothing joins it or divides it anew. Read on a group of other
+//! members it would be, and is refused.
 //!
-//! **What a program states.** A work group is a unit ([`crate::UnitSpec::members`]): units standing
-//! in the place of one, a node on it run by each of them. What such a node reads at its own index
-//! it reads in pieces, one per member: a node `split` ([`GENERIC`]) makes them of a value, and
-//! what the node writes is in pieces too, until a node `join` makes one value of them. Both are
-//! generic: made for the type bound to them ([`typed`]), whatever it is, by what it states, a
-//! split for the algorithm named too. What a node reads at its own index of several splits is
-//! divided by one algorithm: refused otherwise, naming both.
-//! A grid it scatters into is the exception: each member writes it whole, and the members' grids
-//! join by the scatter's own combine through the stored form, as the rounds join theirs, so it
-//! leaves the group one value; a combine depending on the order values land in is refused, and
-//! so is a grid whose extent is read in pieces (each member sizes the same grid).
-//! A node over a grid reading nothing in pieces (rays starting at each cell of a view) is given
-//! its pieces by its own grid's size, as each output's type divides it, the same rule; one
+//! **What a pipeline states.** A work group is a unit ([`crate::UnitSpec::members`]): units
+//! standing in the place of one, a node instance on it run by each of them. What such a node
+//! instance reads at its own index it reads in pieces, one per member: a node instance `split`
+//! ([`GENERIC`]) makes them of a value, and what the node instance writes is in pieces too, until a
+//! node instance `join` makes one value of them. Both are generic: made for the type bound to them
+//! ([`typed`]), whatever it is, by what it states, a split for the algorithm named too. What a node
+//! instance reads at its own index of several splits is divided by one algorithm: refused
+//! otherwise, naming both. A grid it scatters into is the exception: each member writes it whole,
+//! and the members' grids join by the scatter's own combine through the stored form, as the rounds
+//! join theirs, so it leaves the group one value; a combine depending on the order values land in
+//! is refused, and so is a grid whose extent is read in pieces (each member sizes the same grid).
+//! A node instance over a grid reading nothing in pieces (rays starting at each cell of a view) is
+//! given its pieces by its own grid's size, as each output's type divides it, the same rule; one
 //! writing a type stating no split is refused, naming it.
 //!
 //! **What runs.** The members share the machine's memory, so a split hands its value on and no
@@ -67,8 +67,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::stream;
-use crate::structure::{EdgeSpec, End, BuiltStructure, NodeSpec};
-use crate::{Access, Component, Domain, DynNode, Field, FnDecl, Invalid, Io, Library, Out, Port, Read, Stored, Value, Why, Write};
+use crate::pipeline::{EdgeSpec, End, BuiltPipeline, InstanceSpec};
+use crate::{Access, Node, Domain, DynInstance, Field, FnDecl, Invalid, Io, Library, Out, Port, Read, Stored, Value, Why, Write};
 
 /// How far a piece of a value reads into its neighbours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,7 +166,7 @@ pub fn joined<T>(pieces: Vec<(Cells, Vec<T>)>, each: usize) -> Vec<T> {
 
 /// How values of a type divide into pieces and join back, stated once by the type.
 pub trait Split: 'static {
-    /// Its name, by which a program chooses it among those of the type.
+    /// Its name, by which a pipeline chooses it among those of the type.
     const NAME: &'static str;
     /// The value an edge of the type carries.
     type Value: Clone + Send + Sync + 'static;
@@ -191,7 +191,7 @@ pub trait Split: 'static {
     fn join(pieces: Vec<(Cells, Self::Piece)>, reuse: Option<Self::Value>) -> Self::Value;
 }
 
-/// A join a program states in place of the one a bundle carries ([`joining`]).
+/// A join a pipeline states in place of the one a bundle carries ([`joining`]).
 pub trait Joins: 'static {
     /// The split type it takes.
     type Piece: Send + Sync + 'static;
@@ -202,7 +202,7 @@ pub trait Joins: 'static {
     fn join(pieces: Vec<Self::Piece>, reuse: Option<Self::Whole>) -> Self::Whole;
 }
 
-/// A join a program states, over values whose type is not known: what it takes and gives.
+/// A join a pipeline states, over values whose type is not known: what it takes and gives.
 #[derive(Clone)]
 struct Rejoin {
     piece: (TypeId, &'static str),
@@ -210,10 +210,10 @@ struct Rejoin {
     join: Arc<dyn Fn(Vec<Value>, Option<Value>) -> Value + Send + Sync>,
 }
 
-/// The component of a joining part joining by `J` in place of the join a bundle carries: a node
-/// of it, bound to a bundle of `J::Piece` whose split gives `J::Whole`, is that bundle's `join`
-/// ([`typed`]); bound otherwise, it is refused saying what it takes and gives.
-pub fn joining<J: Joins>() -> Component {
+/// The node of a joining section joining by `J` in place of the join a bundle carries: a node
+/// instance of it, bound to a bundle of `J::Piece` whose split gives `J::Whole`, is that bundle's
+/// `join` ([`typed`]); bound otherwise, it is refused saying what it takes and gives.
+pub fn joining<J: Joins>() -> Node {
     let rejoin = Rejoin {
         piece: (TypeId::of::<J::Piece>(), std::any::type_name::<J::Piece>()),
         whole: (TypeId::of::<J::Whole>(), std::any::type_name::<J::Whole>()),
@@ -224,44 +224,44 @@ pub fn joining<J: Joins>() -> Component {
         }),
     };
     let marked = Splitting {
-        name: "stated by the program",
+        name: "stated by the pipeline",
         reach: Across::Never,
         by: Arc::new(Unsplit),
         identity: Identity::Own(TypeId::of::<Unsplit>()),
         pieces: Some(rejoin.piece),
         rejoin: Some(rejoin),
     };
-    let mut c = Component::new("Joins pieces as the program states, in place of the join they carry.", crate::node_maker(|_| Box::new(Unsplit)));
+    let mut c = Node { doc: "Joins pieces as the pipeline states, in place of the join they carry.", ..Node::new(crate::instance_maker(|_| Box::new(Unsplit))) };
     c.inputs = vec![Port { splittings: vec![marked], ..Port::of::<J::Piece>(PIECES) }];
     c.outputs = vec![Port::of::<J::Whole>(WHOLE)];
     c
 }
 
-/// What a joining part of a program's own is before it is made for the bundle bound to it
+/// What a joining section of a pipeline's own is before it is made for the bundle bound to it
 /// ([`typed`]): nothing runs it.
 struct Unsplit;
 
-impl DynNode for Unsplit {
+impl DynInstance for Unsplit {
     fn call(&mut self, _: usize, _: &mut Io) {
-        unreachable!("a joining part is made for what is bound to it before it runs")
+        unreachable!("a joining section is made for what is bound to it before it runs")
     }
 }
 
 impl Divides for Unsplit {
     fn count(&self, _: &Value) -> usize {
-        unreachable!("a joining part's own statement only joins")
+        unreachable!("a joining section's own statement only joins")
     }
     fn shares(&self, _: [u32; 2], _: usize) -> Vec<Cells> {
-        unreachable!("a joining part's own statement only joins")
+        unreachable!("a joining section's own statement only joins")
     }
     fn piece(&self, _: &Value, _: &Cells) -> Value {
-        unreachable!("a joining part's own statement only joins")
+        unreachable!("a joining section's own statement only joins")
     }
     fn join(&self, _: Vec<(Cells, Value)>, _: Option<Value>) -> Value {
-        unreachable!("a joining part's own statement joins by its program's join")
+        unreachable!("a joining section's own statement joins by its pipeline's join")
     }
     fn same(&self, _: &Value) -> Value {
-        unreachable!("a joining part's own statement only joins")
+        unreachable!("a joining section's own statement only joins")
     }
 }
 
@@ -280,7 +280,7 @@ pub struct Splitting {
     identity: Identity,
     /// The split type, where it is another than the type split.
     pieces: Option<(TypeId, &'static str)>,
-    /// The join a program states in its place.
+    /// The join a pipeline states in its place.
     rejoin: Option<Rejoin>,
 }
 
@@ -321,7 +321,7 @@ impl Splitting {
     pub fn is_own(&self) -> bool {
         self.pieces.is_none()
     }
-    /// Whether it states only a program's join in place of one ([`joining`]): no split.
+    /// Whether it states only a pipeline's join in place of one ([`joining`]): no split.
     pub fn is_rejoin(&self) -> bool {
         self.rejoin.is_some()
     }
@@ -368,7 +368,7 @@ impl Splitting {
     pub fn piece(&self, v: &Value, cells: &Cells) -> Value {
         self.by.piece(v, cells)
     }
-    /// [`Split::join`], or the join a program states in its place ([`Joins`]).
+    /// [`Split::join`], or the join a pipeline states in its place ([`Joins`]).
     pub fn join(&self, pieces: Vec<(Cells, Value)>, reuse: Option<Value>) -> Value {
         match &self.rejoin {
             Some(r) => (r.join)(pieces.into_iter().map(|p| p.1).collect(), reuse),
@@ -452,7 +452,7 @@ pub(crate) enum Side {
     Join,
 }
 
-/// The generic parts, by the name a node is given as its component; a library's own component of
+/// The generic parts, by the name a node instance is given as its node; a library's own node of
 /// the name goes before.
 pub(crate) const GENERIC: [(&str, Side); 2] = [("split", Side::Split), ("join", Side::Join)];
 
@@ -463,7 +463,7 @@ const PIECES: &str = "pieces";
 /// Hands its input's value on, dividing or joining by the split.
 struct HandsOn(Splitting, Side);
 
-impl DynNode for HandsOn {
+impl DynInstance for HandsOn {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = io.value(0).expect("a value bound");
         // Its writer's holds every part some reader reads; what is handed on, those read here.
@@ -496,8 +496,8 @@ impl Side {
 
     /// It for values of the type of `of` by the split `by` of those the type states (none: it
     /// states none, and is refused), run by any native API of `lib`; a join joining by `rejoin`
-    /// where a program states one. The pieces' port states that split alone.
-    fn component(self, of: &Port, by: Option<&Splitting>, lib: &Library, rejoin: Option<Rejoin>) -> Component {
+    /// where a pipeline states one. The pieces' port states that split alone.
+    fn node(self, of: &Port, by: Option<&Splitting>, lib: &Library, rejoin: Option<Rejoin>) -> Node {
         let [takes, gives] = self.ports();
         let bare = |name| bare(of, name);
         let (doc, function) = match self {
@@ -517,7 +517,7 @@ impl Side {
             Side::Join => (bundle(takes), bare(gives)),
         };
         let (held, named) = (of.clone(), by.map(Splitting::name));
-        Component {
+        Node {
             inputs: vec![input],
             outputs: vec![Port { carries: vec![takes], ..output }.handed_on()],
             functions: vec![FnDecl {
@@ -526,22 +526,21 @@ impl Side {
                 apis: lib.native_apis(),
                 ..FnDecl::new(function, Domain::Once)
             }],
-            ..Component::new(
-                doc,
-                crate::node_maker(move |k| {
-                    // The value's own type is that of the parts its readers read.
-                    let parts = k.held_out.iter().filter(|h| h.0 == 0).map(|h| h.1);
-                    let port = held.holding(held.parts.as_ref().map_or(0, |p| p.bits(parts)));
-                    let by = named.and_then(|name| port.splitting_named(name)).expect("a type stating its split, whatever it holds");
-                    Box::new(HandsOn(rejoin.clone().map_or_else(|| by.clone(), |r| by.rejoined(r)), self))
-                }),
-            )
+            doc,
+            ..Node::new(crate::instance_maker(move |k| {
+                // The value's own type is that of the parts its readers read.
+                let parts = k.held_out.iter().filter(|h| h.0 == 0).map(|h| h.1);
+                let port = held.holding(held.parts.as_ref().map_or(0, |p| p.bits(parts)));
+                let by = named.and_then(|name| port.splitting_named(name)).expect("a type stating its split, whatever it holds");
+                Box::new(HandsOn(rejoin.clone().map_or_else(|| by.clone(), |r| by.rejoined(r)), self))
+            }))
         }
         .passive()
     }
 }
 
-/// A port named `name` of the type of `of`, as a generic node has it: taking an asynchronous edge.
+/// A port named `name` of the type of `of`, as a generic node instance has it: taking an
+/// asynchronous edge.
 pub(crate) fn bare(of: &Port, name: &'static str) -> Port {
     of.of_its_type(name)
 }
@@ -553,120 +552,122 @@ fn name(word: &str, of: &Port, by: Option<&Splitting>) -> &'static str {
     crate::wire::kept(&format!("{word} of {}{by}", of.ty_name))
 }
 
-/// A structure and the library its nodes are made from.
-type Made<'g, 'l> = (Cow<'g, BuiltStructure>, Cow<'l, Library>);
+/// A pipeline and the library its node instances are made from.
+type Made<'g, 'l> = (Cow<'g, BuiltPipeline>, Cow<'l, Library>);
 
-/// Whether node `n` is a generic part, or a generic node writing or reading a stream, no type is
-/// known for: refused where it is given its type ([`typed`]), or for what is bound to it, so by no
-/// check after.
-pub(crate) fn untyped(n: &NodeSpec, lib: &Library) -> bool {
-    let generic = GENERIC.iter().map(|g| g.0).chain(stream::GENERIC).any(|g| g == n.component);
-    generic && lib.component(&n.component).is_none()
+/// Whether node instance `n` is a generic part, or a generic node instance writing or reading a
+/// stream, no type is known for: refused where it is given its type ([`typed`]), or for what is
+/// bound to it, so by no check after.
+pub(crate) fn untyped(n: &InstanceSpec, lib: &Library) -> bool {
+    let generic = GENERIC.iter().map(|g| g.0).chain(stream::GENERIC).any(|g| g == n.node);
+    generic && lib.node(&n.node).is_none()
 }
 
-/// The component node `node` of `structure` is an instance of: `lib`'s, or for a generic node the
-/// one made for the type bound to it ([`typed`]), where that is known; for one that has strategies,
-/// the one with them ([`crate::strategy`]).
-pub fn component_of(structure: &BuiltStructure, lib: &Library, node: &str) -> Option<Component> {
-    let with = crate::strategy::with_strategies(structure, lib, &[]).0;
-    let (structure, lib) = with.as_ref().map_or((structure, lib), |(s, l)| (s, l));
-    let spec = structure.nodes.iter().find(|n| n.id == node)?;
+/// The node that node instance `instance` of `pipeline` is an instance of: `lib`'s, or for a
+/// generic node instance the one made for the type bound to it ([`typed`]), where that is known;
+/// for one that has strategies, the one with them ([`crate::strategy`]).
+pub fn node_of(pipeline: &BuiltPipeline, lib: &Library, instance: &str) -> Option<Node> {
+    let with = crate::strategy::with_strategies(pipeline, lib, &[]).0;
+    let (pipeline, lib) = with.as_ref().map_or((pipeline, lib), |(s, l)| (s, l));
+    let spec = pipeline.instances.iter().find(|n| n.id == instance)?;
     if !untyped(spec, lib) {
-        return lib.component(&spec.component);
+        return lib.node(&spec.node);
     }
-    let (structure, _) = crate::meta::taken(structure, lib);
-    let (structure, listed, _) = crate::lists::listed(structure, lib);
-    let ((structure, lib), _) = typed(&structure, &listed);
-    lib.component(&structure.nodes.iter().find(|n| n.id == node)?.component)
+    let (pipeline, _) = crate::meta::taken(pipeline, lib);
+    let (pipeline, listed, _) = crate::lists::listed(pipeline, lib);
+    let ((pipeline, lib), _) = typed(&pipeline, &listed);
+    lib.node(&pipeline.instances.iter().find(|n| n.id == instance)?.node)
 }
 
-/// The parts of `structure` that split a value or join its pieces, generic ([`GENERIC`]) or a
-/// program's own joining ([`joining`]), and the joins among them by what their component states.
-fn sides<'a>(structure: &'a BuiltStructure, lib: &Library) -> (HashMap<&'a str, Side>, HashMap<&'a str, Rejoin>) {
-    let side = |n: &NodeSpec| {
-        let own = lib.components().iter().any(|c| c.0 == n.component);
-        GENERIC.iter().find(|g| !own && g.0 == n.component).map(|g| g.1)
+/// The parts of `pipeline` that split a value or join its pieces, generic ([`GENERIC`]) or a
+/// pipeline's own joining ([`joining`]), and the joins among them by what their node states.
+fn sides<'a>(pipeline: &'a BuiltPipeline, lib: &Library) -> (HashMap<&'a str, Side>, HashMap<&'a str, Rejoin>) {
+    let side = |n: &InstanceSpec| {
+        let own = lib.nodes().iter().any(|c| c.0 == n.node);
+        GENERIC.iter().find(|g| !own && g.0 == n.node).map(|g| g.1)
     };
-    let rejoins: HashMap<&str, Rejoin> = structure.nodes.iter().filter(|n| side(n).is_none()).filter_map(|n| {
-        let input = lib.component(&n.component)?.inputs.into_iter().next()?;
+    let rejoins: HashMap<&str, Rejoin> = pipeline.instances.iter().filter(|n| side(n).is_none()).filter_map(|n| {
+        let input = lib.node(&n.node)?.inputs.into_iter().next()?;
         Some((n.id.as_str(), input.splittings.into_iter().next()?.rejoin?))
     }).collect();
-    let mut sides: HashMap<&str, Side> = structure.nodes.iter().filter_map(|n| Some((n.id.as_str(), side(n)?))).collect();
+    let mut sides: HashMap<&str, Side> = pipeline.instances.iter().filter_map(|n| Some((n.id.as_str(), side(n)?))).collect();
     sides.extend(rejoins.keys().map(|&n| (n, Side::Join)));
     (sides, rejoins)
 }
 
-/// `structure` with each generic part made for the type bound to it: a component of its own, in the
+/// `pipeline` with each generic part made for the type bound to it: a node of its own, in the
 /// library returned; and what is refused, the checks after it going on. Refused: one bound to
 /// nothing (it stays [`untyped`]) or to a type stating no split, one naming a split its type does
-/// not state, a node naming one that is no `split`, and whatever is read in pieces
-/// where a whole value is taken, or the other way round ([`Pieces::refused`]). The generic nodes
-/// writing a value as a raw stream and reading it back ([`crate::stream`]) are made here too, a
-/// `read` for the type the program names, refused where it names none of the library's.
-pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> (Made<'g, 'l>, Vec<Invalid>) {
-    let (sides, rejoins) = sides(structure, lib);
-    let no_split_by = |n: &NodeSpec| {
+/// not state, a node instance naming one that is no `split`, and whatever is read in pieces
+/// where a whole value is taken, or the other way round ([`Pieces::refused`]). The generic node
+/// instances writing a value as a raw stream and reading it back ([`crate::stream`]) are made here
+/// too, a
+/// `read` for the type the pipeline names, refused where it names none of the library's.
+pub(crate) fn typed<'g, 'l>(pipeline: &'g BuiltPipeline, lib: &'l Library) -> (Made<'g, 'l>, Vec<Invalid>) {
+    let (sides, rejoins) = sides(pipeline, lib);
+    let no_split_by = |n: &InstanceSpec| {
         let by = n.by.as_ref().filter(|_| sides.get(n.id.as_str()) != Some(&Side::Split))?;
         Some(Invalid::new(Why::Conflict, &n.id, format!("is to divide by `{by}`, and it is no `split`: only one divides a value")))
     };
-    let mut errors: Vec<Invalid> = structure.nodes.iter().filter_map(no_split_by).collect();
-    // The choices given a node, each by its name in the library.
-    let given = |n: &NodeSpec| -> Vec<(&'static str, crate::Choice)> {
+    let mut errors: Vec<Invalid> = pipeline.instances.iter().filter_map(no_split_by).collect();
+    // The choices given a node instance, each by its name in the library.
+    let given = |n: &InstanceSpec| -> Vec<(&'static str, crate::Choice)> {
         let named = |name: &String| lib.choices().iter().find(|c| c.0 == name.as_str()).cloned();
         n.choices.iter().filter_map(named).collect()
     };
-    for n in &structure.nodes {
+    for n in &pipeline.instances {
         for name in n.choices.iter().filter(|name| !lib.choices().iter().any(|c| c.0 == name.as_str())) {
             errors.push(Invalid::new(Why::Unknown, &n.id, format!("is given the choice `{name}`, and the library it is compiled with holds none of that name")));
         }
     }
-    let streams = |n: &NodeSpec| stream::GENERIC.contains(&n.component.as_str()) && untyped(n, lib);
-    for n in &structure.nodes {
-        if let Some(of) = n.of.as_ref().filter(|_| !(streams(n) && n.component == stream::READ)) {
+    let streams = |n: &InstanceSpec| stream::GENERIC.contains(&n.node.as_str()) && untyped(n, lib);
+    for n in &pipeline.instances {
+        if let Some(of) = n.of.as_ref().filter(|_| !(streams(n) && n.node == stream::READ)) {
             errors.push(Invalid::new(Why::Conflict, &n.id, format!("is to read `{of}` back, and it is no `read`: only one is told its type")));
         }
     }
-    for n in structure.nodes.iter().filter(|n| !streams(n)) {
+    for n in pipeline.instances.iter().filter(|n| !streams(n)) {
         for (_, c) in given(n) {
-            errors.push(Invalid::new(Why::Conflict, &n.id, format!("is given {c}, and `{}` takes no choice of a `{}`", n.component, c.knob())));
+            errors.push(Invalid::new(Why::Conflict, &n.id, format!("is given {c}, and `{}` takes no choice of a `{}`", n.node, c.knob())));
         }
     }
-    if sides.is_empty() && !structure.nodes.iter().any(streams) && !structure.topology.units.iter().any(|u| u.is_group()) {
-        return ((Cow::Borrowed(structure), Cow::Borrowed(lib)), errors);
+    if sides.is_empty() && !pipeline.instances.iter().any(streams) && !pipeline.topology.units.iter().any(|u| u.is_group()) {
+        return ((Cow::Borrowed(pipeline), Cow::Borrowed(lib)), errors);
     }
-    let direct = crate::groups::direct(structure);
-    // The splits upstream of the bundle `node` writes, nearest first: those whose pieces reach it
-    // through nodes on work groups, no join between, each with the edge leaving it toward `node`.
-    let upstream = |node: &str| -> Vec<(&str, &EdgeSpec)> {
-        let (mut on, mut found) = (vec![node], vec![]);
+    let direct = crate::groups::direct(pipeline);
+    // The splits upstream of the bundle `instance` writes, nearest first: those whose pieces reach
+    // it through node instances on work groups, no join between, each with the edge leaving it
+    // toward `instance`.
+    let upstream = |instance: &str| -> Vec<(&str, &EdgeSpec)> {
+        let (mut on, mut found) = (vec![instance], vec![]);
         let mut at = 0;
         while let Some(&n) = on.get(at) {
             at += 1;
-            for e in direct.edges.iter().filter(|e| e.to.node == n) {
-                let from = e.from.node.as_str();
+            for e in direct.edges.iter().filter(|e| e.to.instance == n) {
+                let from = e.from.instance.as_str();
                 match sides.get(from) {
                     Some(Side::Split) if !found.iter().any(|(s, _)| *s == from) => found.push((from, e)),
-                    None if group_of(structure, from).is_some() && !on.contains(&from) => on.push(from),
+                    None if group_of(pipeline, from).is_some() && !on.contains(&from) => on.push(from),
                     _ => {}
                 }
             }
         }
         found
     };
-    let (mut g, mut l) = (structure.clone(), lib.clone());
-    let made = |l: &mut Library, n: &mut NodeSpec, of: &Port| -> Vec<Invalid> {
-        let (made, wrong) = stream::component(&n.component, of, &given(n), lib);
+    let (mut g, mut l) = (pipeline.clone(), lib.clone());
+    let made = |l: &mut Library, n: &mut InstanceSpec, of: &Port| -> Vec<Invalid> {
+        let (made, wrong) = stream::node(&n.node, of, &given(n), lib);
         let wrong = wrong.into_iter().map(|(why, said)| Invalid::new(why, &n.id, said)).collect();
         let Some((name, made)) = made else { return wrong };
         if l.listed(name).is_none() {
-            l.components_mut().push((name, crate::component_maker(move || made.clone())));
+            l.nodes_mut().push((name, crate::node_maker(move || made.clone())));
         }
-        // The component says the type and the choices now.
-        (n.component, n.of, n.choices) = (name.into(), None, vec![]);
+        // The node says the type and the choices now.
+        (n.node, n.of, n.choices) = (name.into(), None, vec![]);
         wrong
     };
-    // What a `read` gives waits for nothing: the program says its type.
-    for n in g.nodes.iter_mut().filter(|n| streams(n) && n.component == stream::READ) {
+    // What a `read` gives waits for nothing: the pipeline says its type.
+    for n in g.instances.iter_mut().filter(|n| streams(n) && n.node == stream::READ) {
         let of = n.of.as_ref().ok_or_else(|| "names no type to read back (`of`): bytes do not say what they are of".to_string());
         let of = of.and_then(|of| crate::input::stored_type(lib, of));
         errors.extend(match of {
@@ -676,52 +677,52 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
     }
     // Per split made, the value it splits and the split it divides by.
     let mut wholes: HashMap<&str, (Port, Option<Splitting>)> = HashMap::new();
-    let mut left: Vec<usize> = (0..g.nodes.len()).filter(|&n| sides.contains_key(g.nodes[n].id.as_str()) || streams(&g.nodes[n]) && g.nodes[n].component == stream::WRITE).collect();
+    let mut left: Vec<usize> = (0..g.instances.len()).filter(|&n| sides.contains_key(g.instances[n].id.as_str()) || streams(&g.instances[n]) && g.instances[n].node == stream::WRITE).collect();
     // Per part waiting, the part it waits for and the edge it waits through.
     let mut waits: HashMap<&str, (&str, &EdgeSpec)> = HashMap::new();
     while !left.is_empty() {
-        let waiting: HashSet<&str> = left.iter().map(|&n| structure.nodes[n].id.as_str()).collect();
+        let waiting: HashSet<&str> = left.iter().map(|&n| pipeline.instances[n].id.as_str()).collect();
         let before = left.len();
         left.retain(|&n| {
-            let NodeSpec { id, component, by: named, .. } = &structure.nodes[n];
+            let InstanceSpec { id, node, by: named, .. } = &pipeline.instances[n];
             // None: a `write`.
             let side = sides.get(id.as_str()).copied();
             let takes = side.map_or(stream::VALUE, |s| s.ports()[0]);
-            let Some(e) = direct.edges.iter().find(|e| e.to.node == *id && e.to.port == takes) else {
+            let Some(e) = direct.edges.iter().find(|e| e.to.instance == *id && e.to.port == takes) else {
                 errors.push(Invalid::new(Why::MissingInput, id, format!("nothing is bound to its input `{takes}`")));
                 return false;
             };
             // A join waits for the splits upstream of its bundle.
             let splits = match side {
-                Some(Side::Join) if group_of(structure, &e.from.node).is_some() => upstream(&e.from.node),
+                Some(Side::Join) if group_of(pipeline, &e.from.instance).is_some() => upstream(&e.from.instance),
                 _ => vec![],
             };
-            let mut first = std::iter::once((e.from.node.as_str(), e)).chain(splits.iter().copied());
+            let mut first = std::iter::once((e.from.instance.as_str(), e)).chain(splits.iter().copied());
             if let Some(wait) = first.find(|(w, _)| waiting.contains(w)) {
                 waits.insert(id.as_str(), wait);
                 return true;
             }
             let splits: Vec<&str> = splits.into_iter().map(|(s, _)| s).collect();
-            // Of no known component: refused itself, and nothing says what it gives.
-            if g.nodes.iter().any(|n| n.id == e.from.node && l.component(&n.component).is_none()) {
+            // Of no known node: refused itself, and nothing says what it gives.
+            if g.instances.iter().any(|n| n.id == e.from.instance && l.node(&n.node).is_none()) {
                 return false;
             }
             let port = match crate::groups::output(&g, &l, &e.from) {
                 Err(why) => {
-                    errors.push(Invalid::new(Why::Unknown, structure.edge_said(e), why));
+                    errors.push(Invalid::new(Why::Unknown, pipeline.edge_said(e), why));
                     return false;
                 }
                 Ok(port) => port,
             };
             let Some(side) = side else {
-                errors.extend(made(&mut l, &mut g.nodes[n], &port));
+                errors.extend(made(&mut l, &mut g.instances[n], &port));
                 return false;
             };
             // What a split splits, by the one named; what a join joins into, by the join the bundle
             // carries: the type and the split of a split it reads itself, else of its own type's
             // where that is its own piece, else of the split its pieces are of.
             let first = |port: &Port| (port.clone(), port.splitting().cloned());
-            let (whole, by) = match (side, wholes.get(e.from.node.as_str())) {
+            let (whole, by) = match (side, wholes.get(e.from.instance.as_str())) {
                 (Side::Split, _) => {
                     let named = named.as_ref().filter(|_| !port.splittings.is_empty());
                     let found = named.and_then(|name| port.splitting_named(name));
@@ -759,34 +760,34 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
             if side == Side::Split {
                 wholes.insert(id.as_str(), (port.clone(), by.clone()));
             }
-            let name = name(component, &whole, by.as_ref());
-            if !l.components().iter().any(|c| c.0 == name) {
-                let made = side.component(&whole, by.as_ref(), lib, rejoin);
-                l.components_mut().push((name, crate::component_maker(move || made.clone())));
+            let name = name(node, &whole, by.as_ref());
+            if !l.nodes().iter().any(|c| c.0 == name) {
+                let made = side.node(&whole, by.as_ref(), lib, rejoin);
+                l.nodes_mut().push((name, crate::node_maker(move || made.clone())));
             }
-            // The component says the split now.
-            (g.nodes[n].component, g.nodes[n].by) = (name.into(), None);
+            // The node says the split now.
+            (g.instances[n].node, g.instances[n].by) = (name.into(), None);
             false
         });
         if left.len() == before {
-            let stuck: Vec<&str> = left.iter().map(|&n| structure.nodes[n].id.as_str()).collect();
-            errors.extend(circles(structure, &stuck, &waits));
+            let stuck: Vec<&str> = left.iter().map(|&n| pipeline.instances[n].id.as_str()).collect();
+            errors.extend(circles(pipeline, &stuck, &waits));
             break;
         }
     }
-    for n in (0..structure.nodes.len()).filter(|&n| streams(&structure.nodes[n])) {
-        let made = l.component(&g.nodes[n].component);
+    for n in (0..pipeline.instances.len()).filter(|&n| streams(&pipeline.instances[n])) {
+        let made = l.node(&g.instances[n].node);
         errors.extend(made.and_then(|c| crate::strategy::at_their_pace(&mut g, n, &c)));
     }
-    errors.extend(Pieces { structure: &g, lib: &l, sides: &sides }.refused());
+    errors.extend(Pieces { pipeline: &g, lib: &l, sides: &sides }.refused());
     ((Cow::Owned(g), Cow::Owned(l)), errors)
 }
 
-/// The circles among the parts `stuck` of `structure`, each part waiting for another ([`typed`]'s
+/// The circles among the parts `stuck` of `pipeline`, each part waiting for another ([`typed`]'s
 /// `waits`): per circle, the edge closing it refused: the one the part of it written first waits
 /// through.
-fn circles(structure: &BuiltStructure, stuck: &[&str], waits: &HashMap<&str, (&str, &EdgeSpec)>) -> Vec<Invalid> {
-    let written = |n: &str| structure.nodes.iter().position(|m| m.id == n);
+fn circles(pipeline: &BuiltPipeline, stuck: &[&str], waits: &HashMap<&str, (&str, &EdgeSpec)>) -> Vec<Invalid> {
+    let written = |n: &str| pipeline.instances.iter().position(|m| m.id == n);
     let (mut seen, mut errors): (HashSet<&str>, Vec<Invalid>) = (HashSet::new(), vec![]);
     for &start in stuck {
         let mut path = vec![];
@@ -806,7 +807,7 @@ fn circles(structure: &BuiltStructure, stuck: &[&str], waits: &HashMap<&str, (&s
         let parts = circle.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ");
         errors.push(Invalid::new(
             Why::Cycle,
-            structure.edge_said(edge),
+            pipeline.edge_said(edge),
             format!(
                 "closes a circle of splits and joins ({parts}): what `{first}` is given is made of what it \
                  gives, so no type is known for it"
@@ -816,16 +817,16 @@ fn circles(structure: &BuiltStructure, stuck: &[&str], waits: &HashMap<&str, (&s
     errors
 }
 
-/// The work group node `node` of `structure` is on.
-fn group_of<'a>(structure: &'a BuiltStructure, node: &str) -> Option<&'a str> {
-    let unit = structure.nodes.iter().find(|n| n.id == node)?.unit.as_deref()?;
-    structure.topology.unit(unit).filter(|u| u.is_group()).map(|u| u.name.as_str())
+/// The work group node instance `instance` of `pipeline` is on.
+fn group_of<'a>(pipeline: &'a BuiltPipeline, instance: &str) -> Option<&'a str> {
+    let unit = pipeline.instances.iter().find(|n| n.id == instance)?.unit.as_deref()?;
+    pipeline.topology.unit(unit).filter(|u| u.is_group()).map(|u| u.name.as_str())
 }
 
-/// Whether work groups `a` and `b` of `structure` divide alike: the same members in the same order,
+/// Whether work groups `a` and `b` of `pipeline` divide alike: the same members in the same order,
 /// so the piece member k of the one wrote is member k's of the other.
-fn alike(structure: &BuiltStructure, a: &str, b: &str) -> bool {
-    let members = |g: &str| structure.topology.unit(g).map(|u| &u.members);
+fn alike(pipeline: &BuiltPipeline, a: &str, b: &str) -> bool {
+    let members = |g: &str| pipeline.topology.unit(g).map(|u| &u.members);
     a == b || members(a) == members(b)
 }
 
@@ -856,23 +857,23 @@ enum In<'a> {
     Group(&'a str),
 }
 
-/// Where the values of a structure ([`typed`]) are in pieces.
+/// Where the values of a pipeline ([`typed`]) are in pieces.
 struct Pieces<'a> {
-    structure: &'a BuiltStructure,
+    pipeline: &'a BuiltPipeline,
     lib: &'a Library,
     sides: &'a HashMap<&'a str, Side>,
 }
 
 impl<'a> Pieces<'a> {
-    /// The work group node `node` is on.
-    fn group(&self, node: &str) -> Option<&'a str> {
-        group_of(self.structure, node)
+    /// The work group node instance `instance` is on.
+    fn group(&self, instance: &str) -> Option<&'a str> {
+        group_of(self.pipeline, instance)
     }
 
-    /// What output `end` (of a node or an input node) is in: a grid a work group's node scatters
-    /// into is one value, its members' grids joined by the scatter's combine.
+    /// What output `end` (of a node instance or an input node) is in: a grid a work group's node
+    /// instance scatters into is one value, its members' grids joined by the scatter's combine.
     fn is_in(&self, end: &End) -> In<'a> {
-        match (self.sides.get(end.node.as_str()), self.group(&end.node)) {
+        match (self.sides.get(end.instance.as_str()), self.group(&end.instance)) {
             (Some(Side::Split), _) => In::Split,
             (Some(Side::Join), _) | (None, None) => In::One,
             (None, Some(_)) if self.scattered(end) => In::One,
@@ -880,33 +881,33 @@ impl<'a> Pieces<'a> {
         }
     }
 
-    /// Whether output `end` is of a node scattering into it.
+    /// Whether output `end` is of a node instance scattering into it.
     fn scattered(&self, end: &End) -> bool {
-        let Some(n) = self.structure.nodes.iter().find(|n| n.id == end.node) else { return false };
-        let Some(decl) = self.lib.component(&n.component) else { return false };
+        let Some(n) = self.pipeline.instances.iter().find(|n| n.id == end.instance) else { return false };
+        let Some(decl) = self.lib.node(&n.node) else { return false };
         let Some(port) = decl.outputs.iter().position(|p| p.name == end.port) else { return false };
         let into = |w: &Write| matches!(*w, Write::Output { port: p, how: Out::Scatter(..) } if p == port);
         decl.functions.iter().any(|f| f.writes.iter().any(into))
     }
 
     fn alike(&self, a: &str, b: &str) -> bool {
-        alike(self.structure, a, b)
+        alike(self.pipeline, a, b)
     }
 
     /// What reading `end` gives; a group of values with a member in pieces is in pieces.
     fn read(&self, end: &End) -> In<'a> {
-        let all = self.structure.sources(end);
+        let all = self.pipeline.sources(end);
         all.iter().map(|s| self.is_in(s)).find(|i| *i != In::One).unwrap_or(In::One)
     }
 
-    /// Every edge, output and node of a work group reading or giving values in other pieces than
-    /// it can.
+    /// Every edge, output and node instance of a work group reading or giving values in other
+    /// pieces than it can.
     fn refused(&self) -> Vec<Invalid> {
         let mut errors = vec![];
-        let whole = "is in pieces, and only a node on their work group reads those: put a `join` between";
-        for e in &self.structure.edges {
-            let (at, read, to) = (self.structure.edge_said(e), self.read(&e.from), e.to.node.as_str());
-            let values = self.structure.groups.iter().any(|g| g.name == e.from.node);
+        let whole = "is in pieces, and only a node instance on their work group reads those: put a `join` between";
+        for e in &self.pipeline.edges {
+            let (at, read, to) = (self.pipeline.edge_said(e), self.read(&e.from), e.to.instance.as_str());
+            let values = self.pipeline.groups.iter().any(|g| g.name == e.from.instance);
             let why = match (self.sides.get(to), self.group(to), read) {
                 (Some(Side::Split), _, In::Split | In::Group(_)) => "is in pieces already".into(),
                 (Some(Side::Join), _, In::One) => "is one value, and a `join` takes the pieces of one".into(),
@@ -915,7 +916,7 @@ impl<'a> Pieces<'a> {
                 (None, Some(on), In::Group(of)) if self.alike(on, of) && !values => continue,
                 (None, None, In::One) => continue,
                 (None, Some(on), In::Group(of)) if !self.alike(on, of) => {
-                    let port = crate::groups::output(self.structure, self.lib, &e.from).ok();
+                    let port = crate::groups::output(self.pipeline, self.lib, &e.from).ok();
                     let lacks = port.filter(|p| p.splittings.is_empty()).map(|p| format!(" ({})", no_split(&p)));
                     let lacks = lacks.unwrap_or_default();
                     format!("is in the pieces of work group `{of}`, and is read on `{on}`, of other members{lacks}: put a `join` and a `split` between")
@@ -924,27 +925,27 @@ impl<'a> Pieces<'a> {
             };
             errors.push(Invalid::new(Why::TypeMismatch, at, format!("`{}` {why}", e.from)));
         }
-        for (name, end) in self.structure.outputs.iter().filter(|o| self.read(&o.1) != In::One) {
+        for (name, end) in self.pipeline.outputs.iter().filter(|o| self.read(&o.1) != In::One) {
             errors.push(Invalid::new(Why::TypeMismatch, name, format!("`{end}` {whole}")));
         }
-        for n in &self.structure.nodes {
+        for n in &self.pipeline.instances {
             let Some(group) = self.group(&n.id) else { continue };
             if self.sides.contains_key(n.id.as_str()) {
                 errors.push(Invalid::new(Why::Placement, &n.id, format!("a `split` or `join` stands before or after a work group, not on one (`{group}`)")));
-            } else if let Some(decl) = self.lib.component(&n.component) {
+            } else if let Some(decl) = self.lib.node(&n.node) {
                 errors.extend(self.on_group(n, &decl).into_iter().map(|why| Invalid::new(Why::Unfit, &n.id, format!("on work group `{group}`: {why}"))));
             }
         }
         errors
     }
 
-    /// Why node `n`, declared as `decl`, cannot run in pieces, by what it reads: inputs read at its
-    /// own index in the pieces of splits of different algorithms, one read so whole, one read at any
-    /// index where pieces cannot answer, or one giving the extent of a grid it scatters into in
-    /// pieces (by what it writes: refused as a node over several devices is, where it is placed,
-    /// [`crate::Combine::join_words`] joining its scatters).
-    fn on_group(&self, n: &NodeSpec, decl: &Component) -> Vec<String> {
-        let bound = |port: &Port| self.structure.edges.iter().find(|e| e.to.node == n.id && e.to.port == port.name);
+    /// Why node instance `n`, declared as `decl`, cannot run in pieces, by what it reads: inputs
+    /// read at its own index in the pieces of splits of different algorithms, one read so whole,
+    /// one read at any index where pieces cannot answer, or one giving the extent of a grid it
+    /// scatters into in pieces (by what it writes: refused as a node instance over several devices
+    /// is, where it is placed, [`crate::Combine::join_words`] joining its scatters).
+    fn on_group(&self, n: &InstanceSpec, decl: &Node) -> Vec<String> {
+        let bound = |port: &Port| self.pipeline.edges.iter().find(|e| e.to.instance == n.id && e.to.port == port.name);
         let read: Vec<Option<In>> = decl.inputs.iter().map(|p| bound(p).map(|e| self.read(&e.from))).collect();
         let mut out = vec![];
         if !read.iter().flatten().any(|r| *r != In::One) {
@@ -971,10 +972,10 @@ impl<'a> Pieces<'a> {
         let at_own = |k: usize, r: &Read| matches!(*r, Read::Input { input, how: Access::AtOwn } if input == k);
         let own = |k: usize| decl.functions.iter().flat_map(|f| &f.reads).any(|r| at_own(k, r));
         let ports = decl.inputs.iter().enumerate().filter(|(k, _)| own(*k)).filter_map(|(_, p)| bound(p));
-        let ends = ports.flat_map(|e| self.structure.sources(&e.from));
+        let ends = ports.flat_map(|e| self.pipeline.sources(&e.from));
         let splits: Vec<(String, &str)> = ends.filter(|end| self.is_in(end) == In::Split).filter_map(|end| {
-            let port = crate::groups::output(self.structure, self.lib, &end).ok()?;
-            Some((end.node.to_string(), port.splitting()?.name))
+            let port = crate::groups::output(self.pipeline, self.lib, &end).ok()?;
+            Some((end.instance.to_string(), port.splitting()?.name))
         }).collect();
         if let Some((first, by)) = splits.first()
             && let Some((other, another)) = splits.iter().find(|s| s.1 != *by)
@@ -985,7 +986,7 @@ impl<'a> Pieces<'a> {
             ));
         }
         // What is bound, as its writer declares it.
-        let given: Vec<Option<Port>> = decl.inputs.iter().map(|p| crate::groups::output(self.structure, self.lib, &bound(p)?.from).ok()).collect();
+        let given: Vec<Option<Port>> = decl.inputs.iter().map(|p| crate::groups::output(self.pipeline, self.lib, &bound(p)?.from).ok()).collect();
         for f in &decl.functions {
             for w in &f.writes {
                 let &Write::Output { port, how: Out::Scatter(_, extent) } = w else { continue };

@@ -6,18 +6,18 @@ place: the centre, a group of tabs, or a window of its own.
 
 | Pane | Starts in | Shows |
 |---|---|---|
-| Text | the centre | the shown program's source, beside each line what it makes, and why it does not build |
-| View | the right dock, upper | what the open programs give, flown through |
+| Text | the centre | the shown pipeline's source, beside each line what it makes, and why it does not build |
+| View | the right dock, upper | what the open pipelines give, flown through |
 | Inspector | the right dock, lower | what is selected, in full |
-| Knobs | the right dock, lower | every knob of the shown program, by node, with a filter |
-| Post effects | the right dock, lower | the chain of post effects run after the programs, with their knobs: the editor's setting |
-| Status | the right dock, lower | how every open program runs: speed, placement, builds |
+| Knobs | the right dock, lower | every knob of the shown pipeline, by node instance, with a filter |
+| Post effects | the right dock, lower | the chain of post effects run after the pipelines, with their knobs: the editor's setting |
+| Status | the right dock, lower | how every open pipeline runs: speed, placement, builds |
 | Keys | the right dock, lower | every key and mouse gesture |
-| Library | the left dock | what there is: components, edge types, APIs, worlds |
-| Log | the bottom dock | what happened, with its time and program |
-| Cost | the right dock, lower | what the shown program's frame costs, row by row: functions, the rest, unaccounted |
-| Explain | the right dock, lower | what the pointer is over, else what is selected, in sentences; with neither, what each mark beside a program's lines means |
-| Inputs | the right dock, lower | every input node of the shown program, its fields, world and settings, with a filter |
+| Library | the left dock | what there is: nodes, edge types, APIs, worlds |
+| Log | the bottom dock | what happened, with its time and pipeline |
+| Cost | the right dock, lower | what the shown pipeline's frame costs, row by row: functions, the rest, unaccounted |
+| Explain | the right dock, lower | what the pointer is over, else what is selected, in sentences; with neither, what each mark beside a pipeline's lines means |
+| Inputs | the right dock, lower | every input node of the shown pipeline, its fields, world and settings, with a filter |
 
 A value the View shows can be taken out into [a pane of its own](the-view.md), beside these.
 
@@ -45,89 +45,89 @@ Esc in a tile leaves it.
 command of the script's table (below), each with its arguments, what it does and the keys that
 make it; the words typed narrow it as in the Open picker, and Enter or a click picks one. A
 command with arguments then lists the choices for each in turn: the panes, the places and sides
-of the docks, groups of tabs, the words it takes (`on`/`off` and the like), the shown program's
-nodes, inputs and outputs, a node's knobs, the library's components and worlds, `-` where it
+of the docks, groups of tabs, the words it takes (`on`/`off` and the like), the shown pipeline's
+node instances, inputs and outputs, a node instance's knobs, the library's nodes and worlds, `-` where it
 takes a value out, `without it` where the rest may be left out, and what is typed (any other
 argument, a number or a path, is typed). Whole, the command is made as its script line is;
 Escape leaves. A command that cannot be made now is dim and says why: nothing to undo or redo,
-nothing selected, nothing copied, no program shown, or a step only a script takes (`wait`,
+nothing selected, nothing copied, no pipeline shown, or a step only a script takes (`wait`,
 `window`, `shot`).
 
-**The tour.** The command `tour` (in the palette; the empty program's hint names it) opens a
-new program (`new`: its source written, its build empty, not built until it is saved; unless the
+**The tour.** The command `tour` (in the palette; the empty pipeline's hint names it) opens a
+new pipeline (`new`: its source written, its build empty, not built until it is saved; unless the
 one shown is empty) and a window at the bottom left that builds a first
-program step by step, up to a picture in the view: each step says what to do and where, in the
-library's own words for what it names, and goes on once the program, or how it runs, is as the
+pipeline step by step, up to a picture in the view: each step says what to do and where, in the
+library's own words for what it names, and goes on once the pipeline, or how it runs, is as the
 step says, however it was done. `do it for me` makes the step's script lines, `back` shows the step
-before (it stays until the program changes), `leave` closes it. The tour is a file of steps
+before (it stays until the pipeline changes), `leave` closes it. The tour is a file of steps
 (`crates/mr-editor/tours/`), its format in `tour.rs`.
 
 **The toolbar,** left to right:
 
 - 📂 Open: a window of its own (as a pane's window; Esc or closing it closes it, opening
-  nothing) holding `New` (a new program's source, written as a
+  nothing) holding `New` (a new pipeline's source, written as a
   `new.rs` file, not built yet), the file typed if there is one, the recent files
   and the shipped renderers, by name, every one of them listed there and opened as a copy of
-  the structure its program builds, then the [graphs kept as source](../overview/graphs.md), by
-  path, each opened as a copy. Each file says what it is: a shipped program from what is built in; a graph
+  the pipeline its pipeline's code builds, then the [graphs kept as source](../overview/graphs.md), by
+  path, each opened as a copy. Each file says what it is: a shipped pipeline from what is built in; a graph
   kept as source from its file and the index beside it, nothing built (one the index is not of says
   so in place of what it is made of); a source
   of your own is built with cargo and run to be listed, as opening it does: its leading comment, then what it
-  is made of (node types, components, input types, devices and APIs it states; with no comment,
+  is made of (node types, nodes, input types, devices and APIs it states; with no comment,
   that first); the words typed narrow the list over the path, the comment and what it is made
   of, and Enter opens the first left; a click keys a file, a double click opens it. What was read is kept across openings of the picker,
-  and a file is read again only when its modification time or size changed. Listed (not as a tree), a header over the list, `order by name | changed | nodes`, orders it: a click orders by that, ascending; again, descending (`picker-sort`; kept with the session as the choice of tree or list is; files not read go last; the tree keeps its own order). Hovering a file shows its card beside the list, in
+  and a file is read again only when its modification time or size changed. Listed (not as a tree), a header over the list, `order by name | changed | node-instances`, orders it: a click orders by that, ascending; again, descending (`picker-sort`; kept with the session as the choice of tree or list is; files not read go last; the tree keeps its own order). Hovering a file shows its card beside the list, in
   the window: the file's whole leading comment and what it
   is made of by facet. Once
   the arrows move, the card is of the file they are at, until the pointer moves again. Above the list, chips: every value of what the files
-  listed are made of, by facet (node types, components, inputs, devices, APIs: nothing named by
+  listed are made of, by facet (node types, nodes, inputs, devices, APIs: nothing named by
   hand), each with how many files left have it, dimmed at none. The telling facets come first,
   and in each its telling values: those splitting the files most evenly (half having a value,
   best). A facet of more than six values shows six (and any chosen), then `+N`, a chip that opens
   it; `−` folds it again. A click keeps only the files
   having it, another click lets it go, several keep the files having every one, and the words
   typed narrow the list as well. Above the files, `tree | list` (kept with the session): as a
-  tree (the default), the files are classed by kinds derived from each program, nothing named by
-  hand, rank by rank: how the image comes about (the node type of what feeds the first node
-  every input reaches, from where two inputs meet: `query_hits`, `face_hits`, `tiled_hits`), what stands between it and the inputs that reach that node only through it
-  (the components fed by those inputs alone, `dense_grid → dda`), where those run (devices,
-  APIs stated) and the variant (a reference among them, `post`: nodes after that first node,
+  tree (the default), the files are classed by kinds derived from each pipeline, nothing named by
+  hand, rank by rank: how the image comes about (the node type of what feeds the first node instance
+  every input reaches, from where two inputs meet: `query_hits`, `face_hits`, `tiled_hits`), what stands between it and the inputs that reach that node instance only through it
+  (the nodes fed by those inputs alone, `dense_grid → dda`), where those run (devices,
+  APIs stated) and the variant (a reference among them, `post`: node instances after that first node instance,
   edges `asynchronous`, `late`, `iterated`, with a gate on an edge (`gated`; the edges' own gates, not a name); else `plain`). Each branch shows its name and how
   many files are under it; kinds all its files share are joined into its line. A click or Enter
   opens or folds a branch, Right opens and Left folds it (at a file, its branch). The words
   typed and the chips narrow the tree: branches of no match are gone, the rest open. A file of
   no kind (not read, or `New`) stands at the top. As a list, the files are in their groups as
-  before. 📄 Copy: the same files, each opened as a copy: a program of no file (its tab says
+  before. 📄 Copy: the same files, each opened as a copy: a pipeline of no file (its tab says
   `(copy)`, its tip the file read); 💾 Save is off for it, Ctrl+S and Save as ask for a place,
   and the file read is refused there: a copy never writes it. A shipped renderer and a graph kept
-  as source are only ever opened as copies, a graph built as it is opened; Save as makes a program
+  as source are only ever opened as copies, a graph built as it is opened; Save as makes a pipeline
   of your own of either ([Editing](editing.md)). Any other source not built in is opened as its
   file: 💾 Save writes its text. Its picker is the same window. The list takes the window's
   room; a path too long even so loses its beginning (`…` in its place), not its end. 💾 Save
-  writes the program's source into its file; Save as asks for a path (relative to where the editor
+  writes the pipeline's source into its file; Save as asks for a path (relative to where the editor
   was started) and says when it replaces a file; Esc or a click beside the question leaves it.
   ⟲ ⟳ undo and redo.
-- The open programs as tabs: a dot with the program's state (below), its name, `*` when it has
-  unsaved edits, ✖ to close it (it asks first when there are unsaved edits). `+` opens a program
+- The open pipelines as tabs: a dot with the pipeline's state (below), its name, `*` when it has
+  unsaved edits, ✖ to close it (it asks first when there are unsaved edits). `+` opens a pipeline
   beside, even one that is open. Hovering a tab gives its path.
 - ⏸/▶ (Ctrl+P) pauses and runs every renderer: paused, no frames are asked for and edits do not
   reach the renderers (nothing is compiled, no knob set; the view says it is paused); running
-  again applies each program as it then stands. ↻ restarts the shown program's renderer (F5);
+  again applies each pipeline as it then stands. ↻ restarts the shown pipeline's renderer (F5);
   `cap fps` and `want fps` take a frame cap and the rate wanted (a number above 0, empty for none; typed
   as a number under [Knobs](knobs.md) is, a refused value red).
 - ⇄ swaps the View and the text; ⚙ opens the
   [preferences](preferences-and-what-is-kept.md); a notice and the reason a command was refused
   are written at the end.
 
-**A program's state** is the dot on its tab, the line over its text, in the Status
+**A pipeline's state** is the dot on its tab, the line over its text, in the Status
 and in the View's tiles. The line over its text is one row, whatever it says: what does not fit is
 there on hover, and the text under it does not move. The state is one of:
 
 | State | Colour | Says |
 |---|---|---|
 | running as shown | green | `runs`, and what its outputs leave out, if anything |
-| compiling | blue | `compiling…`, and that the old program still runs when it does |
+| compiling | blue | `compiling…`, and that the old pipeline still runs when it does |
 | building | green, a quarter disc in a ring | `building… (what ran before the change runs on)`: code a knob's change needs |
-| not as shown | orange | `does not compile (N reasons); still running the last program that did` |
+| not as shown | orange | `does not compile (N reasons); still running the last pipeline that did` |
 | nothing runs | orange | `does not compile (N reasons)` |
-| failed | red | `failed at NODE: REASON`, with a `↻ restart` button |
+| failed | red | `failed at INSTANCE: REASON`, with a `↻ restart` button |

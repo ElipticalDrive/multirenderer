@@ -1,11 +1,11 @@
-//! What a program says of itself: where its nodes run, its ports, calls, handles.
+//! What a pipeline says of itself: where its node instances run, its ports, calls, handles.
 
 use std::collections::HashSet;
 
 use crate::Value;
-use super::Program;
+use super::CompiledPipeline;
 
-impl Program {
+impl CompiledPipeline {
     /// The callable value of the open function observed as `name` in the last run (the
     /// edge type's Rust value, as its native readers get it), or why there is none: no such
     /// observation, no run yet, or the facts of where the function runs.
@@ -30,9 +30,9 @@ impl Program {
         self.handles.iter().map(|(n, h)| (n.clone(), h.as_ref().map(|_| ()).map_err(Clone::clone))).collect()
     }
 
-    /// The choices the code of node `id` tested and how they are answered: the variant of its
-    /// code it was made in ([`crate::Knobs::choices`]; of every node compiled from it, each
-    /// once).
+    /// The choices the code of node instance `id` tested and how they are answered: the variant of
+    /// its code it was made in ([`crate::Knobs::choices`]; of every node instance compiled from it,
+    /// each once).
     pub(crate) fn choices_of(&self, id: &str) -> Vec<(crate::Test, bool)> {
         let mut all: Vec<(crate::Test, bool)> = self.of_knobs(id, crate::Knobs::choices);
         all.sort();
@@ -40,31 +40,32 @@ impl Program {
         all
     }
 
-    /// The knobs of node `id` whose values its code read so far ([`crate::Knobs::read`]; of every
-    /// node compiled from it).
+    /// The knobs of node instance `id` whose values its code read so far ([`crate::Knobs::read`];
+    /// of every node instance compiled from it).
     pub(crate) fn knobs_read_by(&self, id: &str) -> Vec<&'static str> {
         self.of_knobs(id, crate::Knobs::were_read)
     }
 
-    /// What `said` gives of the knobs of every node compiled from node `id`, whichever part runs
-    /// it: the caller's or, its values read asynchronously, a producer's.
+    /// What `said` gives of the knobs of every node instance compiled from node instance `id`,
+    /// whichever part runs it: the caller's or, its values read asynchronously, a producer's.
     pub(crate) fn of_knobs<T>(&self, id: &str, said: fn(&crate::Knobs) -> Vec<T>) -> Vec<T> {
-        let own = self.plan.nodes.iter().filter(|n| n.id == id).flat_map(|n| said(&n.knobs));
+        let own = self.plan.instances.iter().filter(|n| n.id == id).flat_map(|n| said(&n.knobs));
         own.chain(self.producers.iter().flat_map(|p| p.of_knobs(id, said))).collect()
     }
 
-    /// The nodes a change of the knob needing recompilation `knob` ([`crate::InputKnob`]) to
+    /// The node instances a change of the knob needing recompilation `knob` ([`crate::InputKnob`])
+    /// to
     /// `value` (on its steps) leaves stale: those whose code asked it ([`crate::Knobs::recompiled`]) and was
     /// made at another value, and those holding a value whose parts it changes
     /// ([`crate::Port::reads_while`](fn@crate::Port::reads_while)). The change is complete only once
     /// each is compiled again; none: it is complete.
     pub fn incomplete(&self, knob: &str, value: f64) -> Vec<String> {
-        let declared = self.plan.nodes.iter().flat_map(|n| &n.decl.inputs).flat_map(crate::input::declared);
+        let declared = self.plan.instances.iter().flat_map(|n| &n.decl.inputs).flat_map(crate::input::declared);
         let value = declared.map(|k| k.knob).find(|k| k.name == knob).map_or(value, |k| k.rounded(value));
         let stale = |k: &crate::Knobs| k.asked_recompiling().iter().any(|&(n, v)| n == knob && v != value);
         let other = self.held_otherwise(knob, value);
-        let holds = |n: &crate::backend::PlanNode| n.bound.iter().flatten().chain(&n.slots).any(|s| other.contains(s));
-        let mut ids: Vec<String> = self.plan.nodes.iter().filter(|n| stale(&n.knobs) || holds(n)).map(|n| n.id.clone()).collect();
+        let holds = |n: &crate::backend::PlanInstance| n.bound.iter().flatten().chain(&n.slots).any(|s| other.contains(s));
+        let mut ids: Vec<String> = self.plan.instances.iter().filter(|n| stale(&n.knobs) || holds(n)).map(|n| n.id.clone()).collect();
         ids.sort();
         ids.dedup();
         ids
@@ -74,7 +75,7 @@ impl Program {
     /// more or less then, what is bound to it and what that carries.
     fn held_otherwise(&self, knob: &str, value: f64) -> HashSet<usize> {
         let mut todo: Vec<(usize, &str)> = vec![];
-        for n in &self.plan.nodes {
+        for n in &self.plan.instances {
             let stated = |i: usize, part: &str| n.decl.inputs[i].parts.as_ref().is_some_and(|p| p.stated.contains(&part));
             let requested = |part: &str| n.knobs.held_in.iter().any(|&(i, p)| p == part && stated(i, p));
             let now = |k: &str| n.knobs.recompiling.iter().find(|(m, _)| *m == k).map(|(_, v)| *v);
@@ -90,7 +91,7 @@ impl Program {
                 continue;
             }
             let Some(&(n, _)) = self.plan.writer.get(&slot) else { continue };
-            let writer = &self.plan.nodes[n];
+            let writer = &self.plan.instances[n];
             for out in writer.decl.outputs.iter().zip(&writer.slots).filter(|&(o, &s)| s == slot && !o.gives.contains(&part)).map(|(o, _)| o) {
                 let carried = writer.decl.inputs.iter().zip(&writer.bound).filter(|(i, _)| out.carries.contains(&i.name));
                 todo.extend(carried.filter_map(|(_, b)| Some(((*b)?, part))));
@@ -99,7 +100,7 @@ impl Program {
         seen.into_iter().map(|(slot, _)| slot).collect()
     }
 
-    /// The names of the devices the program opened back ends on, where a device has a name of
+    /// The names of the devices the pipeline opened back ends on, where a device has a name of
     /// its own (`Backend::device_name`), each once, in the order opened.
     pub fn device_names(&self) -> Vec<String> {
         let mut names: Vec<String> = vec![];
@@ -112,19 +113,19 @@ impl Program {
         names
     }
 
-    /// Where each node runs: its id and its engines (`API on DEVICE`, several when split).
+    /// Where each node instance runs: its id and its engines (`API on DEVICE`, several when split).
     pub fn placement(&self) -> Vec<(String, Vec<String>)> {
         self.plan
-            .nodes
+            .instances
             .iter()
             .zip(&self.exec)
             .map(|(n, e)| (n.id.clone(), e.iter().map(|&e| format!("{} on {}", self.engines[e].api, self.engines[e].device)).collect()))
             .collect()
     }
 
-    /// Its joining parts: one for each group whose members read together are made by several
-    /// nodes, in the order the structure states the groups ([`crate::groups`]). Within a run one
-    /// has nothing to wait for, so no function among [`Program::calls`].
+    /// Its joining sections: one for each group whose members read together are made by several
+    /// node instances, in the order the pipeline states the groups ([`crate::groups`]). Within a
+    /// run one has nothing to wait for, so no function among [`CompiledPipeline::calls`].
     pub fn joins(&self) -> &[crate::groups::Join] {
         &self.joins
     }
@@ -136,14 +137,15 @@ impl Program {
     }
 
     /// The inputs expected to be of the same data that nothing guarantees to be, in the order of
-    /// their nodes ([`crate::identity`]): information, nothing refused or done otherwise for it.
+    /// their node instances ([`crate::identity`]): information, nothing refused or done otherwise
+    /// for it.
     pub fn apart(&self) -> &[crate::identity::Apart] {
         &self.apart
     }
 
-    /// The edges of its structure standing unread, each `A.x -> B.y`: the component there has no input
+    /// The edges of its pipeline standing unread, each `A.x -> B.y`: the node there has no input
     /// of that role, or reads another edge of it ([`crate::meta::taken`]). Information, no fault: a
-    /// component having the input reads it again.
+    /// node having the input reads it again.
     pub fn unread(&self) -> &[String] {
         &self.unread
     }
@@ -162,7 +164,7 @@ impl Program {
     pub(crate) fn input_elements(&self) -> Vec<(String, crate::input::InputElement)> {
         let mut all = vec![];
         for (n, d) in self.dynamic.iter().enumerate() {
-            let id = &self.plan.nodes[n].id;
+            let id = &self.plan.instances[n].id;
             if let Some(g) = d.as_any().downcast_ref::<crate::input::Giver>() {
                 all.push((id.clone(), g.element.clone()));
             }
@@ -174,7 +176,7 @@ impl Program {
         all
     }
 
-    /// The functions of a run, in order, as `node.function` (fused writers are not
+    /// The functions of a run, in order, as `instance.function` (fused writers are not
     /// among them unless something reads their output stored).
     pub fn calls(&self) -> Vec<String> {
         self.schedule
@@ -184,7 +186,7 @@ impl Program {
     }
 
     /// How many times the last run waited for a device (to read a value back, or to check a
-    /// batch's end).
+    /// run of calls' end).
     pub fn waits(&self) -> usize {
         self.waits
     }
@@ -216,7 +218,7 @@ impl Program {
         self.words_copied
     }
 
-    /// The functions the last run called, in order, as `node.function`, each as often as it ran
+    /// The functions the last run called, in order, as `instance.function`, each as often as it ran
     /// (in rounds, once a round): while [`super::SKIP_UNCHANGED`] is on, a pure function
     /// reading the same values and state as when it last ran is not run again, its outputs
     /// keeping their values.
@@ -224,7 +226,7 @@ impl Program {
         self.unchanged.ran.iter().map(|&(n, f)| self.plan.name(n, f)).collect()
     }
 
-    /// With `Options::time_functions` on, each function the last run called, as `node.function`
+    /// With `Options::time_functions` on, each function the last run called, as `instance.function`
     /// in the order first run, and its wall time: summed over its runs (rounds, a split's shares
     /// with their join), measured on the thread making the run (a function's own threads are
     /// inside its time, not summed); none where it ran on a device, whose time is not measured
@@ -238,10 +240,10 @@ impl Program {
         self.rounds_run
     }
 
-    /// How many batches the last run made (consecutive calls on one engine holding words,
-    /// driven from its device): a batch run again, its emission having outgrown its room or a
-    /// state having grown, counted again.
-    pub fn batches(&self) -> usize {
-        self.batches_run
+    /// How many runs of calls the last run made (consecutive calls on one engine holding words,
+    /// driven from its device): a run of calls made again, its emission having outgrown its room or
+    /// a state having grown, counted again.
+    pub fn runs_of_calls(&self) -> usize {
+        self.runs_of_calls
     }
 }

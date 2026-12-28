@@ -20,7 +20,7 @@ gestures of values: those of its mark over the mark, Enter and Esc while a value
 an entry of a picker the line along the picker lists the picker's gestures; over a name in the
 status, the log or the cost, the line along the pane lists the
 lists' gestures made there. The gap beside a dock lists its gestures as it rests. An
-empty program says over its text how to begin: `+ add` (a node, an input node) or typing its line,
+empty pipeline says over its text how to begin: `+ add` (a node, an input node) or typing its line,
 📂 Open, the palette's `tour`. The
 Knobs, Inputs and Log panes with nothing to list say what they would list and how it gets there.
 
@@ -28,11 +28,11 @@ Knobs, Inputs and Log panes with nothing to list say what they would list and ho
 
 | Key or gesture | Does | Runs |
 |---|---|---|
-| Ctrl+S | save the shown program (not while a tile has the keyboard) | `save` |
+| Ctrl+S | save the shown pipeline (not while a tile has the keyboard) | `save` |
 | Ctrl+Z | undo | `undo` |
 | Ctrl+Shift+Z, Ctrl+Y | redo | `redo` |
-| F5 | restart the shown program's renderer | `restart` |
-| Ctrl+E | pick the world feeding the program whose tile has the keyboard, else the shown one | `world` |
+| F5 | restart the shown pipeline's renderer | `restart` |
+| Ctrl+E | pick the world feeding the pipeline whose tile has the keyboard, else the shown one | `world` |
 | Ctrl+P | pause every renderer (no frames, edits wait), or run it again | `pause`, `run` |
 | F11 | the active pane (pressed in last) fullscreen, or not | `fullscreen` |
 | Ctrl+Plus, Ctrl+Equals | a larger interface | `scale` |
@@ -50,7 +50,7 @@ Knobs, Inputs and Log panes with nothing to list say what they would list and ho
 | left click | a dock's strip: opens the dock | `collapse` |
 | left drag | the gap beside a dock: its size | `dock-size` |
 
-**Beside a program's lines**
+**Beside a pipeline's lines**
 
 | Key or gesture | Does | Runs |
 |---|---|---|
@@ -107,8 +107,8 @@ Knobs, Inputs and Log panes with nothing to list say what they would list and ho
 | Up | the one before |  |
 | PageDown | a page on |  |
 | PageUp | a page back |  |
-| Left | in the tree of programs: fold the branch (at a file, its branch) |  |
-| Right | in the tree of programs: open the branch |  |
+| Left | in the tree of pipelines: fold the branch (at a file, its branch) |  |
+| Right | in the tree of pipelines: open the branch |  |
 | Enter, left click | pick the entry | `choose` |
 | Escape | close it |  |
 
@@ -116,4 +116,4 @@ Knobs, Inputs and Log panes with nothing to list say what they would list and ho
 
 | Key or gesture | Does | Runs |
 |---|---|---|
-| left click | a node's or edge's name, a line of the log naming one: select it | `pick` |
+| left click | a node instance's or edge's name, a line of the log naming one: select it | `pick` |

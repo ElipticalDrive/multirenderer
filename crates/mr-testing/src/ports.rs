@@ -1,6 +1,6 @@
-//! Taking ports from a planted component and leaving it sound: a function's fact naming a port
+//! Taking ports from a planted node and leaving it sound: a function's fact naming a port
 //! that does not exist refuses the part where it is listed.
-use mr_core::{Component, Domain, GridSize, Out, Port, Read, Write};
+use mr_core::{Node, Domain, GridSize, Out, Port, Read, Write};
 
 /// Where each of `ports` that `keep` holds to stands once the others are gone.
 fn left(ports: &[Port], keep: &dyn Fn(&Port) -> bool) -> impl Fn(usize) -> Option<usize> + use<> {
@@ -10,7 +10,7 @@ fn left(ports: &[Port], keep: &dyn Fn(&Port) -> bool) -> impl Fn(usize) -> Optio
 
 /// Has `moved` say anew where every input of `c` stands that something names by its index: a read, a
 /// domain, a grid's size, the input probed.
-fn each_input(c: &mut Component, moved: &dyn Fn(&mut usize)) {
+fn each_input(c: &mut Node, moved: &dyn Fn(&mut usize)) {
     let sized = |e: &mut GridSize| {
         if let GridSize::Extent { input, .. } = e {
             moved(input)
@@ -38,7 +38,7 @@ fn each_input(c: &mut Component, moved: &dyn Fn(&mut usize)) {
 
 /// Takes from `c` the inputs `keep` refuses: its functions' reads of them go, and whatever
 /// names an input left by its index names it where it now stands.
-pub fn retain_inputs(c: &mut Component, keep: impl Fn(&Port) -> bool) {
+pub fn retain_inputs(c: &mut Node, keep: impl Fn(&Port) -> bool) {
     let now = left(&c.inputs, &keep);
     for f in &mut c.functions {
         f.reads.retain(|r| match r {
@@ -52,7 +52,7 @@ pub fn retain_inputs(c: &mut Component, keep: impl Fn(&Port) -> bool) {
 
 /// Lists the inputs of `c`, made for a library, in reverse: whatever its declaration names by index
 /// names the same input as before, its nodes' own code whatever it finds by itself.
-pub fn reverse_inputs(c: &mut Component) {
+pub fn reverse_inputs(c: &mut Node) {
     let last = c.inputs.len().saturating_sub(1);
     c.inputs.reverse();
     each_input(c, &|i| *i = last - *i);
@@ -60,7 +60,7 @@ pub fn reverse_inputs(c: &mut Component) {
 
 /// Takes from `c` the outputs `keep` refuses: its functions' writes of them go, and a write of
 /// an output left names it where it now stands.
-pub fn retain_outputs(c: &mut Component, keep: impl Fn(&Port) -> bool) {
+pub fn retain_outputs(c: &mut Node, keep: impl Fn(&Port) -> bool) {
     let now = left(&c.outputs, &keep);
     c.outputs.retain(|p| keep(p));
     for f in &mut c.functions {

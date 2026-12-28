@@ -224,7 +224,7 @@ impl<T: VoxelVolume + ?Sized> VoxelVolume for Arc<T> {
     }
 }
 
-/// Its dynamic form: each call counted.
+/// Its dynamic code: each call counted.
 impl<T: VoxelVolume> VoxelVolume for Indirect<T> {
     fn bounds(&self) -> ([i32; 3], [i32; 3]) {
         self.tick();
@@ -275,13 +275,13 @@ pub(crate) fn enclosing(mut cells: impl Iterator<Item = [i32; 3]>) -> ([i32; 3],
 }
 
 /// Hands `value`, a provider's own volume (what its element function makes), over on output
-/// `port` as its dynamic form.
+/// `port` as its dynamic code.
 #[inline]
 pub fn give<T: VoxelVolume + Send + Sync + 'static>(io: &mut mr_core::Io, port: impl OutputRole, value: T) {
     io.write::<Value>(port, crate::indirect::shared(value, io.open_calls()));
 }
 
-/// The volume carried, as its dynamic form (scalar code calling it at run time).
+/// The volume carried, as its dynamic code (scalar code calling it at run time).
 #[inline]
 pub fn open(v: &Value) -> &(dyn VoxelVolume + Send + Sync) {
     &**v
@@ -497,11 +497,3 @@ pub fn answers(asked: Vec<([i32; 3], u16)>) -> mr_core::known::Expect {
 pub fn edge_type() -> crate::EdgeType {
     crate::EdgeType::of(port).grid_of::<Sample>().grid_of::<BoxSample>().grid_of::<WalkSample>()
 }
-
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/voxel_volume.rs"));
-}
-

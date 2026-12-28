@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use super::{Kind, Light};
+use super::{LightKind, Light};
 use crate::setting;
 use mr_core::{Element, InputKnob, KnobDecl, Knobs, Vec3};
 
@@ -43,7 +43,7 @@ const fn input_knob(i: usize) -> InputKnob {
 /// left as it is. Made from the knobs' values alone, so made twice it is the same.
 fn follow(words: &mut [u32], at: usize, knobs: &[(&str, f64)]) {
     let light = Light::read(words);
-    if at != 0 || light.kind != Kind::Direction {
+    if at != 0 || light.kind != LightKind::Direction {
         return;
     }
     let of = |name: &str, shown: f64| knobs.iter().find(|k| k.0 == name).map_or(shown, |k| k.1);

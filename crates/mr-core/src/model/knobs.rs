@@ -1,22 +1,22 @@
-//! Knobs: a component's declared numbers and the values a node was made with.
+//! Knobs: a node's declared numbers and the values a node instance was made with.
 #[cfg(doc)]
 use super::*;
 
-/// A number a person or program may set, whoever declares it: a component, an edge's timing, a
+/// A number a person or pipeline may set, whoever declares it: a node, an edge's timing, a
 /// gate, an input node's type ([`crate::InputKnob`]), a world, the compile options. Its `Default` is
 /// [`KnobDecl::NONE`]: a declaration states its name, its default, what it does and what differs
 /// (`..Default::default()`, in a constant `..KnobDecl::NONE`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KnobDecl {
-    /// The knob's name in the structure.
+    /// The knob's name in the pipeline.
     pub name: &'static str,
-    /// The value it has when the structure does not set it; `None`: the declaration states none,
+    /// The value it has when the pipeline does not set it; `None`: the declaration states none,
     /// so it is 0 ([`KnobDecl::default_value`]) and warned of ([`unstated`]).
     pub default: Option<f64>,
     /// What it does and what its values mean.
     pub doc: &'static str,
     /// Its distinct modes, if it has any (each a value that picks a different way of working,
-    /// as opposed to a magnitude): the checks of components try every one. Empty: tried at
+    /// as opposed to a magnitude): the checks of nodes try every one. Empty: tried at
     /// its default and at the ends of its range.
     pub modes: &'static [Mode],
     /// Its meaningful range, if declared: the lowest and highest value worth setting (for a
@@ -37,7 +37,7 @@ pub struct KnobDecl {
     pub spacing: Spacing,
     /// The feature it counts only with, by name, if any (the surfaces a ray goes on through, only
     /// with transparency): it changes nothing where a node is made without it, so nothing in an API
-    /// whose code lacks the feature ([`Component::unmoved`]).
+    /// whose code lacks the feature ([`Node::unmoved`]).
     pub only_with: Option<&'static str>,
 }
 
@@ -86,7 +86,7 @@ impl KnobDecl {
     pub const NONE: KnobDecl =
         KnobDecl { name: "", default: None, doc: "", modes: &[], range: None, step: 0.0, spacing: Spacing::Linear, only_with: None };
 
-    /// The value it has when the structure does not set it: the default stated, else 0.
+    /// The value it has when the pipeline does not set it: the default stated, else 0.
     pub const fn default_value(&self) -> f64 {
         match self.default {
             Some(value) => value,
@@ -101,8 +101,8 @@ impl KnobDecl {
         if self.step > 0.0 && value.is_finite() { (value / self.step).round() * self.step } else { value }
     }
 
-    /// The value a program's own knob ([`crate::Structure::knob`]) takes for `value`: on its steps,
-    /// refused outside its range, for what a program builds is stated over that alone.
+    /// The value a pipeline's own knob ([`crate::Pipeline::knob`]) takes for `value`: on its steps,
+    /// refused outside its range, for what a pipeline builds is stated over that alone.
     pub fn taken(&self, value: f64) -> Result<f64, String> {
         let value = self.rounded(value);
         match self.range {
@@ -134,7 +134,7 @@ impl Default for KnobDecl {
 pub const TIME_LIMIT: KnobDecl = KnobDecl {
     name: "time_limit",
     default: Some(10000.0),
-    doc: "how many milliseconds a call of this node may take on a device the host submits to before the program fails, naming the calls; 0: no limit. \
+    doc: "how many milliseconds a call of this node instance may take on a device the host submits to before the pipeline fails, naming the calls; 0: no limit. \
         Calls submitted together may take the sum of their limits, and have none if one has none. A call run by the host itself has none, \
         nor has one on a device computed on the processor, slow without being stuck",
     range: Some((1.0, 600000.0)),
@@ -143,7 +143,7 @@ pub const TIME_LIMIT: KnobDecl = KnobDecl {
     ..KnobDecl::NONE
 };
 
-/// The knobs the system itself gives a node, whatever component it runs, beside the component's
+/// The knobs the system itself gives a node instance, whatever node it runs, beside the node's
 /// own ([`Library::node_knobs`]).
 pub const NODE_KNOBS: &[KnobDecl] = &[TIME_LIMIT];
 
@@ -204,24 +204,24 @@ pub fn knob_value(decls: &[KnobDecl], knob: &str, word: &str) -> Result<f64, Str
 pub struct Mode {
     /// The value that picks the mode.
     pub value: f64,
-    /// The mode's name, which a program may give in place of the value.
+    /// The mode's name, which a pipeline may give in place of the value.
     pub name: &'static str,
 }
 
 /// The place of the role `role` among the ports named `names`, which has one.
 fn found(names: &[&str], what: &str, role: impl crate::Role) -> usize {
-    names.iter().position(|n| *n == role.name()).unwrap_or_else(|| panic!("the node has no {what} of the role `{}`", role.name()))
+    names.iter().position(|n| *n == role.name()).unwrap_or_else(|| panic!("the node instance has no {what} of the role `{}`", role.name()))
 }
 
-/// The knob values a node was made with, in the component's declared order.
+/// The knob values a node instance was made with, in the node's declared order.
 #[derive(Clone, Debug, Default)]
 pub struct Knobs {
-    /// Each knob's name and value, in the component's declared order.
+    /// Each knob's name and value, in the node's declared order.
     pub values: Vec<(&'static str, f64)>,
     /// What else it is made with: per input (index), the optional functions of its type the
-    /// node bound to it offers ([`Port::offers`]), known once the structure is bound.
+    /// node bound to it offers ([`Port::offers`]), known once the pipeline is bound.
     pub offered: Vec<(usize, &'static str)>,
-    /// The features (by name) it is made without, as traced from the structure's outputs
+    /// The features (by name) it is made without, as traced from the pipeline's outputs
     /// ([`crate::features`]); every other is with it. A node object chooses its code by them
     /// when it is made, never while running.
     pub without: Vec<&'static str>,
@@ -234,7 +234,7 @@ pub struct Knobs {
     /// The names of its outputs, in order: what a role is found among ([`Knobs::gives`]).
     pub outputs: Vec<&'static str>,
     /// The parts of their types ([`Parts`]) its inputs' values hold (per input index) and its
-    /// outputs' values hold (per output index), as traced from the structure ([`crate::parts`]).
+    /// outputs' values hold (per output index), as traced from the pipeline ([`crate::parts`]).
     /// A node object chooses its code by them when it is made, never while running.
     pub held_in: Vec<(usize, &'static str)>,
     /// The parts held by the value on each output (output index, part's name).
@@ -309,10 +309,10 @@ impl Tested {
 }
 
 impl Knobs {
-    /// What a node of `c` is made with outside a structure: its own knobs at their defaults, and
+    /// What a node of `c` is made with outside a pipeline: its own knobs at their defaults, and
     /// each knob needing recompilation its inputs' types state at its value in the checks
     /// ([`crate::InputKnob::checked`]).
-    pub fn checked(c: &crate::Component) -> Knobs {
+    pub fn checked(c: &crate::Node) -> Knobs {
         let mut recompiling: Vec<(&'static str, f64)> = vec![];
         for k in c.inputs.iter().flat_map(|p| p.stored.iter().flat_map(|s| s.input_knobs)) {
             if k.recompiles && !recompiling.iter().any(|(n, _)| *n == k.knob.name) {
@@ -346,20 +346,20 @@ impl Knobs {
         self.tested.add(Test::InputHolds(input, part.into()));
         self.held_in.contains(&(input, part))
     }
-    /// Whether the value on the input of the role `role`, which the node's component has, holds the
-    /// part `part` of its type.
+    /// Whether the value on the input of the role `role`, which the node instance's node has, holds
+    /// the part `part` of its type.
     pub fn holds(&self, role: impl crate::InputRole, part: &str) -> bool {
         self.input_holds(self.input(role), part)
     }
-    /// Whether the value written on the output of the role `role`, which the node's component has,
-    /// holds the part `part` of its type.
+    /// Whether the value written on the output of the role `role`, which the node instance's node
+    /// has, holds the part `part` of its type.
     pub fn gives(&self, role: impl crate::OutputRole, part: &str) -> bool {
         self.output_holds(self.output(role), part)
     }
-    /// Whether the node bound to the input of the role `role`, which the node's component has, offers
-    /// the optional function `name` and the input uses it (chooses or requires it, [`crate::Use`]): a
-    /// node object chooses its code by it when it is made, never while running; a function it does not
-    /// use is never offered.
+    /// Whether the node instance bound to the input of the role `role`, which the node instance's
+    /// node has, offers the optional function `name` and the input uses it (chooses or requires it,
+    /// [`crate::Use`]): a node instance object chooses its code by it when it is made, never while
+    /// running; a function it does not use is never offered.
     pub fn offers(&self, role: impl crate::InputRole, name: &str) -> bool {
         self.offered(self.input(role), name)
     }
@@ -454,9 +454,9 @@ impl Knobs {
     }
     /// Why the node's code may not run as `decl`: it asked for a feature none of `decl`'s ports
     /// declares ([`Port::only_with`](crate::Port::only_with)), which [`Knobs::with`] would answer
-    /// yes whatever the structure asks. A feature is declared by the ports that exist only with it;
+    /// yes whatever the pipeline asks. A feature is declared by the ports that exist only with it;
     /// the model has no other declaration, so a feature that only changes code is put on one.
-    pub fn undeclared(&self, decl: &crate::Component) -> Option<String> {
+    pub fn undeclared(&self, decl: &crate::Node) -> Option<String> {
         let list = self.tested.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         let declared: Vec<&str> = decl.inputs.iter().chain(&decl.outputs).flat_map(|p| p.all_features()).map(|f| f.name).collect();
         let asked = list.iter().find_map(|c| match c {
@@ -464,15 +464,15 @@ impl Knobs {
             _ => None,
         })?;
         Some(format!(
-            "its code asks for feature `{asked}`, which none of its ports declares, so it would be on whatever the structure asks: \
+            "its code asks for feature `{asked}`, which none of its ports declares, so it would be on whatever the pipeline asks: \
              a port that exists only with it states it (`only_with`)"
         ))
     }
-    /// The value of knob `name`; panics if the component declares none so.
+    /// The value of knob `name`; panics if the node declares none so.
     pub fn get(&self, name: &str) -> f64 {
         self.read(name).unwrap_or_else(|| panic!("knob `{name}` not declared"))
     }
-    /// The value of knob `name` for the node's code, if the component declares one so. The knob
+    /// The value of knob `name` for the node instance's code, if the node declares one so. The knob
     /// counts as read by it from here on ([`Knobs::were_read`]): an API writing a knob's value
     /// into code takes it here.
     pub fn read(&self, name: &str) -> Option<f64> {

@@ -2,7 +2,7 @@
 //! whole and their references: its function ([`function`]) and run ([`run`]; both also of any
 //! per-pixel technique reading the colours at any index), the nine values of the smallest
 //! ([`gather`]) and the mean of any ([`square_mean`], in WGSL [`square_mean_wgsl!`]), each a pixel
-//! beyond the frame's edge the edge's own and one past the colours' end black, and, for the
+//! beyond the image's edge the edge's own and one past the colours' end black, and, for the
 //! references, its values gathered in another way ([`square`]).
 use std::sync::Arc;
 
@@ -24,22 +24,22 @@ pub fn function(
 }
 
 /// The run of such a function: the output `to` the field of `f`, its element function, of each pixel,
-/// the frame's size and the colours of the input `from`, over the cells the node is given.
-pub fn run<N>(node: &N, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), f: impl Fn(&N, [u32; 2], [u32; 2], &Value<Rgb>) -> Rgb) {
+/// the image's size and the colours of the input `from`, over the cells the node is given.
+pub fn run<N>(instance: &N, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), f: impl Fn(&N, [u32; 2], [u32; 2], &Value<Rgb>) -> Rgb) {
     let colours: &Value<Rgb> = io.read(from);
     let size = io.extent;
-    let out = Field::from_fn(io, |px| f(node, px, size, colours));
+    let out = Field::from_fn(io, |px| f(instance, px, size, colours));
     io.write::<Value<Rgb>>(to, Arc::new(out));
 }
 
-/// The nine values of the window around `px` in a frame `size` large, row by row from the top
+/// The nine values of the window around `px` in an image `size` large, row by row from the top
 /// left, each by [`super::clamped_at`]. The scalar side of [`window_wgsl!`].
 #[inline]
 pub(crate) fn gather<T: Copy + Default>(values: &[T], px: [u32; 2], size: [u32; 2]) -> [T; 9] {
     std::array::from_fn(|i| super::clamped_at(values, px, [i as i32 % 3 - 1, i as i32 / 3 - 1], size))
 }
 
-/// The `2r + 1` x `2r + 1` window around pixel `x`, `y` of `colours` in a frame `w` x `h`, row
+/// The `2r + 1` x `2r + 1` window around pixel `x`, `y` of `colours` in an image `w` x `h`, row
 /// by row from the top left, by indices clamped in i64 (one past the colours' end black): the
 /// references' side of a window of any radius, of colours or of any other values (the
 /// default one past their end).
@@ -54,7 +54,7 @@ pub(crate) fn square<T: Copy + Default>(colours: &[T], [w, h]: [i64; 2], x: i64,
     v
 }
 
-/// The square window of half side `r` around `px` in a frame `size` large ((2 r + 1)^2 pixels,
+/// The square window of half side `r` around `px` in an image `size` large ((2 r + 1)^2 pixels,
 /// each by [`super::clamped_at`]), per channel its exact mean, weights equal, rounded once
 /// ([`super::mean::Exact`]); `r` 0 the pixel itself (but -0, given as +0). `r` at most 63 (the
 /// weights' sum within [`super::mean::MOST_WEIGHT`]). The scalar side of [`square_mean_wgsl!`].

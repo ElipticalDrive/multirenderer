@@ -1,7 +1,7 @@
-//! The menus: of what can be added to a program, of an item, of a port.
+//! The menus: of what can be added to a pipeline, of an item, of a port.
 use crate::ui::tip::Tip;
 use egui::{Id, Popup, PopupCloseBehavior, Pos2, RichText, TextEdit, Ui};
-use mr_core::{BuiltStructure, structure::{EdgeSpec, End}};
+use mr_core::{BuiltPipeline, pipeline::{EdgeSpec, End}};
 
 use super::{ORANGE, inspector, keys};
 use crate::{
@@ -81,7 +81,7 @@ impl Menu {
                             self.edge(ui, open.doc.library(), graph, e, &mut given);
                         }
                     }
-                    Of::Item(item) => node(ui, graph, item, &mut given),
+                    Of::Item(item) => instance(ui, graph, item, &mut given),
                     Of::Port { end, output } => port(ui, open.doc.library(), graph, end, *output, &mut given),
                 });
             });
@@ -98,7 +98,7 @@ impl Menu {
         given.rename
     }
 
-    fn edge(&mut self, ui: &mut Ui, library: &Described, graph: &BuiltStructure, e: &EdgeSpec, given: &mut Given) {
+    fn edge(&mut self, ui: &mut Ui, library: &Described, graph: &BuiltPipeline, e: &EdgeSpec, given: &mut Given) {
         let id = EdgeId::of(e);
         ui.strong(id.to_string());
         // Each entry is a row of the script's table: its word and line as the label, its value set.
@@ -163,9 +163,9 @@ impl Menu {
         shown(ui, library, graph, &e.from, Command::SeeEdge(id.clone()), given);
         for target in [true, false] {
             for (port, to) in gesture::elsewhere(library, graph, &id, target) {
-                let node = if target { &id.to.node } else { &id.from.node };
+                let instance = if target { &id.to.instance } else { &id.from.instance };
                 let says = if target { "to" } else { "from" };
-                given.entry(ui, &format!("{says} {node}.{port} instead"), [Command::Rewire { edge: id.clone(), to }]);
+                given.entry(ui, &format!("{says} {instance}.{port} instead"), [Command::Rewire { edge: id.clone(), to }]);
             }
         }
         ui.separator();
@@ -174,7 +174,7 @@ impl Menu {
 }
 
 /// `show in the view`, which an open value cannot be.
-fn shown(ui: &mut Ui, library: &Described, graph: &BuiltStructure, from: &End, see: Command, given: &mut Given) {
+fn shown(ui: &mut Ui, library: &Described, graph: &BuiltPipeline, from: &End, see: Command, given: &mut Given) {
     match gesture::handed_out(library, graph, from) {
         Ok(()) => given.entry(ui, "show in the view", [see]),
         Err(no) => {
@@ -188,26 +188,26 @@ fn shown(ui: &mut Ui, library: &Described, graph: &BuiltStructure, from: &End, s
 pub(crate) const ADD: &str = "+ add";
 
 /// It and that menu's entries, by the key a tour names them with (`{menu KEY}`).
-pub(crate) const ENTRIES: [(&str, &str); 4] = [("add", ADD), ("node", ADD_NODE), ("input", ADD_INPUT), ("output", ADD_OUTPUT)];
+pub(crate) const ENTRIES: [(&str, &str); 4] = [("add", ADD), ("instance", ADD_INSTANCE), ("input", ADD_INPUT), ("output", ADD_OUTPUT)];
 
-pub(crate) const ADD_NODE: &str = "add a node";
+pub(crate) const ADD_INSTANCE: &str = "add a node instance";
 pub(crate) const ADD_INPUT: &str = "add an input node";
 const ADD_OUTPUT: &str = "add an output node";
 
 fn add(ui: &mut Ui, given: &mut Given) {
-    given.pick(ui, ADD_NODE, Choice::Node { bound: None });
+    given.pick(ui, ADD_INSTANCE, Choice::NodeInstance { bound: None });
     given.pick(ui, ADD_INPUT, Choice::Input);
     given.pick(ui, ADD_OUTPUT, Choice::Output);
     ui.separator();
     given.entry(ui, "paste", [Command::Paste { text: None }]);
 }
 
-fn node(ui: &mut Ui, graph: &BuiltStructure, item: &Item, given: &mut Given) {
+fn instance(ui: &mut Ui, graph: &BuiltPipeline, item: &Item, given: &mut Given) {
     match item {
-        Item::Node(id) => {
-            let Some(n) = graph.nodes.iter().find(|n| n.id == *id) else { return };
+        Item::NodeInstance(id) => {
+            let Some(n) = graph.instances.iter().find(|n| n.id == *id) else { return };
             let id = || id.clone();
-            given.pick(ui, &format!("component: {}", n.component), Choice::Component { id: id() });
+            given.pick(ui, &format!("node: {}", n.node), Choice::Node { id: id() });
             given.pick(ui, &format!("unit: {}", n.unit.as_deref().unwrap_or("the default one")), Choice::Unit { id: id() });
             given.pick(ui, &format!("API: {}", n.api.as_deref().unwrap_or("not stated")), Choice::Api { id: id() });
             let unit = n.unit.as_ref().and_then(|k| graph.topology.unit(k));
@@ -234,7 +234,7 @@ fn node(ui: &mut Ui, graph: &BuiltStructure, item: &Item, given: &mut Given) {
     given.entry(ui, "remove", [Command::Edit(Which::Shown, item.removed())]);
 }
 
-fn port(ui: &mut Ui, library: &Described, graph: &BuiltStructure, end: &End, output: bool, given: &mut Given) {
+fn port(ui: &mut Ui, library: &Described, graph: &BuiltPipeline, end: &End, output: bool, given: &mut Given) {
     ui.strong(end.to_string());
     if output {
         let add = Edit::AddOutput { name: gesture::new_output(graph, end), from: end.clone() };
@@ -242,10 +242,10 @@ fn port(ui: &mut Ui, library: &Described, graph: &BuiltStructure, end: &End, out
         shown(ui, library, graph, end, Command::SeePort(end.clone()), given);
     }
     let (new, bound) = match output {
-        true => ("a new node taking it", Loose::From(end.clone())),
-        false => ("a new node giving it", Loose::Into(end.clone())),
+        true => ("a new node instance taking it", Loose::From(end.clone())),
+        false => ("a new node instance giving it", Loose::Into(end.clone())),
     };
-    given.pick(ui, new, Choice::Node { bound: Some(bound) });
+    given.pick(ui, new, Choice::NodeInstance { bound: Some(bound) });
     let here: Vec<EdgeId> = graph.edges.iter().filter(|e| if output { e.from == *end } else { e.to == *end }).map(EdgeId::of).collect();
     if here.is_empty() {
         ui.weak("not bound");

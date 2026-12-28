@@ -1,41 +1,42 @@
-//! One open program running, in a renderer isolated by a worker process.
+//! One open pipeline running, in a renderer isolated by a worker process.
 //!
 //! The session follows its document ([`Session::follow`]). A change of node knobs alone goes to
-//! the running program, and so does one of an input node's fields (the editor's: it sets them
+//! the running pipeline, and so does one of an input node's fields (the editor's: it sets them
 //! as knobs of the input node; a part it requests is refused so, and compiled anew). Observing
 //! another edge compiles anew; so does any other change, starting a renderer of its own from
-//! the edited structure, compiling on its thread (of a source: its worker compiles the structure
-//! shown, [`Worker::start_built`], in place of its own); the program running until
+//! the edited pipeline, compiling on its thread (of a source: its worker compiles the pipeline
+//! shown, [`Worker::start_built`], in place of its own); the pipeline running until
 //! then goes on, and is shown, until the new one gave its first frame (it is then dropped) or
-//! failed to compile (it then stays, and the reasons are kept). What is run is the structure
+//! failed to compile (it then stays, and the reasons are kept). What is run is the pipeline
 //! followed, its views asking for what the worlds fed use where they say nothing
 //! ([`boundary::asked`]); a feature asked for or no longer is compiled anew at once, but for one
-//! stated switchable. A knob the program refuses
-//! makes the structure compile anew, which tells the reasons where they belong. The structure
-//! followed is the document's; what [`crate::switched`] says is laid over it. A program that failed is shown failed, and is made anew only by
-//! [`Session::restart`] or an edit that compiles the structure anew.
+//! stated switchable. A knob the pipeline's code refuses
+//! makes the pipeline compile anew, which tells the reasons where they belong. The pipeline
+//! followed is the document's; what [`crate::switched`] says is laid over it. A pipeline's code
+//! that failed is shown failed, and is made anew only by [`Session::restart`] or an edit that
+//! compiles the pipeline anew.
 //!
-//! A program written as Rust source not built in runs in the worker of its host
+//! A pipeline written as Rust source not built in runs in the worker of its host
 //! ([`mr_parts::host`], [`Session::hosted`]); everything after the command that starts the
 //! worker is shared. Its files are watched: a change builds the host again on a thread, starts
-//! its worker, and that worker's program replaces the one running as any new program does, its
-//! structure then being the document's ([`Session::rebuilt`]); the knobs set live are set on it
-//! again where its nodes still take them, and said where they do not. A build that fails keeps
-//! the program running, cargo's diagnostics its reasons.
+//! its worker, and that worker's pipeline's code replaces the one running as any new pipeline's
+//! code does, its pipeline then being the document's ([`Session::rebuilt`]); the knobs set live are
+//! set on it again where its nodes still take them, and said where they do not. A build that fails
+//! keeps the pipeline running, cargo's diagnostics its reasons.
 //!
-//! A knob of the program's own ([`mr_core::Structure::knob`]) changes what it builds: given others
-//! ([`Session::give`]) the program is run again in the process running it, no build, and what it built
-//! is handed to that ([`Isolated::build`], [`Isolated::take_structure`]), what runs going on; it is
-//! the document's as one built anew is.
+//! A knob of the pipeline's own ([`mr_core::Pipeline::knob`]) changes what it builds: given others
+//! ([`Session::give`]) the pipeline is run again in the process running it, no build, and what it
+//! built is handed to that ([`Isolated::build`], [`Isolated::take_pipeline`]), what runs going on;
+//! it is the document's as one built anew is.
 //!
-//! The chain of post effects ([`crate::chain`]) is nodes of the copy of the structure its program
-//! is handed ([`appended`]), never of the document's or the session's own. Another chain is another
-//! structure the running program takes over ([`Isolated::take_structure`]), what runs going on; one
-//! it cannot take is compiled by a program of its own. Its knobs are set as any node's. A frame
-//! that does not continue the last (the view or the world jumped) starts its nodes over; what a
-//! feature switched makes otherwise starts over in the program by itself.
+//! The chain of post effects ([`crate::chain`]) is nodes of the copy of the pipeline its pipeline's
+//! code is handed ([`appended`]), never of the document's or the session's own. Another chain is
+//! another pipeline the running pipeline's code takes over ([`Isolated::take_pipeline`]), what runs
+//! going on; one it cannot take is compiled by a pipeline of its own. Its knobs are set as any
+//! node's. A frame that does not continue the last (the view or the world jumped) starts its nodes
+//! over; what a feature switched makes otherwise starts over in the pipeline by itself.
 //!
-//! What its program is fed is [`Boundary`]'s; when it is asked for frames, [`Live`]'s, on a
+//! What its pipeline is fed is [`Boundary`]'s; when it is asked for frames, [`Live`]'s, on a
 //! thread of its own ([`drive`]): the window takes the newest frame whenever it draws.
 use std::{
     collections::VecDeque,
@@ -51,7 +52,7 @@ use std::{
 };
 
 use mr_core::of_system::OF_SYSTEM;
-use mr_core::{Failure, BuiltStructure, Invalid, Isolated, Knob, Library, Options, Program, Renderer, Shot, Status, Why, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, structure::{EdgeSpec, End, InputSpec, NodeSpec, Said as Setting, Settings}};
+use mr_core::{Failure, BuiltPipeline, Invalid, Isolated, Knob, Library, Options, CompiledPipeline, RendererThread, Shot, Status, Why, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, pipeline::{EdgeSpec, End, InputSpec, InstanceSpec, Said as Setting, Settings}};
 use mr_parts::{
     chain::{Effect, appended},
     flown::Pose,
@@ -72,7 +73,7 @@ use crate::{
 
 /// A size is applied once it has rested this long.
 const REST: Duration = Duration::from_millis(150);
-/// The running program's status is asked for this often.
+/// The running pipeline's status is asked for this often.
 const TOLD: Duration = Duration::from_millis(250);
 /// The stretch frame rates are counted over.
 const STRETCH: Duration = Duration::from_secs(1);
@@ -84,17 +85,17 @@ pub(crate) const SEEN: Duration = Duration::from_secs(10);
 pub enum Launch {
     /// In a worker process: the command that serves as one, compiling with the options given.
     Process(fn(&Options) -> Result<Command, String>),
-    /// On a thread of this process: a test harness's, which has no worker program to start;
+    /// On a thread of this process: a test harness's, which has no worker pipeline to start;
     /// never a user's choice (a hard crash there takes the editor down).
     TestThread,
 }
 
 impl Default for Launch {
-    /// This program as its subcommand `worker`, naming no renderer: it is handed the name of
-    /// the shipped program it runs and the structure to compile.
+    /// This pipeline as its subcommand `worker`, naming no renderer: it is handed the name of
+    /// the shipped pipeline's code it runs and the pipeline to compile.
     fn default() -> Launch {
         Launch::Process(|options| {
-            let me = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
+            let me = std::env::current_exe().map_err(|e| format!("cannot find this pipeline: {e}"))?;
             let mut command = Command::new(me);
             command.arg("worker").stdout(std::process::Stdio::null());
             // Each option that is not at its default, as the worker's command line takes it.
@@ -109,7 +110,7 @@ impl Default for Launch {
 pub struct Drive<'a> {
     /// The pose flown.
     pub pose: Option<&'a Pose>,
-    /// No frame is asked for (but the first of a new program, and one after a knob or a jump).
+    /// No frame is asked for (but the first of a new pipeline, and one after a knob or a jump).
     pub paused: bool,
     /// The worlds' values are held.
     pub held: bool,
@@ -117,21 +118,21 @@ pub struct Drive<'a> {
     pub cap: Option<f64>,
     pub want: Option<f64>,
     pub launch: Launch,
-    /// The chain of post effects run behind every program's structure.
+    /// The chain of post effects run behind every pipeline.
     pub chain: &'a crate::chain::Setting,
 }
 
-/// The state of an open program, always one of these.
+/// The state of an open pipeline, always one of these.
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
     /// Running as shown; what its outputs leave out.
     Runs { left_out: Vec<String> },
-    /// Being compiled, its structure anew or for an output asked for that its program does not
-    /// compute; whether a program runs meanwhile.
+    /// Being compiled, its pipeline anew or for an output asked for that its pipeline's code does
+    /// not compute; whether a pipeline runs meanwhile.
     Compiling { runs: bool },
     /// Running as before a knob set, whose code is being built.
     Building,
-    /// Does not compile (so many reasons); the last structure that did runs.
+    /// Does not compile (so many reasons); the last pipeline that did runs.
     NotAsShown(usize),
     /// Does not compile (so many reasons); nothing runs.
     NothingRuns(usize),
@@ -145,9 +146,9 @@ impl std::fmt::Display for State {
             State::Runs { left_out } if left_out.is_empty() => write!(f, "runs"),
             State::Runs { left_out } => write!(f, "runs; left out: {}", left_out.join(", ")),
             State::Compiling { runs: false } => write!(f, "compiling…"),
-            State::Compiling { runs: true } => write!(f, "compiling… (the old program still runs)"),
+            State::Compiling { runs: true } => write!(f, "compiling… (the old pipeline still runs)"),
             State::Building => write!(f, "building… (what ran before the change runs on)"),
-            State::NotAsShown(n) => write!(f, "does not compile ({}); still running the last program that did", reasons(n)),
+            State::NotAsShown(n) => write!(f, "does not compile ({}); still running the last pipeline that did", reasons(n)),
             State::NothingRuns(n) => write!(f, "does not compile ({})", reasons(n)),
             State::Failed(why) => write!(f, "failed at {}: {}", why.at, why.reason),
         }
@@ -163,9 +164,9 @@ struct Given {
     seconds: f64,
 }
 
-/// What one frame of a driver cost, measured where its program measures its own (the option
+/// What one frame of a driver cost, measured where its pipeline measures its own (the option
 /// `time_functions`): the whole of the driver's turn giving it, each part of it the driver ran
-/// outside the renderer's shot by name, and the program's status of that frame (its functions'
+/// outside the renderer's shot by name, and the pipeline's status of that frame (its functions'
 /// times, its shot's parts and its shot's own time).
 #[derive(Clone, Debug)]
 pub struct Cost {
@@ -174,7 +175,7 @@ pub struct Cost {
     pub status: Arc<Status>,
 }
 
-/// What a program's driver is told, and what it got since it was last looked at.
+/// What a pipeline's driver is told, and what it got since it was last looked at.
 struct Shares {
     pose: Option<Pose>,
     paused: bool,
@@ -191,12 +192,12 @@ struct Shares {
     asked: Option<Vec<String>>,
     /// Knobs to set before its next frame.
     knobs: Vec<Knob>,
-    /// The structure to hand its program before its next frame, its number among those handed, and
-    /// the library it is fed by.
-    take: Option<(u64, BuiltStructure, Library)>,
-    /// The settings its program is run again with, before its next frame ([`Isolated::build`]).
+    /// The pipeline to hand its pipeline's code before its next frame, its number among those
+    /// handed, and the library it is fed by.
+    take: Option<(u64, BuiltPipeline, Library)>,
+    /// The settings its pipeline is run again with, before its next frame ([`Isolated::build`]).
     build: Option<Settings>,
-    /// The number of the one handed, until its program tells whether it took over.
+    /// The number of the one handed, until its pipeline tells whether it took over.
     taking: Option<u64>,
     /// The nodes of the chain of post effects.
     chain: Vec<String>,
@@ -226,9 +227,9 @@ struct Got {
     /// The knobs refused, each with its node; the inputs refused and what else there is to say.
     refused: Vec<(String, String)>,
     said: Vec<String>,
-    /// The structures handed, by number, that took over, or why one did not.
+    /// The pipelines handed, by number, that took over, or why one did not.
     took: Vec<(u64, Result<(), String>)>,
-    /// What its program built, run again.
+    /// What its pipeline built, run again.
     built: Option<Result<Reported, String>>,
     failure: Option<Failure>,
     building: bool,
@@ -237,13 +238,13 @@ struct Got {
     /// The times of the last frames measured: each status told is fed to it here, as the window
     /// may look at the newest alone.
     heat: Heat,
-    /// An output asked for is not computed yet, its program being compiled; and the count of
+    /// An output asked for is not computed yet, its pipeline being compiled; and the count of
     /// frames with the one that last ended such a wait.
     awaited: bool,
     answered: u64,
 }
 
-/// A program's renderer is driven on a thread of its own: its next frame is asked for as soon
+/// A pipeline's renderer is driven on a thread of its own: its next frame is asked for as soon
 /// as the last was given (or the cap allows), whenever the window looks.
 struct Shared {
     shares: Mutex<Shares>,
@@ -263,19 +264,19 @@ enum Next {
     Stop,
 }
 
-/// What is done to a program before a frame, in this order.
+/// What is done to a pipeline before a frame, in this order.
 struct Set {
-    /// The settings its program is run again with.
+    /// The settings its pipeline is run again with.
     build: Option<Settings>,
-    /// The structure it is handed, and the library that is fed by.
-    take: Option<(BuiltStructure, Library)>,
+    /// The pipeline it is handed, and the library that is fed by.
+    take: Option<(BuiltPipeline, Library)>,
     knobs: Vec<Knob>,
     /// The nodes started over (one it does not compute has nothing to start over).
     over: Vec<String>,
 }
 
-/// Waits for what there is to do; while a structure handed is waited for, frames are made though
-/// paused (a program takes one over between two runs), the worlds held; so they are, at the
+/// Waits for what there is to do; while a pipeline handed is waited for, frames are made though
+/// paused (a pipeline's code takes one over between two runs), the worlds held; so they are, at the
 /// session's pace, while the worlds held have more to show (`loading`); `first`: a frame is made at
 /// once, as the first is; `told`: when the status was last asked for.
 fn next(shared: &Shared, first: bool, loading: bool, told: Option<Instant>) -> Next {
@@ -293,7 +294,7 @@ fn next(shared: &Shared, first: bool, loading: bool, told: Option<Instant>) -> N
             let knobs = std::mem::take(&mut s.knobs);
             let held = s.held || s.paused && (loading || s.takes() || s.again || s.build.is_some());
             s.again = false;
-            let (at, take) = s.take.take().map(|(at, structure, lib)| (at, (structure, lib))).unzip();
+            let (at, take) = s.take.take().map(|(at, pipeline, lib)| (at, (pipeline, lib))).unzip();
             let build = s.build.take();
             s.taking = at.or(s.taking);
             s.got.awaited |= s.asks_more();
@@ -314,7 +315,7 @@ fn next(shared: &Shared, first: bool, loading: bool, told: Option<Instant>) -> N
 /// What doing as a frame is told came to, before its values are made.
 struct Done {
     knobs_refused: Vec<(String, String)>,
-    /// Whether the structure handed last took over, or why not, where that was told.
+    /// Whether the pipeline handed last took over, or why not, where that was told.
     took: Option<Result<(), String>>,
 }
 
@@ -322,7 +323,7 @@ struct Done {
 /// `wants`: the outputs asked for from this frame on, where they changed, named once the knobs are
 /// set: what is compiled for them is of the features switched.
 /// `shares`: those of them asked for in shared memory, where these changed, the others as words.
-/// `taking`: a structure handed before is awaited.
+/// `taking`: a pipeline handed before is awaited.
 /// `restarted`: the inputs the frame before left to be given what is held now, joined by those whose
 /// readers' state started over here.
 fn ready(
@@ -335,21 +336,21 @@ fn ready(
 ) -> Result<Done, Failure> {
     let tells = taking || set.take.is_some() || !set.over.is_empty() || wants.is_some();
     let mut took = None;
-    if let Some((structure, _)) = &set.take {
-        took = renderer.take_structure(structure).wait()?.err().map(Err);
+    if let Some((pipeline, _)) = &set.take {
+        took = renderer.take_pipeline(pipeline).wait()?.err().map(Err);
     }
     let mut knobs_refused = vec![];
     for knob in set.knobs {
-        let node = knob.0.clone();
+        let instance = knob.0.clone();
         let shot = renderer.shoot(vec![knob], false).wait()?;
-        knobs_refused.extend(shot.refused.into_iter().map(|why| (node.clone(), why)));
+        knobs_refused.extend(shot.refused.into_iter().map(|why| (instance.clone(), why)));
         knobs_refused.extend(shot.unbuilt);
         restarted.extend(shot.restarted);
         took = took.or(shot.took);
     }
-    for node in set.over {
-        // Refused only of a node not computed, or by a failed program, as the frame says.
-        let _ = renderer.start_over(vec![node]).wait()?;
+    for instance in set.over {
+        // Refused only of a node not computed, or by a failed pipeline, as the frame says.
+        let _ = renderer.start_over(vec![instance]).wait()?;
     }
     if let Some(names) = wants {
         // Answered before the frame, on the same thread; its failure is the frame's.
@@ -359,7 +360,7 @@ fn ready(
         let _ = renderer.give_as(names.into_iter().map(|n| (n, Format::Shared)).collect());
     }
     if tells {
-        // What runs now, and what it is to be given, is the program's to say.
+        // What runs now, and what it is to be given, is the pipeline's to say.
         let shot = renderer.shoot(vec![], false).wait()?;
         restarted.extend(shot.restarted);
         knobs_refused.extend(shot.unbuilt);
@@ -369,7 +370,7 @@ fn ready(
 }
 
 /// A frame of inputs `values`, `knobs_refused` before it; `restarted`: the inputs it leaves to the
-/// next to be given what is held then (a switch that waited for its program is made after it).
+/// next to be given what is held then (a switch that waited for its pipeline is made after it).
 fn shot(renderer: &dyn Isolated, values: Values, mut knobs_refused: Vec<(String, String)>, restarted: &mut Vec<String>) -> Result<Given, Failure> {
     let t = Instant::now();
     let mut shot = renderer.shoot_with(vec![], values.driven, true).wait()?;
@@ -379,7 +380,7 @@ fn shot(renderer: &dyn Isolated, values: Values, mut knobs_refused: Vec<(String,
 }
 
 impl Shares {
-    /// Whether a structure is to be handed, or handed and not told of yet.
+    /// Whether a pipeline is to be handed, or handed and not told of yet.
     fn takes(&self) -> bool {
         self.take.is_some() || self.taking.is_some()
     }
@@ -413,11 +414,11 @@ impl Shares {
 }
 
 /// Drives `renderer`, running `graph`, until told to stop.
-fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: &Library, around: &Around) {
+fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltPipeline, lib: &Library, around: &Around) {
     let mut boundary = Boundary::of(graph, lib, around);
     // The input nodes fed, and of what was handed last, until it takes over.
-    let mut fed_nodes = graph.inputs.clone();
-    let mut handed = None::<(BuiltStructure, Library)>;
+    let mut fed_instances = graph.inputs.clone();
+    let mut handed = None::<(BuiltPipeline, Library)>;
     let (mut first, mut told) = (true, None::<Instant>);
     // The outputs last asked of the renderer: all, as it starts.
     let mut asked_for = None::<Vec<String>>;
@@ -444,7 +445,7 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                 handed = set.take.clone().or(handed);
                 let fed = Instant::now();
                 turn = Some(fed);
-                // Named again to a structure handed: it may give what the one before did not.
+                // Named again to a pipeline handed: it may give what the one before did not.
                 let wants = (wanted != asked_for || set.take.is_some()).then(|| wanted.clone());
                 asked_for = wanted;
                 let shares = (shares != shared_so || set.take.is_some()).then(|| shares.clone());
@@ -452,7 +453,7 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                     shared_so.clone_from(names);
                 }
                 let mut s = shared.lock();
-                // Whether an output waited for came is the program's to say, of this frame.
+                // Whether an output waited for came is the pipeline's to say, of this frame.
                 asks = first || !set.knobs.is_empty() || s.got.awaited;
                 s.pace.asked();
                 let taking = s.taking.is_some();
@@ -467,9 +468,9 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                 {
                     // Other input nodes are fed anew, whole; the same ones go on.
                     let same = |a: &[InputSpec], b: &[InputSpec]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (&a.name, &a.ty) == (&b.name, &b.ty));
-                    if let Some((structure, lib)) = handed.take().filter(|h| how.is_ok() && !same(&h.0.inputs, &fed_nodes)) {
-                        boundary = Boundary::of(&structure, &lib, &s.around);
-                        fed_nodes = structure.inputs;
+                    if let Some((pipeline, lib)) = handed.take().filter(|h| how.is_ok() && !same(&h.0.inputs, &fed_instances)) {
+                        boundary = Boundary::of(&pipeline, &lib, &s.around);
+                        fed_instances = pipeline.inputs;
                     }
                     s.got.took.push((n, how));
                 }
@@ -550,7 +551,7 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
             None => {}
         }
         let status = status.map(|s| s.map(Arc::new));
-        // A program compiled before the measuring was asked for measures nothing.
+        // A pipeline compiled before the measuring was asked for measures nothing.
         let shot = status.as_ref().and_then(|s| s.as_ref().ok()).and_then(|s| s.shot);
         if let (true, Some(turn), Some(seconds), Some(shot), Some(Ok(status))) = (measured, turn, seconds, shot, &status) {
             // The renderer's shot is measured inside the frame asked of it: the rest of that is
@@ -625,19 +626,20 @@ fn kept(new: Arc<Vec<Output>>, old: Arc<Vec<Output>>) -> (Arc<Vec<Output>>, Arc<
     (Arc::new(all), spent)
 }
 
-/// A program in its renderer, its driver, and what was last taken from it.
+/// A pipeline in its renderer, its driver, and what was last taken from it.
 struct Run {
-    /// The structure it runs, the knobs set since among it, without the chain's nodes.
-    of: BuiltStructure,
-    /// What its program runs now, the chain's nodes among it, and, each by its number, the
-    /// structures handed since that it has not told of.
-    runs: BuiltStructure,
-    handed: Vec<(u64, BuiltStructure)>,
-    /// How many structures it was handed.
+    /// The pipeline it runs, the knobs set since among it, without the chain's nodes.
+    of: BuiltPipeline,
+    /// What its pipeline's code runs now, the chain's nodes among it, and, each by its number, the
+    /// pipelines handed since that it has not told of.
+    runs: BuiltPipeline,
+    handed: Vec<(u64, BuiltPipeline)>,
+    /// How many pipelines it was handed.
     count: u64,
-    /// Why its program could not take over the one handed last.
+    /// Why its pipeline could not take over the one handed last.
     untaken: Option<String>,
-    /// Whether that is one its program built, run again; and what it is run again with, until it answers.
+    /// Whether that is one its pipeline built, run again; and what it is run again with, until it
+    /// answers.
     restated: bool,
     given: Option<Settings>,
     /// Of a source built anew: what the session is once it is shown.
@@ -660,16 +662,16 @@ struct Run {
     told: Told,
 }
 
-/// What a program is started to run: the structure it was compiled of, and the same with the
-/// chain's nodes, which are named; the program is handed that where it was not compiled of it.
+/// What a pipeline is started to run: the pipeline it was compiled of, and the same with the
+/// chain's nodes, which are named; the pipeline is handed that where it was not compiled of it.
 struct Begun {
-    of: BuiltStructure,
-    chained: BuiltStructure,
-    nodes: Vec<String>,
+    of: BuiltPipeline,
+    chained: BuiltPipeline,
+    instances: Vec<String>,
     with_chain: bool,
 }
 
-/// What the log was told of a program: of its builds, and of its structure.
+/// What the log was told of a pipeline: of its builds, and of its pipeline.
 #[derive(Default)]
 struct Told {
     builds: usize,
@@ -680,8 +682,8 @@ struct Told {
 }
 
 impl Told {
-    /// What was told holds of the program taking its place too: what is said of the structure, not
-    /// of its builds, which are that program's own.
+    /// What was told holds of the pipeline taking its place too: what is said of the pipeline, not
+    /// of its builds, which are that pipeline's own.
     fn passed_on(&self) -> Told {
         Told { features: self.features.clone(), apart: self.apart.clone(), sizeless: self.sizeless.clone(), warned: self.warned.clone(), ..Told::default() }
     }
@@ -691,7 +693,7 @@ impl Run {
     /// `begun` of `lib` running in `renderer`, which sets `knobs` first.
     fn start(begun: Begun, lib: &Library, (renderer, knobs): (Box<dyn Isolated + Send>, Vec<Knob>), around: Arc<Around>, (shown, shared): (&Option<Vec<String>>, &[String]), size: Option<[u32; 2]>, drive: &Drive) -> Run {
         let name = renderer.name().to_string();
-        let Begun { of, chained, nodes, with_chain } = begun;
+        let Begun { of, chained, instances, with_chain } = begun;
         let handed = if with_chain || chained == of { vec![] } else { vec![(1, chained.clone())] };
         let take = handed.last().map(|(n, g)| (*n, g.clone(), lib.clone()));
         let runs = if with_chain { chained } else { of.clone() };
@@ -710,7 +712,7 @@ impl Run {
             asked: None,
             knobs,
             jumped: false,
-            chain: nodes,
+            chain: instances,
             pace: Live::new(&name, size, drive.cap, drive.want).expect("rates accepted before"),
             stop: false,
             asking: true,
@@ -754,9 +756,9 @@ impl Run {
         self.shared.wake.notify_all();
     }
 
-    /// Runs `chained`, the structure `of` with the chain's `nodes`, from now on: by the knobs that
-    /// differ where nothing else does, else handed it.
-    fn become_of(&mut self, of: BuiltStructure, (chained, nodes): (BuiltStructure, Vec<String>), lib: &Library) {
+    /// Runs `chained`, the pipeline `of` with the chain's `instances`, from now on: by the knobs
+    /// that differ where nothing else does, else handed it.
+    fn become_of(&mut self, of: BuiltPipeline, (chained, instances): (BuiltPipeline, Vec<String>), lib: &Library) {
         let knobs = knobs_of_both(&self.runs, &chained, lib).unwrap_or_default();
         let same = bare(&self.runs) == bare(&chained);
         let newest = self.handed.last().map(|h| &h.1);
@@ -772,12 +774,12 @@ impl Run {
         let take = hand.then_some((self.count, chained, lib.clone()));
         self.tell(|s| {
             set_later(&mut s.knobs, knobs);
-            s.chain = nodes;
+            s.chain = instances;
             s.take = take.or(s.take.take());
         });
     }
 
-    /// Takes over what `took` tells of the structures handed; an output only the one before gave is
+    /// Takes over what `took` tells of the pipelines handed; an output only the one before gave is
     /// given no more.
     fn told_of(&mut self, took: Vec<(u64, Result<(), String>)>) {
         for (n, how) in took {
@@ -847,14 +849,14 @@ impl Run {
     }
 
     /// Says what its status tells of builds for the first time, `laid` over its
-    /// structure.
+    /// pipeline.
     fn news(&mut self, laid: &Laid, say: &mut Vec<Said>) {
         let (Some(s), told) = (&self.status, &mut self.told) else { return };
         for b in s.builds.iter().skip(told.builds) {
             say.push(Said::new(Kind::Build, b.function.clone(), format!("built {b}")));
         }
         told.builds = s.builds.len();
-        // The value before the chain is the one its program's output gives.
+        // The value before the chain is the one its pipeline's output gives.
         let own = s.features.iter().filter(|f| self.runs.outputs.iter().all(|o| o.0 != f.output) || self.of.outputs.iter().any(|o| o.0 == f.output));
         let unrequested: Vec<String> = own.filter_map(|f| laid.notice(f)).collect();
         for n in unrequested.iter().filter(|n| !told.features.contains(n)) {
@@ -862,30 +864,30 @@ impl Run {
         }
         told.features = unrequested;
         for a in s.apart.iter().filter(|a| !told.apart.contains(a)) {
-            say.push(Said::new(Kind::Other, a.node.clone(), a.to_string()));
+            say.push(Said::new(Kind::Other, a.instance.clone(), a.to_string()));
         }
         told.apart.clone_from(&s.apart);
-        // Once an input, also where a program made after it says it again.
+        // Once an input, also where a pipeline made after it says it again.
         for (input, warning) in &s.sizeless {
             if !told.sizeless.contains(input) {
                 say.push(Said::new(Kind::Other, input.clone(), format!("warning: {warning}")));
                 told.sizeless.push(input.clone());
             }
         }
-        for (node, warning) in s.warned.iter().filter(|w| !told.warned.contains(w)) {
-            say.push(Said::new(Kind::Other, node.clone(), format!("warning: {warning}")));
+        for (instance, warning) in s.warned.iter().filter(|w| !told.warned.contains(w)) {
+            say.push(Said::new(Kind::Other, instance.clone(), format!("warning: {warning}")));
         }
         told.warned.clone_from(&s.warned);
     }
 
-    /// Whether its program was never made.
+    /// Whether its pipeline was never made.
     fn unmade(&self) -> bool {
         self.failure.is_some() && self.status.as_ref().is_none_or(|s| !s.made)
     }
 
-    /// Whether an output asked for is still to come in a frame, its program not computing it
-    /// yet, or a structure handed is not taken over yet. No output while paused: no frame is asked
-    /// for, so none brings it.
+    /// Whether an output asked for is still to come in a frame, its pipeline's code not computing
+    /// it yet, or a pipeline handed is not taken over yet. No output while paused: no frame is
+    /// asked for, so none brings it.
     fn awaits(&self) -> bool {
         let s = self.shared.lock();
         s.got.failure.is_none() && (s.takes() || s.build.is_some() || self.given.is_some() || !s.got.took.is_empty() || !s.paused && (s.got.awaited || s.got.answered > self.frames || s.asks_more()))
@@ -963,30 +965,30 @@ pub struct Speed {
     pub worst: f64,
 }
 
-/// Why the chain of a source whose worker cannot be handed a structure is not shown.
-const UNHANDED: &str = "the program running is its source's own, which cannot be handed another structure";
+/// Why the chain of a source whose worker cannot be handed a pipeline is not shown.
+const UNHANDED: &str = "the pipeline running is its source's own, which cannot be handed another pipeline";
 
-/// An open program running.
+/// An open pipeline running.
 pub struct Session {
     name: String,
     lib: Library,
-    /// The structure followed, as its program and the user say it.
-    graph: BuiltStructure,
-    /// The structure the newest program is made of ([`Session::run_as`]), the knobs set since among
-    /// it.
-    runs: BuiltStructure,
-    /// What is laid over the structure in what runs.
+    /// The pipeline followed, as its pipeline's code and the user say it.
+    graph: BuiltPipeline,
+    /// The pipeline the newest pipeline's code is made of ([`Session::run_as`]), the knobs set
+    /// since among it.
+    runs: BuiltPipeline,
+    /// What is laid over the pipeline in what runs.
     laid: Laid,
-    /// The program shown.
+    /// The pipeline shown.
     current: Option<Run>,
-    /// The program replacing it once it gave its first frame.
+    /// The pipeline replacing it once it gave its first frame.
     next: Option<Run>,
     /// Why `graph` does not compile.
     reasons: Vec<Invalid>,
     /// The frame's size applied, and one asked for since when.
     size: Option<[u32; 2]>,
     resting: Option<([u32; 2], Instant)>,
-    /// Programs started, frames given, all told.
+    /// Pipelines started, frames given, all told.
     started: u64,
     frames: u64,
     rates: (Option<f64>, Option<f64>),
@@ -995,39 +997,41 @@ pub struct Session {
     shown: Option<Vec<String>>,
     /// Those taken in shared memory ([`Session::share`]).
     shared: Vec<String>,
-    /// The chain of post effects run behind its programs' structures, and why it is not shown.
+    /// The chain of post effects run behind its pipelines, and why it is not shown.
     chain: crate::chain::Setting,
     unchained: Option<String>,
-    /// The structures last looked at with the chain's nodes, or with its closing step alone, each
+    /// The pipelines last looked at with the chain's nodes, or with its closing step alone, each
     /// without the knobs of its nodes, the options, and why it is refused.
-    looked: Vec<(BuiltStructure, Options, Option<String>)>,
+    looked: Vec<(BuiltPipeline, Options, Option<String>)>,
     /// What there is to say at the next look.
     unsaid: Vec<Said>,
     /// What was written last, per output.
     written: Vec<(String, String)>,
     leaving: Leaving,
-    /// Of a program built from its source by a host: the host, and the watch on its files.
+    /// Of a pipeline built from its source by a host: the host, and the watch on its files.
     hosted: Option<Hosted>,
-    /// Of a source, whether the program compiled last was not handed the structure shown (it could
-    /// not be: [`Worker::start_built`]), its knobs set on its own structure.
+    /// Of a source, whether the pipeline's code compiled last was not handed the pipeline shown (it
+    /// could not be: [`Worker::start_built`]), its knobs set on its own pipeline.
     unhanded: bool,
-    /// The settings its program is to be given, and those the structure followed was built by.
+    /// The settings its pipeline's code is to be given, and those the pipeline followed was built
+    /// by.
     settings: Settings,
     built: Settings,
-    /// Why its program built nothing given those.
+    /// Why its pipeline built nothing given those.
     unbuilt: Option<Invalid>,
-    /// Of a shipped program: its name, handed a worker process started by [`Launch`] with the
-    /// structure shown.
+    /// Of a shipped pipeline: its name, handed a worker process started by [`Launch`] with the
+    /// pipeline shown.
     shipped: Option<String>,
-    /// The structure a source built anew gave, once its program is shown ([`Session::rebuilt`]).
+    /// The pipeline a source built anew gave, once its pipeline's code is shown
+    /// ([`Session::rebuilt`]).
     rebuilt: Option<Rebuilt>,
 }
 
-/// A program built from its Rust source by its host ([`mr_parts::host`]): the source's file,
-/// the host, the structure its worker reported, and that worker, started with the default
+/// A pipeline built from its Rust source by its host ([`mr_parts::host`]): the source's file,
+/// the host, the pipeline its worker reported, and that worker, started with the default
 /// options and the settings it was opened with (each worker started for it later is given them
 /// too); the source's text it was built from. A source that did not build has no host, the
-/// structure it reported is empty and nothing runs: its reasons are why.
+/// pipeline it reported is empty and nothing runs: its reasons are why.
 pub struct Source {
     pub file: PathBuf,
     pub host: Option<Host>,
@@ -1038,21 +1042,21 @@ pub struct Source {
     pub reasons: Vec<Invalid>,
 }
 
-/// What a source built anew is once its program is shown.
+/// What a source built anew is once its pipeline is shown.
 #[derive(Clone)]
 pub struct Rebuilt {
-    /// Its structure, the knobs set live set on it again.
-    pub graph: BuiltStructure,
-    /// The structure as its worker reported it, the components it defines among it.
+    /// Its pipeline, the knobs set live set on it again.
+    pub graph: BuiltPipeline,
+    /// The pipeline as its worker reported it, the nodes it defines among it.
     pub reported: Reported,
     /// The library it is shown and fed by ([`host::library`]).
     pub lib: Library,
     /// Of a source, its host.
     host: Option<Host>,
-    /// The source's text it was built from; none of a shipped program's.
+    /// The source's text it was built from; none of a shipped pipeline's.
     pub text: Option<String>,
-    /// The structure its program is made of.
-    runs: BuiltStructure,
+    /// The pipeline its pipeline's code is made of.
+    runs: BuiltPipeline,
 }
 
 /// How often a source's files are looked at.
@@ -1065,17 +1069,17 @@ struct Hosted {
     host: Option<Host>,
     /// The settings it was opened with, given every worker started for it.
     settings: Settings,
-    /// The structure as its worker last reported it (the knobs set since: [`Session::graph`]'s).
-    base: BuiltStructure,
+    /// The pipeline as its worker last reported it (the knobs set since: [`Session::graph`]'s).
+    base: BuiltPipeline,
     watch: Watch,
-    /// The worker of a host built anew, until it reports its structure, the source's text it was
+    /// The worker of a host built anew, until it reports its pipeline, the source's text it was
     /// built from and the settings it was given.
     pending: Option<(Pending, String, Settings)>,
-    /// The source's text the program shown was built from; `None`: none runs.
+    /// The source's text the pipeline shown was built from; `None`: none runs.
     runs: Option<String>,
 }
 
-/// A host built anew, its worker, and the structure that worker is to report.
+/// A host built anew, its worker, and the pipeline that worker is to report.
 type Pending = (Host, Worker, mr_core::Reply<Result<Reported, String>>);
 
 /// A thread building a host anew whenever one of the files it was built from changes.
@@ -1158,38 +1162,38 @@ pub(crate) fn diagnosed(all: &[Diagnostic]) -> Vec<Invalid> {
 
 /// `g` without what is set as it runs: the knobs of its nodes, its input nodes' fields, and which
 /// edges are observed.
-fn bare(g: &BuiltStructure) -> BuiltStructure {
+fn bare(g: &BuiltPipeline) -> BuiltPipeline {
     let mut g = g.clone();
-    g.nodes.iter_mut().for_each(|n| n.knobs.clear());
+    g.instances.iter_mut().for_each(|n| n.knobs.clear());
     g.inputs.iter_mut().for_each(|i| i.fields.clear());
     g.edges.iter_mut().for_each(|e| e.observe = None);
     g
 }
 
 /// Which edges of `g` are observed, each with its name.
-fn observed(g: &BuiltStructure) -> Vec<(EdgeId, Option<String>)> {
+fn observed(g: &BuiltPipeline) -> Vec<(EdgeId, Option<String>)> {
     g.edges.iter().map(|e| (EdgeId::of(e), e.observe.clone())).collect()
 }
 
 /// The knobs to set to go from `a` to `b` (of nodes, and of input nodes: their fields), when
 /// nothing else differs but which edges are observed.
-fn knobs_between(a: &BuiltStructure, b: &BuiltStructure, lib: &Library) -> Option<Vec<Knob>> {
+fn knobs_between(a: &BuiltPipeline, b: &BuiltPipeline, lib: &Library) -> Option<Vec<Knob>> {
     if bare(a) == bare(b) { knobs_of_both(a, b, lib) } else { None }
 }
 
 /// The input nodes `a` and `b` both have, each of both.
-fn both_inputs<'a>(a: &'a BuiltStructure, b: &'a BuiltStructure) -> impl Iterator<Item = (&'a InputSpec, &'a InputSpec)> {
+fn both_inputs<'a>(a: &'a BuiltPipeline, b: &'a BuiltPipeline) -> impl Iterator<Item = (&'a InputSpec, &'a InputSpec)> {
     b.inputs.iter().filter_map(|j| Some((a.inputs.iter().find(|i| i.name == j.name && i.ty == j.ty)?, j)))
 }
 
-/// The nodes `a` and `b` both have, of one component, each of both.
-fn both_nodes<'a>(a: &'a BuiltStructure, b: &'a BuiltStructure) -> impl Iterator<Item = (&'a NodeSpec, &'a NodeSpec)> {
-    b.nodes.iter().filter_map(|n| Some((a.nodes.iter().find(|m| m.id == n.id && m.component == n.component)?, n)))
+/// The node instances `a` and `b` both have, of one node, each of both.
+fn both_instances<'a>(a: &'a BuiltPipeline, b: &'a BuiltPipeline) -> impl Iterator<Item = (&'a InstanceSpec, &'a InstanceSpec)> {
+    b.instances.iter().filter_map(|n| Some((a.instances.iter().find(|m| m.id == n.id && m.node == n.node)?, n)))
 }
 
 /// The knobs to set for the nodes and input nodes `a` and `b` both have to be as in `b`; none where
 /// a knob set in `a` alone has no default known.
-fn knobs_of_both(a: &BuiltStructure, b: &BuiltStructure, lib: &Library) -> Option<Vec<Knob>> {
+fn knobs_of_both(a: &BuiltPipeline, b: &BuiltPipeline, lib: &Library) -> Option<Vec<Knob>> {
     let mut out = vec![];
     for (i, j) in both_inputs(a, b) {
         for (field, v) in j.fields.iter().filter(|f| !i.fields.contains(f)) {
@@ -1207,7 +1211,7 @@ fn knobs_of_both(a: &BuiltStructure, b: &BuiltStructure, lib: &Library) -> Optio
             out.extend(describe::field_default(lib, &j.ty, field).map(|v| (j.name.clone(), field.clone(), v)));
         }
     }
-    for (m, n) in both_nodes(a, b) {
+    for (m, n) in both_instances(a, b) {
         for (knob, v) in n.knobs.iter().filter(|k| !m.knobs.contains(k)) {
             out.push((n.id.clone(), knob.clone(), *v));
         }
@@ -1219,8 +1223,8 @@ fn knobs_of_both(a: &BuiltStructure, b: &BuiltStructure, lib: &Library) -> Optio
 }
 
 /// What the views of `g`, of `lib`, say of features: input node, feature, value.
-fn features_of(g: &BuiltStructure, lib: &Library) -> Vec<(String, &'static str, f64)> {
-    let of = |i: &mr_core::structure::InputSpec| {
+fn features_of(g: &BuiltPipeline, lib: &Library) -> Vec<(String, &'static str, f64)> {
+    let of = |i: &mr_core::pipeline::InputSpec| {
         let parts = mr_core::input::stored_type(lib, &i.ty).ok().and_then(|p| p.parts);
         let said = |f: &str| i.fields.iter().rev().find(|g| g.0 == f).map_or(0.0, |g| g.1);
         parts.map_or(&[][..], |p| p.stated).iter().map(|f| (i.name.clone(), *f, said(f))).collect::<Vec<_>>()
@@ -1239,65 +1243,66 @@ fn set_later(waiting: &mut Vec<Knob>, more: Vec<Knob>) {
 }
 
 /// The nodes and input nodes `g` and `as_in` both have are set in `g` as in `as_in`.
-fn set_as(g: &mut BuiltStructure, as_in: &BuiltStructure) {
+fn set_as(g: &mut BuiltPipeline, as_in: &BuiltPipeline) {
     let fields: Vec<_> = both_inputs(g, as_in).map(|(_, j)| (j.name.clone(), j.fields.clone())).collect();
-    let knobs: Vec<_> = both_nodes(g, as_in).map(|(_, n)| (n.id.clone(), n.knobs.clone())).collect();
+    let knobs: Vec<_> = both_instances(g, as_in).map(|(_, n)| (n.id.clone(), n.knobs.clone())).collect();
     for (name, fields) in fields {
         g.inputs.iter_mut().filter(|i| i.name == name).for_each(|i| i.fields.clone_from(&fields));
     }
     for (id, knobs) in knobs {
-        g.nodes.iter_mut().filter(|n| n.id == id).for_each(|n| n.knobs.clone_from(&knobs));
+        g.instances.iter_mut().filter(|n| n.id == id).for_each(|n| n.knobs.clone_from(&knobs));
     }
 }
 
-/// `built`, a structure of `lib` a program built, with the knobs `live`, set live on what it built
-/// before, set on it again where its nodes take them, and said where they do not; the same with the
-/// fields of its input nodes among them, which are the editor's: shown over the structure; and those
-/// that are set.
-fn set_again(built: &BuiltStructure, lib: &Library, live: Vec<Knob>, say: &mut Vec<Said>) -> (BuiltStructure, BuiltStructure, Vec<Knob>) {
+/// `built`, a pipeline of `lib` a pipeline's code built, with the knobs `live`, set live on what it
+/// built before, set on it again where its nodes take them, and said where they do not; the same
+/// with the fields of its input nodes among them, which are the editor's: shown over the pipeline;
+/// and those that are set.
+fn set_again(built: &BuiltPipeline, lib: &Library, live: Vec<Knob>, say: &mut Vec<Said>) -> (BuiltPipeline, BuiltPipeline, Vec<Knob>) {
     let (mut graph, mut set, mut knobs) = (built.clone(), built.clone(), vec![]);
-    for (node, knob, value) in live {
-        if let Some(i) = set.inputs.iter_mut().find(|i| i.name == node) {
+    for (instance, knob, value) in live {
+        if let Some(i) = set.inputs.iter_mut().find(|i| i.name == instance) {
             i.fields.retain(|f| f.0 != knob);
             i.fields.push((knob.clone(), value));
-            knobs.push((node, knob, value));
+            knobs.push((instance, knob, value));
             continue;
         }
-        let takes = describe::knob_default(lib, &graph, &node, &knob).is_some();
-        let took = graph.nodes.iter_mut().find(|n| n.id == node).filter(|_| takes);
+        let takes = describe::knob_default(lib, &graph, &instance, &knob).is_some();
+        let took = graph.instances.iter_mut().find(|n| n.id == instance).filter(|_| takes);
         match took {
             Some(n) => {
                 n.knobs.retain(|k| k.0 != knob);
                 n.knobs.push((knob.clone(), value));
-                knobs.push((node, knob, value));
+                knobs.push((instance, knob, value));
             }
-            None => say.push(Said::new(Kind::Refused, node.clone(), format!("knob {knob} of node {node}, set live, not set again: the source builds no node {node} taking it"))),
+            None => say.push(Said::new(Kind::Refused, instance.clone(), format!("knob {knob} of node instance {instance}, set live, not set again: the source builds no node instance {instance} taking it"))),
         }
     }
-    set.nodes.clone_from(&graph.nodes);
+    set.instances.clone_from(&graph.instances);
     (graph, set, knobs)
 }
 
 impl Session {
     /// Starts `graph` running.
-    pub fn start(name: &str, graph: &BuiltStructure, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
+    pub fn start(name: &str, graph: &BuiltPipeline, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
         Session::with_library(name, graph, mr_parts::library(), around, drive, leaving)
     }
 
     /// Starts `graph` of `lib` running (compiled with it where it runs on a thread).
-    pub fn with_library(name: &str, graph: &BuiltStructure, lib: Library, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
+    pub fn with_library(name: &str, graph: &BuiltPipeline, lib: Library, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
         let mut s = Session::new(name, graph, lib, around, drive, leaving);
         s.compile(drive);
         s
     }
 
-    /// Starts `graph` running, `laid` over it; the structure of the shipped program `program`, where
-    /// it is one's, in a worker process ([`Launch::Process`]) handed its name and that structure.
-    pub(crate) fn laid_over(name: &str, (program, settings): (Option<&str>, &Settings), graph: &BuiltStructure, laid: &Laid, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
+    /// Starts `graph` running, `laid` over it; the pipeline of the shipped pipeline's code
+    /// `pipeline_code`, where it is one's, in a worker process ([`Launch::Process`]) handed its
+    /// name and that pipeline.
+    pub(crate) fn laid_over(name: &str, (pipeline_code, settings): (Option<&str>, &Settings), graph: &BuiltPipeline, laid: &Laid, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
         let mut s = Session::new(name, graph, mr_parts::library(), around, drive, leaving);
         s.lay(laid);
         s.runs = s.run_as(graph);
-        s.shipped = program.map(str::to_string);
+        s.shipped = pipeline_code.map(str::to_string);
         (s.settings, s.built) = (settings.clone(), settings.clone());
         s.compile(drive);
         s
@@ -1305,17 +1310,17 @@ impl Session {
 
     /// `graph` as it is run: its views asking for what the worlds fed use where they say nothing,
     /// what is laid over it over that.
-    fn run_as(&self, graph: &BuiltStructure) -> BuiltStructure {
-        self.laid.over(&boundary::asked(graph, &self.lib, &self.around).structure)
+    fn run_as(&self, graph: &BuiltPipeline) -> BuiltPipeline {
+        self.laid.over(&boundary::asked(graph, &self.lib, &self.around).pipeline)
     }
 
-    /// Starts the program `source` builds, what `around` sets over it, running in its host's worker
-    /// (the one it was opened with, where it compiles with the options `around` gives, its views
-    /// ask for nothing more than the source says and no other edge is observed), its files watched. Of a source
-    /// that did not build nothing runs, its reasons are the session's, as after a build that
-    /// failed: its program runs once its files changed and it built.
+    /// Starts the pipeline `source` builds, what `around` sets over it, running in its host's
+    /// worker (the one it was opened with, where it compiles with the options `around` gives, its
+    /// views ask for nothing more than the source says and no other edge is observed), its files
+    /// watched. Of a source that did not build nothing runs, its reasons are the session's, as
+    /// after a build that failed: its pipeline runs once its files changed and it built.
     pub fn hosted(name: &str, mut source: Source, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
-        let (base, lib) = (source.reported.structure.clone(), host::library(&source.reported));
+        let (base, lib) = (source.reported.pipeline.clone(), host::library(&source.reported));
         let mut graph = base.clone();
         around.over(&mut graph);
         let mut s = Session::new(name, &graph, lib, around, drive, leaving);
@@ -1340,10 +1345,10 @@ impl Session {
         s
     }
 
-    fn new(name: &str, graph: &BuiltStructure, lib: Library, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
+    fn new(name: &str, graph: &BuiltPipeline, lib: Library, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
         Session {
             name: name.into(),
-            runs: boundary::asked(graph, &lib, around).structure,
+            runs: boundary::asked(graph, &lib, around).pipeline,
             lib,
             graph: graph.clone(),
             laid: Laid::default(),
@@ -1376,8 +1381,8 @@ impl Session {
 
     /// `graph` with the chain's nodes behind it and those nodes; where the chain is refused, with
     /// the step closing it alone, the reason said once; `graph` where that is refused too. One whose
-    /// program would be refused is refused here, so a chain never keeps a program from running.
-    fn chained(&mut self, graph: &BuiltStructure, lib: &Library) -> (BuiltStructure, Vec<String>) {
+    /// pipeline would be refused is refused here, so a chain never keeps a pipeline from running.
+    fn chained(&mut self, graph: &BuiltPipeline, lib: &Library) -> (BuiltPipeline, Vec<String>) {
         let effects = self.chain.effects.clone();
         let mut made = self.behind(graph, lib, &effects);
         self.unshown(made.as_ref().err().cloned());
@@ -1385,25 +1390,25 @@ impl Session {
             made = self.behind(graph, lib, &[]);
         }
         let made = made.unwrap_or_else(|_| graph.clone());
-        let nodes = made.nodes[graph.nodes.len()..].iter().map(|n| n.id.clone()).collect();
-        (made, nodes)
+        let instances = made.instances[graph.instances.len()..].iter().map(|n| n.id.clone()).collect();
+        (made, instances)
     }
 
     /// `graph` with `effects` and the step closing the chain behind it, or why it is refused.
-    fn behind(&mut self, graph: &BuiltStructure, lib: &Library, effects: &[Effect]) -> Result<BuiltStructure, String> {
+    fn behind(&mut self, graph: &BuiltPipeline, lib: &Library, effects: &[Effect]) -> Result<BuiltPipeline, String> {
         let g = appended(graph, lib, effects, self.chain.closing.as_ref(), self.chain.refines.as_deref())?;
         if g == *graph {
             return Ok(g);
         }
         let options = self.around.options;
         let mut form = g.clone();
-        form.nodes.iter_mut().for_each(|n| n.knobs.clear());
+        form.instances.iter_mut().for_each(|n| n.knobs.clear());
         if !self.looked.iter().any(|l| (&l.0, l.1) == (&form, options)) {
-            let mut refused = Program::refused(&g, lib, options);
-            // Not for the chain: what the structure alone is refused for (it is the
-            // program's to say), as a source's own components, which run in its worker.
+            let mut refused = CompiledPipeline::refused(&g, lib, options);
+            // Not for the chain: what the pipeline alone is refused for (it is the
+            // pipeline's to say), as a source's own nodes, which run in its worker.
             if !refused.is_empty() {
-                let own = Program::refused(graph, lib, options);
+                let own = CompiledPipeline::refused(graph, lib, options);
                 refused.retain(|r| !own.contains(r));
             }
             self.looked.truncate(1);
@@ -1415,9 +1420,9 @@ impl Session {
         }
     }
 
-    /// Why a program of `of` that can be handed no structure is not all the user asked for, if so: the
-    /// chain holds effects, or its closing step is needed.
-    fn unhanded_chain(&self, of: &BuiltStructure, lib: &Library) -> Option<String> {
+    /// Why a pipeline's code of `of` that can be handed no pipeline is not all the user asked for,
+    /// if so: the chain holds effects, or its closing step is needed.
+    fn unhanded_chain(&self, of: &BuiltPipeline, lib: &Library) -> Option<String> {
         let closed = || appended(of, lib, &[], self.chain.closing.as_ref(), self.chain.refines.as_deref()).map_or(true, |g| g != *of);
         (!self.chain.effects.is_empty() || closed()).then(|| UNHANDED.into())
     }
@@ -1430,14 +1435,14 @@ impl Session {
         }
     }
 
-    /// What a program compiled of `of` is started to run, or, where `with_chain`, of it with the
+    /// What a pipeline compiled of `of` is started to run, or, where `with_chain`, of it with the
     /// chain's nodes.
-    fn begun(&mut self, of: &BuiltStructure, with_chain: bool) -> Begun {
-        let (chained, nodes) = self.chained(of, &self.lib.clone());
-        Begun { of: of.clone(), chained, nodes, with_chain }
+    fn begun(&mut self, of: &BuiltPipeline, with_chain: bool) -> Begun {
+        let (chained, instances) = self.chained(of, &self.lib.clone());
+        Begun { of: of.clone(), chained, instances, with_chain }
     }
 
-    /// Every program runs the chain as it is now.
+    /// Every pipeline runs the chain as it is now.
     fn rechain(&mut self) {
         if self.unhanded {
             let of = self.next.as_ref().or(self.current.as_ref()).map(|r| r.of.clone());
@@ -1454,7 +1459,7 @@ impl Session {
         (self.current, self.next) = (current, next);
     }
 
-    /// The outputs the chain gives beside its program's: the bare value of the one it refines.
+    /// The outputs the chain gives beside its pipeline's: the bare value of the one it refines.
     pub fn beside(&self) -> Vec<String> {
         let mut out: Vec<String> = vec![];
         for run in self.current.iter().chain(&self.next) {
@@ -1469,8 +1474,8 @@ impl Session {
         out
     }
 
-    /// Makes a program of the structure anew, beside the one running: in its host's worker, the
-    /// knobs set live set first, or as `drive` launches one; of a source that never built,
+    /// Makes a pipeline's code of the pipeline anew, beside the one running: in its host's worker,
+    /// the knobs set live set first, or as `drive` launches one; of a source that never built,
     /// none.
     fn compile(&mut self, drive: &Drive) {
         if self.hosted.as_ref().is_some_and(|h| h.host.is_none()) {
@@ -1482,7 +1487,7 @@ impl Session {
         let (renderer, knobs): (Box<dyn Isolated + Send>, _) = match (&self.hosted, drive.launch) {
             (Some(Hosted { host: None, .. }), _) => return,
             (Some(Hosted { host: Some(host), base, settings, .. }), _) => {
-                // Its structure with what the editor sets over it (the edges observed, the
+                // Its pipeline with what the editor sets over it (the edges observed, the
                 // fields of its inputs, the knobs set live) is handed to its worker, compiled in
                 // place of the one built: no build. One it cannot be handed (what only the
                 // system sets), its own, the knobs of its nodes set on it.
@@ -1504,26 +1509,26 @@ impl Session {
             }
             (None, Launch::TestThread) => {
                 let (graph, lib) = (graph.clone(), self.lib.clone());
-                (Box::new(Renderer::start(name, move || Program::compile_with(&graph, &lib, options))), vec![])
+                (Box::new(RendererThread::start(name, move || CompiledPipeline::compile_with(&graph, &lib, options))), vec![])
             }
             (None, Launch::Process(command)) => match (command(&options), &self.shipped) {
-                // The structure shown, as opened with its settings and set live since, compiled
-                // with the library the program of that name assembles. A shipped program's
-                // structure holds nothing only the system sets.
-                (Ok(command), Some(program)) => match Worker::start_built(name, command, program, graph) {
+                // The pipeline shown, as opened with its settings and set live since, compiled
+                // with the library the pipeline's code of that name assembles. A shipped pipeline
+                // holds nothing only the system sets.
+                (Ok(command), Some(pipeline_code)) => match Worker::start_built(name, command, pipeline_code, graph) {
                     Ok(worker) => (Box::new(worker), vec![]),
-                    Err(e) => (Box::new(Renderer::start(name, move || Err(e.clone()))), vec![]),
+                    Err(e) => (Box::new(RendererThread::start(name, move || Err(e.clone()))), vec![]),
                 },
                 // No worker started: the renderer's failure, said as any other is.
-                (Err(e), _) => (Box::new(Renderer::start(name, move || Err(e.clone()))), vec![]),
+                (Err(e), _) => (Box::new(RendererThread::start(name, move || Err(e.clone()))), vec![]),
                 (_, None) => {
-                    let e = format!("{name}: neither a shipped program nor a source built by its host, so no worker process runs it");
-                    (Box::new(Renderer::start(name, move || Err(e.clone()))), vec![])
+                    let e = format!("{name}: neither a shipped pipeline nor a source built by its host, so no worker process runs it");
+                    (Box::new(RendererThread::start(name, move || Err(e.clone()))), vec![])
                 }
             },
         };
         if self.unhanded {
-            (begun.chained, begun.nodes) = (begun.of.clone(), vec![]);
+            (begun.chained, begun.instances) = (begun.of.clone(), vec![]);
             let why = self.unhanded_chain(&begun.of, &self.lib);
             self.unshown(why);
         }
@@ -1540,10 +1545,10 @@ impl Session {
     }
 
     /// Takes what the watch on its source's files built: a host built anew is started; its
-    /// worker, once it reported its structure, runs that structure beside the program running (one
-    /// started for it, where its views ask for more than the source says), the knobs set live set on
-    /// it again where its nodes take them, said where they do not. A
-    /// build that fails is said, its diagnostics the reasons, the program running kept.
+    /// worker, once it reported its pipeline, runs that pipeline beside the pipeline's code running
+    /// (one started for it, where its views ask for more than the source says), the knobs set live
+    /// set on it again where its nodes take them, said where they do not. A
+    /// build that fails is said, its diagnostics the reasons, the pipeline running kept.
     fn rebuild(&mut self, drive: &Drive, say: &mut Vec<Said>) {
         let Some(h) = &self.hosted else { return };
         match h.watch.built.try_recv() {
@@ -1572,12 +1577,12 @@ impl Session {
         };
         let lib = host::library(&reported);
         let live = knobs_between(&h.base, &self.graph, &self.lib).unwrap_or_default();
-        let (graph, mut set, knobs) = set_again(&reported.structure, &lib, live, say);
+        let (graph, mut set, knobs) = set_again(&reported.pipeline, &lib, live, say);
         self.around.over(&mut set);
-        // Its own structure is what its worker compiles: asked for other features, or to switch
+        // Its own pipeline is what its worker compiles: asked for other features, or to switch
         // others, or another edge observed, another is handed the whole.
-        let asked = self.laid.over(&boundary::asked(&set, &lib, &self.around).structure);
-        let own = &reported.structure;
+        let asked = self.laid.over(&boundary::asked(&set, &lib, &self.around).pipeline);
+        let own = &reported.pipeline;
         let other = features_of(&asked, &lib) != features_of(own, &lib) || switched::stated(&asked) != switched::stated(own) || observed(&asked) != observed(own);
         let handed = other.then(|| {
             let mut command = host::command(&host, &self.around.options);
@@ -1603,17 +1608,17 @@ impl Session {
     }
 
     /// The host `host` of its source, built from `text`, started; its worker is to report its
-    /// structure.
+    /// pipeline.
     fn start_host(&mut self, host: Host, text: String) {
         let Some(h) = &mut self.hosted else { return };
         let worker = host::start_with(&host, &self.around.options, &h.settings);
-        let reply = worker.structure();
+        let reply = worker.pipeline();
         if let Some(((_, old, _), ..)) = h.pending.replace(((host, worker, reply), text, h.settings.clone())) {
             self.leaving.leave(old);
         }
     }
 
-    /// Its program is given `settings` from now on: where the knobs of its own say otherwise than
+    /// Its pipeline is given `settings` from now on: where the knobs of its own say otherwise than
     /// before, it is run again and what it builds is followed ([`Session::restate`]).
     pub fn give(&mut self, settings: &Settings) {
         self.settings.clone_from(settings);
@@ -1622,9 +1627,9 @@ impl Session {
         }
     }
 
-    /// Has its program run again, given the settings it was last given ([`Session::give`]), where
-    /// the structure followed was built by others: by the process running it, which then takes the
-    /// structure over; where that failed or can be handed none, by another process of its host.
+    /// Has its pipeline's code run again, given the settings it was last given ([`Session::give`]),
+    /// where the pipeline followed was built by others: by the process running it, which then takes
+    /// the pipeline over; where that failed or can be handed none, by another process of its host.
     fn restate(&mut self, drive: &Drive, say: &mut Vec<Said>) {
         let mut answer = None;
         if let Some(run) = self.next.as_mut().or(self.current.as_mut())
@@ -1656,8 +1661,8 @@ impl Session {
                 }
                 return;
             }
-            let program = self.shipped.as_deref().and_then(mr_parts::program);
-            answer = program.map(|p| p.assembled_with(&self.settings).map(|a| Reported::of(&a)));
+            let pipeline_code = self.shipped.as_deref().and_then(mr_parts::pipeline);
+            answer = pipeline_code.map(|p| p.assembled_with(&self.settings).map(|a| Reported::of(&a)));
         }
         let before = std::mem::replace(&mut self.built, self.settings.clone());
         if let Some(why) = self.unbuilt.take() {
@@ -1677,21 +1682,21 @@ impl Session {
         }
     }
 
-    /// Follows the structure `reported` that its program built, run again: the newest program takes
-    /// it over, the knobs set live set on it again; it is the document's from now on, or once the
-    /// source built anew that it is of is shown.
+    /// Follows the pipeline `reported` that its pipeline's code built, run again: the newest
+    /// pipeline takes it over, the knobs set live set on it again; it is the document's from now
+    /// on, or once the source built anew that it is of is shown.
     fn restated(&mut self, reported: Reported, drive: &Drive, say: &mut Vec<Said>) {
         let run = self.next.as_ref().or(self.current.as_ref());
         let anew = run.and_then(|r| r.rebuilt.clone());
         let live = match (&anew, &self.hosted) {
-            (Some(r), _) => knobs_between(&r.reported.structure, &r.graph, &r.lib),
+            (Some(r), _) => knobs_between(&r.reported.pipeline, &r.graph, &r.lib),
             (None, Some(h)) => knobs_between(&h.base, &self.graph, &self.lib),
             (None, None) => None,
         };
         let lib = host::library(&reported);
-        let (graph, mut set, _) = set_again(&reported.structure, &lib, live.unwrap_or_default(), say);
+        let (graph, mut set, _) = set_again(&reported.pipeline, &lib, live.unwrap_or_default(), say);
         self.around.over(&mut set);
-        let runs = self.laid.over(&boundary::asked(&set, &lib, &self.around).structure);
+        let runs = self.laid.over(&boundary::asked(&set, &lib, &self.around).pipeline);
         let chained = self.chained(&runs, &lib);
         let taken = match self.next.as_mut().or(self.current.as_mut()) {
             Some(run) if run.failure.is_none() => {
@@ -1716,10 +1721,10 @@ impl Session {
         }
     }
 
-    /// Follows `r`, which its program built: the document's from now on ([`Session::rebuilt`]).
+    /// Follows `r`, which its pipeline built: the document's from now on ([`Session::rebuilt`]).
     fn become_rebuilt(&mut self, r: Rebuilt) {
         if let Some(h) = &mut self.hosted {
-            (h.host, h.base, h.runs) = (r.host.clone(), r.reported.structure.clone(), r.text.clone());
+            (h.host, h.base, h.runs) = (r.host.clone(), r.reported.pipeline.clone(), r.text.clone());
         }
         (self.graph, self.runs, self.lib) = (r.graph.clone(), r.runs.clone(), r.lib.clone());
         self.around.over(&mut self.graph);
@@ -1727,59 +1732,59 @@ impl Session {
     }
 
     /// Whether `graph` is what it follows ([`Session::follow`]).
-    pub(crate) fn follows(&self, graph: &BuiltStructure) -> bool {
+    pub(crate) fn follows(&self, graph: &BuiltPipeline) -> bool {
         self.graph == *graph
     }
 
-    /// The structure of a source built anew whose program is shown now, once: the document's
+    /// The pipeline of a source built anew whose pipeline's code is shown now, once: the document's
     /// from now on.
     pub fn rebuilt(&mut self) -> Option<Rebuilt> {
         self.rebuilt.take()
     }
 
-    /// Of a program built from its source, the source's text the program shown was built from.
+    /// Of a pipeline built from its source, the source's text the pipeline shown was built from.
     pub fn runs(&self) -> Option<&str> {
         self.hosted.as_ref().and_then(|h| h.runs.as_deref())
     }
 
-    /// The library its structure is shown and fed by.
+    /// The library its pipeline is shown and fed by.
     pub fn library(&self) -> &Library {
         &self.lib
     }
 
-    /// Runs `graph` from now on: what changed goes to the running program (node knobs) or is
-    /// compiled. Of a source, its structure is what it builds: a structure shown that differs
+    /// Runs `graph` from now on: what changed goes to the running pipeline (node knobs) or is
+    /// compiled. Of a source, its pipeline is what it builds: a pipeline shown that differs
     /// waits for the build of the text, the knobs of nodes that run set live.
-    pub fn follow(&mut self, graph: &BuiltStructure, drive: &Drive) {
+    pub fn follow(&mut self, graph: &BuiltPipeline, drive: &Drive) {
         let runs = self.run_as(graph);
         self.graph = graph.clone();
         if runs == self.runs {
             return;
         }
         let mut knobs = knobs_between(&self.runs, &runs, &self.lib);
-        // Observing another edge takes a program compiled anew (by its worker, of its own
-        // structure: no build), as another feature stated switchable does.
+        // Observing another edge takes a pipeline's code compiled anew (by its worker, of its own
+        // pipeline: no build), as another feature stated switchable does.
         let more = |now: &[(&str, &str)]| switched::stated(&runs).iter().any(|f| !now.contains(f));
-        // So does a feature asked for, or no longer, that is not stated switchable: a program may be
-        // being refused for the one there is, and would never be told.
-        let kept = |g: &BuiltStructure| features_of(g, &self.lib).into_iter().filter(|(i, f, _)| !switched::states(&runs, i, f)).collect::<Vec<_>>();
+        // So does a feature asked for, or no longer, that is not stated switchable: a pipeline may
+        // be being refused for the one there is, and would never be told.
+        let kept = |g: &BuiltPipeline| features_of(g, &self.lib).into_iter().filter(|(i, f, _)| !switched::states(&runs, i, f)).collect::<Vec<_>>();
         if observed(&self.runs) != observed(&runs) || more(&switched::stated(&self.runs)) || kept(&self.runs) != kept(&runs) {
             knobs = None;
         }
         self.runs = runs;
         if let Some(h) = &self.hosted {
-            // Another structure than the one built waits for its build.
+            // Another pipeline than the one built waits for its build.
             if knobs_between(&h.base, graph, &self.lib).is_none() {
                 return;
             }
             if let Some(knobs) = knobs.as_mut() {
-                knobs.retain(|k| h.base.nodes.iter().any(|n| n.id == k.0) || h.base.inputs.iter().any(|i| i.name == k.0));
+                knobs.retain(|k| h.base.instances.iter().any(|n| n.id == k.0) || h.base.inputs.iter().any(|i| i.name == k.0));
             }
         }
         match (knobs, self.next.as_mut().or(self.current.as_mut())) {
-            // Set on a failed program, a knob would be refused: it is in the structure, for the
+            // Set on a failed pipeline, a knob would be refused: it is in the pipeline, for the
             // restart.
-            // A source's reasons are its build's: its program runs.
+            // A source's reasons are its build's: its pipeline runs.
             (Some(knobs), Some(run)) if self.reasons.is_empty() || self.hosted.is_some() => match self.unhanded {
                 true => {
                     run.of = self.runs.clone();
@@ -1796,17 +1801,17 @@ impl Session {
         }
     }
 
-    /// Says what is laid over the document's structure in the one run ([`Session::follow`]).
+    /// Says what is laid over the document's pipeline in the one run ([`Session::follow`]).
     pub(crate) fn lay(&mut self, laid: &Laid) {
         self.laid.clone_from(laid);
     }
 
-    /// What is laid over the document's structure in the one run.
+    /// What is laid over the document's pipeline in the one run.
     pub fn laid(&self) -> &Laid {
         &self.laid
     }
 
-    /// Feeds and runs its structure as `around` says from now on: by the newest program, or by one
+    /// Feeds and runs its pipeline as `around` says from now on: by the newest pipeline, or by one
     /// made anew where it takes one.
     pub(crate) fn surround(&mut self, around: &Around, drive: &Drive) {
         if *self.around == *around {
@@ -1852,7 +1857,7 @@ impl Session {
         Said::new(Kind::File, output, format!("output {output}: {said}"))
     }
 
-    /// Makes a program of the structure anew, as asked.
+    /// Makes a pipeline's code of the pipeline anew, as asked.
     pub fn restart(&mut self, drive: &Drive) {
         self.compile(drive);
     }
@@ -1937,7 +1942,7 @@ impl Session {
         if let Some(refused) = self.next.as_mut().and_then(|next| next.take(&mut self.written, say)) {
             let mut run = self.next.take().expect("just taken from");
             match &run.failure {
-                // Not compiled (or crashed while compiling): the old program stays.
+                // Not compiled (or crashed while compiling): the old pipeline stays.
                 Some(f) if run.unmade() => {
                     let invalid = run.status.as_ref().map_or(vec![], |s| s.invalid.clone());
                     self.reasons = if invalid.is_empty() { vec![Invalid::new(Why::Failed, &f.at, &f.reason)] } else { invalid };
@@ -1984,34 +1989,34 @@ impl Session {
                 && self.next.is_none()
             {
                 let restated = self.current.as_mut().is_some_and(|r| std::mem::take(&mut r.restated));
-                let what = if restated { "what the program's own knobs make of it" } else { "the chain of post effects" };
-                say.push(Said::new(Kind::Other, "", format!("{what} is compiled into a new program: {why}")));
+                let what = if restated { "what the pipeline's own knobs make of it" } else { "the chain of post effects" };
+                say.push(Said::new(Kind::Other, "", format!("{what} is compiled into a new pipeline: {why}")));
                 self.compile(drive);
             }
         }
     }
 
-    /// Knobs the current program refused: the structure is compiled anew with them, unless that is
-    /// under way. Of a source whose worker could not be handed the structure shown, one compiled
-    /// anew would be set them and refuse them again: they are the reasons the program does not
+    /// Knobs the current pipeline refused: the pipeline is compiled anew with them, unless that is
+    /// under way. Of a source whose worker could not be handed the pipeline shown, one compiled
+    /// anew would be set them and refuse them again: they are the reasons the pipeline does not
     /// run as shown, on their nodes.
     fn refused(&mut self, refused: Vec<(String, String)>, drive: &Drive, say: &mut Vec<Said>) {
         let again = self.hosted.is_some() && self.unhanded;
         if !refused.is_empty() {
             if again {
-                for (node, why) in &refused {
-                    self.reasons.retain(|r| (&r.at, &r.reason) != (node, why));
-                    self.reasons.push(Invalid::new(Why::Value, node.clone(), why));
+                for (instance, why) in &refused {
+                    self.reasons.retain(|r| (&r.at, &r.reason) != (instance, why));
+                    self.reasons.push(Invalid::new(Why::Value, instance.clone(), why));
                 }
             }
-            say.extend(refused.into_iter().map(|(node, why)| Said::new(Kind::Refused, node, why)));
+            say.extend(refused.into_iter().map(|(instance, why)| Said::new(Kind::Refused, instance, why)));
             if self.next.is_none() && !again {
                 self.compile(drive);
             }
         }
     }
 
-    /// The state of its structure now.
+    /// The state of its pipeline now.
     pub fn state(&self) -> State {
         let runs = self.current.as_ref().is_some_and(|r| r.failure.is_none());
         match &self.current {
@@ -2031,7 +2036,7 @@ impl Session {
         }
     }
 
-    /// Why the structure does not compile (empty when it does, or is being compiled for the first
+    /// Why the pipeline does not compile (empty when it does, or is being compiled for the first
     /// time).
     pub fn reasons(&self) -> &[Invalid] {
         &self.reasons
@@ -2090,12 +2095,12 @@ impl Session {
         (self.rates != (None, None)).then(|| said.trim_start_matches([' ', '|']).to_string())
     }
 
-    /// Programs started and frames given, all told.
+    /// Pipelines started and frames given, all told.
     pub fn counts(&self) -> (u64, u64) {
         (self.started, self.frames)
     }
 
-    /// The frame's size applied (`None`: the structure's own).
+    /// The frame's size applied (`None`: the pipeline's own).
     pub fn size(&self) -> Option<[u32; 2]> {
         self.size
     }
@@ -2105,7 +2110,7 @@ impl Session {
         self.resting.is_some()
     }
 
-    /// What the program shown last told of itself.
+    /// What the pipeline shown last told of itself.
     pub fn status(&self) -> Option<&Status> {
         self.current.as_ref()?.status.as_deref()
     }
@@ -2116,12 +2121,12 @@ impl Session {
         self.current.as_ref()?.cost.as_deref()
     }
 
-    /// The times of the last frames its program measured (none where it measures none).
+    /// The times of the last frames its pipeline measured (none where it measures none).
     pub(crate) fn heat(&self) -> Option<&Heat> {
         self.current.as_ref().map(|r| &r.heat)
     }
 
-    /// The port whose value the program shown gives under `name`: an output's, or that of an edge
+    /// The port whose value the pipeline shown gives under `name`: an output's, or that of an edge
     /// observed.
     pub fn port(&self, name: &str) -> Option<&End> {
         let run = self.current.as_ref()?;
@@ -2131,7 +2136,7 @@ impl Session {
         output.or_else(|| run.runs.edges.iter().find(observed).map(|e| &e.from))
     }
 
-    /// What it says it observes: the name, and the edge of its structure ([`Status::observed`]).
+    /// What it says it observes: the name, and the edge of its pipeline ([`Status::observed`]).
     pub fn observed(&self) -> &[(String, String)] {
         self.status().map_or(&[], |s| &s.observed)
     }
@@ -2146,12 +2151,12 @@ impl Session {
         &self.written
     }
 
-    /// The functions being built for the program shown.
+    /// The functions being built for the pipeline shown.
     pub fn building(&self) -> &[String] {
         self.status().map_or(&[], |s| &s.building)
     }
 
-    /// Whether something is being compiled or asked of its program.
+    /// Whether something is being compiled or asked of its pipeline.
     pub fn busy(&self) -> bool {
         self.next.is_some() || self.resting.is_some() || self.current.as_ref().is_some_and(Run::busy)
     }
@@ -2176,7 +2181,7 @@ mod tests {
     /// each other knob keeps its own.
     #[test]
     fn a_knob_changed_again_before_a_frame_is_set_once() {
-        let knob = |node: &str, name: &str, v: f64| (node.to_string(), name.to_string(), v);
+        let knob = |instance: &str, name: &str, v: f64| (instance.to_string(), name.to_string(), v);
         let mut waiting = vec![knob("a", "size", 1.0), knob("b", "size", 2.0)];
         for k in 0..1000 {
             set_later(&mut waiting, vec![knob("a", "size", k.into()), knob("a", "reach", 3.0)]);

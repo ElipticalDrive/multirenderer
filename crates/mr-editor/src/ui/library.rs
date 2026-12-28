@@ -1,10 +1,10 @@
-//! The library browsed: components by node type, edge types, APIs, worlds.
+//! The library browsed: nodes by node type, edge types, APIs, worlds.
 use crate::ui::tip::Tip;
 use egui::{CollapsingHeader, RichText, ScrollArea, TextEdit, Ui};
 
 use super::{RED, type_colour};
 use crate::{
-    catalogue::{self, APIS, COMPONENTS, TYPES},
+    catalogue::{self, APIS, NODES, TYPES},
     choose::{Entry, Group},
     command::Command,
     describe::PortAbout,
@@ -48,8 +48,8 @@ fn section(editor: &Editor, ui: &mut Ui, key: String, title: impl Into<egui::Wid
     r.header_response
 }
 
-fn component(editor: &Editor, ui: &mut Ui, name: &str) {
-    let Some(c) = editor.library.component(name) else { return };
+fn node(editor: &Editor, ui: &mut Ui, name: &str) {
+    let Some(c) = editor.library.node(name) else { return };
     wrapped(ui, c.doc);
     for (field, value) in &c.meta {
         ui.horizontal_wrapped(|ui| {
@@ -141,7 +141,7 @@ fn world(editor: &Editor, ui: &mut Ui, name: &str) {
     w.settings.iter().for_each(|k| knob(ui, k));
 }
 
-/// A knob as declared, a component's or a world's: its default, its modes, what it is.
+/// A knob as declared, a node's or a world's: its default, its modes, what it is.
 fn knob(ui: &mut Ui, k: &mr_core::KnobDecl) {
     ui.horizontal_wrapped(|ui| {
         ui.label(k.name);
@@ -157,7 +157,7 @@ fn knob(ui: &mut Ui, k: &mr_core::KnobDecl) {
 /// An entry of `section`, opened by its name.
 fn entry(editor: &Editor, ui: &mut Ui, of: &str, e: &Entry, pushed: &mut Vec<Command>) {
     let what = match of {
-        COMPONENTS => "component",
+        NODES => "node",
         TYPES => "edge type",
         APIS => "API",
         _ => "world",
@@ -168,12 +168,12 @@ fn entry(editor: &Editor, ui: &mut Ui, of: &str, e: &Entry, pushed: &mut Vec<Com
         title = title.color(type_colour(Some(&e.text)));
     }
     let r = section(editor, ui, format!("{what} {}", e.key), title, false, pushed, |ui, _| match of {
-        COMPONENTS => component(editor, ui, &e.key),
+        NODES => node(editor, ui, &e.key),
         TYPES => edge_type(editor, ui, &e.key),
         APIS => api(editor, ui, &e.key),
         _ => world(editor, ui, &e.key),
     });
-    if of == COMPONENTS {
+    if of == NODES {
         r.tip(&e.doc);
     }
 }
@@ -182,18 +182,18 @@ fn group(editor: &Editor, ui: &mut Ui, g: &Group, pushed: &mut Vec<Command>) {
     let title = RichText::new(format!("{} ({})", g.name, g.entries.len())).strong();
     let r = section(editor, ui, format!("type {}", g.name), title, true, pushed, |ui, pushed| {
         let Some(t) = editor.library.node_types.iter().find(|t| t.name == g.name) else {
-            g.entries.iter().for_each(|e| entry(editor, ui, COMPONENTS, e, pushed));
+            g.entries.iter().for_each(|e| entry(editor, ui, NODES, e, pushed));
             return;
         };
         wrapped(ui, RichText::new(t.doc).weak());
         let takes = if t.takes.is_empty() { "nothing".into() } else { t.takes.join("; ") };
         wrapped(ui, RichText::new(format!("takes: {takes}. Gives: {}.", t.gives.join("; "))).weak());
-        for f in t.form {
+        for f in t.fields {
             let listed = f.values.iter().map(|v| v.name).collect::<Vec<_>>().join(", ");
             let values = if f.subtype { "a subtype: the values its references state".into() } else { listed };
             wrapped(ui, RichText::new(format!("states `{}` ({values}): {}", f.name, f.doc)).weak());
         }
-        g.entries.iter().for_each(|e| entry(editor, ui, COMPONENTS, e, pushed));
+        g.entries.iter().for_each(|e| entry(editor, ui, NODES, e, pushed));
     });
     r.tip(&g.doc);
 }
@@ -215,7 +215,7 @@ impl Library {
                 let n: usize = groups.iter().map(|g| g.entries.len()).sum();
                 let title = RichText::new(format!("{name} ({n})")).heading();
                 section(editor, ui, name.into(), title, true, &mut pushed, |ui, pushed| {
-                    if name == COMPONENTS {
+                    if name == NODES {
                         groups.iter().for_each(|g| group(editor, ui, g, pushed));
                         return;
                     }

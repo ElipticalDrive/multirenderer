@@ -1,19 +1,19 @@
 //! Rays meeting an edge of cells exactly, their numbers worked by hand so that both planes of the
 //! edge are reached at one and the same `t`, on every API: the cell is met by one face of the two.
-use mr_core::structure::Part as _;
-use mr_core::{Options, Program};
+use mr_core::pipeline::Part as _;
+use mr_core::{Options, CompiledPipeline};
 use mr_testing::{built, placed, unopened};
 use mr_parts::parts::{ChangesVolume, QueryHits, ViewCamera, VolumeQuery};
 
 mr_core::roles! { in { volume } out { query } }
 
 /// `g` compiled, its world's cells given by `feed`. None where no device opens.
-fn fed(g: &mr_core::BuiltStructure, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> Option<mr_parts::Fed> {
+fn fed(g: &mr_core::BuiltPipeline, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> Option<mr_parts::Fed> {
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::tests_world());
     all[0].1.feed = feed;
     let options = Options::default();
-    let p = match Program::compile_with(g, &mr_parts::library(), options) {
+    let p = match CompiledPipeline::compile_with(g, &mr_parts::library(), options) {
         Err(e) if unopened(&e) => return None,
         made => made.unwrap_or_else(|e| panic!("{e:?}")),
     };
@@ -49,7 +49,7 @@ fn a_cell_walked_into_at_any_edge_or_corner_gives_the_face_of_least_normal() {
     let walks = |like: VolumeQuery, api: &str| {
         let ty = made_of.type_name(made_of.part(like.name()).expect("listed")).expect("typed");
         let all = made_of.of_type(ty).filter(|p| p.meaning == Some(mr_core::Meaning::Compared));
-        let all = all.filter(|p| p.component.functions.iter().all(|f| f.apis.contains(&api)));
+        let all = all.filter(|p| p.node.functions.iter().all(|f| f.apis.contains(&api)));
         all.map(|p| p.name).collect::<Vec<_>>()
     };
     let ways = |gpu: bool| {
@@ -86,10 +86,10 @@ fn a_cell_walked_into_at_any_edge_or_corner_gives_the_face_of_least_normal() {
         let Some(mut p) = fed(&g, if among { cell::<true> } else { cell::<false> }) else { continue };
         for eye in &eyes {
             for (name, x) in ["x", "y", "z"].into_iter().zip(eye) {
-                mr_testing::Framed::program(&mut p).set_input_field("view", name, 0.5 + x).unwrap();
+                mr_testing::FedRuns::compiled(&mut p).set_input_field("view", name, 0.5 + x).unwrap();
             }
             let least = (0..3).filter(|&a| eye[a].abs() == 2.5).map(|a| [0, 1, 2].map(|c| if c == a { eye[a].signum() as i32 } else { 0 })).min();
-            let hits = mr_testing::words::<Vec<(String, Vec<u32>)>>(mr_testing::frame_stored(&mut p, [1, 1]).unwrap());
+            let hits = mr_testing::words::<Vec<(String, Vec<u32>)>>(mr_testing::run_stored(&mut p, [1, 1]).unwrap());
             assert_eq!(hits.len(), ways(gpu).iter().map(|w| w.1.len()).sum::<usize>());
             for (name, words) in hits {
                 let h = mr_testing::hits8(&words, 1)[0];

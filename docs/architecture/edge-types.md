@@ -13,7 +13,7 @@ far.
 ### T3–T5 Adding a type
 
 - **◇** Adding a type of node or edge is ordinary work, not a change of architecture: it touches the
-  new type and the components that use it, never the core or unrelated components.
+  new type and the nodes that use it, never the core or unrelated nodes.
 - **◇** The core and the compiler hold no list of types. What they need to know of a type, it
   declares.
 - **◇** If a new type cannot be handled by the existing general rules, the missing rule is added in
@@ -56,7 +56,7 @@ far.
 - So of the camera: a technique that moves its rays (by jitter, say) gives out a camera edge, the
   first camera changed as its rays are. Shading, or anything else, is given that one, and no reader
   knows or asks which camera it receives (owner, 2026-12-26). **◇** Which camera a reader is given
-  is the program's wiring: no type states which one its hits were cast with, and nothing compares
+  is the pipeline's wiring: no type states which one its hits were cast with, and nothing compares
   two.
 - Screen fields are one generic type with the value type as a parameter; each value type makes a
   distinct type, and what is written once per type is written once for all of them.
@@ -71,12 +71,12 @@ far.
   API; the function's code for each API stands in an extension of that API, which to the rest of the
   code is part of the API, so shared code holds no API's language for it. A type stating a form that
   some API's extension lacks is refused, naming the type and the API (the owner, 2026-12-12). Every
-  value of the type a node writes passes through it, on an output or to a reader fused with it, on
-  every device; the system applies it knowing only that the type states one, and no component
+  value of the type a node instance writes passes through it, on an output or to a reader fused with it, on
+  every device; the system applies it knowing only that the type states one, and no node
   writing the type does it itself (derived from the colour form, 2026-12-11).
 - An edge type supplies its own generators (owner, 2026-12-23), declared with it beside its stored
-  form and comparison: their code stands in the type's own directory, and the type lists them, for
-  each part a reader may read its reference generator first. How a check uses them: [Q11].
+  form and comparison: their code stands under the node type each is a node of (the architect,
+  2026-12-27), and the edge type lists them, for each part a reader may read its reference generator first. How a check uses them: [Q11].
 
 ## What crosses an edge
 
@@ -90,7 +90,7 @@ far.
   and meshes, are all proven while the foundation is built, before scaling (owner, 2026-11-30).
 - A node can be given a feature it lacks by an *adapter*, compile-time code that works even if
   slower: good pairings are fast and poor ones still work. An adapter is never a fallback chosen
-  while running, and stands only where the program puts it: the system inserts none ([G9]).
+  while running, and stands only where the pipeline puts it: the system inserts none ([G9]).
 
 ### T14 Optional functions, parts and identity
 
@@ -98,7 +98,7 @@ far.
   function of its type, with a default; the consumer's code is chosen at compile time from what its
   input offers. It is not a type of its own.
 - An edge type may state a capability function that not every provider gives. A consumer states that
-  it requires it; a structure binding it to a provider without it, and without an adapter giving it,
+  it requires it; a pipeline binding it to a provider without it, and without an adapter giving it,
   is refused with the reason (owner, 2026-12-01).
 - What a type tells that some providers must do extra work to give (the real orientation of the
   surface a ray hit, for one) is paid for only where a consumer uses it: the work and what carries
@@ -108,7 +108,7 @@ far.
   them (proposal accepted by the owner, 2026-12-01).
   - **◇** An input node holds alike the parts its readers read: a value given it holding more parts
     of its type is taken without them, dropped where it enters by the fields its stored forms name,
-    so a program hands each structure (and the chain of post effects) the one value it holds, the
+    so a pipeline's code hands each pipeline (and the chain of post effects) the one value it holds, the
     view's number among its parts.
   - A port read with a part by one reader and without it by another gives one value, with the part;
     the reader that does not read it ignores it. Nothing is computed twice and no node is made twice
@@ -133,7 +133,7 @@ far.
   - Two walks over one storage give the same data. Two storages of one world are two copies of it:
     nothing guarantees them the same.
   - **◇** Which inputs the data of an output comes from is stated once: by the node type where every
-    component has the output and those inputs, else by the component ([Q8]); an output of a type with
+    node has the output and those inputs, else by the node ([Q8]); an output of a type with
     one input needs no statement.
   - **◇** An output passes identity on where a function writing it reads one of the inputs its data
     is of and does not itself write state; else its node begins a new one, the same for all its

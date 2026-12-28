@@ -1,12 +1,12 @@
 # What the world holds: lights, media, textures
 
-The parts of the one world edge ([The world](world.md)), and what a structure makes of them.
+The parts of the one world edge ([The world](world.md)), and what a pipeline makes of them.
 
 ### G24 Lights
 
 Lighting is one thing (owner, 2026-12-08): the part is what the world stores and gives of its light,
 and the feature lighting requested with the view is what makes a node read it, so a world stating no
-lighting part supports no lit structure. Lighting has an edge type of its own within the world edge
+lighting part supports no lit pipeline. Lighting has an edge type of its own within the world edge
 ([G8]). A node may take the lights and give others, pruned, changed or with lights the world never
 had, or the list of the ids of the lights to take into account.
 
@@ -17,7 +17,7 @@ The part holds a list of lights, each stating its colour and its intensity, of f
 - *ambient*: uniform and without direction;
 - *area*: shining from a surface.
 
-A sun is a direction light, and sunlight is no concept within the structure. A light may carry a
+A sun is a direction light, and sunlight is no concept within the pipeline. A light may carry a
 texture where its kind allows one, as if on a sphere around it: the light leaving in a direction is
 changed by the texture's transparency there (owner, 2026-12-26). **◇** That is a feature, by the
 rule of [Features](features.md). A spot light is a point light with a texture, no kind of its own
@@ -26,7 +26,7 @@ rule of [Features](features.md). A spot light is a point light with a texture, n
 A light's size (a softness, a diameter, an area) is one feature, extent, stated by the view beside
 lighting and read only by the lights input of a shading that casts rays across a light (owner,
 2026-12-13). Without it every light that has a size is seen at its centre, one ray along the one
-reduction of a light to a point. A view asking it is refused for a structure holding any reader that
+reduction of a light to a point. A view asking it is refused for a pipeline holding any reader that
 sees lights only at their centre.
 
 Bounced light is a feature of the one shading by the world's lights. Ambient occlusion is requested
@@ -104,7 +104,7 @@ stated at the height `base`, halving over `halving` of height going up (going do
 even where 0). What a ray meets of a medium, its optical depth over a stretch, is written once with
 the description (and once exactly, for references), and every reader of media takes it, so a new
 shape is a field of the description and a factor of that depth: never a technique, a reference, a
-program or a generator of its own.
+pipeline or a generator of its own.
 
 The medium type is one meaning, what a medium between the eye and a surface does to the light; the
 light it scatters in, the sky's and the lights', are features that may be left out (owner,
@@ -158,6 +158,6 @@ map. A corner's coordinates are in its texture's own units, beside the number of
 view asks for the feature, and a node between a query over a mesh and what reads it gives its hits
 their place.
 
-Textures requested are met wherever the structure can do them (owner, 2026-12-08). Where the world
+Textures requested are met wherever the pipeline can do them (owner, 2026-12-08). Where the world
 given states none, what reads it decides whether that is a warning or an error ([G9]). Only a
-structure that cannot do textures makes the request invalid.
+pipeline that cannot do textures makes the request invalid.

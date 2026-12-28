@@ -49,7 +49,8 @@ fn reach(from: &[usize], links: &Links) -> HashSet<usize> {
 /// Each iterated edge closes a cycle: its body (every function on a path from a reader of the input
 /// it binds to the writer of its value); bodies sharing a function, directly or through others, are
 /// one block, which runs after everything any of it depends on and before everything depending on
-/// any of it. Returns the order and each block with its edges, and what is refused. Of the nodes
+/// any of it. Returns the order and each block with its edges, and what is refused. Of the node
+/// instances
 /// `unsure`, an input is not known.
 pub(super) fn order(
     plan: &Plan,
@@ -59,10 +60,10 @@ pub(super) fn order(
     unsure: &HashSet<usize>,
 ) -> (Ordered, Vec<Invalid>) {
     let ids: Vec<Call> = plan
-        .nodes
+        .instances
         .iter()
         .enumerate()
-        .flat_map(|(n, node)| (0..node.decl.functions.len()).map(move |f| (n, f)))
+        .flat_map(|(n, instance)| (0..instance.decl.functions.len()).map(move |f| (n, f)))
         .collect();
     let index: HashMap<Call, usize> = ids.iter().enumerate().map(|(i, &c)| (c, i)).collect();
     let mut after = dependencies(plan, &index);
@@ -136,10 +137,10 @@ pub(super) fn order(
 /// as [`order`] orders them.
 pub(super) fn read_before(plan: &Plan) -> impl Fn(Call) -> HashSet<Call> + '_ {
     let ids: Vec<Call> = plan
-        .nodes
+        .instances
         .iter()
         .enumerate()
-        .flat_map(|(n, node)| (0..node.decl.functions.len()).map(move |f| (n, f)))
+        .flat_map(|(n, instance)| (0..instance.decl.functions.len()).map(move |f| (n, f)))
         .collect();
     let index: HashMap<Call, usize> = ids.iter().enumerate().map(|(i, &c)| (c, i)).collect();
     let after = dependencies(plan, &index);
@@ -150,8 +151,8 @@ pub(super) fn read_before(plan: &Plan) -> impl Fn(Call) -> HashSet<Call> + '_ {
 /// writes.
 fn dependencies(plan: &Plan, index: &HashMap<Call, usize>) -> Links {
     let mut after: Links = vec![vec![]; index.len()];
-    for (n, node) in plan.nodes.iter().enumerate() {
-        for (f, decl) in node.decl.functions.iter().enumerate() {
+    for (n, instance) in plan.instances.iter().enumerate() {
+        for (f, decl) in instance.decl.functions.iter().enumerate() {
             let me = index[&(n, f)];
             for (_, slot) in plan.slots_read(n, f) {
                 // A late slot's value was written the run before: no wait for its writer (nor
@@ -164,7 +165,7 @@ fn dependencies(plan: &Plan, index: &HashMap<Call, usize>) -> Links {
                 }
             }
             if decl.reads_state() || decl.writes_state() {
-                for (g, other) in node.decl.functions.iter().enumerate() {
+                for (g, other) in instance.decl.functions.iter().enumerate() {
                     // State writers run in declared order, and before the readers.
                     if g != f && other.writes_state() && (!decl.writes_state() || g < f) {
                         after[me].push(index[&(n, g)]);
@@ -185,14 +186,14 @@ fn blocks(
     after: &Links,
     unsure: &HashSet<usize>,
 ) -> (Vec<Body>, Vec<Invalid>) {
-    let nodes = &plan.nodes;
+    let instances = &plan.instances;
     let before = reversed(after);
     let mut errors = vec![];
     let mut blocks: Vec<Body> = vec![];
     for (e, it) in iterated.iter().enumerate() {
         let (n, i) = it.input;
-        let readers: Vec<usize> = (0..nodes[n].decl.functions.len())
-            .filter(|&f| nodes[n].decl.functions[f].reads_input(i))
+        let readers: Vec<usize> = (0..instances[n].decl.functions.len())
+            .filter(|&f| instances[n].decl.functions[f].reads_input(i))
             .map(|f| index[&(n, f)])
             .collect();
         let (wn, wf) = plan.writer[&it.slot];
@@ -209,7 +210,7 @@ fn blocks(
                 &it.at,
                 format!(
                     "mismatched types: an iterated edge closes a cycle of the run, and `{}` reads the input without leading to `{}`, which writes the value",
-                    nodes[n].decl.functions[ids[r].1].name,
+                    instances[n].decl.functions[ids[r].1].name,
                     plan.name(wn, wf)
                 ),
             ));

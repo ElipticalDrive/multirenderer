@@ -1,0 +1,4 @@
+{
+  "does": "A mesh's query, each hit's place in the texture map the coordinates its triangle's corners hold weighted by the hit's weights, going as far per unit of the world as the triangle does where its copy is placed.",
+  "reference": "references/mapped_reference"
+}

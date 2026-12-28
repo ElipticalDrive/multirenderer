@@ -1,19 +1,19 @@
-//! Where a program says what it builds: the source place of each call that created or changed
-//! something of its [`Structure`](crate::Structure), recorded by those calls and carried by the
-//! [`BuiltStructure`](crate::BuiltStructure) they build.
+//! Where a pipeline says what it builds: the source place of each call that created or changed
+//! something of its [`Pipeline`](crate::Pipeline), recorded by those calls and carried by the
+//! [`BuiltPipeline`](crate::BuiltPipeline) they build.
 //!
-//! A place is that of the call as Rust gives it (`#[track_caller]`): a function of the program
+//! A place is that of the call as Rust gives it (`#[track_caller]`): a function of the pipeline
 //! creating objects has its own lines shown, one that is `#[track_caller]` its caller's.
 //!
-//! Places are said of a structure and are no part of what it is: two structures differing in
-//! nothing else are equal, so nothing made from a structure depends on them.
+//! Places are said of a pipeline and are no part of what it is: two pipelines differing in
+//! nothing else are equal, so nothing made from a pipeline depends on them.
 
 use std::{cmp::Ordering, fmt, panic::Location};
 
 #[cfg(doc)]
-use crate::structure::{Edge, Group, Input, Node, Structure, Unit};
+use crate::pipeline::{Edge, Group, Input, NodeInstance, Pipeline, Unit};
 
-/// A place in a program's source.
+/// A place in a pipeline's source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
     /// The file, as the compiler was given it.
@@ -55,17 +55,17 @@ pub enum Call {
     Member,
     /// `knob`, of a node, an edge or a gate.
     Knob,
-    /// [`Node::within`].
+    /// [`NodeInstance::within`].
     Within,
-    /// [`Node::api`].
+    /// [`NodeInstance::api`].
     Api,
-    /// [`Node::on`].
+    /// [`NodeInstance::on`].
     On,
-    /// [`Node::by`].
+    /// [`NodeInstance::by`].
     By,
-    /// [`Node::of`].
+    /// [`NodeInstance::of`].
     Of,
-    /// [`Node::choice`].
+    /// [`NodeInstance::choice`].
     Choice,
     /// [`Edge::fuse`].
     Fuse,
@@ -83,13 +83,13 @@ pub enum Call {
     Observe,
     /// [`Edge::gate`].
     Gate,
-    /// [`Structure::output`].
+    /// [`Pipeline::output`].
     Output,
-    /// [`Structure::default_unit`].
+    /// [`Pipeline::default_unit`].
     DefaultUnit,
     /// [`Unit::on_machine`].
     Machine,
-    /// [`Structure::fallback`].
+    /// [`Pipeline::fallback`].
     Fallback,
 }
 
@@ -135,7 +135,7 @@ struct Said {
 /// it. Any two are equal (see the module's documentation).
 #[derive(Clone, Debug, Default)]
 pub struct Places {
-    /// Where it was created; `None`: by no program (the editor, the system).
+    /// Where it was created; `None`: by no pipeline (the editor, the system).
     pub made: Option<Place>,
     said: Vec<Said>,
 }
@@ -164,12 +164,12 @@ impl Places {
     }
 }
 
-/// What follows "made": `at FILE:LINE`, or `by no program`.
+/// What follows "made": `at FILE:LINE`, or `by no compiled`.
 impl fmt::Display for Places {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self.made {
             Some(at) => write!(f, "at {at}"),
-            None => write!(f, "by no program"),
+            None => write!(f, "by no pipeline"),
         }
     }
 }

@@ -89,7 +89,7 @@ impl AsRef<OsStr> for Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        // Where a file cannot be removed (Windows, of a program still running), the next to
+        // Where a file cannot be removed (Windows, of a pipeline still running), the next to
         // take the directory removes it.
         if !self.kept {
             let _ = fs::remove_dir_all(&self.dir);

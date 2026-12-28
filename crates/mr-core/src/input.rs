@@ -1,14 +1,14 @@
-//! Input nodes: the caller's way of talking to the renderer, in the structure's own representation
-//! (see [`crate::structure`]). An input node is a system node of a stored type the library
+//! Input nodes: the caller's way of talking to the renderer, in the pipeline's own representation
+//! (see [`crate::pipeline`]). An input node is a system node of a stored type the library
 //! carries: one function, once a run, handing on the value its caller set last (in its
 //! stored form, so it crosses to a worker process like everything else), else the value the
-//! structure gives. Setting it remakes no node and builds nothing: it is a value, not a knob.
+//! pipeline gives. Setting it remakes no node and builds nothing: it is a value, not a knob.
 use std::sync::Arc;
 
 use crate::{
-    Component, Domain, DynNode, FnDecl, Io, Library, Out, Port, Read, Write,
+    Node, Domain, DynInstance, FnDecl, Io, Library, Out, Port, Read, Write,
     compile::{Invalid, Why},
-    structure::{BuiltStructure, INPUT_PORT, NodeSpec},
+    pipeline::{BuiltPipeline, INPUT_PORT, InstanceSpec},
 };
 
 /// The auto traits a type of open functions names, which tell no two apart.
@@ -46,7 +46,7 @@ pub fn stored_types(lib: &Library) -> Vec<(String, Port)> {
 }
 
 /// The stored types of the declarations `made`, found once and kept with them: asking for one
-/// goes over no component again.
+/// goes over no node again.
 fn found(made: &crate::meta::Made) -> &[(String, Port)] {
     made.stored.get_or_init(|| find(made))
 }
@@ -66,7 +66,7 @@ fn find(made: &crate::meta::Made) -> Vec<(String, Port)> {
         let port = input_port(made, p);
         out.push((port.category_name(), port));
     }
-    // The system's own, which no component need carry: what a node `read` takes.
+    // The system's own, which no node need carry: what a node instance `read` takes.
     let stream = crate::stream::port(INPUT_PORT);
     if !out.iter().any(|(_, p)| p.ty == stream.ty) {
         out.push((stream.category_name(), stream));
@@ -75,7 +75,7 @@ fn find(made: &crate::meta::Made) -> Vec<(String, Port)> {
     out
 }
 
-/// The stored type named `name` in a structure, as the port of an input node of it.
+/// The stored type named `name` in a pipeline, as the port of an input node of it.
 pub fn stored_type(lib: &Library, name: &str) -> Result<Port, String> {
     let made = lib.made();
     let types = found(&made);
@@ -211,7 +211,7 @@ pub fn of_member(knobs: &[(crate::InputKnob, f64)], part: &str) -> Vec<(crate::I
     knobs.iter().filter_map(|(k, v)| Some((crate::InputKnob { member: within(k.member)?, ..*k }, *v))).collect()
 }
 
-/// What a value set at an input node is made of: its type, by the name a structure gives it
+/// What a value set at an input node is made of: its type, by the name a pipeline gives it
 /// ([`Port::category_name`]), and the parts of it each element holds ([`crate::Parts`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InputElement {
@@ -321,7 +321,7 @@ impl SetWords {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GivenWhole {
     /// It takes its place: whoever gives it joined every change since into it
-    /// ([`crate::Program::restarted`]).
+    /// ([`crate::CompiledPipeline::restarted`]).
     Replaces,
     /// It comes after it: a source counts what it gave as heard, so what that took away it does
     /// not name again ([`crate::asking::Request::anew`]), and a reader that did not start over may
@@ -329,8 +329,8 @@ pub(crate) enum GivenWhole {
     Joins,
 }
 
-/// What a program's caller set at one input node ([`crate::Program::inputs_set`]): the value set
-/// whole last, if any, and the fields set since, each once with its latest value.
+/// What a pipeline's caller set at one input node ([`crate::CompiledPipeline::inputs_set`]): the
+/// value set whole last, if any, and the fields set since, each once with its latest value.
 #[derive(Clone, Debug)]
 pub(crate) struct InputSet {
     /// The input node's name.
@@ -406,27 +406,27 @@ pub(crate) fn whole(port: &Port, words: &[u32]) -> Result<(), String> {
 /// An input node as the compiler sees it.
 #[derive(Clone)]
 pub(crate) struct Input {
-    pub(crate) node: String,
+    pub(crate) instance: String,
     element: InputElement,
     port: Port,
     /// Its value as the text gives it, as its knobs make it (`None`: the type's empty value).
     given: Option<Vec<u32>>,
     /// Its knobs with their values ([`knobs`]).
     knobs: Vec<(crate::InputKnob, f64)>,
-    /// Of a far machine's part of a program ([`crate::far`]), where open functions enter by it:
-    /// what they are made over. Its value is their state words, and the program makes those
+    /// Of a far machine's part of a pipeline ([`crate::far`]), where open functions enter by it:
+    /// what they are made over. Its value is their state words, and the pipeline makes those
     /// nodes again.
     opened: Option<crate::asynchronous::HandedClosure>,
 }
 
-/// The port of input node `name` of `structure` as open functions enter by it: its reader's, the
+/// The port of input node `name` of `pipeline` as open functions enter by it: its reader's, the
 /// type's own facts alone.
-fn opened_port(structure: &BuiltStructure, lib: &Library, name: &str) -> Result<Port, String> {
-    let reader = structure.edges.iter().find(|e| e.from.node == name).and_then(|e| {
-        let c = crate::parts::component(lib, structure, structure.nodes.iter().find(|n| n.id == e.to.node)?)?;
+fn opened_port(pipeline: &BuiltPipeline, lib: &Library, name: &str) -> Result<Port, String> {
+    let reader = pipeline.edges.iter().find(|e| e.from.instance == name).and_then(|e| {
+        let c = crate::parts::node(lib, pipeline, pipeline.instances.iter().find(|n| n.id == e.to.instance)?)?;
         c.inputs.into_iter().find(|p| p.name == e.to.port)
     });
-    let p = reader.ok_or("open functions enter by it, and no input of a known component reads them")?;
+    let p = reader.ok_or("open functions enter by it, and no input of a known node reads them")?;
     Ok(p.of_its_type(INPUT_PORT))
 }
 
@@ -438,7 +438,7 @@ impl Input {
 
     /// The input node's name.
     pub(crate) fn name(&self) -> &str {
-        &self.node
+        &self.instance
     }
 
     /// Its type's port, holding the parts its readers read ([`crate::parts`]).
@@ -463,65 +463,65 @@ impl Input {
 }
 
 /// Made only by the system, from an [`Input`].
-fn made_by_the_system(_: &crate::Knobs) -> Box<dyn DynNode> {
+fn made_by_the_system(_: &crate::Knobs) -> Box<dyn DynInstance> {
     unreachable!("an input node is made by the system")
 }
 
-/// Whether input node `spec` of `structure` is of a type it can stand as a node of: a stored type
-/// of the library, or open functions entering a far machine's part of a program, told what they
+/// Whether input node `spec` of `pipeline` is of a type it can stand as a node of: a stored type
+/// of the library, or open functions entering a far machine's part of a pipeline, told what they
 /// are made over ([`crate::far`]).
-pub(crate) fn typed(structure: &BuiltStructure, lib: &Library, spec: &crate::structure::InputSpec) -> bool {
-    structure.opened.iter().any(|o| o.name == spec.name && o.over.is_some()) || stored_type(lib, &spec.ty).is_ok()
+pub(crate) fn typed(pipeline: &BuiltPipeline, lib: &Library, spec: &crate::pipeline::InputSpec) -> bool {
+    pipeline.opened.iter().any(|o| o.name == spec.name && o.over.is_some()) || stored_type(lib, &spec.ty).is_ok()
 }
 
-/// Each input node of `structure` refused as a second of a type of which a structure has one
+/// Each input node of `pipeline` refused as a second of a type of which a pipeline has one
 /// ([`Port::one_input`](field@Port::one_input)), read or not, naming the first.
-pub(crate) fn second(structure: &BuiltStructure, lib: &Library) -> Vec<Invalid> {
-    let first = |i: &crate::structure::InputSpec| structure.inputs.iter().find(|j| j.ty == i.ty).expect("itself at least");
+pub(crate) fn second(pipeline: &BuiltPipeline, lib: &Library) -> Vec<Invalid> {
+    let first = |i: &crate::pipeline::InputSpec| pipeline.inputs.iter().find(|j| j.ty == i.ty).expect("itself at least");
     let one = |ty: &str| stored_type(lib, ty).is_ok_and(|p| p.one_input);
-    let seconds = structure.inputs.iter().filter(|i| first(i).name != i.name && one(&i.ty));
-    seconds.map(|i| Invalid::new(Why::Twice, &i.name, format!("a second input node of `{}` beside `{}`: a structure has one", i.ty, first(i).name))).collect()
+    let seconds = pipeline.inputs.iter().filter(|i| first(i).name != i.name && one(&i.ty));
+    seconds.map(|i| Invalid::new(Why::Twice, &i.name, format!("a second input node of `{}` beside `{}`: a pipeline has one", i.ty, first(i).name))).collect()
 }
 
-/// Whether an edge or an output of `structure` reads input node `name`.
-pub(crate) fn is_read(structure: &BuiltStructure, name: &str) -> bool {
-    structure.edges.iter().any(|e| e.from.node == name) || structure.outputs.iter().any(|(_, e)| e.node == name)
+/// Whether an edge or an output of `pipeline` reads input node `name`.
+pub(crate) fn is_read(pipeline: &BuiltPipeline, name: &str) -> bool {
+    pipeline.edges.iter().any(|e| e.from.instance == name) || pipeline.outputs.iter().any(|(_, e)| e.instance == name)
 }
 
 /// Whether an input reading input node `name` holds what is asked while it stands
 /// ([`crate::Port::standing_asked`]).
-fn holds_asked(structure: &BuiltStructure, lib: &Library, name: &str) -> bool {
-    structure.edges.iter().filter(|e| e.from.node == name).any(|e| {
-        let to = structure.nodes.iter().find(|n| n.id == e.to.node).and_then(|n| lib.component(&n.component));
+fn holds_asked(pipeline: &BuiltPipeline, lib: &Library, name: &str) -> bool {
+    pipeline.edges.iter().filter(|e| e.from.instance == name).any(|e| {
+        let to = pipeline.instances.iter().find(|n| n.id == e.to.instance).and_then(|n| lib.node(&n.node));
         to.is_some_and(|c| c.inputs.iter().any(|p| p.name == e.to.port && p.holds_asked))
     })
 }
 
-/// `structure` (after [`crate::parts::apply`]) with each input node someone reads standing as a
+/// `pipeline` (after [`crate::parts::apply`]) with each input node someone reads standing as a
 /// node (first), and those nodes;
 /// an input node nothing reads is dropped. And what is refused, the checks after it going on: an
 /// input node of no known type, or of a name two have, stands as none, what reads it marked
-/// ([`BuiltStructure::refused`](field@BuiltStructure::refused)); one given a value it cannot hold
+/// ([`BuiltPipeline::refused`](field@BuiltPipeline::refused)); one given a value it cannot hold
 /// stands without it.
-pub(crate) fn expand(structure: &BuiltStructure, lib: &Library) -> ((BuiltStructure, Vec<Input>), Vec<Invalid>) {
-    if structure.inputs.is_empty() {
-        return ((structure.clone(), vec![]), vec![]);
+pub(crate) fn expand(pipeline: &BuiltPipeline, lib: &Library) -> ((BuiltPipeline, Vec<Input>), Vec<Invalid>) {
+    if pipeline.inputs.is_empty() {
+        return ((pipeline.clone(), vec![]), vec![]);
     }
-    let mut g = BuiltStructure { inputs: vec![], nodes: vec![], ..structure.clone() };
+    let mut g = BuiltPipeline { inputs: vec![], instances: vec![], ..pipeline.clone() };
     let (mut inputs, mut errors) = (vec![], vec![]);
     let mut none: Vec<&String> = vec![];
-    for spec in &structure.inputs {
-        if structure.inputs.iter().filter(|i| i.name == spec.name).count() > 1 {
+    for spec in &pipeline.inputs {
+        if pipeline.inputs.iter().filter(|i| i.name == spec.name).count() > 1 {
             errors.push(Invalid::new(Why::Twice, &spec.name, "a second input node with this name"));
             none.push(&spec.name);
             continue;
         }
-        if !is_read(structure, &spec.name) {
+        if !is_read(pipeline, &spec.name) {
             continue;
         }
-        let opened = structure.opened.iter().find(|o| o.name == spec.name).and_then(|o| o.over.clone());
+        let opened = pipeline.opened.iter().find(|o| o.name == spec.name).and_then(|o| o.over.clone());
         let port = match &opened {
-            Some(_) => opened_port(structure, lib, &spec.name),
+            Some(_) => opened_port(pipeline, lib, &spec.name),
             None => stored_type(lib, &spec.ty),
         };
         let port = match port {
@@ -532,20 +532,20 @@ pub(crate) fn expand(structure: &BuiltStructure, lib: &Library) -> ((BuiltStruct
                 continue;
             }
         };
-        let node = |g: &mut BuiltStructure| {
-            g.nodes.push(NodeSpec { id: spec.name.clone(), component: format!("input : {}", spec.ty), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, choices: vec![], places: spec.places.clone() });
+        let instance = |g: &mut BuiltPipeline| {
+            g.instances.push(InstanceSpec { id: spec.name.clone(), node: format!("input : {}", spec.ty), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, choices: vec![], places: spec.places.clone() });
         };
         if opened.is_some() {
-            node(&mut g);
+            instance(&mut g);
             let element = InputElement::of(&spec.ty, &[]);
-            inputs.push(Input { node: spec.name.clone(), element, port, given: None, knobs: vec![], opened });
+            inputs.push(Input { instance: spec.name.clone(), element, port, given: None, knobs: vec![], opened });
             continue;
         }
-        let held = structure.held(&spec.name).output(INPUT_PORT);
+        let held = pipeline.held(&spec.name).output(INPUT_PORT);
         let element = InputElement::given(&spec.ty, &port, held);
         let mut port = port.holding(held);
         // What is asked stands until another is: no change, which one run receives.
-        if holds_asked(structure, lib, &spec.name) {
+        if holds_asked(pipeline, lib, &spec.name) {
             port.changes = None;
         }
         let knobs: Vec<_> = spec.knobs.iter().copied().chain(knobs(&port, &spec.fields)).collect();
@@ -557,33 +557,34 @@ pub(crate) fn expand(structure: &BuiltStructure, lib: &Library) -> ((BuiltStruct
                 None
             }
         };
-        node(&mut g);
-        inputs.push(Input { node: spec.name.clone(), element, port, given, knobs, opened: None });
+        instance(&mut g);
+        inputs.push(Input { instance: spec.name.clone(), element, port, given, knobs, opened: None });
     }
-    g.refused.extend(structure.edges.iter().filter(|e| none.contains(&&e.from.node)).map(|e| e.to.clone()));
-    g.outputs.retain(|(_, e)| !none.contains(&&e.node));
-    g.nodes.extend(structure.nodes.iter().cloned());
+    g.refused.extend(pipeline.edges.iter().filter(|e| none.contains(&&e.from.instance)).map(|e| e.to.clone()));
+    g.outputs.retain(|(_, e)| !none.contains(&&e.instance));
+    g.instances.extend(pipeline.instances.iter().cloned());
     ((g, inputs), errors)
 }
 
 impl Input {
     /// Its declaration: its type out, one function once a run writing it whole, with no code
     /// of its own, so run by any native API.
-    pub(crate) fn component(&self, lib: &Library) -> Component {
+    pub(crate) fn node(&self, lib: &Library) -> Node {
         if self.opened.is_some() {
-            // The open functions are those of the nodes the program makes again; its own stands
+            // The open functions are those of the nodes the pipeline makes again; its own stands
             // for them and is never called.
-            return Component {
+            return Node {
                 outputs: vec![self.port.clone().handed_on()],
                 functions: vec![FnDecl {
                     writes: vec![Write::Output { port: 0, how: Out::Callable }],
                     apis: lib.native_apis(),
                     ..FnDecl::new("arrived", Domain::Open)
                 }],
-                ..Component::new("Hands on the open functions another machine gave.", crate::node_maker(made_by_the_system))
+                doc: "Hands on the open functions another machine gave.",
+                ..Node::new(crate::instance_maker(made_by_the_system))
             };
         }
-        Component {
+        Node {
             outputs: vec![self.port.clone().handed_on()],
             functions: vec![FnDecl {
                 // Its value, set from outside, is its state.
@@ -592,14 +593,12 @@ impl Input {
                 apis: lib.native_apis(),
                 ..FnDecl::new("give", Domain::Once)
             }],
-            ..Component::new(
-                "Hands on the value its caller set.",
-                crate::node_maker(made_by_the_system),
-            )
+            doc: "Hands on the value its caller set.",
+            ..Node::new(crate::instance_maker(made_by_the_system))
         }
     }
 
-    pub(crate) fn giver(&self) -> Box<dyn DynNode> {
+    pub(crate) fn giver(&self) -> Box<dyn DynInstance> {
         let value = self.given.as_deref().map(|w| SetWords::of(w.into()));
         Box::new(Giver { element: self.element.clone(), port: self.port.clone(), value, knobs: self.knobs.clone() })
     }
@@ -620,7 +619,7 @@ impl Giver {
     /// Takes `words`, as its knobs make them, as its value from the next run, or says
     /// why they are not one; whether they differ from the value it held, compared only if
     /// `compared`. Of a type of changes they join those it holds, which no run took yet
-    /// ([`crate::Program::changes_received`]), but where they take
+    /// ([`crate::CompiledPipeline::changes_received`]), but where they take
     /// their place (`replaces`).
     pub(crate) fn set(&mut self, words: Arc<[u32]>, compared: bool, replaces: bool) -> Result<bool, String> {
         // The state words of open functions: no elements of a stored form.
@@ -644,7 +643,7 @@ impl Giver {
     }
 }
 
-impl DynNode for Giver {
+impl DynInstance for Giver {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = self.port.stored.expect("an input's type is stored");
         self.value.iter_mut().for_each(SetWords::settle);

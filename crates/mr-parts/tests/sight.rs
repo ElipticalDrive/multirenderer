@@ -1,6 +1,6 @@
-//! What of a world is seen, said by every component of the type that says it: read from the volume a
+//! What of a world is seen, said by every node of the type that says it: read from the volume a
 //! storage held the run before and from what the world's source told of what it gave.
-use mr_core::{Library, Options, Program, input::InputElement};
+use mr_core::{Library, Options, CompiledPipeline, input::InputElement};
 use mr_parts::parts::{ChangesVolume, ViewCamera};
 
 mr_core::roles! { in { camera, told, view, volume } out { seen } }
@@ -48,22 +48,22 @@ fn stated(words: &[u32]) -> State {
     State { serial: words[0], as_of: words[1], entries: entries.iter().map(entry).collect() }
 }
 
-/// Every component saying what is seen, its reference among them.
+/// Every node saying what is seen, its reference among them.
 fn all(lib: &Library) -> Vec<&'static str> {
     let made = lib.made();
     let ty = made.type_name(made.part("sight_reference").expect("listed")).expect("typed");
     made.of_type(ty).map(|p| p.name).collect()
 }
 
-/// What `component` says is seen in each of three runs, looking along +z from z = -20, the world given
-/// `cells` with the first; its source telling `told` with each, if anything, which the program
+/// What `node` says is seen in each of three runs, looking along +z from z = -20, the world given
+/// `cells` with the first; its source telling `told` with each, if anything, which the pipeline
 /// wires from the world's input node.
-fn seen(lib: &Library, component: &str, cells: &[[i32; 3]], told: Option<&State>) -> Vec<State> {
+fn seen(lib: &Library, node: &str, cells: &[[i32; 3]], told: Option<&State>) -> Vec<State> {
     let g = mr_testing::built(|s| {
         let view = s.input("camera data").named("view").field("w", 32).field("h", 24).field("view_reach", REACH);
         let world = s.input("world").named("world");
         let (cam, store) = (s.add(ViewCamera::PinholeReference).named("cam"), s.add(ChangesVolume::DenseGrid).named("store"));
-        let look = s.add(lib.listing(component).unwrap()).named("look");
+        let look = s.add(lib.listing(node).unwrap()).named("look");
         cam.view(view);
         store.changes(world);
         look.read(In::camera, cam.camera);
@@ -75,10 +75,10 @@ fn seen(lib: &Library, component: &str, cells: &[[i32; 3]], told: Option<&State>
         s.output(look.knob("side", SIDE).out(Out::seen)).named("seen");
     });
     let options = Options::default();
-    let mut p = Program::compile_with(&g, lib, options).unwrap_or_else(|e| panic!("{component}: {e:?}"));
+    let mut p = CompiledPipeline::compile_with(&g, lib, options).unwrap_or_else(|e| panic!("{node}: {e:?}"));
     let view = [("x", 0.5), ("y", 0.5), ("z", -20.0), ("tx", 0.5), ("ty", 0.5), ("tz", 0.0)];
     view.into_iter().for_each(|(field, v)| p.set_input_field("view", field, v).unwrap());
-    let set = |p: &mut Program, name: &str, words: Vec<u32>| {
+    let set = |p: &mut CompiledPipeline, name: &str, words: Vec<u32>| {
         let ty = p.inputs().into_iter().find(|i| i.0 == name).unwrap_or_else(|| panic!("no input {name}")).1;
         p.set_input(name, &InputElement::of(&ty, &[]), words).unwrap();
     };

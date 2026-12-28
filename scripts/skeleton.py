@@ -1,4 +1,4 @@
-"""A new node's skeleton from its node type, roles and edge types (`scripts/new_component.py NAME --type TYPE`).
+"""A new node's skeleton from its node type, roles and edge types (`scripts/new_node.py NAME --type TYPE`).
 
 Everything a skeleton says of its type is read from the declarations of `crates/mr-parts/`: what every node
 of the type takes and gives and its corner cases from its `node_type!`; how an input or output of an edge
@@ -8,10 +8,13 @@ two would be one."""
 import collections
 import difflib
 import functools
+import json
 import pathlib
 import re
 import shutil
 import subprocess
+
+import layout
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PARTS = ROOT / "crates/mr-parts"
@@ -83,9 +86,9 @@ class Source:
         self.file = file
         self.text = re.sub(r"^\s*//.*\n", "", file.read_text(), flags=re.M)
         parts = file.relative_to(PARTS).with_suffix("").parts
-        self.module = "::".join(["crate", *(parts[:-1] if parts[-1] == "mod" else parts)])
+        self.module = "::".join(["crate", *(parts[:-1] if file.name in ("mod.rs", "contract.rs") else parts)])
         self.names = {}
-        for tree in re.findall(r"^(?:pub )?use ([^;]+);", self.text, re.M):
+        for tree in re.findall(r"^(?:pub(?:\(\w+\))? )?use ([^;]+);", self.text, re.M):
             self.names.update({n: self.rooted(p) for n, p in leaves(tree)})
         self.own = set(re.findall(r"\b(?:const|fn|mod|struct|enum|type|static|trait) (\w+)", self.text))
 
@@ -116,8 +119,8 @@ class Source:
 def sources():
     """The files of the node types, nodes and edge types; no tests, and no generators, which state what
     the checks feed and not what a node takes."""
-    files = [f for d in ("nodes", "components", "edges") for f in sorted((PARTS / d).rglob("*.rs"))]
-    return [Source(f) for f in files if "generators" not in f.parts and "tests" not in f.stem]
+    files = [f for d in ("nodes", "edges") for f in sorted((PARTS / d).rglob("*.rs"))]
+    return [Source(f) for f in files if "generators" not in f.parts and "tests" not in (*f.parts, f.stem)]
 
 
 def sections(text):
@@ -137,7 +140,7 @@ def contracts():
     """Every node type's contract, by its name."""
     out = {}
     for s in sources():
-        if s.file.parent.parent != PARTS / "nodes" or s.file.name != "mod.rs" or "mr_core::node_type! " not in s.text:
+        if s.file.parent.parent != PARTS / "nodes" or s.file.name != "contract.rs" or "mr_core::node_type! " not in s.text:
             continue
         found = {"takes": {}, "gives": {}, "roles takes": {}, "roles gives": {}, "cases": []}
         side = None
@@ -274,21 +277,14 @@ def called(carried):
 
 @functools.cache
 def apis():
-    """Every API, by its name whether it runs a node's own code (`DynNode::call`), no text."""
+    """Every API, by its name whether it runs a node's own code (`DynInstance::call`), no text."""
     return {f.parent.name: bool(re.search(r"^\s*native: true,", f.read_text(), re.M)) for f in sorted((PARTS / "apis").glob("*/mod.rs"))}
 
 
 def nodes_of(kind):
     """The nodes of the node type `kind`, and those of them that are its references."""
-    all_, references = [], []
-    for f in sorted([*(PARTS / "components").glob("*/mod.rs"), *(PARTS / "edges").glob("*/generators/*/mod.rs")]):
-        text = f.read_text()
-        if re.search(rf"^pub type Is<'s> = .*\b{kind}::\w+<'s>;", text, re.M):
-            all_.append(f.parent.name)
-            shared = re.search(r"^    (crate::edges::\w+::generators::\w+)::reference\(\)", text, re.M)
-            if '("is", "reference")' in text or shared:
-                references.append(f.parent.name)
-    return all_, references
+    of = {n: is_ for n, (ty, is_, _) in sorted(layout.nodes().items()) if ty == kind}
+    return list(of), [n for n, is_ in of.items() if is_ == "reference"]
 
 
 def asked_ports(given, side, contract, new):
@@ -368,16 +364,16 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
     params = listed([f"{r}: {f'Option<&{t}>' if o else f'&{t}'}" for r, t, o in inputs])
     results = [t for _, t, _ in outputs]
     body = "".join(mark("code", f"the code in {a} of its function `{name}`") + f'const {a.upper()}: &str = "";\n\n' for a in texts)
-    body += mark("doc", "what the node keeps between runs and has from its knobs") + "struct Node;\n\n"
+    body += mark("doc", "what the node keeps between runs and has from its knobs") + "struct NodeInstance;\n\n"
     body += mark("code", "what the node does") + f"fn {name}({params}) -> {results[0] if len(results) == 1 else '(' + ', '.join(results) + ')'} {{\n    todo!()\n}}\n\n"
     args = listed([f"io.{'read_if' if o else 'read'}(In::{r})" for r, _, o in inputs]).replace("\n", "\n        ").rstrip(" ")
     args += " " * 8 if "\n" in args else ""
     names = [r for r, _, _ in outputs]
-    body += ("impl DynNode for Node {\n    fn call(&mut self, _: usize, io: &mut Io) {\n"
+    body += ("impl DynInstance for NodeInstance {\n    fn call(&mut self, _: usize, io: &mut Io) {\n"
              f"        let {names[0] if len(names) == 1 else '(' + ', '.join(names) + ')'} = {name}({args});\n"
              + "".join(f"        io.write::<{t}>(Out::{r}, {r});\n" for r, t, _ in outputs) + "    }\n}\n\n")
     home = f"crate::nodes::{kind}"
-    body += f"pub type Is<'s> = {{home}}::{camel(kind)}<'s>;\n\npub fn component() -> Component {{\n    Component {{\n"
+    body += "pub fn node() -> Node {\n    Node {\n"
     fact = lambda said: "        " + mark("fact", said)
     if inputs:
         body += fact("its inputs as most nodes state them: what this one reads of each, and while which features")
@@ -394,24 +390,25 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
     if texts:
         body += f"        code: vec![{', '.join(f'({chr(34)}{a}{chr(34)}, {a.upper()})' for a in texts)}],\n"
     if reference:
-        body += f"        tested: mr_core::tested_by(crate::parts::{camel(kind)}::{camel(reference)}),\n"
         body += fact("what it loses against its reference (`Design`, `Rounding`), or nothing") + "        loss: mr_core::Loss::None,\n"
-    elif contract:
-        body += fact("what it is among the type's nodes (the type's `form`), if anything") + "        meta: &[],\n"
-    else:
-        body += '        meta: &[("is", "reference")],\n        known: mr_core::known_maker(known::answers),\n'
+    elif not contract:
+        body += '        known: mr_core::known_maker(known::answers),\n'
     if contract and contract.cases:
         body += "        cases: mr_core::Cases {\n            keeps: vec![\n"
         for c in contract.cases:
             body += "    " * 4 + mark("fact", f"its answer to `{'::'.join(c.split('::')[-2:])}`, by the name of one of the case's modes")
             body += f'                mr_core::Keeps {{ case: {c}.name, mode: "", ..Default::default() }},\n'
         body += "            ],\n            ..Default::default()\n        },\n"
-    body += "        ..Component::new(\n            " + mark("doc", "what it does, in one sentence")
-    body += '            "TODO.",\n            mr_core::node_maker(|_| Box::new(Node)),\n        )\n    }\n}\n'
+    body += "        ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))\n    }\n}\n"
     body, uses = shortened(body)
     roles = "::{In, Out}" if inputs else "::Out"
-    core = ["Component", "Domain", "DynNode", "FnDecl", "Io", "OutputRole", *(["Access", "InputRole"] if inputs else [])]
-    files = {f"components/{name}/mod.rs": head("the module doc below: how it does it, and what holds of it", "what this node does")
+    core = ["Node", "Domain", "DynInstance", "FnDecl", "Io", "OutputRole", *(["Access", "InputRole"] if inputs else [])]
+    # Where it lies says what it is; a node of one file is that file.
+    at = f"nodes/{kind}/references/{name}" if known_too else f"nodes/{kind}/{name}"
+    says = {"does": f"// NEW({name}) doc: what it does, in one sentence."}
+    says |= {} if known_too else {"reference": f"references/{reference}" if reference else None}
+    files = {f"{at}.json": json.dumps(says, indent=2) + "\n",
+             f"{at}/mod.rs" if known_too else f"{at}.rs": head("the module doc below: how it does it, and what holds of it", "what this node does")
              + ("mod known;\n\n" if known_too else "") + uses + f"use {home}{roles};\nuse mr_core::{{{', '.join(sorted(core))}}};\n\n"
              + body.replace("{home}", home)}
     if known_too:
@@ -419,19 +416,19 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
             given = [f"given::<{t}>(todo!())" if whole or not o else "None" for _, t, o in inputs]
             want = [f"Some(Expect::asked::<{t}>(|_| todo!()))" if called(t) else f"Some(Expect::stored::<{t}>(todo!()))" for _, t, _ in outputs]
             return ("        " + mark("test", "a case worked by hand: its name, a value per input, what is expected of each output")
-                    + f'        Known {{\n            name: "{said}",\n            at: vec![],\n            frames: vec![Frame {{ inputs: vec![{", ".join(given)}], expect: vec![{", ".join(want)}] }}],\n        }},\n')
+                    + f'        Known {{\n            name: "{said}",\n            at: vec![],\n            runs: vec![KnownRun {{ inputs: vec![{", ".join(given)}], expect: vec![{", ".join(want)}] }}],\n        }},\n')
         answers, uses = shortened("pub fn answers() -> Vec<Known> {\n    vec![\n" + case("TODO: first", True) + case("TODO: second, of another outcome", False) + "    ]\n}\n")
-        core = ["Expect", "Frame", "Known", *(["given"] if "given::" in answers else [])]
-        files[f"components/{name}/known.rs"] = (head("the working of each answer below", "the known answers, worked by hand") + uses
+        core = ["Expect", "Known", "KnownRun", *(["given"] if "given::" in answers else [])]
+        files[f"{at}/known.rs"] = (head("the working of each answer below", "the known answers, worked by hand") + uses
                                                 + f"use mr_core::known::{{{', '.join(core)}}};\n\n" + answers)
         declared = f"mr_core::node_type! {{\n    {camel(kind)}: \"TODO.\";\n    takes {{"
         fixed = [f"\n        {r}: {t}," for r, t, o in inputs if not o]
         declared += "".join(fixed) + ("\n    }\n" if fixed else "}\n")
         if loose := [f"{r}: {t}" for r, t, o in inputs if o]:
             declared += f"    roles {{ {', '.join(loose)} }}\n"
-        declared += "    gives {" + "".join(f"\n        {r}: {t}," for r, t, _ in outputs) + "\n    }\n    cases {}\n    form: &[MetaField::IS_COMPARED],\n}\n"
+        declared += "    gives {" + "".join(f"\n        {r}: {t}," for r, t, _ in outputs) + "\n    }\n    cases {}\n    fields: &[MetaField::IS_COMPARED],\n}\n"
         declared, uses = shortened(declared)
-        files[f"nodes/{kind}/mod.rs"] = (head("the module doc below: what its nodes share", "the job of this node type") + uses + "use mr_core::MetaField;\n\n"
+        files[f"nodes/{kind}/contract.rs"] = (head("the module doc below: what its nodes share", "the job of this node type") + uses + "use mr_core::MetaField;\n\n"
                                          + mark("fact", "the job in one sentence, its corner cases, and what an output's data comes from (`of`)") + declared)
     return files, [(contract.file, side, r) for side, r in (("In", new_in), ("Out", new_out)) if r]
 
@@ -492,7 +489,7 @@ def unmarked(name, files):
     for path, text in files.items():
         marked = False
         for line in text.splitlines():
-            marked = marked or line.strip().startswith(f"// NEW({name}) ")
+            marked = marked or f"// NEW({name}) " in line
             if ("todo!()" in line or "TODO" in line) and not marked:
                 bad.append(f"{path}: `{line.strip()}` before any mark")
         bad += [] if marked else [f"{path}: no mark"]

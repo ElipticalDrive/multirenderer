@@ -1,45 +1,45 @@
-//! A generator's pinhole camera, posed anew each frame: what the generators of cameras share,
-//! each stating the pose of a frame.
+//! A generator's pinhole camera, posed anew each run: what the generators of cameras share,
+//! each stating the pose of a run.
 use std::sync::Arc;
 
 use super::{PINHOLE_WGSL, Pinhole};
 use mr_core::{
-    Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, OutputRole, Port, Read, Write,
+    Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Knobs, OutputRole, Port, Read, Write,
 };
 
 mr_core::roles! { out { camera } }
 
-/// The camera of a frame, by its number (0 the first).
+/// The camera of a run, by its number (0 the first).
 pub(crate) type Poses = Box<dyn Fn(u32) -> Pinhole + Send>;
 
-pub struct Node {
+pub struct NodeInstance {
     poses: Poses,
-    frame: u32,
+    run: u32,
     camera: Arc<Pinhole>,
 }
 
 /// Its camera, for scalar code built together and its node's own `call` alike.
 #[inline]
-pub fn camera(node: &Node) -> Arc<Pinhole> {
-    node.camera.clone()
+pub fn camera(instance: &NodeInstance) -> Arc<Pinhole> {
+    instance.camera.clone()
 }
 
-impl DynNode for Node {
+impl DynInstance for NodeInstance {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
-            self.camera = Arc::new((self.poses)(self.frame));
-            self.frame += 1;
+            self.camera = Arc::new((self.poses)(self.run));
+            self.run += 1;
         } else {
             super::give(io, Out::camera, camera(self));
         }
     }
     fn words_version(&self) -> u64 {
-        self.frame as u64
+        self.run as u64
     }
-    /// The camera, then the frame (which the code does not read).
+    /// The camera, then the run (which the code does not read).
     fn words(&self) -> Vec<Vec<u32>> {
         let mut words = self.camera.words();
-        words.push(self.frame);
+        words.push(self.run);
         vec![words]
     }
     fn takes_words(&self) -> bool {
@@ -47,14 +47,15 @@ impl DynNode for Node {
     }
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         let mut words = words.into_iter().next().expect("the camera's binding");
-        self.frame = words.pop().expect("the frame");
+        self.run = words.pop().expect("the run");
         self.camera = Arc::new(Pinhole::of_words(&words));
     }
 }
 
-/// The generator giving on `output`, its output `camera`, the camera `poses` makes of its knobs, a new one each frame.
-pub(crate) fn component(doc: &'static str, output: Port, knobs: Vec<KnobDecl>, poses: fn(&Knobs) -> Poses) -> Component {
-    Component {
+/// The generator giving on `output`, its output `camera`, the camera `poses` makes of its knobs, a
+/// new one each run.
+pub(crate) fn node(output: Port, knobs: Vec<KnobDecl>, poses: fn(&Knobs) -> Poses) -> Node {
+    Node {
         outputs: vec![output],
         knobs,
         functions: vec![
@@ -72,14 +73,10 @@ pub(crate) fn component(doc: &'static str, output: Port, knobs: Vec<KnobDecl>, p
             },
         ],
         code: vec![("wgsl", PINHOLE_WGSL), ("scalar", concat!(module_path!(), "::{camera}"))],
-        meta: &[("is", "generator")],
-        ..Component::new(
-            doc,
-            mr_core::node_maker(move |k| {
-                let poses = poses(k);
-                let camera = Arc::new(poses(0));
-                Box::new(Node { poses, frame: 0, camera })
-            }),
-        )
+        ..Node::new(mr_core::instance_maker(move |k| {
+            let poses = poses(k);
+            let camera = Arc::new(poses(0));
+            Box::new(NodeInstance { poses, run: 0, camera })
+        }))
     }
 }

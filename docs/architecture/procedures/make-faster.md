@@ -2,13 +2,13 @@
 
 **When.** What it gives is right and stays as it is; only its time is to change. A gain that gives
 up something else (accuracy, a feature, much memory) is a choice, not this: a [knob](add-knob.md),
-or [a component](add-component.md) of its own. What speed may never cost: [S1].
+or [a node](add-node.md) of its own. What speed may never cost: [S1].
 
 **Steps.**
 
 1. Measure first: which function takes the time, and in which runs (every one, the first, those
    bringing changes). The editor's Cost pane says it per function run on the CPU.
-2. Choose what times it. `multirenderer time RENDERER NODE=COMPONENT` times whole runs, on any
+2. Choose what times it. `multirenderer time RENDERER INSTANCE=NODE` times whole runs, on any
    device, after three it leaves out. For a cost paid in those three, or lost in a run's time, a
    loop around the function alone, built by `--release` and not committed.
 3. Find the promise that allows the change, in the contract (`scripts/contract.py KIND`) or the
@@ -26,7 +26,7 @@ or [a component](add-component.md) of its own. What speed may never cost: [S1].
    draws on the changed code and does not, and the runs it was not made for (few changes, where it
    gains with many). A loss beyond the noise is mended, or the commit says it and what
    outweighs it.
-7. `scripts/check.py component NAME` for each component changed: its record comes out as it was.
+7. `scripts/check.py node NAME` for each node changed: its record comes out as it was.
    **◇** A score that moved, or a `loss` stated wider, makes it a choice (see When).
 8. **◇** Stop when what was tried last gains nothing beyond the noise (it is taken out), when the
    time goes elsewhere, or when the next gain would break a rule.

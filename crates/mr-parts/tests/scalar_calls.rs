@@ -1,25 +1,25 @@
-//! Every scalar function of every component of the library takes its arguments in the order of
+//! Every scalar function of every node of the library takes its arguments in the order of
 //! its reads, as the scalar API passes them (the order stands only in the Rust text of the
-//! function, so no declaration says it): each component's node `c` of the structure its check makes
-//! (`mr_core::check::check_program`, unfused) has the source of its scalar functions' builds
+//! function, so no declaration says it): each node's instance `c` of the pipeline its check makes
+//! (`mr_core::scoring::check_compiled`, unfused) has the source of its scalar functions' builds
 //! written by the scalar API itself (`Backend::sources_of`, the code a fused build is made from), and
 //! all of them are type checked by rustc as one crate (`Backend::type_checked`, nothing made or run); a
-//! function that does not check is named with its component. A component or function with
+//! function that does not check is named with its node. A node or function with
 //! no source is listed with why, never left out silently.
 //!
-//! The open functions too, which are built only inside a caller: the structure of each component's
-//! check compiled fused as a run makes it (`mr_core::check::fused_check_plan`), every scalar
-//! function of every node of it that is not among the unfused ones (the same text is checked
-//! once) is type checked in the same way, an open function inside the build of its caller. A
-//! failure names the component and the function whose build holds it (`node.function`).
+//! The open functions too, which are built only inside a caller: the pipeline of each node's
+//! check compiled fused as a run makes it (`mr_core::scoring::fused_check_plan`), every scalar
+//! function of every node instance of it that is not among the unfused ones (the same text is
+//! checked once) is type checked in the same way, an open function inside the build of its caller.
+//! A failure names the node and the function whose build holds it (`instance.function`).
 //!
-//! And from the components' texts: the dynamic form a component writes calls the element functions
+//! And from the nodes' texts: the dynamic code a node writes calls the element functions
 //! its scalar code names (as the library holds that code, whatever wrote it), itself or through
 //! other functions of its file, or goes with them to one function of the file, and does not state
 //! again what they work out.
 use crate::naming;
 use mr_core::Domain;
-use mr_core::check::{check_program, fused_check_plan};
+use mr_core::scoring::{check_compiled, fused_check_plan};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 
@@ -29,58 +29,58 @@ fn every_scalar_function_takes_its_arguments_in_the_order_of_its_reads() {
     let backend = mr_testing::fusing_backend(&lib).expect("a native API that fuses");
     let (mut units, mut listed, mut failed) = (vec![], vec![], vec![]);
     let (mut without, mut open_total) = (0, 0);
-    for &(name, _) in lib.components() {
-        let program = match check_program(&lib, name) {
+    for &(name, _) in lib.nodes() {
+        let compiled = match check_compiled(&lib, name) {
             Ok(p) => p,
             Err(why) => {
                 without += 1;
-                listed.push(format!("{name}: no structure of its check: {why}"));
+                listed.push(format!("{name}: no pipeline of its check: {why}"));
                 continue;
             }
         };
-        let (made, left) = backend.sources_of(program.plan(), "c");
+        let (made, left) = backend.sources_of(compiled.plan(), "c");
         units.extend(made.into_iter().map(|(f, text)| (format!("{name} ({f})"), text)));
         open_total += left.iter().filter(|(_, why)| why.starts_with("open")).count();
         listed.extend(left.into_iter().map(|(f, why)| format!("{name} ({f}): {why}")));
     }
     let unfused = units.len();
-    // The same structures fused: what is not yet checked, and the open functions of node `c` built
-    // in.
+    // The same pipelines fused: what is not yet checked, and the open functions of node instance
+    // `c` built in.
     let mut seen: HashSet<String> = units.iter().map(|(_, text)| text.clone()).collect();
     let (mut fused_failed, mut opens, mut open_listed) = (0, 0, vec![]);
-    for &(name, _) in lib.components() {
+    for &(name, _) in lib.nodes() {
         let plan = match fused_check_plan(&lib, name) {
             Ok(p) => p,
             Err(why) => {
                 fused_failed += 1;
-                listed.push(format!("{name}: no fused structure of its check: {why}"));
+                listed.push(format!("{name}: no fused pipeline of its check: {why}"));
                 continue;
             }
         };
-        for node in plan.nodes.iter().map(|n| n.id.clone()) {
-            let (made, _) = backend.sources_of(&plan, &node);
+        for instance in plan.instances.iter().map(|n| n.id.clone()) {
+            let (made, _) = backend.sources_of(&plan, &instance);
             for (f, text) in made {
                 if seen.insert(text.clone()) {
                     units.push((format!("{name} ({f})"), text));
                 }
             }
         }
-        // The open functions of node `c` an inlined read of a fused function calls.
-        let inlined: HashSet<(usize, usize)> = plan.inline.iter().filter_map(|&(n, _, input)| plan.writer.get(&plan.nodes[n].bound[input]?).copied()).collect();
-        let checked = plan.nodes.iter().position(|n| n.id == "c").expect("the checked node");
-        for (f, d) in plan.nodes[checked].decl.functions.iter().enumerate() {
+        // The open functions of node instance `c` an inlined read of a fused function calls.
+        let inlined: HashSet<(usize, usize)> = plan.inline.iter().filter_map(|&(n, _, input)| plan.writer.get(&plan.instances[n].bound[input]?).copied()).collect();
+        let checked = plan.instances.iter().position(|n| n.id == "c").expect("the checked node instance");
+        for (f, d) in plan.instances[checked].decl.functions.iter().enumerate() {
             if d.domain != Domain::Open {
                 continue;
             }
             match inlined.contains(&(checked, f)) {
                 true => opens += 1,
-                false => open_listed.push(format!("{name} ({}): open, called by no fused function of its structure", plan.name(checked, f))),
+                false => open_listed.push(format!("{name} ({}): open, called by no fused function of its pipeline", plan.name(checked, f))),
             }
         }
     }
     failed.extend(backend.type_checked(&units));
     println!(
-        "{unfused} functions type checked unfused, {} more as built fused; not covered: {without} components without a structure of their check, {fused_failed} without a fused one, {} open functions of {open_total} (covered through a fused caller: {opens}), the rest below:\n{}\n{}",
+        "{unfused} functions type checked unfused, {} more as built fused; not covered: {without} nodes without a pipeline of their check, {fused_failed} without a fused one, {} open functions of {open_total} (covered through a fused caller: {opens}), the rest below:\n{}\n{}",
         units.len() - unfused,
         open_listed.len(),
         listed.join("\n"),
@@ -114,13 +114,13 @@ fn elements_named(entry: &str) -> Vec<String> {
     names.split(between).filter_map(|n| n.rsplit("::").next()).map(|n| n.trim().to_string()).collect()
 }
 
-/// The dynamic forms `text` writes: each `impl DynNode`, to the brace closing it at the line's
+/// The dynamic code `text` writes: each `impl DynInstance`, to the brace closing it at the line's
 /// start, and each `called!`, to the `);` ending its last line.
-fn dynamic_forms(text: &str) -> String {
+fn dynamic_code(text: &str) -> String {
     let (mut out, mut ends) = (String::new(), None);
     for line in text.lines() {
         let begins = match line {
-            l if l.starts_with("impl") && l.contains("DynNode for ") => Some("}"),
+            l if l.starts_with("impl") && l.contains("DynInstance for ") => Some("}"),
             l if l.starts_with("crate::called::called!(") => Some(");"),
             _ => None,
         };
@@ -135,7 +135,7 @@ fn dynamic_forms(text: &str) -> String {
     out
 }
 
-/// The functions the component's code `code` writes, by name: each its text after its name, to the
+/// The functions the node's code `code` writes, by name: each its text after its name, to the
 /// brace closing it at its own indent.
 fn functions(code: &str) -> HashMap<&str, String> {
     let (mut out, mut open): (HashMap<&str, String>, _) = (HashMap::new(), None);
@@ -154,8 +154,8 @@ fn functions(code: &str) -> HashMap<&str, String> {
     out
 }
 
-/// The names `text` calls, names by a path (`Node::toned`, the last of it) or hands on last to a call,
-/// being none it binds itself (`run(self, io, graded)`).
+/// The names `text` calls, names by a path (`NodeInstance::toned`, the last of it) or hands on last
+/// to a call, being none it binds itself (`run(self, io, graded)`).
 fn called(text: &str) -> HashSet<&str> {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let names = text.split(|c: char| !word(c)).filter(|w| !w.is_empty());
@@ -180,8 +180,8 @@ fn less_roles(text: &str) -> String {
     out
 }
 
-/// Of the element functions `elements` of a component whose code is `code`, those its dynamic form
-/// (`forms`, [`dynamic_forms`]) does not call: neither at once nor through other functions of the
+/// Of the element functions `elements` of a node whose code is `code`, those its dynamic code
+/// (`forms`, [`dynamic_code`]) does not call: neither at once nor through other functions of the
 /// file, nor does it and the element function go to one function of the file working it out.
 fn uncalled<'a>(elements: &'a [String], forms: &str, code: &str) -> Vec<&'a str> {
     let (forms, code) = (&less_roles(forms), &less_roles(code));
@@ -217,30 +217,28 @@ fn a_dynamic_form_stating_its_element_function_again_is_told() {
 }
 
 #[test]
-fn a_dynamic_form_calls_the_element_functions_its_component_names() {
+fn a_dynamic_form_calls_the_element_functions_its_node_names() {
     let lib = mr_parts::library();
-    let mut files = vec![];
-    ["components", "edges"].iter().for_each(|kind| naming::files(&naming::root().join(naming::PARTS).join(kind), false, &mut files));
     let (mut held, mut elsewhere, mut apart) = (0, vec![], vec![]);
-    for file in files.iter().filter(|f| f.ends_with("mod.rs")) {
-        let text = fs::read_to_string(file).unwrap();
-        let name = file.parent().and_then(|d| d.file_name()).unwrap_or_default().to_string_lossy();
-        let Some(entry) = lib.component(&name).and_then(|c| c.code("scalar")) else { continue };
+    for part in naming::parts(&naming::root()).iter().filter(|p| p.kind == naming::NODE) {
+        let text = fs::read_to_string(part.code()).unwrap();
+        let name = &part.name;
+        let Some(entry) = lib.node(name).and_then(|c| c.code("scalar")) else { continue };
         if !entry.split('{').next().is_some_and(|path| path.contains(&format!("::{name}::"))) {
             elsewhere.push(format!("{name}: its element functions are shared code's"));
             continue;
         }
         let code = naming::code_of(&text);
-        let (elements, forms) = (elements_named(entry), dynamic_forms(&code));
+        let (elements, forms) = (elements_named(entry), dynamic_code(&code));
         assert!(!elements.is_empty(), "{name}: no element function read in its scalar code:\n{entry}");
         if forms.is_empty() {
-            elsewhere.push(format!("{name}: its dynamic form is shared code's"));
+            elsewhere.push(format!("{name}: its dynamic code is shared code's"));
             continue;
         }
         held += 1;
         apart.extend(uncalled(&elements, &forms, &code).into_iter().map(|e| format!("{name}: `{e}`")));
     }
-    println!("{held} components held to their element functions; not held:\n{}", elsewhere.join("\n"));
+    println!("{held} nodes held to their element functions; not held:\n{}", elsewhere.join("\n"));
     assert!(held > 0);
-    assert!(apart.is_empty(), "element functions their component's dynamic form does not call:\n{}", apart.join("\n"));
+    assert!(apart.is_empty(), "element functions their node's dynamic code does not call:\n{}", apart.join("\n"));
 }

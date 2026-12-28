@@ -1,426 +1,734 @@
-//! A node's Rust object and what its calls and a native API's built code see when they run.
+//! A node's declaration and the corner cases it states a policy for.
 use super::*;
 
-/// A node's Rust object as [`Any`], for code that knows its concrete type (a native API's
-/// built code calling the component's own functions with it). Every type has it.
-pub trait AsAny {
-    /// The object as [`Any`].
-    fn as_any(&self) -> &dyn Any;
-    /// The object as [`Any`], mutable.
-    fn as_any_mut(&mut self) -> &mut dyn Any;
+/// A node as it declares itself: everything the system knows of it. Its name is its
+/// directory's, given by the library. A declaration starts from [`Node::new`] and states
+/// only what differs from it.
+#[derive(Clone)]
+pub struct Node {
+    /// What the node is and does.
+    pub doc: &'static str,
+    /// Its node type, by the type's identity ([`NodeType::is`](field@NodeType::is)): the library's
+    /// parts are given it where they are listed ([`node_of`]); none is of no type.
+    pub is: Option<TypeId>,
+    /// Its inputs, in order: those its node type requires ([`NodeType::inputs`]) and its own, each
+    /// of a role of the type ([`NodeType::input_roles`]) and stating whether it needs it
+    /// ([`Port::need`]).
+    pub inputs: Vec<Port>,
+    /// Its outputs, in order: those its node type says every node gives
+    /// ([`NodeType::outputs`]) and its own, each of a role of the type ([`NodeType::output_roles`]).
+    pub outputs: Vec<Port>,
+    /// What it states of the data of its inputs and outputs, where one of them is of a role not
+    /// every node of its type has ([`OwnFacts`]).
+    pub own: OwnFacts,
+    /// Its knobs, in order.
+    pub knobs: Vec<KnobDecl>,
+    /// Its functions, in order (a function is named by its index here).
+    pub functions: Vec<FnDecl>,
+    /// Makes a node in the dynamic code: its state, and its code for a native API.
+    pub new: MakeInstance,
+    /// Per API whose code is text, the code of the functions whose `apis` name it, in the form
+    /// that API's part describes.
+    pub code: Vec<(&'static str, &'static str)>,
+    /// What it is within its node type: its value of the metadata whose form the type
+    /// declares ([`NodeType::form`]), as (field, value) pairs, one per field of the form. The
+    /// checks read what it is from here ([`crate::meta`]), never from its name.
+    pub meta: &'static [(&'static str, &'static str)],
+    /// The reference it is compared with, a node of its own node type, by its name: that of
+    /// the value naming it ([`tested_by`]). None: it is unchecked, unless its metadata says what
+    /// else it is to the checks, or it is a source, whose type says what checks it
+    /// ([`NodeType::checked_by`]). What job of its type it does is that reference's to say
+    /// ([`MetaField::subtype`]).
+    pub tested: Option<&'static str>,
+    /// Its name in the library it is listed in; set where it is made for it ([`Library::node`]).
+    pub listed: Option<&'static str>,
+    /// For a probe ([`Meaning::Probe`]): the input (by index) whose value it probes, the others
+    /// fed by generators; none for any other node. The checks find a type's probe by it,
+    /// never by the order of the library or by its other inputs' types.
+    pub probes: Option<usize>,
+    /// Hand-checked cases with known answers ([`crate::known`]): a reference is trusted
+    /// through them; others give [`crate::known::none`].
+    pub known: MakeKnown,
+    /// Its corner cases ([`Cases`]): on a reference, the ones it covers; on a technique, the
+    /// answer it gives to each.
+    pub cases: Cases,
+    /// Whether it may score below 100 % against its type's reference, and why ([`Loss`]): read
+    /// by the guard ([`crate::guard::unstated`]), never searched for in its doc.
+    pub loss: Loss,
+    /// Of one that needs time to settle, building up its result from run to run: how many
+    /// runs that takes at most, a power of two up to [`crate::scoring::settling::MOST`]. Its score
+    /// is then also measured over that many runs of inputs standing still from the second
+    /// ([`crate::scoring::settling`]); none: it is not.
+    pub settles: Option<u32>,
+    /// Of a generator that no edge type lists ([`crate::Port::generators`](field@crate::Port::generators)),
+    /// so that no check is fed by it: why. One in no list that states none is refused
+    /// ([`crate::meta::unfed`]), as forgotten.
+    pub unlisted: Option<&'static str>,
+    /// Of a node a pipeline defines, what tells it in another run of the pipeline; set by
+    /// [`crate::Pipeline::assembled`].
+    pub defined: Option<crate::pipeline::Defined>,
+    /// Of one an input of which states strategies ([`Port::strategies`](fn@Port::strategies)): what
+    /// a node of it is made of, whichever is picked ([`crate::strategy`]).
+    pub asks: Option<MakeAsking>,
+    /// Of one some of whose functions, the last, know nothing of its node: the index of the first,
+    /// and what makes the object they are called on, beside the node's, by their index from that
+    /// one. It keeps what it holds as the node's object does, and is made anew with it; what is set
+    /// of the node's strategies while it runs it is told ([`DynInstance::set_knobs`]), and where it
+    /// was not told what its node was given ([`DynInstance::goes_on_untold`]).
+    pub beside: Option<(usize, MakeInstance)>,
+    /// Of one a function of which names a role ([`Role`]) it gave no port: which and what, for the
+    /// refusal of it ([`crate::meta::refused`]). Set where it is made ([`node_maker`]), the fact
+    /// taken out. Or of one whose code states what the JSON beside it says: which ([`unsaid`]).
+    pub misnamed: Option<String>,
 }
 
-impl<T: Any> AsAny for T {
-    fn as_any(&self) -> &dyn Any {
+/// What a node states of its inputs and outputs that its node type cannot, one of them being
+/// of a role not every node of the type has; what is so of those every node has, the type
+/// states ([`NodeType::same`](field@NodeType::same), [`NodeType::of`](field@NodeType::of),
+/// [`NodeType::before`](field@NodeType::before)). Each statement is made by the type's roles:
+///
+/// ```
+/// mr_core::roles! { in { hits, query, volume } out { met } }
+/// # fn main() {
+/// let own = mr_core::OwnFacts::default().same([In::hits, In::query]).of(Out::met, [In::volume]);
+/// assert_eq!((own.same, own.of), (vec![vec!["hits", "query"]], vec![("met", vec!["volume"])]));
+/// # }
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnFacts {
+    /// Groups of inputs expected to be of the same data, as [`NodeType::same`](field@NodeType::same).
+    pub same: Vec<Vec<&'static str>>,
+    /// Per output, the inputs its data comes from, as [`NodeType::of`](field@NodeType::of).
+    pub of: Vec<(&'static str, Vec<&'static str>)>,
+    /// Inputs that are the value another had in the run before, each with that other, as
+    /// [`NodeType::before`](field@NodeType::before).
+    pub before: Vec<(&'static str, &'static str)>,
+    /// Features that hide others or knobs, by name, each with those that show nothing in what the
+    /// node gives while it is requested too (occlusion, which bounces stand for): a check
+    /// shows one of them with those hiding it left out ([`crate::scoring::mode_sets`]).
+    pub hides: Vec<(&'static str, Vec<&'static str>)>,
+}
+
+impl OwnFacts {
+    /// These, and that its inputs `inputs` are expected to be of the same data.
+    pub fn same<const N: usize>(mut self, inputs: [impl InputRole; N]) -> OwnFacts {
+        self.same.push(inputs.map(Role::name).to_vec());
         self
     }
-    fn as_any_mut(&mut self) -> &mut dyn Any {
+
+    /// These, and that the data of its output `output` comes from its inputs `inputs`.
+    pub fn of<const N: usize>(mut self, output: impl OutputRole, inputs: [impl InputRole; N]) -> OwnFacts {
+        self.of.push((output.name(), inputs.map(Role::name).to_vec()));
+        self
+    }
+
+    /// These, and that its input `then` is the value its input `now` had in the run before.
+    pub fn before(mut self, then: impl InputRole, now: impl InputRole) -> OwnFacts {
+        self.before.push((then.name(), now.name()));
+        self
+    }
+
+    /// These, and that its feature `over` hides its features and knobs `under`, by name.
+    pub fn hides<const N: usize>(mut self, over: &'static str, under: [&'static str; N]) -> OwnFacts {
+        self.hides.push((over, under.to_vec()));
         self
     }
 }
 
-/// A node in the dynamic form: its inputs read through the system and every output stored. It
-/// has no control of its own: the system calls its functions, by index into
-/// [`Component::functions`], when and as often as it decides.
-pub trait DynNode: Send + AsAny {
-    /// Runs function `function` (index into [`Component::functions`]) once for the call's index,
-    /// reading and writing through `io`.
-    fn call(&mut self, function: usize, io: &mut Io);
-    /// Per output, the grid the value it wrote last was written over, where it hands on a
-    /// value written elsewhere and knows it (the system's own nodes do); empty: none known.
-    fn extents(&self) -> Vec<Option<[u32; 2]>> {
-        vec![]
-    }
-    /// The number of the value it hands on, where it hands on what arrived over an asynchronous
-    /// edge (the system's own): which of its source's values, the first and last of changes made
-    /// one; none before the first arrived.
-    fn number(&self) -> Option<(u64, u64)> {
-        None
-    }
-    /// The grid the value of input `input` is read over, where a node standing for others (the
-    /// system's own) knows it of the one reading it: what a late value is fitted to, as to the
-    /// grid of a function reading it at its own index.
-    fn read_over(&self, _input: usize) -> Option<crate::GridSize> {
-        None
-    }
-    /// Whether it only hands on (the system's own nodes): the value on its one output is the one
-    /// on its one input, known to be written over the grid that one was.
-    fn hands_on(&self) -> bool {
-        false
-    }
-    /// For a joining part (the system's own): the split whose join joins what it reads, the
-    /// one the bundle carries or a program's in its place ([`crate::split`]).
-    fn joins(&self) -> Option<&crate::Splitting> {
-        None
-    }
-    /// For a splitting part (the system's own): the split it divides by.
-    fn splits(&self) -> Option<&crate::Splitting> {
-        None
-    }
-    /// Of the object beside a node's that runs its strategies ([`Component::beside`]): the node's
-    /// knobs as they are from now on, another strategy picked or one's parameter set while it runs.
-    /// It goes on with what it holds.
-    fn set_knobs(&mut self, _knobs: &Knobs) {}
-    /// Of that object: nobody read its node for some runs, in which it ran nothing and the node may
-    /// have been given nothing of what changed. What it knows of what the node was given is no more;
-    /// what else it read stands.
-    fn goes_on_untold(&mut self) {}
-    /// For the node's code in an API holding words: a number that changes whenever
-    /// [`DynNode::words`] would.
-    fn words_version(&self) -> u64 {
-        0
-    }
-    /// For the node's code in an API holding words: the contents of its bindings, from the
-    /// node's state where it lives (its layout is the component's own business).
-    fn words(&self) -> Vec<Vec<u32>> {
-        vec![]
-    }
-    /// [`DynNode::words`] for whoever holds them as they were at the version `since`
-    /// ([`DynNode::words_version`]): `None` for a binding unchanged since then, whose words are so
-    /// neither made nor compared again. As many as [`DynNode::words`] gives; all of them unless
-    /// the node knows better.
-    fn words_since(&self, since: u64) -> Vec<Option<Vec<u32>>> {
-        let _ = since;
-        self.words().into_iter().map(Some).collect()
-    }
-    /// For a node whose state lives in an API that cannot allocate while it runs (its
-    /// functions writing state run there): called after the calls that ran there as one unit
-    /// (see [`crate::Program`]), with `read(K)` giving its binding `K` as they left it. If its
-    /// code asked for more room than its bindings have (in words of its own, read here), it
-    /// returns the new contents of every binding, the old contents moved across; the system
-    /// then replaces them and runs the unit again. `None`: nothing to grow.
-    fn grow(&mut self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<Vec<Vec<u32>>> {
-        let _ = read;
-        None
-    }
-    /// The bindings [`DynNode::grow`] reads to decide whether it grows: the system reads them
-    /// with the unit's other checks, in one wait; any other binding it reads costs a wait of
-    /// its own.
-    fn grow_reads(&self) -> Vec<usize> {
-        vec![]
-    }
-    /// For a node whose code runs in an API holding words and may refuse an input outside what
-    /// it accepts (code cannot stop there): the bindings its code marks a refusal in. The
-    /// system reads them with the unit's other checks, in the same wait. Native code refuses
-    /// by [`crate::refuse`] instead, where it meets the input; both read alike.
-    fn refusal_reads(&self) -> Vec<usize> {
-        vec![]
-    }
-    /// Given the bindings [`DynNode::refusal_reads`] names as the unit left them (`read(K)`):
-    /// why the node refused, if its code marked a refusal. The run then fails, naming the
-    /// node and `refused: REASON` (the text [`crate::refuse`] gives native code), and the
-    /// program stays failed.
-    fn refused(&self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<String> {
-        let _ = read;
-        None
-    }
-    /// Whether [`DynNode::take_words`] is implemented: a node whose state lives in an API
-    /// holding words can then have its open functions called natively elsewhere.
-    fn takes_words(&self) -> bool {
-        false
-    }
-    /// Makes the node's state what `words` (the contents of its bindings, as its code in the
-    /// owning API left them) say; the inverse of [`DynNode::words`]. Called before a native
-    /// call of one of its open functions when the owner's copy changed since.
-    fn take_words(&mut self, words: Vec<Vec<u32>>) {
-        let _ = words;
-        unreachable!("take_words called on a node that does not take words")
+/// The reference `reference`, a value of the enum of a node's own node type, as the node
+/// names it ([`Node::tested`]).
+pub fn tested_by(reference: impl crate::pipeline::Part) -> Option<&'static str> {
+    Some(reference.name())
+}
+
+/// The node `n` as its code declares it, held to state nothing the JSON beside its code says: what it
+/// does, its type, what it is within it, its reference, how long it settles, why no edge type lists
+/// it, and where `loss`, its loss. One stating any is refused, naming it ([`Node::misnamed`]).
+pub fn unsaid(n: Node, loss: bool) -> Node {
+    let stated = [
+        ("doc", !n.doc.is_empty()),
+        ("is", n.is.is_some()),
+        ("meta", !n.meta.is_empty()),
+        ("tested", n.tested.is_some()),
+        ("settles", n.settles.is_some()),
+        ("unlisted", n.unlisted.is_some()),
+        ("loss", loss && n.loss != Loss::None),
+    ];
+    let named: Vec<String> = stated.iter().filter(|s| s.1).map(|s| format!("`{}`", s.0)).collect();
+    match named.is_empty() {
+        true => n,
+        false => Node { misnamed: Some(format!("its code states {}, which the JSON beside it says", named.join(", "))), ..n },
     }
 }
 
-/// What a call sees: the values bound to its inputs, places for its outputs, the extent of the
-/// grid it knows and, for a function over a grid, the cells of it it covers.
-pub struct Io<'a> {
-    pub(crate) inputs: Vec<Option<&'a Value>>,
-    pub(crate) outputs: Vec<Option<Value>>,
-    /// Its node's ports, the inputs then the outputs: what a role is found among.
-    pub(crate) ports: [&'a [Port]; 2],
-    /// Width and height of the grid the call knows ([`FnDecl::known_extent`]): a function over
-    /// a grid its own; any other the grid it scatters into or writes whole first; `[0, 0]`
-    /// for none.
-    pub extent: [u32; 2],
-    /// The cells of its grid a function over a grid covers: all of them unless its node is split,
-    /// on a work group or across devices. It writes one value per cell of these, in their order,
-    /// and the system joins the shares as the output's type says ([`crate::Split::join`]).
-    /// Inputs read at its own index hold the whole grid (one element per index: an index past
-    /// a value's end holds the empty element).
-    pub cells: crate::Cells,
-    /// For a function over items given a member's piece of a set: which of the set's items those
-    /// are, and how many the set has ([`Io::items`]).
-    pub(crate) share: Option<(crate::Cells, u32)>,
-    /// Per output, whether nothing reads what the call writes there ([`Io::wanted`]).
-    pub(crate) unread: Vec<bool>,
-    /// Per output, whether the system asks for its nearest-wins scatter's keys.
-    pub(crate) keys_wanted: Vec<bool>,
-    /// Per output, the keys handed.
-    pub(crate) keys: Vec<Option<Vec<u32>>>,
-    /// The program's count of calls through open values' dynamic forms.
-    pub(crate) open_calls: std::sync::Arc<crate::OpenCalls>,
-    /// Per input, its port's stored form.
-    pub(crate) stored_in: Vec<Option<&'a Stored>>,
-    /// Per output, its port's stored form.
-    pub(crate) stored_out: Vec<Option<&'a Stored>>,
-    /// The producers whose values the program running the call reads ([`Io::newer_waits`]).
-    pub(crate) newer: &'a [crate::asynchronous::Feed],
-    /// Per input stating that it reads it ([`crate::Port::reads_number`]), the number of its value.
-    pub(crate) numbers: Vec<Option<(u64, u64)>>,
+/// A node whose input states strategies with what runs them and says what the one its node
+/// instance's knob picks wants ([`Port::says`](fn@Port::says)).
+pub type MakeAsking = std::sync::Arc<dyn Fn(Node) -> Node + Send + Sync>;
+
+/// What a node states of its scores against its type's reference: a score below 100 % of
+/// a node stating [`Loss::None`] is shown loudly when first recorded
+/// ([`crate::guard::unstated`]); the others are expected to score lower. A stated precision is no
+/// line of failure: a rounding beyond it is said beside the score
+/// ([`crate::guard::Judged::beyond`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Loss {
+    /// Exact: equal to the reference wherever its regions and cases hold.
+    #[default]
+    None,
+    /// Right, but rounding otherwise than the reference does (f32 in another order against a
+    /// once-rounded f64): a few rounding steps where the problem is well conditioned, amplified
+    /// where it is badly conditioned (a ray grazing a plane, a divisor near zero). It states the
+    /// largest difference in steps seen, per device it runs on.
+    Rounding(Steps),
+    /// [`Loss::Rounding`] whose precision depends on what the node is made with: the largest
+    /// difference seen at the defaults, then at each value departing from one it was seen at,
+    /// the rest at their defaults. Made with several, the larger holds; at a value of a knob
+    /// named here that is neither its default nor listed, none is stated ([`Loss::stated_at`]).
+    RoundingAt(Steps, &'static [(Departs, Steps)]),
+    /// Lossy by design: a technique giving up exactness (fewer rays, fixed steps, another
+    /// filter or pattern than the reference's, choices by rounded comparisons its reference
+    /// decides exactly: where nearly equal numbers turn one, it chooses otherwise, and differs by
+    /// what the choices differ by, which no number of rounding steps bounds).
+    Design,
 }
 
-impl Io<'_> {
-    /// Where the values this call makes count their calls through dynamic forms.
-    pub fn open_calls(&self) -> &std::sync::Arc<crate::OpenCalls> {
-        &self.open_calls
+/// The largest difference seen per device, in rounding steps (device, steps; as a placement's
+/// key names the device).
+pub type Steps = &'static [(&'static str, u64)];
+
+/// One way a node instance is made otherwise than by its node's defaults.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Departs {
+    /// The knob named, at the value given, not its default.
+    Knob(&'static str, f64),
+    /// The feature named, left out.
+    Without(&'static str),
+}
+
+impl Departs {
+    /// How a node of `c` departs from its defaults, its knobs set to `values` and made without
+    /// the features `without`.
+    pub fn of(c: &Node, values: &[(&'static str, f64)], without: &[&'static str]) -> Vec<Departs> {
+        let default = |(name, value): &&(&str, f64)| c.knobs.iter().any(|d| d.name == *name && d.default_value() == *value);
+        let knobs = values.iter().filter(|v| !default(v)).map(|(name, value)| Departs::Knob(name, *value));
+        knobs.chain(without.iter().map(|f| Departs::Without(f))).collect()
     }
-    /// Whether a newer value waits for the part running this call than those its run took: one
-    /// of an asynchronous edge it reads arrived since the run began (or the producer of one
-    /// failed). Asked by long work at points of its own choosing, which then goes on, starts
-    /// anew or takes the newer value in (a part's next run takes it); a part never asking
-    /// finishes its work first and pays nothing. Asked of the system's state, not of the
-    /// inputs: an input node the caller sets is no such edge, and code of a device's own (a
-    /// dispatch) is not interrupted; only a call the CPU runs asks.
-    pub fn newer_waits(&self) -> bool {
-        self.newer.iter().any(crate::asynchronous::Feed::has_news)
-    }
-    /// How many cells of its grid a function over a grid covers: one value per cell of each
-    /// output it writes at its own index.
-    pub fn count(&self) -> usize {
-        self.cells.len()
-    }
-    /// The indices of those cells, each its column and its row, in the order the call writes
-    /// their values.
-    pub fn places(&self) -> impl Iterator<Item = [u32; 2]> + use<> {
-        self.cells.spans(self.extent[0]).flat_map(|(y, xs)| xs.map(move |x| [x, y]))
-    }
-    /// The same indices, each as one number, the grid's cells counted row by row.
-    pub fn indices(&self) -> impl Iterator<Item = u32> + use<> {
-        self.cells.runs().to_vec().into_iter().flatten()
-    }
-    /// For a function over items: how many items the set has, and each of `given`, the items the
-    /// call is given of it, in order, with its own index in the set. The call of a member of a
-    /// work group is given a piece of the set; any other all of it.
-    pub fn items<I: ExactSizeIterator>(&self, given: I) -> (u32, impl Iterator<Item = (u32, I::Item)> + use<I>) {
-        let all = given.len() as u32;
-        let (cells, count) = self.share.clone().unwrap_or_else(|| (crate::Cells::from(0..all), all));
-        assert_eq!(cells.len(), given.len(), "a piece holds the items of its share");
-        (count, cells.runs().to_vec().into_iter().flatten().zip(given))
-    }
-    /// The value on the input of the role `role`, of the type the input declares.
-    pub fn read<T: Any>(&self, role: impl InputRole) -> &T {
-        self.read_if(role).unwrap_or_else(|| panic!("its input `{}` has no value this run", role.name()))
-    }
-    /// The value on the input of the role `role` if it is connected (an optional or alternative
-    /// input). The node's component has an input of the role, connected or not.
-    pub fn read_if<T: Any>(&self, role: impl InputRole) -> Option<&T> {
-        self.input_if(self.placed(0, "input", role))
-    }
-    /// The value on the input of the role `role` as the system holds it, if connected.
-    pub fn read_value(&self, role: impl InputRole) -> Option<&Value> {
-        self.value(self.placed(0, "input", role))
-    }
-    /// Which of its source's values the input of the role `role` holds, where it states that it reads
-    /// that ([`crate::Port::reads_number`]) and the value arrived over an asynchronous edge: the
-    /// number the edge gave it, rising by one with each value its source makes, whoever reads them;
-    /// of changes made one, the first and the last, else twice the same. A value held from a run
-    /// before has the number it had, so one adding values up counts none twice. None before the
-    /// first arrived, and over any other edge.
-    pub fn read_number(&self, role: impl InputRole) -> Option<(u64, u64)> {
-        self.number(self.placed(0, "input", role))
-    }
-    /// Stores the output of the role `role`. The program lets go of a value before it calls its
-    /// writer again: a node that keeps what it gave in an [`std::sync::Arc`] patches it in place
-    /// ([`std::sync::Arc::make_mut`]), copied only while a reader holds it.
-    pub fn write<T: Any + Send + Sync>(&mut self, role: impl OutputRole, value: T) {
-        self.put(self.placed(1, "output", role), value)
-    }
-    /// Stores the output of the role `role` from a value as the system holds it (of the output's
-    /// carried type).
-    pub fn write_value(&mut self, role: impl OutputRole, value: Value) {
-        self.put_value(self.placed(1, "output", role), value)
-    }
-    /// The value the output of the role `role` holds so far in this call, if one was stored.
-    pub fn written(&self, role: impl OutputRole) -> Option<&Value> {
-        self.outputs[self.placed(1, "output", role)].as_ref()
-    }
-    /// [`Io::written`], taken out (none left stored).
-    pub fn take_written(&mut self, role: impl OutputRole) -> Option<Value> {
-        let at = self.placed(1, "output", role);
-        self.outputs[at].take()
-    }
-    /// Whether anything reads what the call writes to the output of the role `role` (a port of
-    /// members: to one of its members). One nothing reads may be left out, with the work it alone
-    /// needs: a value put there is thrown away. The answer stands for the whole call, so it is asked
-    /// once, before any loop.
-    pub fn wanted(&self, role: impl OutputRole) -> bool {
-        self.wants(self.placed(1, "output", role))
-    }
-    /// Whether the system asks for the keys of the output of the role `role`, a nearest-wins
-    /// scatter: then the call must hand them ([`Io::write_keys`]), or it fails.
-    pub fn keys_asked(&self, role: impl OutputRole) -> bool {
-        self.keys_wanted.get(self.placed(1, "output", role)).copied().unwrap_or(false)
-    }
-    /// Hands the distance that won at each index of the grid of the output of the role `role` (`None`
-    /// where nothing landed; indices past the end none), when [`Io::keys_asked`].
-    pub fn write_keys(&mut self, role: impl OutputRole, nearest: &[Option<f32>]) {
-        let at = self.placed(1, "output", role);
-        self.keys[at] = Some(keys_of(nearest));
-    }
-    /// The place of the port of the role `role` among its node's inputs (`side` 0) or outputs (1).
-    fn placed(&self, side: usize, what: &str, role: impl Role) -> usize {
-        let found = super::role::place(self.ports[side], role.name());
-        found.unwrap_or_else(|| panic!("the node has no {what} of the role `{}`", role.name()))
+    /// Whether both are of one knob, or of one feature.
+    fn alike(&self, other: &Departs) -> bool {
+        match (self, other) {
+            (Departs::Knob(a, _), Departs::Knob(b, _)) | (Departs::Without(a), Departs::Without(b)) => a == b,
+            _ => false,
+        }
     }
 }
 
-/// By place: for the system's own nodes, made with the places of the ports they stand between.
-impl Io<'_> {
-    /// The value on input `i` as the system holds it, if connected.
-    pub(crate) fn value(&self, i: usize) -> Option<&Value> {
-        self.inputs[i]
+impl std::fmt::Display for Departs {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Departs::Knob(name, value) => write!(f, "at `{name}` {value}"),
+            Departs::Without(name) => write!(f, "without `{name}`"),
+        }
     }
-    /// The value on input `i`, of the type the input declares.
-    pub(crate) fn input<T: Any>(&self, i: usize) -> &T {
-        self.input_if::<T>(i).unwrap_or_else(|| panic!("input {i} has no value this run"))
+}
+
+/// The precision a node states for one situation ([`Loss::stated_at`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StatedSteps {
+    /// The largest difference stated, in rounding steps; `None` where none is stated.
+    pub steps: Option<u64>,
+    /// What the statement is of, or what none is stated for; `None`: the defaults.
+    pub departs: Option<Departs>,
+}
+
+impl Loss {
+    /// The steps it states, of the defaults first; none where it states no rounding.
+    fn all(&self) -> impl Iterator<Item = Steps> + use<> {
+        let (own, departing): (Option<Steps>, &'static [(Departs, Steps)]) = match *self {
+            Loss::Rounding(own) => (Some(own), &[]),
+            Loss::RoundingAt(own, departing) => (Some(own), departing),
+            Loss::None | Loss::Design => (None, &[]),
+        };
+        own.into_iter().chain(departing.iter().map(|(_, s)| *s))
     }
-    /// The value on input `i` if it is connected.
-    pub(crate) fn input_if<T: Any>(&self, i: usize) -> Option<&T> {
-        self.inputs[i].map(|v| {
-            v.downcast_ref()
-                .unwrap_or_else(|| panic!("input {i} is not a {}", std::any::type_name::<T>()))
+    /// What it states for each value departing from a default ([`Loss::RoundingAt`]).
+    pub fn departing(&self) -> &'static [(Departs, Steps)] {
+        if let Loss::RoundingAt(_, departing) = *self { departing } else { &[] }
+    }
+    /// Whether it states rounding.
+    pub fn rounds(&self) -> bool {
+        matches!(self, Loss::Rounding(_) | Loss::RoundingAt(..))
+    }
+    /// Every (device, steps) it states, at any value.
+    pub fn stated(&self) -> impl Iterator<Item = (&'static str, u64)> + use<> {
+        self.all().flatten().copied()
+    }
+    /// The largest difference in rounding steps it states on `device` (as a placement's key names
+    /// it), at any value; `None` where it states none there.
+    pub fn bound_on(&self, device: &str) -> Option<u64> {
+        self.stated().filter(|(d, _)| *d == device).map(|(_, n)| n).max()
+    }
+    /// What it states on `device` of a node departing from its defaults by `departs`: of those
+    /// whose knob or feature it names, the larger statement, none where one has none; naming none
+    /// of them, that of the defaults. `None` where it states no rounding.
+    pub fn stated_at(&self, device: &str, departs: &[Departs]) -> Option<StatedSteps> {
+        let own = self.all().next()?;
+        let on = |s: Steps| s.iter().find(|(d, _)| *d == device).map(|(_, n)| *n);
+        let mut held: Option<StatedSteps> = None;
+        for d in departs.iter().filter(|d| self.departing().iter().any(|(s, _)| s.alike(d))) {
+            let steps = self.departing().iter().find(|(s, _)| s == d).and_then(|(_, s)| on(s));
+            // None stated of one is none of them together; else the larger.
+            if held.is_none_or(|h| h.steps.is_some() && steps.is_none_or(|n| Some(n) > h.steps)) {
+                held = Some(StatedSteps { steps, departs: Some(*d) });
+            }
+        }
+        Some(held.unwrap_or(StatedSteps { steps: on(own), departs: None }))
+    }
+    /// The most rounding steps a node departing by `departs` may lose on `device`, as far as it
+    /// states: what it states of that ([`Loss::stated_at`]); where none, the largest it states
+    /// there, then anywhere; 0 where it states no rounding.
+    pub(crate) fn rounding_on(&self, device: &str, departs: &[Departs]) -> u64 {
+        let here = self.stated_at(device, departs).and_then(|s| s.steps);
+        here.or_else(|| self.bound_on(device)).or_else(|| self.stated().map(|(_, n)| n).max()).unwrap_or(0)
+    }
+    /// Why a statement of it says nothing of node `name` (`c`), if one does: of a knob or a
+    /// feature `c` has not, of a knob's default (which the statement of the defaults is of), or
+    /// of a value stated before.
+    pub(crate) fn misfit(&self, name: &str, c: &Node) -> Option<String> {
+        let departing = self.departing();
+        departing.iter().enumerate().find_map(|(i, (d, _))| {
+            let has = |f: &str| c.inputs.iter().chain(&c.outputs).any(|p| p.features().iter().any(|x| x.name == f));
+            let why = match d {
+                Departs::Knob(k, value) => match c.knobs.iter().find(|x| x.name == *k) {
+                    None => "it declares no such knob",
+                    Some(x) if x.default_value() == *value => "the knob's default, which its statement of the defaults is of",
+                    Some(_) => "",
+                },
+                Departs::Without(f) if !has(f) => "no port of it declares the feature",
+                Departs::Without(_) => "",
+            };
+            let twice = departing[..i].iter().any(|(e, _)| e == d);
+            let why = if why.is_empty() && twice { "stated twice" } else { why };
+            (!why.is_empty()).then(|| format!("node `{name}` states its rounding {d}: {why}"))
         })
     }
-    /// [`Io::read_number`], of input `i`.
-    pub(crate) fn number(&self, i: usize) -> Option<(u64, u64)> {
-        self.numbers.get(i).copied().flatten()
+}
+
+/// What a node states of the corner cases its node type describes ([`Case`]). A technique
+/// decides its own policy and states the answer it gives to each; a reference of its type says
+/// which it covers and by which knob, and the checks set it to the technique's answers
+/// ([`crate::scoring`]).
+#[derive(Clone, Debug, Default)]
+pub struct Cases {
+    /// On a reference: each case it covers; the checks do not try their knobs' modes as
+    /// ordinary ones.
+    pub covers: Vec<Covers>,
+    /// On a reference covering a case that can be left free: which of the allowed answers it
+    /// gives where cases are free.
+    pub rank: Option<Rank>,
+    /// On a technique: the answer it gives to each case it states, by the case's name.
+    pub keeps: Vec<Keeps>,
+    /// Cases of its own for its inputs, one list an input at most: what its check feeds it beside
+    /// what its inputs' types list, and no other node's does ([`crate::picked::OwnCases`]).
+    pub own: Vec<crate::picked::OwnCases>,
+}
+
+/// A reference's rank: with the cases left free set to their free answers ([`Case::any`]), it
+/// gives of each element the answer of this rank among the distinct answers those cases allow
+/// (the last of them where there are fewer); with no case free the rank changes nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct Rank {
+    /// The knob of the reference taking the rank: 0, 1, 2, ...
+    pub knob: &'static str,
+    /// The most distinct answers it gives of one element: at this rank none is new.
+    pub most: usize,
+}
+
+/// A corner case (= edge case) that can arise in a node type, described once by the type
+/// ([`crate::NodeType::cases`]): inputs on which several answers are each right by some policy (a
+/// ray starting on a face two cells share, two hits of equal distance).
+#[derive(Clone, Copy, Debug)]
+pub struct Case {
+    /// Its name, one to a node type.
+    pub name: &'static str,
+    /// What it is, and what each of its answers says.
+    pub doc: &'static str,
+    /// Its possible answers, each a policy deciding it: a mode of the knob of a reference
+    /// covering it.
+    pub answers: &'static [Mode],
+    /// Its free answer, if it may be left free: any of those the case allows. A value of that
+    /// knob beside its modes, a reference giving the allowed ones by rank ([`Cases::rank`]); an
+    /// element equal to one of them is equal.
+    pub any: Option<Mode>,
+    /// Regions of values that exercise it, each of the type of a value the check makes (an
+    /// input of the node, what a probe asks of an open output, or what an input is made from):
+    /// the check also samples inside them, by providers and probes stating they can stay inside ([`Port::within`]).
+    pub made: &'static [Region],
+}
+
+impl Case {
+    /// A case stating nothing: no name, answers or regions (a declaration states what
+    /// differs: `..Case::NONE`, or `..Default::default()` outside a constant).
+    pub const NONE: Case = Case { name: "", doc: "", answers: &[], any: None, made: &[] };
+
+    /// The knob of a reference covering it, named as it is: its modes the answers, its default
+    /// the value `default` the reference states.
+    pub fn knob(&self, default: f64) -> KnobDecl {
+        KnobDecl { name: self.name, default: Some(default), doc: self.doc, modes: self.answers, ..KnobDecl::NONE }
     }
-    /// Stores output `i`.
-    pub(crate) fn put<T: Any + Send + Sync>(&mut self, i: usize, value: T) {
-        self.outputs[i] = Some(Box::new(value));
+
+    /// Its answers by name, the free one last.
+    pub fn answered(&self) -> impl Iterator<Item = &'static str> {
+        self.answers.iter().chain(self.any.as_ref()).map(|a| a.name).collect::<Vec<_>>().into_iter()
     }
-    /// Stores output `i` from a value as the system holds it.
-    pub(crate) fn put_value(&mut self, i: usize, value: Value) {
-        self.outputs[i] = Some(value);
-    }
-    /// [`Io::wanted`], of output `i`.
-    pub(crate) fn wants(&self, i: usize) -> bool {
-        !self.unread.get(i).copied().unwrap_or(false)
+
+    /// The regions of [`Case::made`] in which `c` is compared with `reference`, which covers the
+    /// case: all but those of an input the reference takes and `c` does not, there being
+    /// no such value.
+    pub fn made_for(&self, reference: &Node, c: &Node) -> Vec<Region> {
+        let takes = |c: &Node, m: &Region| c.inputs.iter().any(|p| p.typed() == (m.ty)());
+        self.made.iter().filter(|m| takes(c, m) || !takes(reference, m)).copied().collect()
     }
 }
 
-/// The keys ([`crate::nearest_key`], 0 for none) of the distances that won.
-fn keys_of(nearest: &[Option<f32>]) -> Vec<u32> {
-    nearest.iter().map(|d| d.map_or(0, crate::nearest_key)).collect()
-}
-
-/// What code a native API built sees when it runs: what its bindings are bound to (by the
-/// [`crate::Bind`]s its build returned, in order), places for the outputs it writes, and the
-/// grid it covers whole.
-pub struct Group<'a> {
-    pub(crate) binds: Vec<Bound<'a>>,
-    /// As [`Io::extent`].
-    pub extent: [u32; 2],
-    /// Width and height of every grid the function states ([`FnDecl::extents`]), in order.
-    pub extents: Vec<[u32; 2]>,
-    /// Whether the build is only asked whether its nodes' objects are of the types its code
-    /// takes ([`Group::probing`]).
-    pub(crate) probe: bool,
-    /// While probing: the bindings whose node object is not of the type the code takes.
-    pub(crate) unfit: Vec<usize>,
-}
-
-/// A node's Rust object as built code takes it ([`Group::node`]): the object itself, absent
-/// only while probing, when the code returns before using it.
-pub struct NodeRef<'a, T>(Option<&'a mut T>);
-
-impl<T> std::ops::Deref for NodeRef<'_, T> {
-    type Target = T;
-    #[inline]
-    fn deref(&self) -> &T {
-        self.0.as_deref().expect("a node object, not used while probing")
+impl Default for Case {
+    fn default() -> Case {
+        Case::NONE
     }
 }
 
-impl<T> std::ops::DerefMut for NodeRef<'_, T> {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut T {
-        self.0.as_deref_mut().expect("a node object, not used while probing")
+/// A corner case a reference covers: its knob `knob` decides the case, the modes the answers it
+/// gives (of those the case has, all but where the reference lags behind).
+#[derive(Clone, Copy, Debug)]
+pub struct Covers {
+    /// The case, as the node type describes it.
+    pub case: Case,
+    /// The knob of the reference deciding it.
+    pub knob: &'static str,
+}
+
+impl Covers {
+    /// `case`, covered by the knob of its name ([`Case::knob`]).
+    pub fn of(case: Case) -> Covers {
+        Covers { case, knob: case.name }
     }
 }
 
-pub(crate) enum Bound<'a> {
-    Node(&'a mut dyn Any),
-    Input(Option<&'a Value>),
-    Output(Option<Value>),
-    /// [`crate::Bind::Keys`]: whether asked for, and the keys handed.
-    Keys(bool, Option<Vec<u32>>),
-    Other,
+/// The answer a technique gives to a case: the reference's knob covering `case` is set to its mode
+/// `mode` when the technique runs on one of `apis` (empty: every API). A case, or an answer, its
+/// node type does not describe is refused ([`crate::meta::refused`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Keeps {
+    /// The case, by its name.
+    pub case: &'static str,
+    /// The answer to it the technique gives.
+    pub mode: &'static str,
+    /// The APIs it keeps that mode on; empty: every API.
+    pub apis: &'static [&'static str],
 }
 
-impl<'a> Group<'a> {
-    /// The Rust object of the node bound at `k` ([`crate::Bind::State`]), taken once. Built
-    /// code takes its nodes first, then returns if [`Group::probing`].
-    pub fn node<T: Any>(&mut self, k: usize) -> NodeRef<'a, T> {
-        self.node_mut(k)
+impl Keeps {
+    /// A kept mode stating nothing: no case or mode, every API (a declaration states what differs:
+    /// `..Keeps::NONE`, or `..Default::default()` outside a constant).
+    pub const NONE: Keeps = Keeps { case: "", mode: "", apis: &[] };
+}
+
+impl Default for Keeps {
+    fn default() -> Keeps {
+        Keeps::NONE
     }
-    /// The Rust object of the node bound at `k`, to write its state; taken once.
-    pub fn node_mut<T: Any>(&mut self, k: usize) -> NodeRef<'a, T> {
-        match std::mem::replace(&mut self.binds[k], Bound::Other) {
-            Bound::Node(n) => match n.downcast_mut() {
-                Some(n) => NodeRef(Some(n)),
-                None if self.probe => {
-                    self.unfit.push(k);
-                    NodeRef(None)
+}
+
+impl Node {
+    /// Its functions that run apart from its nodes' others, by index: each that reads an input
+    /// reading what the node made or its runs took ([`Port::reads_own`](fn@Port::reads_own)), or
+    /// says alone what the node wants, neither reads nor writes the node's state and is run by the
+    /// system (an open function runs where it is called).
+    pub(crate) fn apart(&self) -> Vec<usize> {
+        let own = |f: &FnDecl| (0..self.inputs.len()).any(|i| self.inputs[i].reads_own.is_some() && f.reads_input(i));
+        let apart = |f: &FnDecl| f.domain != Domain::Open && !f.reads_state() && !f.writes_state() && (own(f) || self.says_alone(f));
+        (0..self.functions.len()).filter(|&f| apart(&self.functions[f])).collect()
+    }
+
+    /// Whether function `f` says what the node wants of edges into it
+    /// ([`Node::asks`](field@Node::asks)), and gives nothing else.
+    fn says_alone(&self, f: &FnDecl) -> bool {
+        let of_input = |p: &Port| p.says.is_some_and(|over| self.inputs.iter().any(|i| i.name == over));
+        let mut written = (0..self.outputs.len()).filter(|&p| f.writes_output(p)).peekable();
+        self.asks.is_some() && !f.writes_state() && written.peek().is_some() && written.all(|p| of_input(&self.outputs[p]))
+    }
+
+    /// Whether at most what the node wants goes by its input `input`, whichever of its functions it
+    /// is held with ([`Node::holding`]): nothing it keeps or gives is made of that.
+    pub(crate) fn only_wishes_by(&self, input: usize) -> bool {
+        self.asks.is_some() && self.functions.iter().filter(|f| f.reads_input(input)).all(|f| self.says_alone(f))
+    }
+
+    /// It as a part of a pipeline holding only the functions named `functions` of its node has
+    /// it ([`crate::pipeline::Half`]): those functions alone, each input none of them reads
+    /// optional and given back nothing kept ([`Port::kept_as`](fn@Port::kept_as)), each output
+    /// another of the node's functions writes not this part's to label
+    /// ([`Port::labelled`](fn@Port::labelled)): the part holding its writer does, once; and the
+    /// index of each among the functions it had.
+    pub(crate) fn holding(mut self, functions: &[&'static str]) -> (Node, Vec<usize>) {
+        let all = std::mem::take(&mut self.functions);
+        let mut kept = vec![];
+        for (k, f) in all.into_iter().enumerate() {
+            if functions.contains(&f.name) {
+                kept.push(k);
+                self.functions.push(f);
+            } else {
+                (0..self.outputs.len()).filter(|&p| f.writes_output(p)).for_each(|p| self.outputs[p].labelled = false);
+            }
+        }
+        for i in 0..self.inputs.len() {
+            if !self.functions.iter().any(|f| f.reads_input(i)) {
+                self.inputs[i].need = Need::Optional;
+                self.inputs[i].kept_as = None;
+            }
+        }
+        (self, kept)
+    }
+
+    /// Whether what its nodes give is the same in every run: every function pure and reading
+    /// nothing, no state either, and no output of changes, which would be given anew each run.
+    pub(crate) fn always_the_same(&self) -> bool {
+        let same = |f: &FnDecl| f.pure && f.reads.is_empty();
+        !self.functions.is_empty() && self.functions.iter().all(same) && self.outputs.iter().all(|p| p.changes.is_none())
+    }
+
+    /// Whether what its nodes give follows from what they read alone: every function pure, none
+    /// writing its node's state.
+    pub(crate) fn keeps_nothing(&self) -> bool {
+        self.functions.iter().all(|f| f.pure && !f.writes_state())
+    }
+
+    /// A node whose node instances `new` makes, stating nothing else: not what it does, no node
+    /// type, ports, knobs, functions, code or metadata, no known answers ([`crate::known::none`]),
+    /// no cases, no loss, no time to settle. A declaration states what differs from it
+    /// (`..Node::new(new)`); what the JSON beside a node's code says is stated there alone
+    /// ([`unsaid`]).
+    pub fn new(new: MakeInstance) -> Node {
+        Node {
+            doc: "",
+            is: None,
+            inputs: vec![],
+            outputs: vec![],
+            own: OwnFacts::default(),
+            knobs: vec![],
+            functions: vec![],
+            new,
+            code: vec![],
+            meta: &[],
+            tested: None,
+            listed: None,
+            probes: None,
+            known: crate::known_maker(crate::known::none),
+            cases: Cases::default(),
+            loss: Loss::None,
+            settles: None,
+            unlisted: None,
+            defined: None,
+            asks: None,
+            beside: None,
+            misnamed: None,
+        }
+    }
+    /// The groups of its inputs expected to be of the same data: those its node type `ty` states,
+    /// then its own.
+    pub fn same<'a>(&'a self, ty: &'a NodeType) -> impl Iterator<Item = &'a [&'static str]> {
+        ty.same.iter().chain(&self.own.same).map(Vec::as_slice)
+    }
+
+    /// Its inputs that are another's value of the run before, each with that other: those its node
+    /// type `ty` states, then its own.
+    pub fn before<'a>(&'a self, ty: &'a NodeType) -> impl Iterator<Item = (&'static str, &'static str)> + 'a {
+        ty.before.iter().chain(&self.own.before).copied()
+    }
+
+    /// The inputs the data of its output `output` comes from, as it states it itself, or else its
+    /// node type `ty` does ([`NodeType::data_of`]).
+    pub fn data_of(&self, ty: &NodeType, output: &str) -> Option<Vec<&'static str>> {
+        let own = self.own.of.iter().find(|(o, _)| *o == output).map(|(_, inputs)| inputs.clone());
+        own.or_else(|| ty.data_of(output))
+    }
+
+    /// The code the node gives for API `api`, if any.
+    pub fn code(&self, api: &str) -> Option<&'static str> {
+        self.code.iter().find(|(a, _)| *a == api).map(|(_, c)| *c)
+    }
+
+    /// The features its ports declare ([`Port::features`]) that its code for API `api` does not
+    /// have, by name, in their declared order: read from its code text there, which has a
+    /// feature where a line chooses by it (`$with FEATURE`) or by a part read only with it
+    /// (`$holds PORT.PART`, the port reading the part only with the feature). Code choosing by
+    /// neither is the same with the feature on and off. None where it gives no text there: a
+    /// native API's code is then the node's object, which chooses by [`Knobs::with`].
+    pub fn lacks(&self, api: &str) -> Vec<&'static str> {
+        let Some(text) = self.code(api) else { return vec![] };
+        let port = |name: &str| self.inputs.iter().chain(&self.outputs).find(|p| p.name == name);
+        let mut had: Vec<&str> = vec![];
+        for line in text.lines().map(str::trim) {
+            if let Some(f) = line.strip_prefix("$with ") {
+                had.push(f.trim());
+            } else if let Some((p, part)) = line.strip_prefix("$holds ").and_then(|c| c.trim().split_once('.')) {
+                let Some(p) = port(p) else { continue };
+                had.extend(p.reads.iter().filter(|(r, _)| *r == part).filter_map(|(_, f)| f.map(|f| f.name)));
+                had.extend(p.members_with(part).iter().map(|f| f.name));
+            }
+        }
+        let mut out: Vec<&'static str> = vec![];
+        for f in self.inputs.iter().chain(&self.outputs).flat_map(Port::features).map(|f| f.name) {
+            if !had.contains(&f) && !out.contains(&f) {
+                out.push(f);
+            }
+        }
+        out
+    }
+
+    /// The features and knobs it states change nothing of what its code for API `api` gives
+    /// (`native`: an API of the host's own code), by name, read from that code and its
+    /// declaration. A feature the code chooses by where it does nothing, neither with it nor
+    /// without: every block chosen by it (`$with FEATURE`, `$holds PORT.PART` of a part read only
+    /// with it, or of one that is what an input node states) holds no code, a comment at most
+    /// saying why; of a native API, whose text names the function alone and not what it is
+    /// given, only one no input exists with. And a knob counting only with a feature
+    /// ([`KnobDecl::only_with`](field@crate::KnobDecl::only_with)) the code lacks.
+    pub fn unmoved(&self, api: &str, native: bool) -> Vec<&'static str> {
+        let Some(text) = self.code(api) else { return vec![] };
+        let chooses = |line: &str| -> Vec<&'static str> {
+            if let Some(f) = line.strip_prefix("$with ") {
+                return self.inputs.iter().chain(&self.outputs).flat_map(Port::features).map(|g| g.name).filter(|g| *g == f.trim()).collect();
+            }
+            let Some((p, part)) = line.strip_prefix("$holds ").and_then(|c| c.trim().split_once('.')) else { return vec![] };
+            let Some(p) = self.inputs.iter().chain(&self.outputs).find(|q| q.name == p) else { return vec![] };
+            let stated = p.parts.as_ref().map_or(&[][..], |t| t.stated).iter().copied().filter(|s| *s == part);
+            stated.chain(p.reads.iter().filter(|(r, _)| *r == part).filter_map(|(_, f)| f.map(|f| f.name))).collect()
+        };
+        // The features each open block is chosen by, and those choosing any block, whether one
+        // of those holds code.
+        let mut open: Vec<Vec<&'static str>> = vec![];
+        let mut found: Vec<(&'static str, bool)> = vec![];
+        for line in text.lines().map(str::trim) {
+            if ["$if ", "$with ", "$holds ", "$each "].iter().any(|c| line.starts_with(c)) {
+                let by = chooses(line);
+                for f in &by {
+                    if !found.iter().any(|(g, _)| g == f) {
+                        found.push((*f, false));
+                    }
                 }
-                None => panic!("binding {k} is not a {}", std::any::type_name::<T>()),
-            },
-            _ => panic!("binding {k} is not a node, or was taken"),
+                open.push(by);
+            } else if line == "$end" {
+                open.pop();
+            } else if !(line.is_empty() || line == "$else" || line.starts_with("//")) {
+                found.iter_mut().filter(|(f, _)| open.iter().flatten().any(|g| g == f)).for_each(|(_, code)| *code = true);
+            }
+        }
+        let given = |f: &str| native && self.inputs.iter().flat_map(Port::exists_with).any(|g| g.name == f);
+        let lacks = self.lacks(api);
+        let knobs = self.knobs.iter().filter(|k| k.only_with.is_some_and(|f| lacks.contains(&f))).map(|k| k.name);
+        found.into_iter().filter(|(f, code)| !code && !given(f)).map(|(f, _)| f).chain(knobs).collect()
+    }
+
+    /// Whether function `f` can run in API `api` (`native`: an API of the host's own code): it
+    /// lists the API and, unless native, the node gives code text for it. The compiler
+    /// refuses a function running anywhere else; a called function runs where its node instance is
+    /// put, an open one where its callers run.
+    pub(crate) fn runs_in(&self, f: usize, api: &str, native: bool) -> bool {
+        self.functions[f].apis.contains(&api) && (native || self.code(api).is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn maker() -> MakeInstance {
+        instance_maker(|_| unreachable!())
+    }
+
+    /// What the JSON beside a node's code says is stated there alone: each of it in the code is refused
+    /// by name, the loss where the JSON says one.
+    #[test]
+    fn what_the_json_says_is_not_stated_in_the_code_too() {
+        let said = |n: Node, loss: bool| unsaid(n, loss).misnamed;
+        let plain = || Node::new(maker());
+        assert_eq!(said(plain(), true), None);
+        let rounds = || Node { loss: Loss::Rounding(&[("cpu", 1)]), ..plain() };
+        assert_eq!(said(rounds(), false), None);
+        for (n, field) in [
+            (Node { doc: "Does.", ..plain() }, "`doc`"),
+            (Node { meta: &[("is", "reference")], ..plain() }, "`meta`"),
+            (Node { tested: Some("one"), settles: Some(8), ..plain() }, "`tested`, `settles`"),
+            (Node { unlisted: Some("asked by name"), ..plain() }, "`unlisted`"),
+            (rounds(), "`loss`"),
+        ] {
+            let why = said(n, true).expect(field);
+            assert!(why.starts_with(&format!("its code states {field}, ")), "{why}");
         }
     }
-    /// Whether the code is only asked whether its nodes' objects are of the types it takes: it
-    /// takes them ([`Group::node`]) and returns, using nothing else.
-    pub fn probing(&self) -> bool {
-        self.probe
-    }
-    /// The value bound at `k` as given, of whatever type, if its input is connected.
-    pub fn value_if(&self, k: usize) -> Option<&'a Value> {
-        match self.binds[k] {
-            Bound::Input(v) => v,
-            _ => panic!("binding {k} is not an input"),
+
+    /// Made with two values stated, the larger holds, in either order; with a value of a knob
+    /// named that has no statement, or none on the device, none does; what no statement names
+    /// leaves the statement of the defaults.
+    #[test]
+    fn of_two_values_stated_the_larger_holds() {
+        const FAR: Departs = Departs::Knob("far", 8.0);
+        const PLAIN: Departs = Departs::Without("shine");
+        let loss = Loss::RoundingAt(&[("cpu", 4)], &[(PLAIN, &[("cpu", 0), ("gpu", 3)]), (FAR, &[("cpu", 6)])]);
+        let on = |device, departs: &[Departs]| loss.stated_at(device, departs).unwrap();
+        let of = |steps, departs| StatedSteps { steps, departs };
+        assert_eq!(on("cpu", &[]), of(Some(4), None));
+        assert_eq!(on("cpu", &[Departs::Knob("other", 2.0)]), of(Some(4), None));
+        assert_eq!(on("cpu", &[PLAIN]), of(Some(0), Some(PLAIN)));
+        assert_eq!(on("cpu", &[PLAIN, FAR]), of(Some(6), Some(FAR)));
+        assert_eq!(on("cpu", &[FAR, PLAIN]), of(Some(6), Some(FAR)));
+        let unstated = Departs::Knob("far", 7.0);
+        for departs in [[unstated, PLAIN], [PLAIN, unstated]] {
+            assert_eq!(on("cpu", &departs), of(None, Some(unstated)));
         }
+        assert_eq!(on("gpu", &[PLAIN, FAR]), of(None, Some(FAR)));
+        // Asked how much it may lose: where nothing is stated, the largest stated.
+        assert_eq!(loss.rounding_on("cpu", &[PLAIN]), 0);
+        assert_eq!(loss.rounding_on("cpu", &[unstated]), 6);
+        assert_eq!(loss.rounding_on("other", &[]), 6);
+        assert_eq!((loss.bound_on("cpu"), loss.bound_on("gpu"), loss.bound_on("other")), (Some(6), Some(3), None));
+        assert_eq!((Loss::None.stated_at("cpu", &[]), Loss::Design.stated_at("cpu", &[])), (None, None));
     }
-    /// The value bound at `k` ([`crate::Bind::Input`]).
-    pub fn input<T: Any>(&self, k: usize) -> &'a T {
-        self.input_if(k)
-            .unwrap_or_else(|| panic!("binding {k} has no value this run"))
+
+    /// What its code states changes nothing: a feature all it chooses by is empty but for comments,
+    /// in no other choice's code either; natively none an input exists with; and a knob counting
+    /// only with a feature the code lacks.
+    #[test]
+    fn what_changes_nothing_is_read_from_the_code() {
+        let port = |name: &'static str| Port::of::<u32>(name).only_with(Feature { name, doc: "", concerns: &[] });
+        let knob = KnobDecl { name: "k", only_with: Some("a"), ..KnobDecl::NONE };
+        let of = |text: &'static str, native| {
+            let c = Node { inputs: vec![port("a")], outputs: vec![port("b")], knobs: vec![knob], code: vec![("x", text)], doc: "", ..Node::new(maker()) };
+            assert!(c.unmoved("y", native).is_empty());
+            c.unmoved("x", native)
+        };
+        assert_eq!(of("$with a\n  // Why.\n$else\n\n$end\ncode", false), ["a"]);
+        assert_eq!(of("$with a\n$end\n$with b\n$end\ncode", true), ["b"]);
+        assert_eq!(of("$with a\n$end\n$with a\ncode\n$end", false), Vec::<&str>::new());
+        assert_eq!(of("$with a\n$else\ncode\n$end", false), Vec::<&str>::new());
+        assert_eq!(of("$with a\n$with b\n$end\ncode\n$end", false), ["b"]);
+        assert_eq!(of("$with a\n$with b\ncode\n$end\n$end", false), Vec::<&str>::new());
+        assert_eq!(of("code", false), ["k"]);
     }
-    /// The value bound at `k` if its input is connected.
-    pub fn input_if<T: Any>(&self, k: usize) -> Option<&'a T> {
-        match self.binds[k] {
-            Bound::Input(v) => v.map(|v| {
-                v.downcast_ref().unwrap_or_else(|| {
-                    panic!("binding {k} is not a {}", std::any::type_name::<T>())
-                })
-            }),
-            _ => panic!("binding {k} is not an input"),
-        }
-    }
-    /// Stores the output bound at `k` ([`crate::Bind::Output`]).
-    pub fn put<T: Any + Send + Sync>(&mut self, k: usize, value: T) {
-        match &mut self.binds[k] {
-            Bound::Output(v) => *v = Some(Box::new(value)),
-            // While probing nothing is bound but nodes, and nothing written is kept.
-            _ if self.probe => {}
-            _ => panic!("binding {k} is not an output"),
-        }
-    }
-    /// Whether the system asks for the keys bound at `k` ([`crate::Bind::Keys`]).
-    pub fn wants_keys(&self, k: usize) -> bool {
-        matches!(self.binds[k], Bound::Keys(true, _))
-    }
-    /// Hands the keys bound at `k`, as [`Io::write_keys`].
-    pub fn put_keys(&mut self, k: usize, nearest: &[Option<f32>]) {
-        match &mut self.binds[k] {
-            Bound::Keys(_, v) => *v = Some(keys_of(nearest)),
-            _ => panic!("binding {k} is not keys"),
+
+    /// A statement of what the node has not, of a knob's default, or made twice is refused.
+    #[test]
+    fn a_statement_of_no_value_the_node_can_be_made_at_is_refused() {
+        let c = Node { knobs: vec![KnobDecl { name: "far", default: Some(4.0), ..KnobDecl::NONE }], doc: "", ..Node::new(maker()) };
+        let why = |departing| Loss::RoundingAt(&[], departing).misfit("a", &c);
+        assert_eq!(why(&[(Departs::Knob("far", 8.0), &[]), (Departs::Knob("far", 2.0), &[])]), None);
+        for (departing, said) in [
+            (&[(Departs::Knob("near", 8.0), &[] as Steps)][..], "declares no such knob"),
+            (&[(Departs::Knob("far", 4.0), &[])], "the knob's default"),
+            (&[(Departs::Without("shine"), &[])], "declares the feature"),
+            (&[(Departs::Knob("far", 8.0), &[]), (Departs::Knob("far", 8.0), &[])], "stated twice"),
+        ] {
+            assert!(why(departing).is_some_and(|w| w.contains(said)), "{said}: {:?}", why(departing));
         }
     }
 }

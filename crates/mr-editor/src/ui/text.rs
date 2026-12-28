@@ -1,4 +1,4 @@
-//! A program's Rust source, editable, highlighted ([`Text::source`]), and what it makes beside its
+//! A pipeline's Rust source, editable, highlighted ([`Text::source`]), and what it makes beside its
 //! lines ([`Beside`]).
 use crate::ui::tip::Tip;
 use egui::{
@@ -18,7 +18,7 @@ use crate::{
 /// The share of the pane the code has, beside it what its lines make.
 const CODE: f32 = 0.55;
 
-/// The source of one open program being edited.
+/// The source of one open pipeline being edited.
 #[derive(Default)]
 pub struct Text {
     /// Its source as typed here, and the document's text it was last.
@@ -33,7 +33,7 @@ pub struct Text {
 }
 
 impl Text {
-    /// Of the open program `id`: its program's source.
+    /// Of the open pipeline `id`: its pipeline's source.
     pub fn draw(&mut self, editor: &mut Editor, id: u64, ui: &mut egui::Ui) {
         let Some(open) = editor.graphs.iter().find(|o| o.id == id) else { return };
         if open.doc.code().is_none() {
@@ -45,11 +45,11 @@ impl Text {
 }
 
 impl Text {
-    /// A program's source, as its document holds it: where its host runs it, Save writes it, and
+    /// A pipeline's source, as its document holds it: where its host runs it, Save writes it, and
     /// its file written is built and swapped in; typed in where it is shipped, it is the user's
     /// own copy from then on. Its build's diagnostics stand at
     /// their lines; the lines that made what is selected are marked, and the caret in a line
-    /// that made nodes selects them: by the places the structure recorded alone.
+    /// that made nodes selects them: by the places the pipeline recorded alone.
     fn source(&mut self, editor: &mut Editor, id: u64, ui: &mut egui::Ui) {
         let Some(open) = editor.graphs.iter().find(|o| o.id == id) else { return };
         let Some(code) = open.doc.code() else { return };
@@ -68,17 +68,17 @@ impl Text {
         let diagnosed = open.doc.diagnosed(&reasons);
         let timed = open.doc.around().options.time_functions;
         let selected = open.doc.lines_of(&open.selected);
-        let stem = open.doc.from.as_ref().and_then(|f| f.file_stem()).map_or("program".into(), |s| s.to_string_lossy().into_owned());
+        let stem = open.doc.from.as_ref().and_then(|f| f.file_stem()).map_or("pipeline".into(), |s| s.to_string_lossy().into_owned());
         let dirty = open.doc.dirty();
         let empty = diagnosed.is_empty() && reasons.is_empty() && crate::tour::empty(open.doc.graph());
         ui.horizontal_wrapped(|ui| {
-            if ui.button(menu::ADD).tip("a node, an input or an output, written into the source; what was copied").clicked() {
+            if ui.button(menu::ADD).tip("a node instance, an input or an output, written into the source; what was copied").clicked() {
                 editor.push(Command::Ask(Ask::menu(Of::Add)));
                 self.beside.asked_here(ui);
             }
             beside::cost_switch(ui, timed).into_iter().for_each(|c| editor.push(c));
             if shipped {
-                ui.label(RichText::new("a shipped program's source: typing here makes your own copy").italics());
+                ui.label(RichText::new("a shipped pipeline's source: typing here makes your own copy").italics());
                 let tip = "writes this source to a file you name and opens that, yours to edit";
                 if ui.button("open as my own copy").tip(tip).clicked() {
                     ui.data_mut(|d| d.insert_temp(super::toolbar::SAVE_AS.into(), format!("{stem}.rs")));

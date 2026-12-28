@@ -1,0 +1,4 @@
+{
+  "does": "Tiles split until a pixel or out of the volume's sight; single pixels cast.",
+  "reference": "references/quarter_rays"
+}

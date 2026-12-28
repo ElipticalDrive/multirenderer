@@ -5,9 +5,9 @@ small cubes, with meshes among them. It collects rendering techniques, lets them
 freely, checks each against a plain version of itself, and measures how fast the results are.
 It is written in Rust and runs on the CPU and the GPU, on Linux and Windows.
 
-## A renderer is a short program
+## A renderer is a short pipeline
 
-This is a whole one, [`spine`](../../crates/mr-parts/programs/spine.rs):
+This is a whole one, [`spine`](../../crates/mr-parts/pipelines/spine.rs):
 
 ```rust
 //! The spine: a camera and a world, one voxel storage, a walk, primary rays, and shading under the
@@ -15,7 +15,7 @@ This is a whole one, [`spine`](../../crates/mr-parts/programs/spine.rs):
 //! Where the view asks for occlusion or bounces, how open the sky is at a hit and the light
 //! arriving there from other surfaces are found by rays too. Where it asks for transparency, all of
 //! them go on through surfaces letting light through.
-use mr_core::structure::{Build, Structure};
+use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
     ArrivingLights, ChangesVolume, LightShares, LitShading, QueryHits, SkyOpennesses, ViewCamera,
     VolumeQuery,
@@ -27,7 +27,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let world = s.input("world").named("world");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
@@ -82,14 +82,14 @@ It places parts, hands each the values it reads, and says what comes out. `cam` 
 into a camera, `store` keeps the world's cells, `walk` follows a ray through them, `prim` casts a
 ray for each pixel, `share` casts more from what those hit towards the lights, and `shade` colours
 it by the light that gets there. `openness` and `arriving` find light in other ways and
-[run only when asked for](combinations.md#light-found-in-other-ways). Each part is a *node*; the technique
-it is made of is a *component*, a value of its type of node such as `VolumeQuery::Dda`, called `dda`
-outside the program.
+[run only when asked for](combinations.md#light-found-in-other-ways). Each part is a *node instance*; the technique
+it is made of is a *node*, a value of its type of node such as `VolumeQuery::Dda`, called `dda`
+outside the pipeline.
 
 ![A small forest of cubes on a square of ground, seen from above a corner](pictures/forest.webp)
 
 The [editor](editor-tour.md) shows and edits this source while the renderer runs. Beside each line
-stands what it makes: the component, which a click swaps, its knobs, its time, what it reads and
+stands what it makes: the node, which a click swaps, its knobs, its time, what it reads and
 who reads it.
 
 The editor also says what the compiler made of each value read. `fused` and `compiled in` mean that
@@ -102,10 +102,10 @@ There are many ways to do each of these jobs, and their effects on each other ar
 predict. Here each technique is written once, against the type of node it is. It then fits
 wherever a node of that type stands, beside every other technique, so the work grows with the
 number of techniques and the number of possible renderers grows as their product:
-[one nine-node program](combinations.md) already stands for millions.
+[one nine-node pipeline](combinations.md) already stands for millions.
 
 That holds only if each technique can be trusted alone. So each is
-[checked by itself](checking.md), against a slow and plain component doing the same job, and
+[checked by itself](checking.md), against a slow and plain node doing the same job, and
 whatever does not fit together is [refused](refusals.md) with a reason before it runs.
 
 A slow technique, or one that gives up some quality, is as welcome as a fast one: the aim is to
@@ -117,14 +117,14 @@ To see it run, [install it or build it](../../README.md#install), then follow th
 [tour of the editor](editor-tour.md).
 
 - [Writing a renderer](writing-a-renderer.md) and running it
-- [Graphs kept as source](graphs.md): renderers of many structures, to open and build upon
-- [Combinations](combinations.md): one program, many pictures
+- [Graphs kept as source](graphs.md): renderers of many pipelines, to open and build upon
+- [Combinations](combinations.md): one pipeline, many pictures
 - [Writing a technique](writing-a-technique.md): what its author writes, and what comes with it
 - [Checking](checking.md): how a technique is held against its reference
-- [Refusals](refusals.md): what is said of a program that cannot work
-- [Features](features.md), and what a frame costs when nothing changed
+- [Refusals](refusals.md): what is said of a pipeline that cannot work
+- [Features](features.md), and what a run costs when nothing changed
 - [Pace, splitting and history](pace-splitting-history.md): parts at their own speed, one node on
-  two devices, values of earlier frames
+  two devices, values of earlier runs
 - [A tour of the editor](editor-tour.md)
 
 The rules behind all this are in the [architecture](../architecture/README.md), beginning with its

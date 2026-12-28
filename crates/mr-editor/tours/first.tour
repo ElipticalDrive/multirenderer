@@ -1,18 +1,18 @@
-# A guided first program: a camera and a world, one voxel storage, a walk, primary rays and
+# A guided first pipeline: a camera and a world, one voxel storage, a walk, primary rays and
 # shading by face direction, ending with a picture in the view. The words in braces are the
 # library's own.
 
-say Add an input node of the type camera data: press "{menu add}" over the program's text, choose
+say Add an input node of the type camera data: press "{menu add}" over the pipeline's text, choose
 say "{menu input}" and pick its type, camera data. Its line is written into the source, and what
 say the line makes stands beside it.
 do ask input
 do choose camera data
 done input camera data
 
-say Add a node of pinhole_camera: "{menu add}", then "{menu node}". {doc pinhole_camera}
-do ask node
+say Add a node of pinhole_camera: "{menu add}", then "{menu instance}". {doc pinhole_camera}
+do ask instance
 do choose pinhole_camera
-done node pinhole_camera
+done instance pinhole_camera
 
 say Bind the camera data to the camera's port "view": Ctrl+K opens the palette, where `connect`
 say asks for the two ends. The port "view" carries {type pinhole_camera.view}.
@@ -27,18 +27,18 @@ done input world
 
 say Add a node of dense_grid, and bind the world to its port "changes" as you bound the camera.
 say {doc dense_grid}
-do ask node from world
+do ask instance from world
 do choose dense_grid
 done edge world dense_grid.changes
 
 say Click the storage's name beside its line: its ports stand under it. Click the port "volume",
 say choose a new node taking it and pick dda. {doc dda}
-do ask node from grid.volume
+do ask instance from grid.volume
 do choose dda
 done edge dense_grid.volume dda.volume
 
 say Likewise from the camera's port "camera", pick primary. {doc primary}
-do ask node from cam.camera
+do ask instance from cam.camera
 do choose primary
 done edge pinhole_camera.camera primary.camera
 
@@ -53,7 +53,7 @@ done edge camera data primary.view
 
 say From the primary rays' port "hits", choose a new node taking it and pick face_shade.
 say {doc face_shade}
-do ask node from prim.hits
+do ask instance from prim.hits
 do choose face_shade
 done edge primary.hits face_shade.hits
 
@@ -80,15 +80,15 @@ do ask output
 do choose shade.colour
 done output face_shade.colour
 
-say Save the program (Ctrl+S): its source is built and run, the picture is in the view. Until
+say Save the pipeline (Ctrl+S): its source is built and run, the picture is in the view. Until
 say then what stands beside the lines is what each edit wrote into the source; the build's
-say structure is shown from then on.
+say pipeline is shown from then on.
 do save
 done runs
 done picture
 
 say Turn a knob and watch the picture: click the view input's name beside its line, set view_reach
-say ({knob camera data.view_reach}) to 40 and press Enter. The program follows.
+say ({knob camera data.view_reach}) to 40 and press Enter. The pipeline follows.
 do input-field data view_reach 40
 done knob camera data.view_reach
 done runs

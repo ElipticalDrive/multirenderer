@@ -1,34 +1,34 @@
 //! What need not run again: a pure function reading the same values and state as when it last
 //! ran gives what it gave then, so it is not run and its outputs keep the last run's values.
 //!
-//! The system keeps a count per slot (its writer's runs) and per node (the runs of its
+//! The system keeps a count per slot (its writer's runs) and per node instance (the runs of its
 //! functions writing its state; an input node's value set to other words than it held). A
 //! function's mark is what it reads: per input, one stating its grid's extent or a scatter's
 //! among them, the count of the slot read (of a slot whose
-//! writer runs only inside its callers, fused or open, that writer's own mark), and its node's
-//! state count when it reads its state (a function states what it reads, its state included: one
-//! that writes its state without reading it sets it from its other reads alone, and the checker
-//! shows one that does not). A function is not run when it is pure, its mark equals the one it
-//! had when it last ran, every output it writes holds the last run's value still and the state it
-//! writes, if it does, is as it left it (no other function of the node wrote it since); nor when it
-//! runs once per item of an input holding none and writes nothing but its state. So a function
-//! reading its state, and what reads that, runs in every run it changes.
+//! writer runs only inside its callers, fused or open, that writer's own mark), and its node
+//! instance's state count when it reads its state (a function states what it reads, its state
+//! included: one that writes its state without reading it sets it from its other reads alone, and
+//! the checker shows one that does not). A function is not run when it is pure, its mark equals the
+//! one it had when it last ran, every output it writes holds the last run's value still and the
+//! state it writes, if it does, is as it left it (no other function of the node instance wrote it
+//! since); nor when it runs once per item of an input holding none and writes nothing but its
+//! state. So a function reading its state, and what reads that, runs in every run it changes.
 //!
 //! An empty change changes nothing: a pure function folding changes into its state (it reads an
 //! input of a type of changes, [`crate::Port::changes`], and the state it writes) is not run
 //! either where every change it reads is empty and what else it reads is as its last run left
 //! it, that run's own write of the state included. A change is known to be empty by its value,
-//! whatever its writer ran. One written on a device in the batch the function would join is not
-//! known yet, so the function runs: nothing is read back or waited for to know it. Left out is a
-//! function an output of which is itself of changes: what that holds where it is not run is
+//! whatever its writer ran. One written on a device in the run of calls the function would join is
+//! not known yet, so the function runs: nothing is read back or waited for to know it. Left out is
+//! a function an output of which is itself of changes: what that holds where it is not run is
 //! stated nowhere, and the last run's would be a change given twice.
 //! One that has to run regardless (it counts its runs, or reads its own last output over a late
 //! edge that may stand still) states itself not pure.
 //!
 //! Everything runs where these counts do not reach: in rounds and what writes a value read in
 //! them, while built code is compared with what it replaces, split across engines, through
-//! gates, at late or copied slots, in nodes made again for others' state. Built code swapped in
-//! and knobs set run everything once again.
+//! gates, at late or copied slots, in node instances made again for others' state. Built code
+//! swapped in and knobs set run everything once again.
 //!
 //! All of it is one knob of the system at a view ([`SKIP_UNCHANGED`], [`crate::of_system`]), on or
 //! off as a run begins. Off, every function runs in every run, and nothing is counted, marked,
@@ -43,7 +43,7 @@ use std::{
 };
 
 use crate::{asynchronous::Gift, model::{Domain, Read, Write}};
-use super::Program;
+use super::CompiledPipeline;
 use crate::of_system::SystemKnob;
 
 /// The knob: work on what did not change is not done again.
@@ -66,12 +66,12 @@ pub(super) struct Unchanged {
     pub(super) kept_runs: Vec<(usize, usize)>,
 }
 
-/// The counts and marks of [`Program`]'s functions, kept across runs.
+/// The counts and marks of [`CompiledPipeline`]'s functions, kept across runs.
 #[derive(Default)]
 struct Counts {
     /// Per slot, its writer's runs.
     slot: HashMap<usize, u64>,
-    /// Per node, the runs that changed its state.
+    /// Per node instance, the runs that changed its state.
     state: HashMap<usize, u64>,
     /// Counts the knobs set and builds swapped in: every mark changes with it.
     epoch: u64,
@@ -79,7 +79,7 @@ struct Counts {
     marks: HashMap<(usize, usize), Vec<u64>>,
     /// Per function folding changes, its mark without them as its last run left it.
     others: HashMap<(usize, usize), Vec<u64>>,
-    /// Per function writing its node's state, that state's count as it left it.
+    /// Per function writing its node instance's state, that state's count as it left it.
     left: HashMap<(usize, usize), u64>,
     /// The slots given the last run's values again this run, their writer not run.
     kept_slots: Vec<usize>,
@@ -107,7 +107,7 @@ impl Unchanged {
 /// How deep marks follow writers compiled into their callers before taking a slot as changed.
 const DEPTH: usize = 64;
 
-impl Program {
+impl CompiledPipeline {
     /// Does, from the run beginning now on, as the views request of the system.
     pub(super) fn follow_requests(&mut self) {
         self.unchanged.ran.clear();
@@ -128,15 +128,15 @@ impl Program {
         self.unchanged.kept.as_mut().expect("counted")
     }
 
-    /// Whether function `f` of node `n` runs now. If not, its outputs take the last run's values
-    /// again; if so, its run is counted (before it, so a later function reading what it writes
-    /// sees it changed).
+    /// Whether function `f` of node instance `n` runs now. If not, its outputs take the last run's
+    /// values again; if so, its run is counted (before it, so a later function reading what it
+    /// writes sees it changed).
     pub(super) fn runs_now(&mut self, n: usize, f: usize) -> bool {
         if !self.unchanged.counts() {
             self.unchanged.ran.push((n, f));
             return true;
         }
-        let decl = &self.plan.nodes[n].decl.functions[f];
+        let decl = &self.plan.instances[n].decl.functions[f];
         let free = decl.pure
             && !self.unchanged.all
             && self.exec[n].len() == 1
@@ -145,18 +145,18 @@ impl Program {
             && !self.read_in_rounds(n, f);
         if free && let Domain::Items { input } = decl.domain
             && decl.writes == [Write::State]
-            && self.plan.nodes[n].bound[input].is_some_and(|s| self.holds_none(s))
+            && self.plan.instances[n].bound[input].is_some_and(|s| self.holds_none(s))
         {
             self.unchanged.kept_runs.push((n, f));
             return false;
         }
         let mark = self.mark(n, f, 0, true);
-        let written = super::bind::written(&self.plan.nodes[n], f);
+        let written = super::bind::written(&self.plan.instances[n], f);
         let kept = written
             .iter()
             .all(|&s| self.last[s].native.is_some() || !self.last[s].held.is_empty());
         let folds = self.folds_changes(n, f);
-        let writes_state = self.plan.nodes[n].decl.functions[f].writes_state();
+        let writes_state = self.plan.instances[n].decl.functions[f].writes_state();
         // The changes last: whether a value is empty may cost making its stored form.
         let counts = self.unchanged.kept.as_ref().expect("counted");
         let same = counts.marks.get(&(n, f)) == Some(&mark)
@@ -199,12 +199,12 @@ impl Program {
         self.unchanged.kept.as_ref().map_or(0, |c| c.of(s))
     }
 
-    /// What `gifts`, given of one node (`given`: the slots of those stored), are made by, as counts:
-    /// the same at two runs, they are the same value. None where that is not counted, and of
-    /// changes, which are none twice.
+    /// What `gifts`, given of one node instance (`given`: the slots of those stored), are made by,
+    /// as counts: the same at two runs, they are the same value. None where that is not counted,
+    /// and of changes, which are none twice.
     pub(super) fn made_by_counts(&self, gifts: &[Gift], given: &[(String, usize)]) -> Option<Vec<u64>> {
         let mut all = vec![self.unchanged.kept.as_ref()?.epoch];
-        let at = |id: &str| self.plan.nodes.iter().position(|n| n.id == id);
+        let at = |id: &str| self.plan.instances.iter().position(|n| n.id == id);
         for gift in gifts {
             match gift {
                 Gift::Stored(name) => {
@@ -219,10 +219,10 @@ impl Program {
                         all.push(self.state_count(at(id)?));
                     }
                     for (id, input) in values {
-                        all.push(self.slot_count(self.plan.nodes[at(id)?].bound[*input]?, 0));
+                        all.push(self.slot_count(self.plan.instances[at(id)?].bound[*input]?, 0));
                     }
                     for (id, output) in empties {
-                        all.push(self.empty_now.contains(&self.plan.nodes[at(id)?].slots[*output]).into());
+                        all.push(self.empty_now.contains(&self.plan.instances[at(id)?].slots[*output]).into());
                     }
                 }
             }
@@ -235,33 +235,33 @@ impl Program {
         self.plan.ports[slot].changes.is_some()
     }
 
-    /// The slots of changes function `f` of node `n` reads.
+    /// The slots of changes function `f` of node instance `n` reads.
     fn changes_read(&self, n: usize, f: usize) -> impl Iterator<Item = usize> + '_ {
-        let node = &self.plan.nodes[n];
-        let read = node.bound.iter().enumerate().filter(move |(input, _)| node.decl.functions[f].reads_input(*input));
+        let instance = &self.plan.instances[n];
+        let read = instance.bound.iter().enumerate().filter(move |(input, _)| instance.decl.functions[f].reads_input(*input));
         read.filter_map(|(_, slot)| *slot).filter(move |&s| self.of_changes(s))
     }
 
-    /// Whether function `f` of node `n` folds changes into its state and gives none.
+    /// Whether function `f` of node instance `n` folds changes into its state and gives none.
     fn folds_changes(&self, n: usize, f: usize) -> bool {
-        let decl = &self.plan.nodes[n].decl.functions[f];
+        let decl = &self.plan.instances[n].decl.functions[f];
         decl.writes_state()
             && decl.reads.contains(&Read::State)
             && self.changes_read(n, f).next().is_some()
-            && !super::bind::written(&self.plan.nodes[n], f).into_iter().any(|s| self.of_changes(s))
+            && !super::bind::written(&self.plan.instances[n], f).into_iter().any(|s| self.of_changes(s))
     }
 
-    /// Whether every change function `f` of node `n` reads is empty now (unknown: no).
+    /// Whether every change function `f` of node instance `n` reads is empty now (unknown: no).
     fn no_changes(&self, n: usize, f: usize) -> bool {
         self.changes_read(n, f).all(|s| self.holds_none(s))
     }
 
-    /// What function `f` of node `n` reads, as counts (see the module's documentation); its
-    /// inputs of changes too, or not (`changes`).
+    /// What function `f` of node instance `n` reads, as counts (see the module's documentation);
+    /// its inputs of changes too, or not (`changes`).
     fn mark(&self, n: usize, f: usize, depth: usize, changes: bool) -> Vec<u64> {
-        let decl = &self.plan.nodes[n].decl.functions[f];
+        let decl = &self.plan.instances[n].decl.functions[f];
         let mut mark = vec![self.unchanged.kept.as_ref().map_or(0, |c| c.epoch)];
-        for (input, slot) in self.plan.nodes[n].bound.iter().enumerate() {
+        for (input, slot) in self.plan.instances[n].bound.iter().enumerate() {
             if decl.reads_input(input) && (changes || !slot.is_some_and(|s| self.of_changes(s))) {
                 mark.push(slot.map_or(0, |s| self.slot_count(s, depth)));
             }
@@ -285,7 +285,7 @@ impl Program {
             return always;
         }
         let Some(&(p, g)) = plan.writer.get(&slot) else { return always };
-        let scheduled = plan.nodes[p].decl.functions[g].domain != Domain::Open
+        let scheduled = plan.instances[p].decl.functions[g].domain != Domain::Open
             && self.schedule.contains(&(p, g));
         if scheduled {
             return self.writes(slot);
@@ -298,7 +298,7 @@ impl Program {
         h.finish()
     }
 
-    /// The count of node `n`'s state: the runs that changed it.
+    /// The count of node instance `n`'s state: the runs that changed it.
     fn state_count(&self, n: usize) -> u64 {
         if !self.made_by_its_own_runs(n) {
             return u64::MAX - self.counted.runs_begun;
@@ -308,39 +308,39 @@ impl Program {
 
     /// After input node `name`'s value was set: if `changed`, its state counts once more.
     pub(super) fn input_changed(&mut self, name: &str, changed: bool) {
-        if changed && self.unchanged.counts() && let Some(n) = self.plan.nodes.iter().position(|p| p.id == name) {
+        if changed && self.unchanged.counts() && let Some(n) = self.plan.instances.iter().position(|p| p.id == name) {
             *self.counts().state.entry(n).or_default() += 1;
         }
     }
 
-    /// The arriving nodes `ids` hand on another value than in the run before: they run, whatever
-    /// they are marked with.
+    /// The arriving node instances `ids` hand on another value than in the run before: they run,
+    /// whatever they are marked with.
     pub(super) fn arrived_anew(&mut self, ids: &[String]) {
         if !self.unchanged.counts() {
             return;
         }
-        let nodes: Vec<usize> =
-            ids.iter().filter_map(|id| self.plan.nodes.iter().position(|p| p.id == *id)).collect();
-        self.counts().marks.retain(|(n, _), _| !nodes.contains(n));
+        let instances: Vec<usize> =
+            ids.iter().filter_map(|id| self.plan.instances.iter().position(|p| p.id == *id)).collect();
+        self.counts().marks.retain(|(n, _), _| !instances.contains(n));
     }
 
-    /// Whether node `n`'s state changes only by its own functions' runs (not a node made again
-    /// with another's state).
+    /// Whether node instance `n`'s state changes only by its own functions' runs (not a node
+    /// instance made again with another's state).
     fn made_by_its_own_runs(&self, n: usize) -> bool {
         !self.plan.shadow.contains_key(&n)
-            && !self.kept_nodes.contains(&n)
+            && !self.kept_instances.contains(&n)
             && !self.given.contains_key(&n)
             && !self.arrived_root.contains_key(&n)
     }
 
-    /// Whether function `f` of node `n` writes a value a function run in rounds reads (the
+    /// Whether function `f` of node instance `n` writes a value a function run in rounds reads (the
     /// rounds may write over it).
     fn read_in_rounds(&self, n: usize, f: usize) -> bool {
-        let written = super::bind::written(&self.plan.nodes[n], f);
+        let written = super::bind::written(&self.plan.instances[n], f);
         self.rounds
             .iter()
             .flat_map(|r| &r.body)
-            .any(|&(m, _)| self.plan.nodes[m].bound.iter().flatten().any(|s| written.contains(s)))
+            .any(|&(m, _)| self.plan.instances[m].bound.iter().flatten().any(|s| written.contains(s)))
     }
 
     /// Whether `slot` holds no items now (unknown: no).

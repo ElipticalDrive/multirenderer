@@ -16,17 +16,19 @@ sizes and the lines.
 - `.github/`: what GitHub runs on a push.
 - `.github/workflows/`: the check on every push.
 - `crates/`: the crates of the workspace.
-- `crates/mr-core/`: what every part shares; it names no component and no edge type.
+- `crates/mr-core/`: what every part shares; it names no node and no edge type.
 - `crates/mr-editor/`: the editor (`multirenderer` alone, or `multirenderer edit [RENDERER...]`):
   its [tour](overview/editor-tour.md) and its [reference](editor/README.md).
-- `crates/mr-parts/`: the library, found by its `build.rs`; adding a part is adding its directory.
+- `crates/mr-parts/`: the library, found by its `build.rs`; adding a part is adding its files.
   How each kind of thing is added, changed or removed:
   [Procedures](architecture/procedures/README.md).
 - `crates/mr-parts/apis/` (flat): one directory per API.
-- `crates/mr-parts/components/` (flat): one directory per component.
 - `crates/mr-parts/edges/` (flat): one directory per edge type.
-- `crates/mr-parts/nodes/` (flat): one directory per node type.
-- `crates/mr-parts/programs/` (flat): the shipped renderers, Rust programs, one file each, known
+- `crates/mr-parts/nodes/` (flat): one directory per node type, `contract.rs` its declaration, with
+  its nodes: each a file, or a directory where it has several, with a JSON beside it, and where it
+  lies says what it is (`references/`, `generators/`, `probes/`, else a technique); `tests/` is what
+  tests the type alone.
+- `crates/mr-parts/pipelines/` (flat): the shipped renderers, Rust programs, one file each, known
   by that name.
 - `crates/mr-parts/tests/` (flat): the library's tests, a file per rule they hold.
 - `crates/mr-parts/worlds/` (flat): one directory per world.
@@ -41,8 +43,8 @@ sizes and the lines.
   nothing: they stand beside the crates because no crate is made of them ([Graphs kept as
   source](overview/graphs.md)).
 - `records/`: what the checks' scores are held against, and what checks cost.
-- `records/fuzz-scores/` (flat): a file per component, its scores on fuzzed inputs.
-- `records/node-scores/` (flat): a file per component, its scores against references.
+- `records/fuzz-scores/` (flat): a file per node, its scores on fuzzed inputs.
+- `records/node-scores/` (flat): a file per node, its scores against references.
 - `scripts/`: the checks and the other scripts run by hand and by CI.
 - `src/`: the command line.
 - `tests/`: the command line's tests.

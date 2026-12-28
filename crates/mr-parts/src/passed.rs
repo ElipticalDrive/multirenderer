@@ -15,7 +15,7 @@ pub const NUMBER: Passed = Passed::Of("number");
 pub const PAIR: Passed = Passed::Of("pair");
 /// Three numbers: a point, a direction, a colour.
 pub const TRIPLE: Passed = Passed::Of("triple");
-/// Two whole numbers from 0: a pixel, or how wide and high a frame is.
+/// Two whole numbers from 0: a pixel, or how wide and high a run is.
 pub const PIXEL: Passed = Passed::Of("pixel");
 /// Four whole numbers from 0: the first pixel of a box of them and the one past its last.
 pub const PIXELS: Passed = Passed::Of("pixels");

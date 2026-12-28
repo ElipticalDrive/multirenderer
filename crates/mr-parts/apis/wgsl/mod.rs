@@ -1,6 +1,6 @@
 //! WGSL through wgpu, on a GPU (or anything wgpu opens): compute, and the hardware rasteriser
 //! for code given in the raster form below. Values are words in storage
-//! buffers; a component's code is WGSL text ([`mr_core::Component::code`]); open functions are
+//! buffers; a node's code is WGSL text ([`mr_core::Node::code`]); open functions are
 //! compiled into their callers; code cannot allocate while it runs.
 //!
 //! Its device slots are the run's to say, in `MR_GPU`: a list separated by commas, an entry per
@@ -8,10 +8,10 @@
 //! for the best by kind that no slot before took. `MR_GPU=nvidia,intel` gives those two, `MR_GPU=,`
 //! the two best, a card named twice serves both slots; not set, there is `gpu` alone, the best.
 //!
-//! A component's WGSL is written with these names, which are rewritten per node:
+//! A node's WGSL is written with these names, which are rewritten per node instance:
 //!
-//! - `$self.NAME`: every top-level name it defines (functions, bindings), so two nodes of one
-//!   component never collide;
+//! - `$self.NAME`: every top-level name it defines (functions, bindings), so two node instances of
+//!   one node never collide;
 //! - `$self.PORT.NAME`: the open function `NAME` its open output `PORT` provides, written with the
 //!   arguments and the result that output's edge type declares ([`mr_core::EdgeFn`]), so one node may give several outputs whose types name
 //!   the same functions (top-level names never contain `__`);
@@ -20,7 +20,7 @@
 //!   built, [`called`]; an open function is always compiled into its caller);
 //! - `$bind.K`: the binding number of its `K`-th binding, declared
 //!   `@group(0) @binding($bind.K) var<storage, read_write> $self.NAME: TYPE;`, whose words the
-//!   node gives ([`mr_core::DynNode::words`]) from its state, wherever that lives (always
+//!   node gives ([`mr_core::DynInstance::words`]) from its state, wherever that lives (always
 //!   `read_write`: every shader compiling in some of the node's code gets all of it, its
 //!   state-writing functions too; a function others call, and what it calls, only reads it: one
 //!   that stores to it is refused before anything is built, [`alone`]);
@@ -88,7 +88,7 @@
 //! - lines `$if PORT.NAME`, `$else`, `$end`: code with and without the optional function
 //!   `NAME` of input `PORT`'s type, the one kept chosen by whether the node bound there offers
 //!   it ([`mr_core::chosen_code`]); the other is left out of the shader. Alike, a line `$with
-//!   FEATURE` chooses by whether the node is made with a feature, and a line `$holds PORT.PART`
+//!   FEATURE` chooses by whether the instance is made with a feature, and a line `$holds PORT.PART`
 //!   by whether the value on its input or output `PORT` holds the part `PART` of its type
 //!   ([`mr_core::chosen`]). Lines `$each LIST` ... `$end` are repeated once per member of the
 //!   list input `LIST`, `#` in them the member's number: `$any.LIST.#(k)` reads the member,
@@ -156,13 +156,13 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpu::{Binding, Geometry, Gpu, Groups, Held, Instances, Pipeline};
+use gpu::{Binding, Geometry, Gpu, Groups, Held, Instances, GpuPipeline};
 use mr_core::{
     Access, ApiDecl, ApiFacts, Backend, Bind, Buf, Built, Cache, Calls, Combine, Domain, Invalid, Join, Out,
     Plan, Port, Reach, Read, Tie, Use, Write, chosen, Why,
 };
 
-/// This API's name, as components name it.
+/// This API's name, as nodes name it.
 const API: &str = "wgsl";
 
 /// What every shader may use: the core's shared values and the far value ([`crate::FAR`]).
@@ -173,7 +173,7 @@ const PRELUDE: &str = concat!(
     ";\n",
     "// floor(v) as an integer kept within lo ..= hi (a cell coordinate within a range).\n",
     "fn floor_within(v: f32, lo: i32, hi: i32) -> i32 { return clamp(i32(floor(v)), lo, hi); }\n",
-    "// The pixel d away from px in a frame of size screen, clamped to the frame (field::clamped_at).\n",
+    "// The pixel d away from px in an image of size screen, clamped to the image (field::clamped_at).\n",
     "fn clamped_px(px: vec2<u32>, d: vec2<i32>, screen: vec2<u32>) -> vec2<u32> {\n",
     "    return vec2<u32>(clamp(vec2<i32>(px) + d, vec2<i32>(0), vec2<i32>(screen) - vec2<i32>(1)));\n}\n"
 );
@@ -220,7 +220,7 @@ struct Wgsl(Arc<Gpu>);
 
 /// A built function: its pipeline and where its scatters' bindings are.
 struct Shader {
-    pipeline: Pipeline,
+    pipeline: GpuPipeline,
     scatters: Vec<Scatter>,
     /// With a nearest-wins scatter: the binding of the pass number, which the back end fills.
     pass: Option<usize>,
@@ -261,7 +261,7 @@ impl Backend for Wgsl {
         self.0.name.clone()
     }
     fn offers(&self, plan: &Plan, n: usize, f: usize) -> Result<(), String> {
-        let decl = &plan.nodes[n].decl.functions[f];
+        let decl = &plan.instances[n].decl.functions[f];
         let scatters = |c: Option<Combine>| {
             decl.writes.iter().any(|w| match *w {
                 Write::Output { how: Out::Scatter(k, _), .. } => c.is_none_or(|c| c == k),
@@ -289,8 +289,8 @@ impl Backend for Wgsl {
         // A stated combine lands one word at a time, in any order, on a grid of zero words.
         for w in &decl.writes {
             let Write::Output { port, how: Out::Scatter(Combine::Stated, _) } = *w else { continue };
-            let stored = plan.ports[plan.nodes[n].slots[port]].stored.expect("placement checked");
-            let c = stored.combine.expect("refused when the node was made: its type states a combine");
+            let stored = plan.ports[plan.instances[n].slots[port]].stored.expect("placement checked");
+            let c = stored.combine.expect("refused when the node instance was made: its type states a combine");
             if c.ordered {
                 return Err(format!("the combine `{}` is ordered, and wgsl lands values in any order", c.name));
             }
@@ -316,7 +316,7 @@ impl Backend for Wgsl {
             .enumerate()
             .map(|(i, b)| {
                 if let Some(&(_, geometry)) = structures.iter().find(|s| s.0 == i) {
-                    Binding::Structure(geometry)
+                    Binding::Pipeline(geometry)
                 } else if matches!(b, Bind::Output(_) | Bind::State(..) | Bind::Emit(_) | Bind::Count(_))
                     || scatters.iter().filter_map(|s| s.nearest).any(|k| k.contains(&i))
                     || raster.is_some_and(|r| i == r[0])
@@ -340,7 +340,7 @@ impl Backend for Wgsl {
             Invalid::new(Why::Build, plan.name(n, f), format!("its WGSL does not build: {e}\n{src}"))
         })?;
         let bytes = src.len() as u64;
-        let band = plan.nodes[n].decl.functions[f].band;
+        let band = plan.instances[n].decl.functions[f].band;
         let shader = Shader { pipeline, scatters, pass, raster, lens, band, bytes, _gpu: self.0.clone() };
         Ok((Box::new(shader), binds))
     }
@@ -360,8 +360,8 @@ impl Backend for Wgsl {
     }
 
     fn bakes_knobs(&self, plan: &Plan, n: usize) -> bool {
-        plan.nodes[n].decl.code(API).is_some_and(|c| c.contains("$knob."))
-            || plan.nodes[n].decl.outputs.iter().chain(&plan.nodes[n].decl.inputs).any(|p| {
+        plan.instances[n].decl.code(API).is_some_and(|c| c.contains("$knob."))
+            || plan.instances[n].decl.outputs.iter().chain(&plan.instances[n].decl.inputs).any(|p| {
                 p.decls(API).iter().any(|c| c.contains("$knob."))
             })
     }
@@ -560,7 +560,7 @@ impl Wgsl {
     }
 }
 
-/// The name programs know this API by, its directory's.
+/// The name pipelines know this API by, its directory's.
 #[cfg(test)]
 const NAME: &str = "wgsl";
 
@@ -576,7 +576,7 @@ pub fn api() -> ApiDecl {
             shader: true,
             fuses: true,
             // Invocations race for an index: of values at the same distance any may win.
-            ties: &[Tie { combine: Combine::Nearest, case: "tie", mode: "any" }],
+            ties: &[Tie { combine: Combine::Nearest, case: "hits_at_one_distance", mode: "any_of_them" }],
             // Nearest wins runs in three passes (module doc).
             repeats: &[Combine::Nearest],
             // A band is one workgroup, of at most the invocations every device offers.
@@ -604,32 +604,32 @@ fn rows_of(calls: usize, group: u32) -> [u32; 2] {
     [gx, calls.div_ceil(group as usize * gx as usize) as u32]
 }
 
-/// Whether the code of function `f` of node `n` is in the raster form.
+/// Whether the code of function `f` of node instance `n` is in the raster form.
 fn drawn(plan: &Plan, n: usize, f: usize) -> bool {
-    let node = &plan.nodes[n].decl;
-    let decl = &node.functions[f];
+    let instance = &plan.instances[n].decl;
+    let decl = &instance.functions[f];
     matches!(decl.domain, Domain::Items { .. })
-        && node.code(API).is_some_and(|c| c.contains(&format!("$self.{}_cover", decl.name)))
+        && instance.code(API).is_some_and(|c| c.contains(&format!("$self.{}_cover", decl.name)))
 }
 
-/// The code of `e`, a value node `n` writes to its output `port`, in the form of the port's
-/// type where it states one ([`mr_core::Element::FORM`]): a call of the form's function, its
+/// The code of `e`, a value node instance `n` writes to its output `port`, in the form of the
+/// port's type where it states one ([`mr_core::Element::FORM`]): a call of the form's function, its
 /// knobs reaching `n` baked, the function added to `entry` once per node and port.
 fn formed(plan: &Plan, n: usize, port: usize, e: &str, entry: &mut String) -> String {
-    let Some(form) = plan.nodes[n].decl.outputs[port].stored.and_then(|s| s.form) else { return e.to_string() };
+    let Some(form) = plan.instances[n].decl.outputs[port].stored.and_then(|s| s.form) else { return e.to_string() };
     let name = format!("n{n}_form_{port}");
     if !entry.contains(&format!("fn {name}(")) {
         let Some(mr_core::FormCode::Text(text)) = form.in_api(extension::FORMS) else {
-            unreachable!("refused when the node was made: no code of `{}`'s form", form.name)
+            unreachable!("refused when the node instance was made: no code of `{}`'s form", form.name)
         };
-        *entry += &form.code(text, &form.values(&plan.nodes[n].knobs), &name);
+        *entry += &form.code(text, &form.values(&plan.instances[n].knobs), &name);
     }
     format!("{name}({e})")
 }
 
 /// The arguments, after the index and extent or the item, count and area, of a call of function
-/// `f` of node `n` at index `i`: per input it reads at its own index, the stored element bound
-/// as `sys_sK` (K its binding) and read through `sys_ownK(i)` (its zero value past the
+/// `f` of node instance `n` at index `i`: per input it reads at its own index, the stored element
+/// bound as `sys_sK` (K its binding) and read through `sys_ownK(i)` (its zero value past the
 /// elements it holds: a value of another grid), its zero value if not connected, or, for a
 /// fused read, a call
 /// of the writer at the same index, whose own reads are made the same way. Writers called are
@@ -643,12 +643,12 @@ fn own_reads(
     entry: &mut String,
     lens: &mut Vec<(usize, usize)>,
 ) -> String {
-    let node = &plan.nodes[n];
+    let instance = &plan.instances[n];
     let mut args = String::new();
-    for r in &node.decl.functions[f].reads {
+    for r in &instance.decl.functions[f].reads {
         let Read::Input { input, how: Access::AtOwn } = *r else { continue };
-        let element = element(&node.decl.inputs[input]);
-        let Some(slot) = node.bound[input] else {
+        let element = element(&instance.decl.inputs[input]);
+        let Some(slot) = instance.bound[input] else {
             args += &format!(", {element}()");
             continue;
         };
@@ -658,12 +658,12 @@ fn own_reads(
             let inner = own_reads(plan, p, g, todo, binds, entry, lens);
             // Over the same grid as its reader: called with the same index; fused, written in
             // the form of its type as unfused.
-            let call = format!("n{p}_{}(px, extent{inner})", plan.nodes[p].decl.functions[g].name);
-            let port = plan.nodes[p].slots.iter().position(|&s| s == slot).expect("the writer's slot");
+            let call = format!("n{p}_{}(px, extent{inner})", plan.instances[p].decl.functions[g].name);
+            let port = plan.instances[p].slots.iter().position(|&s| s == slot).expect("the writer's slot");
             args += &format!(", {}", formed(plan, p, port, &call, entry));
             continue;
         }
-        let words = node.decl.inputs[input].stored.expect("placement checked").words;
+        let words = instance.decl.inputs[input].stored.expect("placement checked").words;
         let b = binds.iter().position(|x| *x == Bind::Input(slot)).unwrap_or_else(|| {
             binds.push(Bind::Input(slot));
             let b = binds.len() - 1;
@@ -724,7 +724,7 @@ fn arguments(params: &str) -> Vec<String> {
     names
 }
 
-/// A shader's source, its bindings, which of them are structures and over what, where its
+/// A shader's source, its bindings, which of them are pipelines and over what, where its
 /// scatters' are, the nearest-wins pass number's, if drawn its covers' two, and the counts
 /// it reads ([`Shader::lens`]).
 struct Assembled {
@@ -766,19 +766,19 @@ fn stand_ins(plan: &Plan, lacking: &[(usize, usize, &str, bool)]) -> Result<Stri
         if !done.insert((p, out, name)) {
             continue;
         }
-        let port = &plan.nodes[p].decl.outputs[out];
+        let port = &plan.instances[p].decl.outputs[out];
         let f = port.type_fn_named(name).expect("recorded as the type's");
         let required = lacking.iter().any(|&(q, o, n, r)| (q, o, n) == (p, out, name) && r);
         let (what, given) = if required { ("adapter", f.adapter) } else { ("default", f.default) };
         let text = given.iter().find(|(a, _)| *a == API).map(|(_, t)| *t).ok_or_else(|| {
-            Invalid::new(Why::TypeMismatch, &plan.nodes[p].id, format!("its output `{}` does not offer `{name}`, and its type has no {what} for it in WGSL", port.name))
+            Invalid::new(Why::TypeMismatch, &plan.instances[p].id, format!("its output `{}` does not offer `{name}`, and its type has no {what} for it in WGSL", port.name))
         })?;
         let text = text.replace("$self.PORT.", &format!("$self.{}.", port.name));
         let text = gpu::rewrite(&text, &dotted([port]), |head, n, sub| match (head, sub) {
             ("self", Some(sub)) => Ok((format!("n{p}_{}__{sub}", ident(n)), true)),
             _ => Err(format!("`${head}.{n}`: a type's {what} calls only the type's functions (`$self.PORT.NAME`)")),
         })
-        .map_err(|e| Invalid::new(Why::Build, &plan.nodes[p].id, format!("its type's {what} of `{name}`: {e}")))?;
+        .map_err(|e| Invalid::new(Why::Build, &plan.instances[p].id, format!("its type's {what} of `{name}`: {e}")))?;
         code += &text;
         code.push('\n');
     }
@@ -792,13 +792,13 @@ fn stand_ins(plan: &Plan, lacking: &[(usize, usize, &str, bool)]) -> Result<Stri
 fn givers(plan: &Plan, followed: &[(usize, usize)]) -> Result<String, Invalid> {
     let mut code = String::new();
     for &(p, out) in followed {
-        let node = &plan.nodes[p];
-        let port = &node.decl.outputs[out];
+        let instance = &plan.instances[p];
+        let port = &instance.decl.outputs[out];
         let (Some(follows), Some(parts)) = (port.follows, &port.parts) else { continue };
-        let bits = node.knobs.given_out(port);
+        let bits = instance.knobs.given_out(port);
         let text = follows.code.iter().find(|(a, _)| *a == API).map(|(_, t)| *t).expect("recorded as stated");
         let given = |_: &str, part: &str| parts.bits([part]) & bits != 0;
-        let text = chosen(text, |_, _| false, |_| true, given, |_| vec![], |_| None).map_err(|e| Invalid::new(Why::Build, &node.id, format!("its type's code giving parts: {e}")))?;
+        let text = chosen(text, |_, _| false, |_| true, given, |_| vec![], |_| None).map_err(|e| Invalid::new(Why::Build, &instance.id, format!("its type's code giving parts: {e}")))?;
         let text = text.replace("$self.PORT.", &format!("$self.{}.", port.name)).replace("$type.PORT", &format!("$type.{}", port.name));
         let element = port.stored.or(port.element).and_then(|s| s.element(API)).map(|t| t.name);
         let text = gpu::rewrite(&text, &dotted([port]), |head, n, sub| match (head, sub) {
@@ -806,19 +806,19 @@ fn givers(plan: &Plan, followed: &[(usize, usize)]) -> Result<String, Invalid> {
             ("type", None) => element.map(|t| (t.to_string(), false)).ok_or(format!("`$type.{n}`: no element in WGSL")),
             _ => Err(format!("`${head}.{n}`: a type's code giving parts names only the type's functions and element")),
         })
-        .map_err(|e| Invalid::new(Why::Build, &node.id, format!("its type's code giving parts: {e}")))?;
+        .map_err(|e| Invalid::new(Why::Build, &instance.id, format!("its type's code giving parts: {e}")))?;
         code += &text;
         code.push('\n');
     }
     Ok(code)
 }
 
-/// The WGSL of function `f` of node `n`: its node's code and every open function it calls,
+/// The WGSL of function `f` of node instance `n`: its node's code and every open function it calls,
 /// compiled in, around a generated entry over its domain. The entry is made from the
 /// function's facts, one rule per fact: its domain gives the calls and their own index, each
 /// read its argument or helper, each write its binding and what code calls to make it.
 fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
-    let (nodes, writer, ports) = (&plan.nodes, &plan.writer, &plan.ports);
+    let (instances, writer, ports) = (&plan.instances, &plan.writer, &plan.ports);
     let mut binds = vec![];
     // The bindings that are acceleration structures (`$boxes.K`, `$corners.K`).
     let mut structures: Vec<(usize, Geometry)> = vec![];
@@ -828,7 +828,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     // The arguments of the entry's call: each input read at its own index, bound stored or,
     // where the read is fused, computed in place by its writer's code (included below).
     let mut todo = vec![n];
-    let decl = &nodes[n].decl.functions[f];
+    let decl = &instances[n].decl.functions[f];
     // The counts code reads: (binding, words per element), each a word of `sys_lens`.
     let mut lens: Vec<(usize, usize)> = vec![];
     let args = own_reads(plan, n, f, &mut todo, &mut binds, &mut entry, &mut lens);
@@ -844,7 +844,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     // Every optional function some included code calls whose provider does not offer it:
     // (provider, output, name, whether the caller requires it).
     let mut lacking: Vec<(usize, usize, &str, bool)> = vec![];
-    // Every function called through a slot holding its type's empty value in some frames:
+    // Every function called through a slot holding its type's empty value in some runs:
     // (slot, function name, the writer's function, the empty value's).
     let mut picks: Vec<(usize, String, String, String)> = vec![];
     // Every function some included code calls whose provider's type gives parts of it itself
@@ -856,42 +856,42 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
         if !included.insert(m) {
             continue;
         }
-        let node = &nodes[m];
+        let instance = &instances[m];
         // A port existing only with a feature the node is made without brings nothing.
-        let ports = node.decl.inputs.iter().chain(&node.decl.outputs);
-        for p in ports.filter(|p| p.exists(|f| node.knobs.with(f))) {
+        let ports = instance.decl.inputs.iter().chain(&instance.decl.outputs);
+        for p in ports.filter(|p| p.exists(|f| instance.knobs.with(f))) {
             for d in p.decls(API) {
                 if !decls.contains(&d) {
                     decls.push(d);
                 }
             }
         }
-        let src = node.decl.code(API).expect("placement checked");
+        let src = instance.decl.code(API).expect("placement checked");
         let offered = |port: &str, name: &str| {
-            node.decl.inputs.iter().find(|p| p.name == port).is_some_and(|p| node.knobs.offers(p.role(), name))
+            instance.decl.inputs.iter().find(|p| p.name == port).is_some_and(|p| instance.knobs.offers(p.role(), name))
         };
-        let holds = |port: &str, part: &str| match node.decl.inputs.iter().find(|p| p.name == port) {
-            Some(p) => node.knobs.holds(p.role(), part),
-            None => node.decl.outputs.iter().find(|p| p.name == port).is_some_and(|p| node.knobs.gives(p.role(), part)),
+        let holds = |port: &str, part: &str| match instance.decl.inputs.iter().find(|p| p.name == port) {
+            Some(p) => instance.knobs.holds(p.role(), part),
+            None => instance.decl.outputs.iter().find(|p| p.name == port).is_some_and(|p| instance.knobs.gives(p.role(), part)),
         };
-        let src = chosen(src, offered, |f| node.knobs.with(f), holds, |l| mr_core::lists::numbers(&node.decl.inputs, l), |k| node.knobs.recompiled(k)).map_err(|e| Invalid::new(Why::Build, &node.id, format!("its WGSL: {e}")))?;
-        if let Some(why) = node.knobs.undeclared(&node.decl) {
-            return Err(Invalid::new(Why::Part, &node.id, why));
+        let src = chosen(src, offered, |f| instance.knobs.with(f), holds, |l| mr_core::lists::numbers(&instance.decl.inputs, l), |k| instance.knobs.recompiled(k)).map_err(|e| Invalid::new(Why::Build, &instance.id, format!("its WGSL: {e}")))?;
+        if let Some(why) = instance.knobs.undeclared(&instance.decl) {
+            return Err(Invalid::new(Why::Part, &instance.id, why));
         }
         // The element of port `name` in WGSL (its stored form's, or that its open functions
         // answer with), and its fields.
         // A list is no value: its name is its members' alone, or an output's of the same role.
-        let port = |name: &str| node.decl.inputs.iter().chain(&node.decl.outputs).find(|p| p.name == name && !p.list);
+        let port = |name: &str| instance.decl.inputs.iter().chain(&instance.decl.outputs).find(|p| p.name == name && !p.list);
         let element = |name: &str| {
             let p = port(name)?;
             let s = p.stored.or(p.element)?;
             Some((s.element(API)?, s.fields))
         };
-        let text = gpu::rewrite(&src, &dotted(node.decl.inputs.iter().chain(&node.decl.outputs)), |head, name, sub| match head {
+        let text = gpu::rewrite(&src, &dotted(instance.decl.inputs.iter().chain(&instance.decl.outputs)), |head, name, sub| match head {
             // An open output's function: `$self.PORT.NAME`.
             "self" => Ok(match sub {
-                Some(sub) if node.decl.functions.iter().flat_map(|f| &f.writes).any(|w| {
-                    matches!(*w, Write::Output { port, how: Out::Callable } if node.decl.outputs[port].name == name)
+                Some(sub) if instance.decl.functions.iter().flat_map(|f| &f.writes).any(|w| {
+                    matches!(*w, Write::Output { port, how: Out::Callable } if instance.decl.outputs[port].name == name)
                 }) => {
                     (format!("n{m}_{}__{sub}", ident(name)), true)
                 }
@@ -935,7 +935,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                 };
                 Ok((i.to_string(), false))
             }
-            "knob" => node
+            "knob" => instance
                 .knobs
                 .read(name)
                 .map(|v| (format!("({v:?})"), false))
@@ -963,22 +963,22 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                 Ok((f, true))
             }
             "bound" => {
-                let i = node
+                let i = instance
                     .decl
                     .inputs
                     .iter()
                     .position(|p| p.name == name)
                     .ok_or(format!("`$bound.{name}`: no input `{name}`"))?;
-                Ok((node.bound[i].is_some().to_string(), false))
+                Ok((instance.bound[i].is_some().to_string(), false))
             }
             "emit" => {
-                let p = node
+                let p = instance
                     .decl
                     .outputs
                     .iter()
                     .position(|p| p.name == name)
                     .ok_or(format!("`$emit.{name}`: no output `{name}`"))?;
-                if node.decl.outputs[p].stored.and_then(|s| s.element(API)).is_none() {
+                if instance.decl.outputs[p].stored.and_then(|s| s.element(API)).is_none() {
                     return Err(format!(
                         "`$emit.{name}`: its type has no stored form on the GPU"
                     ));
@@ -989,13 +989,13 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                 Ok((format!("n{m}_emit_{p}"), false))
             }
             "scatter" => {
-                let p = node
+                let p = instance
                     .decl
                     .outputs
                     .iter()
                     .position(|p| p.name == name)
                     .ok_or(format!("`$scatter.{name}`: no output `{name}`"))?;
-                if node.decl.outputs[p].stored.and_then(|s| s.element(API)).is_none() {
+                if instance.decl.outputs[p].stored.and_then(|s| s.element(API)).is_none() {
                     return Err(format!(
                         "`$scatter.{name}`: its type has no stored form on the GPU"
                     ));
@@ -1006,13 +1006,13 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                 Ok((format!("n{m}_scatter_{p}"), false))
             }
             "put" => {
-                let p = node
+                let p = instance
                     .decl
                     .outputs
                     .iter()
                     .position(|p| p.name == name)
                     .ok_or(format!("`$put.{name}`: no output `{name}`"))?;
-                if node.decl.outputs[p].stored.and_then(|s| s.element(API)).is_none() {
+                if instance.decl.outputs[p].stored.and_then(|s| s.element(API)).is_none() {
                     return Err(format!("`$put.{name}`: its type has no stored form on the GPU"));
                 }
                 if !put_names.contains(&(m, p)) {
@@ -1021,14 +1021,14 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                 Ok((format!("n{m}_put_{p}"), false))
             }
             "any" | "count" => {
-                let i = node
+                let i = instance
                     .decl
                     .inputs
                     .iter()
                     .position(|p| p.name == name)
                     .ok_or(format!("`${head}.{name}`: no input `{name}`"))?;
-                let i = stood(&node.knobs, i);
-                if node.decl.inputs[i].stored.and_then(|s| s.element(API)).is_none() {
+                let i = stood(&instance.knobs, i);
+                if instance.decl.inputs[i].stored.and_then(|s| s.element(API)).is_none() {
                     return Err(format!("`${head}.{name}`: its type has no stored form on the GPU"));
                 }
                 if !any_names.contains(&(m, i)) {
@@ -1037,33 +1037,33 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                 Ok((if head == "any" { format!("n{m}_any_{i}") } else { format!("n{m}_count_{i}()") }, false))
             }
             port => {
-                let i = node
+                let i = instance
                     .decl
                     .inputs
                     .iter()
                     .position(|p| p.name == port)
                     .ok_or(format!("`${port}` is no input"))?;
-                let i = stood(&node.knobs, i);
-                let slot = node.bound[i].ok_or(format!(
+                let i = stood(&instance.knobs, i);
+                let slot = instance.bound[i].ok_or(format!(
                     "calls `${port}.{name}`, and input `{port}` is not connected (test `$bound.{port}`)"
                 ))?;
                 let (p, _) = writer[&slot];
                 todo.push(p);
-                let out = nodes[p].slots.iter().position(|&s| s == slot).expect("its writer's slot");
-                let given = &nodes[p].decl.outputs[out];
+                let out = instances[p].slots.iter().position(|&s| s == slot).expect("its writer's slot");
+                let given = &instances[p].decl.outputs[out];
                 let mut lacks = |q: usize, o: usize| {
-                    let given = &nodes[q].decl.outputs[o];
+                    let given = &instances[q].decl.outputs[o];
                     if let Some(f) = given.type_fn_named(name)
                         && !given.offers.contains(&f.name)
                     {
-                        let requires = node.decl.inputs[i].uses.contains(&(f.name, Use::Requires));
+                        let requires = instance.decl.inputs[i].uses.contains(&(f.name, Use::Requires));
                         lacking.push((q, o, f.name, requires));
                     }
                 };
                 lacks(p, out);
                 // Where its type gives parts of it itself, its type's code around it is called.
                 let around = given.follows.is_some_and(|f| f.code.iter().any(|(a, t)| *a == API && t.contains(&format!("fn $self.PORT.given_{name}("))));
-                let called = match around && nodes[p].knobs.given_out(given) != 0 {
+                let called = match around && instances[p].knobs.given_out(given) != 0 {
                     true => {
                         if !followed.iter().any(|x| x.0 == p && x.1 == out) {
                             followed.push((p, out));
@@ -1075,7 +1075,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                 let Some(&z) = plan.empty.get(&slot) else {
                     return Ok((called, false));
                 };
-                // The writer's function or the empty value's, as the frame says.
+                // The writer's function or the empty value's, as the run says.
                 todo.push(z);
                 lacks(z, 0);
                 if !picks.iter().any(|x| x.0 == slot && x.1 == name) {
@@ -1084,7 +1084,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                 Ok((format!("sys_pick{slot}_{name}"), false))
             }
         })
-        .map_err(|e| Invalid::new(Why::Build, &node.id, format!("its WGSL: {e}")))?;
+        .map_err(|e| Invalid::new(Why::Build, &instance.id, format!("its WGSL: {e}")))?;
         code.push_str(&text);
         code.push('\n');
     }
@@ -1092,7 +1092,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     code += &givers(plan, &followed)?;
     // Ray queries are an extension of WGSL.
     let enable = if structures.is_empty() { "" } else { "enable wgpu_ray_query;\n" };
-    let node = &nodes[n];
+    let instance = &instances[n];
     let bind = |b: Bind, binds: &mut Vec<Bind>| {
         binds.push(b);
         binds.len() - 1
@@ -1101,7 +1101,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     // empty value's code gives it, calling that or the writer's as a bound word says.
     for (slot, name, called, empty) in &picks {
         let (params, ret) = signature(&code, empty)
-            .ok_or_else(|| Invalid::new(Why::Build, &nodes[n].id, format!("its WGSL: the empty value's code defines no `{name}`")))?;
+            .ok_or_else(|| Invalid::new(Why::Build, &instances[n].id, format!("its WGSL: the empty value's code defines no `{name}`")))?;
         let b = match binds.iter().position(|x| *x == Bind::Empty(*slot)) {
             Some(b) => b,
             None => {
@@ -1120,7 +1120,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
         );
     }
     let s = bind(Bind::System, &mut binds);
-    let (share, grid) = match node.split && matches!(decl.domain, Domain::Grid(_)) {
+    let (share, grid) = match instance.split && matches!(decl.domain, Domain::Grid(_)) {
         true => ("struct SysShare { extent: vec2<u32>, cells: u32, count: u32, runs: array<vec2<u32>> }\n", "SysShare"),
         false => ("", "vec4<u32>"),
     };
@@ -1134,14 +1134,14 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     // `n{m}_any_{i}(k)` (the zero value past the end) and `n{m}_count_{i}()`; not connected, or
     // read by nothing here, no elements.
     for &(m, i) in &any_names {
-        let element = element(&nodes[m].decl.inputs[i]);
+        let element = element(&instances[m].decl.inputs[i]);
         // A node's code comes whole. What only its functions called once a run read, which run
         // nowhere but in a shader of their own, is not bound in another's, where it may not be
         // made yet: as if not connected. One taking the element of its own call reads none so.
         let at_any = |d: &mr_core::FnDecl| d.reads.iter().any(|r| matches!(r, mr_core::Read::Input { input, how } if *input == i && *how != mr_core::Access::AtOwn));
-        let mut readers = nodes[m].decl.functions.iter().enumerate().filter(|(_, d)| at_any(d)).peekable();
+        let mut readers = instances[m].decl.functions.iter().enumerate().filter(|(_, d)| at_any(d)).peekable();
         let elsewhere = readers.peek().is_some() && readers.all(|(k, d)| d.domain == Domain::Once && (m, k) != (n, f));
-        let Some(slot) = nodes[m].bound[i].filter(|_| !elsewhere) else {
+        let Some(slot) = instances[m].bound[i].filter(|_| !elsewhere) else {
             entry += &format!(
                 "fn n{m}_count_{i}() -> u32 {{ return 0u; }}\n\
                  fn n{m}_any_{i}(k: u32) -> {element} {{ return {element}(); }}\n"
@@ -1158,7 +1158,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
             entry += &format!("@group(0) @binding({l}) var<storage, read> sys_len{l}: u32;\n");
             l
         });
-        let room = len_of(&mut lens, b, nodes[m].decl.inputs[i].stored.expect("placement checked").words);
+        let room = len_of(&mut lens, b, instances[m].decl.inputs[i].stored.expect("placement checked").words);
         entry += &format!(
             "fn n{m}_count_{i}() -> u32 {{ return min(sys_len{l}, sys_lens[{room}]); }}\n\
              fn n{m}_any_{i}(k: u32) -> {element} {{\n\
@@ -1175,14 +1175,14 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
         .iter()
         .filter_map(|w| match w.output() {
             // A port of members is given no value: its members are.
-            Some((port, Out::One)) if !node.decl.outputs[port].has_members() => Some(port),
+            Some((port, Out::One)) if !instance.decl.outputs[port].has_members() => Some(port),
             _ => None,
         })
         .collect();
     let mut returned = None;
     let mut put_here = vec![];
     for (k, &port) in ones.iter().enumerate().filter(|o| decl.writes_output(*o.1)) {
-        let slot = node.slots[port];
+        let slot = instance.slots[port];
         let element = element(&ports[slot]);
         let o = bind(Bind::Output(slot), &mut binds);
         entry += &format!("@group(0) @binding({o}) var<storage, read_write> sys_out{port}: array<{element}>;\n");
@@ -1196,7 +1196,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     }
     for &(m, p) in &put_names {
         if !put_here.contains(&(m, p)) {
-            let element = element(&nodes[m].decl.outputs[p]);
+            let element = element(&instances[m].decl.outputs[p]);
             entry += &format!("fn n{m}_put_{p}(e: {element}) {{}}\n");
         }
     }
@@ -1207,7 +1207,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
         if let Write::Output { port, how } = *w
             && how.emits()
         {
-            let slot = node.slots[port];
+            let slot = instance.slots[port];
             let element = element(&ports[slot]);
             let b = bind(Bind::Emit(slot), &mut binds);
             let c = bind(Bind::Count(slot), &mut binds);
@@ -1226,7 +1226,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     for &(m, p) in &emit_names {
         let emitted_here = m == n && decl.writes.iter().any(|w| matches!(*w, Write::Output { port, how } if port == p && how.emits()));
         if !emitted_here {
-            let element = element(&nodes[m].decl.outputs[p]);
+            let element = element(&instances[m].decl.outputs[p]);
             entry += &format!("fn n{m}_emit_{p}(e: {element}) {{}}\n");
         }
     }
@@ -1243,7 +1243,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     let mut scatters = vec![];
     for w in &decl.writes {
         let Write::Output { port, how: Out::Scatter(how, _) } = *w else { continue };
-        let slot = node.slots[port];
+        let slot = instance.slots[port];
         let element = element(&ports[slot]);
         let out = bind(Bind::Output(slot), &mut binds);
         let words = ports[slot].stored.expect("placement checked").words;
@@ -1256,9 +1256,9 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
             Combine::Stated => {
                 scatters.push(Scatter { out, words, nearest: None });
                 let other = if nearest { " || sys_pass != 2u" } else { "" };
-                let c = ports[slot].stored.and_then(|s| s.combine).expect("refused when the node was made");
+                let c = ports[slot].stored.and_then(|s| s.combine).expect("refused when the node instance was made");
                 let landed = |at: String| {
-                    extension::landed(c.name, &at, "w").expect("refused when the node was made")
+                    extension::landed(c.name, &at, "w").expect("refused when the node instance was made")
                 };
                 // One word: the value's bits. Several (the combine word by word): each
                 // number of the element on its own word of the grid.
@@ -1269,7 +1269,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                     let fields = ports[slot].stored.map_or(&[][..], |s| s.fields);
                     let each: Vec<String> = (0..words)
                         .map(|k| {
-                            let number = named(fields, k).expect("refused when the node was made");
+                            let number = named(fields, k).expect("refused when the node instance was made");
                             let land = landed(format!("&sys_grid{port}[index * {words}u + {k}u]"));
                             format!("    {{\n    let w = bitcast<u32>(v.{number});\n{land}\n    }}")
                         })
@@ -1317,7 +1317,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
         let here = m == n
             && decl.writes.iter().any(|w| matches!(*w, Write::Output { port, how: Out::Scatter(..) } if port == p));
         if !here {
-            let element = element(&nodes[m].decl.outputs[p]);
+            let element = element(&instances[m].decl.outputs[p]);
             entry += &format!("fn n{m}_scatter_{p}(index: u32, distance: f32, e: {element}) {{}}\n");
         }
     }
@@ -1442,7 +1442,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
              \x20   {call}\n\
              }}\n"
         );
-    } else if node.split {
+    } else if instance.split {
         // Over a share of a grid: call `k` is the share's `k`th cell, in the last run beginning
         // at or before it (`SysShare`: per run, the cells of the share before it, its first cell);
         // its value goes to the share's `k`th, its reads come from the whole grid.

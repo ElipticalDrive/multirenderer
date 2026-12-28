@@ -134,7 +134,7 @@ def laid(root, files, library=None):
         parts = f.split("/")
         if parts[0] == "nodes" and len(parts) > 2:
             by_type.setdefault(parts[1], []).append(f)
-    declares = lambda ty, held: any(f"nodes/{ty}/{f}" in held for f in ("contract.rs", "mod.rs"))
+    declares = lambda ty, held: f"nodes/{ty}/contract.rs" in held
 
     def add(ty, place, kind, path):
         at = path.removesuffix(".json")
@@ -195,6 +195,20 @@ def laid(root, files, library=None):
             elif there["kind"] != f"a {what}":
                 put(said("what", **names))
     return found, wrong
+
+
+def nodes(root=ROOT / PARTS):
+    """The nodes laid out in the directory `root`, the library's where none is said, by their names: each
+    (its node type, what it is, its path from `root` without the ending; its JSON says the rest)."""
+    files = [p.relative_to(root).as_posix() for p in (root / "nodes").rglob("*") if p.is_file()]
+    return {f["name"]: (f["ty"], f["kind"].removeprefix("a "), f["at"])
+            for f in laid(root, files)[0] if f["kind"] != "a procedure"}
+
+
+def code(at, root=ROOT / PARTS):
+    """The file holding the code of the node at `at` (`nodes`): the one beside its JSON, or its directory's `mod.rs`."""
+    one = root / f"{at}.rs"
+    return one if one.is_file() else root / at / "mod.rs"
 
 
 def check_laid(root, files):

@@ -1,16 +1,17 @@
-//! A function states what it reads, its own state included: one of a node with state that
+//! A function states what it reads, its own state included: one of a node instance with state that
 //! declares no read of it (one writing the state, or a pure one, which is not run again while its
 //! declared reads are unchanged) gives what its declared reads alone give, and the checker runs
 //! it on equal reads from different starting states to show one that does not: on its known
 //! answers' inputs, else on values the library's generators give; comparing its stored
 //! outputs, its open ones through a probe of their type, its state words and the outputs of the
-//! frames after. What it cannot compare it names as not covered. An open function reading the
-//! state its node builds unsaid leaves that state not kept up, as nothing says it reads it, so the
-//! world is never shown: a planted one does, and is refused naming its component and function.
+//! runs after. What it cannot compare it names as not covered. An open function reading the
+//! state its node instance builds unsaid leaves that state not kept up, as nothing says it reads
+//! it, so the world is never shown: a planted one does, and is refused naming its node and
+//! function.
 use mr_core::known::StateReads;
 use mr_core::{
-    Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Library, OutputRole, Port, Read, Stored,
-    Write, check, known,
+    Node, Domain, DynInstance, FnDecl, BuiltPipeline, Io, Library, OutputRole, Port, Read, Stored,
+    Write, scoring, known,
 };
 use mr_parts::image::Image;
 use mr_parts::planted::changing;
@@ -23,7 +24,7 @@ struct Counter {
     reads_it: bool,
 }
 
-impl DynNode for Counter {
+impl DynInstance for Counter {
     fn call(&mut self, _: usize, io: &mut Io) {
         let before = self.ran;
         self.ran += 1;
@@ -41,12 +42,12 @@ fn numbers() -> Port {
     })
 }
 
-fn counter(declares: bool, reads_it: bool) -> Component {
+fn counter(declares: bool, reads_it: bool) -> Node {
     let reads = if declares { vec![Read::State] } else { vec![] };
     let native = mr_parts::library().native_apis();
-    let new_reading: fn(&mr_core::Knobs) -> Box<dyn DynNode> = |_| Box::new(Counter { ran: 0, reads_it: true });
-    let new_setting: fn(&mr_core::Knobs) -> Box<dyn DynNode> = |_| Box::new(Counter { ran: 0, reads_it: false });
-    Component {
+    let new_reading: fn(&mr_core::Knobs) -> Box<dyn DynInstance> = |_| Box::new(Counter { ran: 0, reads_it: true });
+    let new_setting: fn(&mr_core::Knobs) -> Box<dyn DynInstance> = |_| Box::new(Counter { ran: 0, reads_it: false });
+    Node {
         outputs: vec![numbers()],
         functions: vec![FnDecl {
             reads,
@@ -54,15 +55,13 @@ fn counter(declares: bool, reads_it: bool) -> Component {
             apis: native,
             ..FnDecl::new("tick", Domain::Once)
         }],
-        ..Component::new(
-            "A planted node counting its runs.",
-            mr_core::node_maker(if reads_it { new_reading } else { new_setting }),
-        )
+        doc: "A planted node instance counting its runs.",
+        ..Node::new(mr_core::instance_maker(if reads_it { new_reading } else { new_setting }))
     }
 }
 
 /// [`known::undeclared_state_reads`] on the reads of `c`'s known answers.
-fn on_known(c: &Component) -> Result<StateReads, String> {
+fn on_known(c: &Node) -> Result<StateReads, String> {
     known::undeclared_state_reads(&mr_parts::library(), c, &known::known_reads(c), &|_, _| None)
 }
 
@@ -80,7 +79,7 @@ fn a_function_declaring_the_read_or_not_reading_it_passes() {
 
 /// The counter taking an input of the type of `generator`'s first output (which it does not
 /// read), with no known answers.
-fn with_input(generator: &Component) -> Component {
+fn with_input(generator: &Node) -> Node {
     let mut c = counter(false, true);
     let mut input = generator.outputs[0].clone();
     input.name = "given";
@@ -88,18 +87,18 @@ fn with_input(generator: &Component) -> Component {
     c
 }
 
-/// Planted: a component with inputs and no known answers is run on what the generator its type
+/// Planted: a node with inputs and no known answers is run on what the generator its type
 /// lists gives and caught; one whose input no generator gives is named not covered.
 #[test]
-fn a_component_without_known_answers_is_run_on_generated_inputs() {
+fn a_node_without_known_answers_is_run_on_generated_inputs() {
     let lib = changing::library();
     let c = with_input(&changing::source());
     assert_eq!(on_known(&c), Ok(StateReads::NotCovered("`tick` declare no read of its state, and no reads are given to run them on".into())));
-    let why = check::state_reads(&lib, &c).expect_err("caught on generated inputs");
+    let why = scoring::state_reads(&lib, &c).expect_err("caught on generated inputs");
     assert!(why.contains("`tick`"), "{why}");
     let mut alone = counter(false, true);
     alone.inputs = vec![numbers()];
-    let not = check::state_reads(&lib, &alone);
+    let not = scoring::state_reads(&lib, &alone);
     assert!(matches!(&not, Ok(StateReads::NotCovered(why)) if why.contains("no generator")), "{not:?}");
 }
 
@@ -108,7 +107,7 @@ struct Hidden {
     ran: u32,
 }
 
-impl DynNode for Hidden {
+impl DynInstance for Hidden {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
             self.ran += 1;
@@ -119,17 +118,17 @@ impl DynNode for Hidden {
 }
 
 /// Planted: a function reading its native state without declaring it, its state shown only by
-/// another function a frame later, is caught; one giving nothing that can be compared is named
+/// another function a run later, is caught; one giving nothing that can be compared is named
 /// not covered.
 #[test]
-fn native_state_is_compared_through_the_frames_after() {
+fn native_state_is_compared_through_the_runs_after() {
     let mut c = counter(false, true);
     let tick = FnDecl { writes: vec![Write::State], ..c.functions[0].clone() };
     let show = FnDecl { name: "show", reads: vec![Read::State], writes: vec![Out::out.write(mr_core::Out::One)], ..c.functions[0].clone() };
     c.functions = vec![tick, show];
-    c.new = mr_core::node_maker(|_| Box::new(Hidden { ran: 0 }));
+    c.new = mr_core::instance_maker(|_| Box::new(Hidden { ran: 0 }));
     let why = on_known(&c).expect_err("caught");
-    assert!(why.contains("`tick`") && why.contains("frame(s) later"), "{why}");
+    assert!(why.contains("`tick`") && why.contains("run(s) later"), "{why}");
     let mut open = counter(false, true);
     open.outputs[0].stored = None;
     let not = on_known(&open);
@@ -139,7 +138,7 @@ fn native_state_is_compared_through_the_frames_after() {
 /// Counts its runs in `tick`; `asked` has code for the device alone, and called on the host panics.
 struct Elsewhere(u32);
 
-impl DynNode for Elsewhere {
+impl DynInstance for Elsewhere {
     fn call(&mut self, f: usize, io: &mut Io) {
         assert_eq!(f, 0, "code for the device alone");
         self.0 += 1;
@@ -148,7 +147,7 @@ impl DynNode for Elsewhere {
 }
 
 /// Planted: a function with code for no native API is never called, so a node whose call of it
-/// panics is compared by its others, in the run and in the frames after; one whose every
+/// panics is compared by its others, in the run and in the runs after; one whose every
 /// function in question is such is named not covered.
 #[test]
 fn a_function_without_native_code_is_passed_over() {
@@ -162,38 +161,38 @@ fn a_function_without_native_code_is_passed_over() {
         apis: vec![device],
         ..FnDecl::new("asked", Domain::Once)
     });
-    c.new = mr_core::node_maker(|_| Box::new(Elsewhere(0)));
-    assert_eq!(check::state_reads(&lib, &c), Ok(StateReads::Compared { runs: 1 }));
+    c.new = mr_core::instance_maker(|_| Box::new(Elsewhere(0)));
+    assert_eq!(scoring::state_reads(&lib, &c), Ok(StateReads::Compared { runs: 1 }));
     c.functions[1].reads.clear();
-    assert_eq!(check::state_reads(&lib, &c), Ok(StateReads::Compared { runs: 1 }), "one in question passed over");
+    assert_eq!(scoring::state_reads(&lib, &c), Ok(StateReads::Compared { runs: 1 }), "one in question passed over");
     c.functions[0].apis = vec![device];
-    let not = check::state_reads(&lib, &c);
+    let not = scoring::state_reads(&lib, &c);
     assert!(matches!(&not, Ok(StateReads::NotCovered(why)) if why.contains("no native API")), "{not:?}");
 }
 
-/// A node of `g` fed by its world whose component has a pure open function declaring the read
-/// of the state another of its functions writes: the component's name and the function.
-fn open_reader(lib: &Library, g: &BuiltStructure) -> (&'static str, usize) {
-    let fed = |n: &str| g.edges.iter().any(|e| e.from.node == mr_testing::world(g) && e.to.node == n);
-    g.nodes
+/// A node instance of `g` fed by its world whose node has a pure open function declaring the read
+/// of the state another of its functions writes: the node's name and the function.
+fn open_reader(lib: &Library, g: &BuiltPipeline) -> (&'static str, usize) {
+    let fed = |n: &str| g.edges.iter().any(|e| e.from.instance == mr_testing::world(g) && e.to.instance == n);
+    g.instances
         .iter()
         .filter(|n| fed(&n.id))
         .find_map(|n| {
-            let (name, make) = lib.components().iter().find(|(c, _)| *c == n.component)?;
+            let (name, make) = lib.nodes().iter().find(|(c, _)| *c == n.node)?;
             let c = make();
             let writes = c.functions.iter().any(|f| f.writes_state());
             let f = c.functions.iter().position(|f| f.domain == Domain::Open && f.pure && f.reads.contains(&Read::State))?;
             writes.then_some((*name, f))
         })
-        .expect("a node reading its state in an open function")
+        .expect("a node instance reading its state in an open function")
 }
 
-/// `lib` with function `f` of component `name` declaring no read of its state.
+/// `lib` with function `f` of node `name` declaring no read of its state.
 fn unsaid(lib: &Library, name: &'static str, f: usize) -> Library {
     let mut lib = lib.clone();
-    for (_, make) in lib.components_mut().iter_mut().filter(|(n, _)| *n == name) {
+    for (_, make) in lib.nodes_mut().iter_mut().filter(|(n, _)| *n == name) {
         let original = make.clone();
-        *make = mr_core::component_maker(move || {
+        *make = mr_core::node_maker(move || {
             let mut c = original();
             c.functions[f].reads.retain(|r| *r != Read::State);
             c
@@ -202,49 +201,49 @@ fn unsaid(lib: &Library, name: &'static str, f: usize) -> Library {
     lib
 }
 
-const FRAMES: usize = 4;
+const RUNS: usize = 4;
 
-/// `FRAMES` frames of the image of `g` compiled with `lib`, the world edited every frame, the
+/// `RUNS` runs of the image of `g` compiled with `lib`, the world edited every run, the
 /// camera still.
-fn edited(lib: &Library, g: &BuiltStructure) -> Vec<Image> {
-    let mut p = mr_testing::fed(mr_core::Program::compile(g, lib).unwrap_or_else(|e| panic!("{e:?}")));
+fn edited(lib: &Library, g: &BuiltPipeline) -> Vec<Image> {
+    let mut p = mr_testing::fed(mr_core::CompiledPipeline::compile(g, lib).unwrap_or_else(|e| panic!("{e:?}")));
     p.feeder.set(mr_testing::world(g), "edits", 24.0).unwrap();
-    (0..FRAMES).map(|_| mr_testing::frame(&mut p, [80, 50]).unwrap().into_iter().find(|(n, _)| n == "image").unwrap().1).collect()
+    (0..RUNS).map(|_| mr_testing::run_at(&mut p, [80, 50]).unwrap().into_iter().find(|(n, _)| n == "image").unwrap().1).collect()
 }
 
-/// Planted: an open function reading what its node built, declaring no read of the state:
+/// Planted: an open function reading what its node instance built, declaring no read of the state:
 /// a state nothing says it reads is not kept up, so neither the world nor its edits are ever
-/// shown; the check of state reads refuses it, naming the component and the function.
+/// shown; the check of state reads refuses it, naming the node and the function.
 #[test]
 fn an_open_function_reading_its_state_unsaid_shows_no_world_and_is_refused() {
     let lib = mr_parts::library();
-    let g = mr_testing::structure("spine walk=brute_walk");
+    let g = mr_testing::pipeline("spine walk=brute_walk");
     let (name, f) = open_reader(&lib, &g);
     let planted = unsaid(&lib, name, f);
     let (good, bad) = (edited(&lib, &g), edited(&planted, &g));
-    // As the edits test: the second frame on, the edits change the image.
-    assert!(good[1].matching(&good[FRAMES - 1]) < 0.99, "the edits left the image as it was");
+    // As the edits test: the second run on, the edits change the image.
+    assert!(good[1].matching(&good[RUNS - 1]) < 0.99, "the edits left the image as it was");
     for (i, (b, g)) in bad.iter().zip(&good).enumerate() {
-        assert_eq!(b.matching(&bad[0]), 1.0, "frame {i}: the planted {name} shows what it did first");
-        assert!(b.matching(g) < 0.9, "frame {i}: the planted {name} shows the world");
+        assert_eq!(b.matching(&bad[0]), 1.0, "run {i}: the planted {name} shows what it did first");
+        assert!(b.matching(g) < 0.9, "run {i}: the planted {name} shows the world");
     }
-    let function = lib.component(name).unwrap().functions[f].name;
-    let declared = check::state_reads(&lib, &lib.component(name).unwrap());
+    let function = lib.node(name).unwrap().functions[f].name;
+    let declared = scoring::state_reads(&lib, &lib.node(name).unwrap());
     assert!(declared.is_ok(), "{name} as it is: {declared:?}");
-    let all = check::undeclared_state_reads(&planted);
+    let all = scoring::undeclared_state_reads(&planted);
     let (_, why) = all.iter().find(|(n, _)| *n == name).expect("checked");
     let why = why.clone().expect_err("caught");
     assert!(why.contains(&format!("`{function}`")) && why.contains("Read::State"), "{name}: {why}");
 }
 
-/// Components of the library the check cannot cover yet, each with its reason.
+/// Nodes of the library the check cannot cover yet, each with its reason.
 const LEFT_OUT: &[(&str, &str)] = &[];
 
 #[test]
-fn every_component_of_the_library_declares_the_state_it_reads() {
+fn every_node_of_the_library_declares_the_state_it_reads() {
     let lib = mr_parts::library();
-    assert!(lib.components().len() > 10);
-    let all = check::undeclared_state_reads(&lib);
+    assert!(lib.nodes().len() > 10);
+    let all = scoring::undeclared_state_reads(&lib);
     for (name, r) in &all {
         println!("{name}: {r:?}");
     }

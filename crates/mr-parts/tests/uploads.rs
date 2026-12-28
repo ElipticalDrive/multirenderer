@@ -2,13 +2,13 @@
 //! the spine with its walk, primary rays and shading on the GPU keeps its storage on the CPU, its open functions compiled into the walk on
 //! the GPU with its state, so a patch of the world changes a few of the words the GPU holds;
 //! its inputs (view, colours, lighting) and the camera made from the view on the CPU cross to
-//! the GPU each frame. Counted by `Program::uploaded` (bytes written from the host in a frame):
-//! a frame in which no value changed uploads nothing; each frame's image equals that of a
-//! program made anew from the same world and inputs.
+//! the GPU each run. Counted by `CompiledPipeline::uploaded` (bytes written from the host in a
+//! run): a run in which no value changed uploads nothing; each run's image equals that of a
+//! pipeline made anew from the same world and inputs.
 use mr_testing::unopened;
 use std::collections::BTreeMap;
 
-use mr_core::{InputElement, Options, Program};
+use mr_core::{InputElement, Options, CompiledPipeline};
 use mr_parts::image::Image;
 
 const RENDERER: &str = "spine walk.place=gpu prim.place=gpu shade.place=gpu";
@@ -22,10 +22,10 @@ fn words(changes: &World) -> Vec<u32> {
     changes.iter().flat_map(|(c, &m)| [c[0] as u32, c[1] as u32, c[2] as u32, m]).collect()
 }
 
-/// A program of the structure, its inputs given their first values but `world`, given as set
+/// A pipeline's code of the pipeline, its inputs given their first values but `world`, given as set
 /// here; `None` where the GPU cannot be opened.
 struct Run {
-    p: Program,
+    p: CompiledPipeline,
     element: InputElement,
     /// The other inputs: name, element and the words given.
     inputs: Vec<(String, InputElement, Vec<u32>)>,
@@ -36,12 +36,12 @@ impl Run {
         Run::with(world, &[])
     }
 
-    /// A program as [`Run::new`] makes it, the inputs named in `given` given those words.
+    /// A pipeline as [`Run::new`] makes it, the inputs named in `given` given those words.
     fn with(world: &World, given: &[(&str, Vec<u32>)]) -> Option<Run> {
-        let g = mr_testing::structure(RENDERER);
-        // Built code in place from the first frame: no build swapped in between frames.
+        let g = mr_testing::pipeline(RENDERER);
+        // Built code in place from the first run: no build swapped in between runs.
         let wait = Options::default();
-        let mut p = match Program::compile_with(&g, &mr_parts::library(), wait) {
+        let mut p = match CompiledPipeline::compile_with(&g, &mr_parts::library(), wait) {
             Ok(p) => p,
             Err(e) if unopened(&e) => {
                 eprintln!("SKIPPED: {e:?}");
@@ -66,7 +66,7 @@ impl Run {
         Some(run)
     }
 
-    /// Gives `changes` as the next frame's world changes.
+    /// Gives `changes` as the next run's world changes.
     fn set(&mut self, changes: &World) {
         self.p.set_input("world.volume", &self.element, words(changes)).unwrap();
     }
@@ -76,15 +76,15 @@ impl Run {
         self.inputs.iter().find(|i| i.0 == name).unwrap().2.clone()
     }
 
-    /// Gives input `name` the words `w` for the next frame.
+    /// Gives input `name` the words `w` for the next run.
     fn give(&mut self, name: &str, w: Vec<u32>) {
         let k = self.inputs.iter().position(|i| i.0 == name).unwrap();
         self.p.set_input(name, &self.inputs[k].1, w.clone()).unwrap();
         self.inputs[k].2 = w;
     }
 
-    /// One frame with `changes`: its image and the bytes it uploaded.
-    fn frame(&mut self, changes: &World) -> (Image, usize) {
+    /// One run with `changes`: its image and the bytes it uploaded.
+    fn run_once(&mut self, changes: &World) -> (Image, usize) {
         self.set(changes);
         let out = self.p.next_values().unwrap();
         let image = mr_parts::images(&out, Some(SCREEN)).into_iter().find(|(n, _)| n == "image").unwrap().1;
@@ -92,9 +92,9 @@ impl Run {
     }
 }
 
-/// The first world's volume the structure's world source gives (all of it, as changes).
+/// The first world's volume the pipeline's world source gives (all of it, as changes).
 fn first_world() -> World {
-    let g = mr_testing::structure(RENDERER);
+    let g = mr_testing::pipeline(RENDERER);
     let inputs = mr_parts::inputs_of(&g);
     let (_, _, w) = mr_testing::feeder(&inputs).values(&[]).into_iter().find(|v| v.0 == "world.volume").unwrap();
     w.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect()
@@ -108,17 +108,17 @@ fn bounds(w: &World) -> ([i32; 3], [i32; 3]) {
     (lo, hi)
 }
 
-/// What a patch's frame may upload of the state.
+/// What a patch's run may upload of the state.
 enum Want {
     /// At most these bytes.
     AtMost(usize),
     /// Its bindings changing size whole, the cells' of these bytes among them; no more than a
-    /// program made anew uploads.
+    /// pipeline made anew uploads.
     Whole(usize),
 }
 
 /// The patches, in order (each of the world as the ones before left it), each with what its
-/// frame may upload of the state.
+/// run may upload of the state.
 fn patches(world: &World) -> Vec<(&'static str, World, Want)> {
     let (lo, hi) = bounds(world);
     let other = |m: u32| if m == 1 { 2 } else { 1 };
@@ -147,29 +147,29 @@ fn patches(world: &World) -> Vec<(&'static str, World, Want)> {
     ]
 }
 
-/// Each patch's frame uploads no more of the state than the words it changed, and its image is
-/// the one a program made anew from the patched world gives in its first frame.
+/// Each patch's run uploads no more of the state than the words it changed, and its image is
+/// the one a pipeline made anew from the patched world gives in its first run.
 #[test]
 fn a_patched_state_uploads_only_the_words_that_changed() {
     let _keep = mr_core::Keep::new();
     let mut world = first_world();
     let Some(mut run) = Run::new(&world) else { return };
-    let (_, first) = run.frame(&world);
-    let (_, second) = run.frame(&World::new());
-    let (_, idle) = run.frame(&World::new());
-    eprintln!("first frame {first} bytes, the second {second}, then {idle}");
+    let (_, first) = run.run_once(&world);
+    let (_, second) = run.run_once(&World::new());
+    let (_, idle) = run.run_once(&World::new());
+    eprintln!("first run {first} bytes, the second {second}, then {idle}");
     assert!(first > 1000, "the state's full upload is counted: {first} bytes");
-    assert_eq!((second, idle), (0, 0), "frames in which no value changed upload nothing");
+    assert_eq!((second, idle), (0, 0), "runs in which no value changed upload nothing");
     for (what, patch, want) in patches(&world) {
-        let (image, bytes) = run.frame(&patch);
+        let (image, bytes) = run.run_once(&patch);
         let sent = bytes - idle;
         world.extend(patch.iter().map(|(c, m)| (*c, *m)));
         let Some(mut fresh) = Run::new(&world) else { return };
-        let (expected, whole) = fresh.frame(&world);
-        let (_, fresh_second) = fresh.frame(&World::new());
+        let (expected, whole) = fresh.run_once(&world);
+        let (_, fresh_second) = fresh.run_once(&World::new());
         let full = whole - fresh_second;
-        eprintln!("{what}: {sent} bytes of the first frame's {full}");
-        assert_eq!(image.matching(&expected), 1.0, "{what}: the image differs from a program made anew");
+        eprintln!("{what}: {sent} bytes of the first run's {full}");
+        assert_eq!(image.matching(&expected), 1.0, "{what}: the image differs from a pipeline made anew");
         match want {
             Want::AtMost(most) => assert!(sent <= most.min(full), "{what}: {sent} bytes uploaded, at most {} wanted", most.min(full)),
             Want::Whole(cells) => assert!(
@@ -177,19 +177,19 @@ fn a_patched_state_uploads_only_the_words_that_changed() {
                 "{what}: {sent} bytes uploaded, the cells ({cells} bytes) changing size wanted whole, no more than {full}"
             ),
         }
-        let (_, again) = run.frame(&World::new());
-        assert_eq!(again, idle, "{what}: a frame changing nothing uploads no state");
+        let (_, again) = run.run_once(&World::new());
+        assert_eq!(again, idle, "{what}: a run changing nothing uploads no state");
     }
 }
 
 /// An input changed in some words uploads those words; one changing size is uploaded whole;
-/// each frame's image is the one a program made anew with those inputs gives in its first frame.
+/// each run's image is the one a pipeline made anew with those inputs gives in its first run.
 #[test]
 fn inputs_crossing_to_a_device_upload_only_the_words_that_changed() {
     let _keep = mr_core::Keep::new();
     let world = first_world();
     let Some(mut run) = Run::new(&world) else { return };
-    run.frame(&world);
+    run.run_once(&world);
     let colours = run.input("world.materials.colours");
     let lighting = run.input("world.lighting.sky");
     assert!(colours.len() >= 6 && lighting.len() >= 3, "materials and a sky to change");
@@ -200,7 +200,7 @@ fn inputs_crossing_to_a_device_upload_only_the_words_that_changed() {
     sky[0] = brighter(sky[0]);
     let mut more = one_colour.clone();
     more.extend_from_slice(&one_colour[3..6]);
-    // Name, words given, bytes the frame uploads (each case leaving its words in place); one
+    // Name, words given, bytes the run uploads (each case leaving its words in place); one
     // changing size uploads its words whole and its count of elements.
     let cases: Vec<(&str, Vec<u32>, usize)> = vec![
         ("world.materials.colours", colours.clone(), 0),
@@ -211,16 +211,16 @@ fn inputs_crossing_to_a_device_upload_only_the_words_that_changed() {
     ];
     for (name, words, want) in cases {
         run.give(name, words.clone());
-        let (image, bytes) = run.frame(&World::new());
+        let (image, bytes) = run.run_once(&World::new());
         let (colours, sky) = ("world.materials.colours", "world.lighting.sky");
         let given = [(colours, run.input(colours)), (sky, run.input(sky))];
         let Some(mut fresh) = Run::with(&world, &given) else { return };
-        let (expected, _) = fresh.frame(&world);
+        let (expected, _) = fresh.run_once(&world);
         eprintln!("{name} of {} words: {bytes} bytes", words.len());
-        assert_eq!(image.matching(&expected), 1.0, "{name}: the image differs from a program made anew");
+        assert_eq!(image.matching(&expected), 1.0, "{name}: the image differs from a pipeline made anew");
         assert_eq!(bytes, want, "{name} of {} words: {bytes} bytes uploaded, {want} wanted", words.len());
-        let (_, again) = run.frame(&World::new());
-        assert_eq!(again, 0, "{name}: a frame changing nothing uploads nothing");
+        let (_, again) = run.run_once(&World::new());
+        assert_eq!(again, 0, "{name}: a run changing nothing uploads nothing");
     }
 }
 
@@ -259,14 +259,14 @@ fn every_api_holding_words_writes_in_place() {
 }
 
 /// One of 100 copies of a mesh of 5000 triangles moved, the query through its tree on the GPU: the
-/// frame uploads no more than the copies' placings and the tree over them, nothing of the mesh,
-/// and its image is the one a program made anew gives.
+/// run uploads no more than the copies' placings and the tree over them, nothing of the mesh,
+/// and its image is the one a pipeline made anew gives.
 #[test]
 fn a_copy_moved_uploads_none_of_its_mesh() {
     let _keep = mr_core::Keep::new();
-    let mut g = mr_testing::structure("mesh");
-    g.nodes.iter_mut().find(|n| n.id == "tris").expect("the query").component = "triangle_bvh".into();
-    g.inputs.push(mr_testing::input_node("copies", "instances", &[]));
+    let mut g = mr_testing::pipeline("mesh");
+    g.instances.iter_mut().find(|n| n.id == "tris").expect("the query").node = "triangle_bvh".into();
+    g.inputs.push(mr_testing::input_instance("copies", "instances", &[]));
     g.edges.push(mr_testing::link("copies", "tris.instances"));
     mr_testing::on_gpu(&mut g, |n| ["prim", "shade"].contains(&n.id.as_str()));
     // Small triangles over a ball of radius 1/2.
@@ -287,7 +287,7 @@ fn a_copy_moved_uploads_none_of_its_mesh() {
         let rows = |k| [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| if c == 3 { at(k)[r] } else { f32::from(u8::from(c == r)) }));
         (0..100).flat_map(rows).flatten().map(f32::to_bits).collect()
     };
-    let program = || match Program::compile_with(&g, &mr_parts::library(), Options::default()) {
+    let compiled = || match CompiledPipeline::compile_with(&g, &mr_parts::library(), Options::default()) {
         Ok(p) => Some(mr_testing::fed(p)),
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");
@@ -295,27 +295,27 @@ fn a_copy_moved_uploads_none_of_its_mesh() {
         }
         Err(e) => panic!("{e:?}"),
     };
-    let frame = |p: &mut mr_parts::Fed, given: &[(&str, &[u32])]| {
+    let one_run = |p: &mut mr_parts::Fed, given: &[(&str, &[u32])]| {
         for (name, words) in given {
             let element = p.input_element(name).unwrap().clone();
             p.set_input(name, &element, words.to_vec()).unwrap();
         }
         mr_parts::set_size(p, SCREEN).unwrap();
-        let out = p.frame().unwrap();
+        let out = p.run_once().unwrap();
         let image = mr_parts::images(&out, Some(SCREEN)).into_iter().find(|(n, _)| n == "image").unwrap().1;
         (image, p.uploaded())
     };
-    let Some(mut p) = program() else { return };
-    let (before, first) = frame(&mut p, &[("mesh", &mesh), ("copies", &copies(0.0))]);
-    let (_, idle) = frame(&mut p, &[]);
-    let (after, bytes) = frame(&mut p, &[("copies", &copies(1.5))]);
-    let Some(mut fresh) = program() else { return };
-    let (expected, _) = frame(&mut fresh, &[("mesh", &mesh), ("copies", &copies(1.5))]);
-    eprintln!("first frame {first} bytes, one changing nothing {idle}, a copy moved {bytes}");
-    assert_eq!(after.matching(&expected), 1.0, "the image differs from a program made anew");
+    let Some(mut p) = compiled() else { return };
+    let (before, first) = one_run(&mut p, &[("mesh", &mesh), ("copies", &copies(0.0))]);
+    let (_, idle) = one_run(&mut p, &[]);
+    let (after, bytes) = one_run(&mut p, &[("copies", &copies(1.5))]);
+    let Some(mut fresh) = compiled() else { return };
+    let (expected, _) = one_run(&mut fresh, &[("mesh", &mesh), ("copies", &copies(1.5))]);
+    eprintln!("first run {first} bytes, one changing nothing {idle}, a copy moved {bytes}");
+    assert_eq!(after.matching(&expected), 1.0, "the image differs from a pipeline made anew");
     assert!(after.matching(&before) < 1.0, "the copy moved shows");
     // Twelve words a copy; of the tree less than two nodes a copy, eight words each, and an index.
     let most = 4 * 100 * (12 + 2 * 8 + 1);
-    assert!(first > 4 * mesh.len() && idle == 0, "the first frame uploads the mesh, one changing nothing nothing");
+    assert!(first > 4 * mesh.len() && idle == 0, "the first run uploads the mesh, one changing nothing nothing");
     assert!(bytes > 0 && bytes <= most, "{bytes} bytes uploaded, at most {most} wanted");
 }

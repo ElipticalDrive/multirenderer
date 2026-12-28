@@ -3,19 +3,20 @@
 //! after the rounds, by the shading on the same GPU. Each round waits once for the device, at
 //! its unit's end, reading the count of the tiles it emitted (4 bytes) and nothing else: the
 //! hits are joined there (`Backend::join`), never read back nor uploaded again; in a steady
-//! frame no byte crosses from the host. Counted by `Program::rounds`, `Program::waits`,
-//! `Program::downloaded` and `Program::uploaded` over seed tile sizes giving different numbers
-//! of rounds. Before, each round waited twice (its emission's room, kept per slot, outgrown by
-//! every round, ran the unit again) and read the whole grid of hits back each time (4096008
-//! bytes a round at 320 by 200), joined on the host and uploaded again for the shading: as
-//! with joining on the device off (`Options::join_on_device`), whose image is the same.
+//! run no byte crosses from the host. Counted by `CompiledPipeline::rounds`,
+//! `CompiledPipeline::waits`,
+//! `CompiledPipeline::downloaded` and `CompiledPipeline::uploaded` over seed tile sizes giving
+//! different numbers of rounds. Before, each round waited twice (its emission's room, kept per
+//! slot, outgrown by every round, ran the unit again) and read the whole grid of hits back each
+//! time (4096008 bytes a round at 320 by 200), joined on the host and uploaded again for the
+//! shading: as with joining on the device off (`Options::join_on_device`), whose image is the same.
 use mr_testing::unopened;
 
-use mr_core::{Options, Program};
+use mr_core::{Options, CompiledPipeline};
 
 const RENDERER: &str = "discover store.place=gpu walk.place=gpu disc.place=gpu shade.place=gpu";
 
-/// What a steady frame (the third with the same seed size) counted: rounds, waits, bytes read
+/// What a steady run (the third with the same seed size) counted: rounds, waits, bytes read
 /// back, bytes uploaded.
 #[derive(Debug, Clone, Copy)]
 struct Counts {
@@ -27,10 +28,10 @@ struct Counts {
 
 #[test]
 fn rounds_on_one_device_wait_once_each_and_cross_only_their_count() {
-    let g = mr_testing::structure(RENDERER);
-    // Built code in place from the first frame: no build swapped in between frames.
+    let g = mr_testing::pipeline(RENDERER);
+    // Built code in place from the first run: no build swapped in between runs.
     let wait = Options::default();
-    let mut p = match Program::compile_with(&g, &mr_parts::library(), wait).map(mr_testing::fed) {
+    let mut p = match CompiledPipeline::compile_with(&g, &mr_parts::library(), wait).map(mr_testing::fed) {
         Ok(p) => p,
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");
@@ -43,7 +44,7 @@ fn rounds_on_one_device_wait_once_each_and_cross_only_their_count() {
         p.set_knob("seed", "size", size).unwrap();
         p.finish_builds();
         for _ in 0..3 {
-            p.frame().unwrap();
+            p.run_once().unwrap();
         }
         let c = Counts { rounds: p.rounds(), waits: p.waits(), downloaded: p.downloaded(), uploaded: p.uploaded() };
         println!("seed size {size}: {c:?}");
@@ -51,7 +52,7 @@ fn rounds_on_one_device_wait_once_each_and_cross_only_their_count() {
     }
     assert_eq!(counts[0].rounds, 1, "a seed tile of one pixel: no round after the first");
     for c in &counts {
-        assert_eq!(c.uploaded, 0, "a steady frame uploads nothing: {c:?}");
+        assert_eq!(c.uploaded, 0, "a steady run uploads nothing: {c:?}");
     }
     for w in counts.windows(2) {
         let (a, b) = (w[0], w[1]);
@@ -64,10 +65,10 @@ fn rounds_on_one_device_wait_once_each_and_cross_only_their_count() {
 
 #[test]
 fn rounds_joined_on_the_host_read_more_back_and_give_the_same_image() {
-    let g = mr_testing::structure(RENDERER);
+    let g = mr_testing::pipeline(RENDERER);
     let steady = |join_on_device: bool| {
         let options = Options { join_on_device, ..Options::default() };
-        let mut p = match Program::compile_with(&g, &mr_parts::library(), options).map(mr_testing::fed) {
+        let mut p = match CompiledPipeline::compile_with(&g, &mr_parts::library(), options).map(mr_testing::fed) {
             Ok(p) => p,
             Err(e) if unopened(&e) => return None,
             Err(e) => panic!("{e:?}"),
@@ -76,7 +77,7 @@ fn rounds_joined_on_the_host_read_more_back_and_give_the_same_image() {
         p.finish_builds();
         let mut out = vec![];
         for _ in 0..3 {
-            out = p.frame().unwrap();
+            out = p.run_once().unwrap();
         }
         let c = Counts { rounds: p.rounds(), waits: p.waits(), downloaded: p.downloaded(), uploaded: p.uploaded() };
         Some((mr_parts::images(&out, None), c))

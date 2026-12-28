@@ -1,16 +1,17 @@
-//! Roles: what a component names its inputs and outputs by. A node type gives each use of what comes
+//! Roles: what a node names its inputs and outputs by. A node type gives each use of what comes
 //! in or goes out a name, a value of its `In` or `Out` ([`node_type!`](crate::node_type)); a
-//! component's ports are made with those, its functions state their reads, writes and grids by them,
-//! and its nodes' code reads and writes by them ([`Io::read`], [`Io::write`]). So the order its ports
-//! are listed in says nothing.
+//! node's ports are made with those, its functions state their reads, writes and grids by them,
+//! and its node instances' code reads and writes by them ([`Io::read`], [`Io::write`]). So the
+//! order its ports are listed in says nothing.
 //!
-//! The core knows an input by its place among those of its component. A fact stated by a role holds
-//! the role where that place is to stand until the component is made
-//! ([`component_maker`](crate::component_maker)), which knows its ports; one of a role it gave no port
-//! is refused where the component's declaration is checked, naming both ([`Component::misnamed`]).
+//! The core knows an input by its place among those of its node. A fact stated by a role holds
+//! the role where that place is to stand until the node is made
+//! ([`node_maker`](crate::node_maker)), which knows its ports; one of a role it gave no port
+//! is refused where the node's declaration is checked, naming both ([`Node::misnamed`]).
 //!
-//! A part of no node type (a generator, a node of a program's own) states its roles itself ([`roles!`](crate::roles)).
-//! Code going over the ports of any component, whatever its type, names one by the port ([`Port::role`]).
+//! A part of no node type (a generator, a node instance of a pipeline's own) states its roles
+//! itself ([`roles!`](crate::roles)). Code going over the ports of any node, whatever its type,
+//! names one by the port ([`Port::role`]).
 use super::*;
 use std::sync::{Mutex, PoisonError};
 
@@ -48,13 +49,14 @@ pub trait OutputRole: Role {
     }
 }
 
-/// The role of a port met as a value: what code going over the ports of any component names one by
-/// ([`Port::role`]), and what a node keeps of the members it was made with ([`Knobs::member_read`]).
+/// The role of a port met as a value: what code going over the ports of any node names one by
+/// ([`Port::role`]), and what a node instance keeps of the members it was made with
+/// ([`Knobs::member_read`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PortRole(&'static str);
 
 impl PortRole {
-    /// Of a port that stands for its type alone, of no component's: it has no name.
+    /// Of a port that stands for its type alone, of no node's: it has no name.
     pub const UNNAMED: PortRole = PortRole("");
 
     /// The role of the port named `name`.
@@ -88,7 +90,7 @@ impl OutputRole for &'static str {}
 impl OutputRole for PortRole {}
 
 impl Port {
-    /// Its role: what a fact or a node's code of its component names it by.
+    /// Its role: what a fact or a node instance's code of its node names it by.
     pub fn role(&self) -> PortRole {
         PortRole(self.name)
     }
@@ -111,7 +113,7 @@ macro_rules! roles {
         $($crate::roles!(@side Out OutputRole "an output" $($output)*);)?
     };
     (@side $of:ident $side:ident $what:literal $($role:ident)*) => {
-        #[doc = concat!("What a component names ", $what, " by.")]
+        #[doc = concat!("What a node names ", $what, " by.")]
         #[allow(non_camel_case_types, dead_code)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum $of {
@@ -137,7 +139,7 @@ macro_rules! roles {
     };
 }
 
-/// Set in what stands for a place while it holds a role: no component has so many ports.
+/// Set in what stands for a place while it holds a role: no node has so many ports.
 const HOLDS_ROLE: usize = 1 << (usize::BITS - 1);
 
 /// The names of the roles held so far, each once: a place holds the index of one.
@@ -172,11 +174,11 @@ fn put(ports: &[Port], at: &mut usize) -> Result<(), &'static str> {
     Ok(())
 }
 
-impl Component {
+impl Node {
     /// It, each fact of its functions stated by a role naming the place of its port of that role. One
     /// of a role it gave no port is taken out, and why it is refused kept
-    /// ([`Component::misnamed`]): so whatever reads its facts meets places alone.
-    pub(crate) fn placed(mut self) -> Component {
+    /// ([`Node::misnamed`]): so whatever reads its facts meets places alone.
+    pub(crate) fn placed(mut self) -> Node {
         for f in &mut self.functions {
             let mut none: Option<(&str, &str)> = None;
             let mut found = |what, r: Result<(), &'static str>| r.map_err(|role| none = none.or(Some((what, role)))).is_ok();
@@ -218,7 +220,7 @@ mod tests {
     /// Gives its input `less` taken from its input `from`.
     struct Less;
 
-    impl DynNode for Less {
+    impl DynInstance for Less {
         fn call(&mut self, _: usize, io: &mut Io) {
             let less = io.read_if::<u32>(In::less).copied().unwrap_or(0);
             let left = io.read::<u32>(In::from) - less;
@@ -226,7 +228,7 @@ mod tests {
         }
     }
 
-    #[allow(dead_code, reason = "no program places a node of it")]
+    #[allow(dead_code, reason = "no pipeline places a node instance of it")]
     mod subtracts {
         crate::node_type! {
             Subtracts: "Takes one number from another.";
@@ -234,13 +236,13 @@ mod tests {
             roles { less: u32, size: Vec<u32> }
             gives { left: u32 }
             roles { rest: u32 }
-            form: &[crate::MetaField::IS_COMPARED],
+            fields: &[crate::MetaField::IS_COMPARED],
         }
     }
 
-    fn of(inputs: Vec<Port>, reads: Vec<Read>, write: Write) -> Component {
+    fn of(inputs: Vec<Port>, reads: Vec<Read>, write: Write) -> Node {
         let functions = vec![FnDecl { reads, writes: vec![write], ..FnDecl::new("subtract", Domain::Once) }];
-        Component { inputs, outputs: vec![Port::of::<u32>(Out::left.name())], functions, ..Component::new("", node_maker(|_| Box::new(Less))) }
+        Node { inputs, outputs: vec![Port::of::<u32>(Out::left.name())], functions, doc: "", ..Node::new(instance_maker(|_| Box::new(Less))) }
     }
 
     fn whole() -> Write {
@@ -255,10 +257,11 @@ mod tests {
         vec![In::from.read(Access::AtAny), In::less.read(Access::AtAny)]
     }
 
-    /// A component's facts and its nodes' code find each input by its role wherever it is listed.
+    /// A node's facts and its node instances' code find each input by its role wherever it is
+    /// listed.
     #[test]
     fn inputs_listed_in_reverse_give_the_same_output() {
-        let given = |c: &Component| {
+        let given = |c: &Node| {
             let value = |name: &str| Box::new(if name == "from" { 9u32 } else { 2 }) as Value;
             let values: Vec<Value> = c.inputs.iter().map(|p| value(p.name)).collect();
             let out = call(c, &values.iter().map(Some).collect::<Vec<_>>()).expect("it runs");
@@ -267,7 +270,7 @@ mod tests {
         let listed = of(numbers(), reads(), whole());
         let reversed = of(numbers().into_iter().rev().collect(), reads(), whole());
         assert_eq!((given(&listed), given(&reversed)), (7, 7));
-        let read = |c: Component| c.placed().functions[0].reads.clone();
+        let read = |c: Node| c.placed().functions[0].reads.clone();
         let at = |input| Read::Input { input, how: Access::AtAny };
         assert_eq!((read(listed), read(reversed)), (vec![at(0), at(1)], vec![at(1), at(0)]));
     }
@@ -287,8 +290,9 @@ mod tests {
         assert_eq!(c.functions[1].domain, Domain::Grid(size));
     }
 
-    /// A fact stated by a role the component gave no port is refused by the function's name and the
-    /// role's, where the library lists it and where it is run alone; so is a node's own read of one.
+    /// A fact stated by a role the node gave no port is refused by the function's name and the
+    /// role's, where the library lists it and where it is run alone; so is a node instance's own
+    /// read of one.
     #[test]
     fn a_role_without_a_port_is_refused_by_name() {
         let missing = of(vec![Port::of::<u32>(In::from.name())], reads(), whole());
@@ -297,14 +301,14 @@ mod tests {
             let values: Vec<Value> = c.inputs.iter().map(|_| Box::new(1u32) as Value).collect();
             let alone = call(&c, &values.iter().map(Some).collect::<Vec<_>>()).expect_err(says);
             assert!(alone.contains(says), "{alone}");
-            let made = component_of::<Subtracts<'static>>(move || Component { meta: &[("is", "reference")], ..c.clone() });
+            let made = node_of::<Subtracts<'static>>(move || Node { meta: &[("is", "reference")], ..c.clone() });
             let lib = Library::new(vec![("subtracts", made)], vec![("subtraction", node_type)], vec![]);
             let refused = crate::meta::refused(&lib);
             assert!(refused.iter().any(|r| r.contains("`subtracts`") && r.contains(says)), "{refused:?}");
         }
         let unstated = of(vec![Port::of::<u32>(In::from.name())], vec![In::from.read(Access::AtAny)], whole());
         let one: Value = Box::new(1u32);
-        let read = call(&unstated, &[Some(&one)]).expect_err("the node reads a role it has no input of");
+        let read = call(&unstated, &[Some(&one)]).expect_err("the node instance reads a role it has no input of");
         assert!(read.contains("no input of the role `less`"), "{read}");
     }
 }

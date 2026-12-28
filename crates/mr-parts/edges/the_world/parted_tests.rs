@@ -8,8 +8,8 @@ use std::thread::ThreadId;
 use mr_core::asking::Request;
 
 use mr_core::{
-    Access, Component, Domain, DynNode, Element, FnDecl, InputRole, InputValue, Io, Knobs,
-    OutputRole, Port, Program, Structure,
+    Access, Node, Domain, DynInstance, Element, FnDecl, InputRole, InputValue, Io, Knobs,
+    OutputRole, Port, CompiledPipeline, Pipeline,
 };
 
 use crate::boxes::Cuboid;
@@ -20,7 +20,7 @@ use super::strategy::Strategy as _;
 use super::world_state::{self, Entry, Mark, State};
 use crate::{Clock, Fed, Feeder, World};
 use mr_core::asking::Source;
-use mr_core::structure::Part as _;
+use mr_core::pipeline::Part as _;
 
 mr_core::roles! { in { told, changes } out { runs, wish } }
 
@@ -69,7 +69,7 @@ struct Seen {
 
 struct Keeps(Arc<Mutex<Seen>>);
 
-impl DynNode for Keeps {
+impl DynInstance for Keeps {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut s = self.0.lock().unwrap();
         s.runs += 1;
@@ -85,13 +85,13 @@ impl DynNode for Keeps {
     }
 }
 
-/// A program of one receiver, seen by what it is given with.
-fn receiving() -> (Program, Arc<Mutex<Seen>>) {
+/// A pipeline of one receiver, seen by what it is given with.
+fn receiving() -> (CompiledPipeline, Arc<Mutex<Seen>>) {
     let seen = Arc::<Mutex<Seen>>::default();
     let of = seen.clone();
     let runs = Port::of::<Vec<u32>>("runs").stored(mr_core::Stored::new(1, |v| v.downcast_ref::<Vec<u32>>().expect("runs").clone(), |w, _, _| Box::new(w.to_vec())));
     let some = [mr_core::Choice::new::<Keeps>(mr_core::strategy::STRATEGY, "some", &[], ())];
-    let keeps = Component {
+    let keeps = Node {
         inputs: vec![super::port(In::changes).reads("volume").strategies(some), world_state::port(In::told).hears("changes")],
         outputs: vec![runs, world_state::port(Out::wish).says("changes")],
         functions: vec![FnDecl {
@@ -101,23 +101,24 @@ fn receiving() -> (Program, Arc<Mutex<Seen>>) {
             pure: false,
             ..FnDecl::new("f", Domain::Once)
         }],
-        ..Component::new("A planted receiver.", mr_core::node_maker(move |_: &Knobs| Box::new(Keeps(of.clone()))))
+        doc: "A planted receiver.",
+        ..Node::new(mr_core::instance_maker(move |_: &Knobs| Box::new(Keeps(of.clone()))))
     };
     let mut lib = crate::library();
-    lib.components_mut().push((Planted::Keeps.name(), mr_core::component_maker(move || keeps.clone())));
-    let s = Structure::default();
+    lib.nodes_mut().push((Planted::Keeps.name(), mr_core::node_maker(move || keeps.clone())));
+    let s = Pipeline::default();
     let world = s.input(&super::port(mr_core::PortRole::UNNAMED).category_name()).named("world");
-    let node = s.add(Planted::Keeps).named("keeps");
-    node.read(In::changes, world);
-    s.output(node.out(Out::runs)).named("runs");
+    let instance = s.add(Planted::Keeps).named("keeps");
+    instance.read(In::changes, world);
+    s.output(instance.out(Out::runs)).named("runs");
     let g = s.built().unwrap_or_else(|e| panic!("{e}"));
-    (Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}")), seen)
+    (CompiledPipeline::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}")), seen)
 }
 
-/// The input node of the world's changes, as a program holds it.
+/// The input node of the world's changes, as a pipeline holds it.
 const VOLUME: &str = "world.volume";
 
-/// A program of one receiver fed by the world `world`, its settings the small ones it states; and
+/// A pipeline of one receiver fed by the world `world`, its settings the small ones it states; and
 /// the settings' values.
 fn fed_by(world: (&'static str, World)) -> (Fed, Arc<Mutex<Seen>>, Vec<f64>) {
     let (p, seen) = receiving();
@@ -172,7 +173,7 @@ fn every_world_loads_in_parts_to_the_same_world() {
                 if first.take().is_none() {
                     taken(&mut truth, &feed());
                 }
-                fed.frame().unwrap_or_else(|e| panic!("{name}: {e}"));
+                fed.run_once().unwrap_or_else(|e| panic!("{name}: {e}"));
                 let s = seen.lock().unwrap();
                 let given = marked(&s.told, Mark::Given);
                 assert_eq!(s.told.serial, s.runs, "{name}");
@@ -305,19 +306,19 @@ fn a_world_never_made_holds_no_run() {
     let (mut fed, seen, _) = fed_by(("held_back", World { feed, settings: &[], small: &[], ..one }));
     let at = ([0, -2, 0], [i32::MAX, 3, 1]);
     seen.lock().unwrap().wants = vec![wish(at.0, at.1, 0.0)];
-    let mut frame = || {
-        fed.frame().unwrap();
+    let mut one_run = || {
+        fed.run_once().unwrap();
         let s = seen.lock().unwrap();
         let of = |mark| marked(&s.told, mark).iter().map(place).collect::<Vec<_>>();
         (s.runs, s.held.len() as u32, of(Mark::NotNow), of(Mark::Given))
     };
     for run in 1..=50 {
-        assert_eq!(frame(), (run, 0, if run == 1 { vec![] } else { vec![at] }, vec![]));
+        assert_eq!(one_run(), (run, 0, if run == 1 { vec![] } else { vec![at] }, vec![]));
     }
     *MAY.0.lock().unwrap() = true;
     MAY.1.notify_all();
-    until("the world made", || !frame().3.is_empty());
-    let (runs, held, not_now, given) = frame();
+    until("the world made", || !one_run().3.is_empty());
+    let (runs, held, not_now, given) = one_run();
     assert_eq!((held, not_now, given), (63 + runs, vec![], vec![at]));
 }
 
@@ -458,7 +459,7 @@ fn slabs(in_parts: bool) -> Feeder {
     Feeder::among(&[("slab", World { feed, settings: START, small: &[], ..one })], &inputs, &[]).unwrap()
 }
 
-/// What the receiver wants, as a program tells the feeder: the request standing.
+/// What the receiver wants, as a pipeline tells the feeder: the request standing.
 fn back(entries: &[Entry]) -> Vec<(String, Request)> {
     vec![(VOLUME.to_string(), Request { number: 1, wants: Some(wanting(1, entries).into()), anew: false })]
 }
@@ -496,7 +497,7 @@ fn a_world_in_parts_is_set_anew_reread_and_wanted_whole() {
     assert_eq!(kept.0, slab_at(50, value + 1), "nobody says what they want: all");
 }
 
-/// A world held (its clock not ticking, as where the program around is paused) gives what its
+/// A world held (its clock not ticking, as where the pipeline around is paused) gives what its
 /// readers come to want all the same, of the world as it stands: asked again and again with no
 /// tick, it gives the part once it is made, no value of time with it, and time goes on from there
 /// with the next tick. Before the first tick there is no world to give of.
@@ -652,10 +653,10 @@ fn a_world_given_whole_stays_so() {
     assert!(kept.given()[0].covers(&wish([-900; 3], [900; 3], 0.0)) && kept.1.serial == 2, "{:?}", kept.1);
 }
 
-/// Before its first run a program names the input nodes less than all is wanted of, nothing being
+/// Before its first run a pipeline names the input nodes less than all is wanted of, nothing being
 /// said yet.
 #[test]
-fn a_program_tells_before_its_first_run_that_less_than_all_is_wanted() {
+fn a_pipeline_tells_before_its_first_run_that_less_than_all_is_wanted() {
     let (mut p, _) = receiving();
     let wanted = Request { wants: Some(Arc::from([])), ..Default::default() };
     assert_eq!(p.carry(vec![]), [(VOLUME.to_string(), wanted)]);

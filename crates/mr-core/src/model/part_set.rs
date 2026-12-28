@@ -525,7 +525,7 @@ mod tests {
         type Value = i64;
         const NONE: i64 = 1;
         fn made(k: &Knobs) -> i64 {
-            k.recompiled("most").expect("it reaches the node") as i64
+            k.recompiled("most").expect("it reaches the node instance") as i64
         }
     }
 

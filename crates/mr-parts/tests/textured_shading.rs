@@ -5,8 +5,8 @@
 //! shows its texels beside the blocks, over copies of it too; without the feature `mesh_textures`
 //! nothing of them is built. (Shading by the side's light
 //! alone: textures.rs. That every technique reads its texels as its type's reference does is
-//! the component checks', which run each with the feature `textures` and without.)
-use mr_core::{BuiltStructure, Program};
+//! the node checks', which run each with the feature `textures` and without.)
+use mr_core::{BuiltPipeline, CompiledPipeline};
 use mr_parts::{Fed, Feeder};
 use mr_testing::{built, placed, recorded, spine};
 use mr_parts::parts::{
@@ -53,7 +53,7 @@ fn lit(path: &str) -> Option<mr_parts::NewFeed> {
 
 /// The world of [`lit`] seen from `eye` looking at `at` by `parts` (a way's walk, rays,
 /// shares and shading), the view requesting textures where `textures`, pictures fed where `pictures`.
-fn scene(eye: [f32; 3], at: [f32; 3], parts: Parts, gpu: bool, textures: bool, pictures: bool) -> BuiltStructure {
+fn scene(eye: [f32; 3], at: [f32; 3], parts: Parts, gpu: bool, textures: bool, pictures: bool) -> BuiltPipeline {
     built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]));
         let pose = ["x", "y", "z", "tx", "ty", "tz"].into_iter().zip(eye.into_iter().chain(at).map(f64::from));
@@ -84,7 +84,7 @@ fn ways(eye: [f32; 3], at: [f32; 3], textures: bool, pictures: bool) -> Vec<Show
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::pictured_by_side());
     all[0].1.feed = lit;
-    let fed = |p: Program| {
+    let fed = |p: CompiledPipeline| {
         let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
         let feeder = Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
         Fed::of(p, feeder)
@@ -188,7 +188,7 @@ const BRINGING: [ArrivingLights; 2] = [ArrivingLights::ArrivingReference, Arrivi
 
 impl Meshed<'_> {
     /// Built by way `way` of [`WAYS`]: the walk and the mapped mesh's query joined.
-    fn scene(&self, way: usize) -> BuiltStructure {
+    fn scene(&self, way: usize) -> BuiltPipeline {
         let ((_, parts, gpu), (tris, mapped)) = (WAYS[way], MESHED[way]);
         built(|s| {
             let unit = gpu.then(|| s.unit(&["gpu"]));
@@ -215,7 +215,7 @@ impl Meshed<'_> {
             map.inner(tris.query);
             map.triangles(mesh);
             map.view(view);
-            join.node().read_each(In::query, [walk.query, map.query]);
+            join.instance().read_each(In::query, [walk.query, map.query]);
             prim.camera(cam.camera);
             prim.query(join.query);
             prim.view(view);
@@ -257,7 +257,7 @@ impl Meshed<'_> {
             mesh.push(self.picture);
             mesh.extend(self.corners.iter().flat_map(|c| c.1).map(f32::to_bits));
         }
-        let fed = |p: Program| {
+        let fed = |p: CompiledPipeline| {
             let own = |name: &str| ["mesh", "copies"].contains(&name);
             let inputs: Vec<_> = p.inputs().iter().filter(|i| !own(&i.0)).cloned().collect();
             let chosen: Vec<_> = inputs.iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
@@ -320,7 +320,7 @@ fn a_free_triangle_shows_its_texel_beside_voxels() {
 
 /// A copy drawn out to a line has no area, so a place on it goes nowhere per unit of the world:
 /// the triangle (0, 0, -2), (4, 0, -2), (4, 4, -2) under an instance taking x to four times itself
-/// along a slanted line and y to nothing has two equal edges, whose products of components f32
+/// along a slanted line and y to nothing has two equal edges, whose products of nodes f32
 /// rounds: a device fusing one of two equal products into their difference gave an area of
 /// rounding alone, and hundreds of millions per unit.
 #[test]
@@ -474,20 +474,20 @@ fn half_a_pane(path: &str) -> Option<mr_parts::NewFeed> {
 /// The middle pixel of `shade` seen through the media (or where not `media` as it is) by `seen`, on
 /// the GPU where `gpu`, looking at the pane of [`half_a_pane`] straight on from 2 before it at `x`.
 fn through_half_a_pane(x: f64, media: bool, [shade, seen]: [&str; 2], gpu: bool) -> Option<[f32; 3]> {
-    let mut g = mr_testing::structure("spine-lit-medium view.transparency=1 view.textures=1 view.lighting=0");
+    let mut g = mr_testing::pipeline("spine-lit-medium view.transparency=1 view.textures=1 view.lighting=0");
     let pose = [("x", x), ("y", 0.5), ("z", -2.0), ("tx", x), ("ty", 0.5), ("tz", 0.5), ("shift", 0.0), ("media", f64::from(u8::from(media)))];
     pose.into_iter().for_each(|(f, v)| mr_testing::set_field(&mut g, "view", f, Some(v)));
     let more = [("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "share.transmission"), ("world", "share.pictures")];
     g.edges.extend(more.map(|(from, to)| mr_testing::link(from, to)));
-    mr_testing::node_mut(&mut g, "shade").component = shade.into();
-    mr_testing::node_mut(&mut g, "seen").component = seen.into();
+    mr_testing::instance_mut(&mut g, "shade").node = shade.into();
+    mr_testing::instance_mut(&mut g, "seen").node = seen.into();
     if gpu {
         mr_testing::on_gpu(&mut g, |n| n.id == "seen");
     }
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::pictured_by_side());
     all[0].1.feed = half_a_pane;
-    let fed = |p: Program| {
+    let fed = |p: CompiledPipeline| {
         let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
         let feeder = Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
         Fed::of(p, feeder)

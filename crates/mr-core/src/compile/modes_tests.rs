@@ -1,8 +1,8 @@
 //! The mode an edge type states: what an edge saying nothing has, and what is refused, by name.
 use super::*;
 use crate::{
-    Component, Domain, DynNode, EdgeHow, FnDecl, Io, Merge, Out, Port, Read, Value, Why, Write, asking::Modes, model::Access,
-    structure::Structure,
+    Node, Domain, DynInstance, EdgeHow, FnDecl, Io, Merge, Out, Port, Read, Value, Why, Write, asking::Modes, model::Access,
+    pipeline::Pipeline,
 };
 
 crate::parts! { Planted { Makes = "makes", Takes = "takes" } }
@@ -12,7 +12,7 @@ struct Number(u32);
 /// Makes 7; taking a number, hands it on.
 struct Hands(bool);
 
-impl DynNode for Hands {
+impl DynInstance for Hands {
     fn call(&mut self, _: usize, io: &mut Io) {
         let value = if self.0 { io.input::<Number>(0).0 } else { 7 };
         io.put(0, Number(value));
@@ -32,24 +32,24 @@ fn number(name: &'static str, modes: Option<Modes>) -> Port {
 
 /// A source and a reader of the planted type.
 fn library(modes: Option<Modes>) -> Library {
-    let node = |inputs: Vec<Port>| {
+    let instance = |inputs: Vec<Port>| {
         let takes = !inputs.is_empty();
         let reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
         let writes = vec![Write::Output { port: 0, how: Out::One }];
         let functions = vec![FnDecl { reads, writes, apis: vec!["native"], pure: false, ..FnDecl::new("f", Domain::Once) }];
-        Component { inputs, outputs: vec![number("out", modes)], functions, ..Component::new("", crate::node_maker(move |_| Box::new(Hands(takes)))) }
+        Node { inputs, outputs: vec![number("out", modes)], functions, doc: "", ..Node::new(crate::instance_maker(move |_| Box::new(Hands(takes)))) }
     };
-    let all = [("makes", node(vec![])), ("takes", node(vec![number("in", modes)]))];
+    let all = [("makes", instance(vec![])), ("takes", instance(vec![number("in", modes)]))];
     let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
-    Library::new(all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect(), vec![], apis)
+    Library::new(all.into_iter().map(|(n, c)| (n, crate::node_maker(move || c.clone()))).collect(), vec![], apis)
 }
 
 const EDGE: &str = "s.out -> r.in";
 
 /// How the edge from the source to the reader came out, or the refusal of it.
 fn compiled(modes: Option<Modes>, mark: &str) -> Result<EdgeHow, Vec<Invalid>> {
-    let structure = Structure::default();
-    let (s, r) = (structure.add(Planted::Makes).named("s"), structure.add(Planted::Takes).named("r"));
+    let pipeline = Pipeline::default();
+    let (s, r) = (pipeline.add(Planted::Makes).named("s"), pipeline.add(Planted::Takes).named("r"));
     let edge = r.read("in", s.out("out"));
     match mark {
         "" => {}
@@ -59,9 +59,9 @@ fn compiled(modes: Option<Modes>, mark: &str) -> Result<EdgeHow, Vec<Invalid>> {
         "apart" => _ = edge.apart(),
         other => panic!("no mark `{other}`"),
     }
-    structure.output(r.out("out")).named("out");
+    pipeline.output(r.out("out")).named("out");
     let options = Options { deterministic: true, merge: Merge::Off, ..Options::default() };
-    let p = Program::compile_with(&structure.built().unwrap(), &library(modes), options)?;
+    let p = CompiledPipeline::compile_with(&pipeline.built().unwrap(), &library(modes), options)?;
     Ok(p.edges().iter().find(|e| e.edge == EDGE).unwrap_or_else(|| panic!("{EDGE} in {:?}", p.edges())).how.clone())
 }
 
@@ -98,15 +98,16 @@ fn an_edge_marked_as_its_type_does_not_support_is_refused_by_name() {
 /// The library refuses an edge type of its own that leaves a fact of its edges unsaid, by its name
 /// and that fact alone: its mode; asynchronous edges claimed with neither an empty value nor a stored
 /// form; what is said back; what makes a stored value well formed; what is called, where a
-/// component gives functions of it; how a value is sent, or why none is. What follows from the rest is not asked for.
+/// node gives functions of it; how a value is sent, or why none is. What follows from the rest is
+/// not asked for.
 #[test]
 fn a_type_leaving_a_fact_of_its_edges_unsaid_is_refused_naming_it() {
     let refused = |port: Port, called: bool| {
         let mut lib = library(None);
         if called {
             let gives = FnDecl { writes: vec![Write::Output { port: 0, how: Out::Callable }], apis: vec!["native"], ..FnDecl::new("f", Domain::Open) };
-            let c = Component { outputs: vec![Port { name: "out", ..port.clone() }], functions: vec![gives], ..Component::new("", crate::node_maker(|_| Box::new(Hands(false)))) };
-            lib.components_mut().push(("gives", crate::component_maker(move || c.clone())));
+            let c = Node { outputs: vec![Port { name: "out", ..port.clone() }], functions: vec![gives], doc: "", ..Node::new(crate::instance_maker(|_| Box::new(Hands(false)))) };
+            lib.nodes_mut().push(("gives", crate::node_maker(move || c.clone())));
         }
         let all = crate::meta::refused(&lib.with_edges(vec![("numbers", vec![port])]));
         all.into_iter().filter(|r| r.contains("edge type `numbers`")).collect::<Vec<_>>()

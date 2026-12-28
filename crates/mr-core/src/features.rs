@@ -1,58 +1,60 @@
-//! Features: what a structure's outputs support, traced from what its nodes declare, and the
-//! features each node is made with, as the view requests them.
+//! Features: what a pipeline's outputs support, traced from what its node instances declare, and
+//! the features each node instance is made with, as the view requests them.
 //!
 //! The library declares features ([`Feature`]); the core holds no list of them and names none.
 //! A port states the features it exists only with ([`Port::only_with`]): an input bound, an
-//! output written, only where all of them are on for its node; a function writing only such
-//! outputs exists only with them too. An output port states the inputs whose features it carries
-//! ([`Port::carries`]), whatever they are.
+//! output written, only where all of them are on for its node instance; a function writing only
+//! such outputs exists only with them too. An output port states the inputs whose features it
+//! carries ([`Port::carries`]), whatever they are.
 //!
 //! An output port supports a feature when it exists only with it, when a function writing it
 //! reads an input that declares it ([`Port::features`]: exists only with it, or reads a part
 //! given on demand only with it; an optional one only where it is bound: left unconnected, the
-//! structure does not use the feature) while no optional input of its node existing only with it is
-//! left unbound ([`supported_by`]; of one existing with several features together, the feature it
-//! adds to the others is so lost, not one the node does without it; one stated spare,
-//! [`Port::spare`](fn@Port::spare), loses none, but one needed while features are requested together,
-//! [`Port::needed_while`](fn@Port::needed_while), the one of them that completes them), or when it carries an input whose bound value supports it, again
-//! while no optional input of its node existing only with it is left unbound: as if the type of the
-//! value it gives held a flag per feature. A feature read through a part its type gives by itself
-//! ([`crate::Follows`]) is supported only where something on the path gives that part, wherever
-//! something could, and a node gives it only where what it gives it by is bound ([`ungiven`]). An output node
-//! supports what the port it shows supports; two outputs of one structure may support different
-//! sets.
+//! pipeline does not use the feature) while no optional input of its node instance existing only
+//! with it is left unbound ([`supported_by`]; of one existing with several features together, the
+//! feature it adds to the others is so lost, not one the node instance does without it; one stated
+//! spare, [`Port::spare`](fn@Port::spare), loses none, but one needed while features are requested
+//! together, [`Port::needed_while`](fn@Port::needed_while), the one of them that completes them),
+//! or when it carries an input whose bound value supports it, again while no optional input of its
+//! node instance existing only with it is left unbound: as if the type of the value it gives held a
+//! flag per feature. A feature read through a part its type gives by itself ([`crate::Follows`]) is
+//! supported only where something on the path gives that part, wherever something could, and a node
+//! instance gives it only where what it gives it by is bound ([`ungiven`]). An output node supports
+//! what the port it shows supports; two outputs of one pipeline may support different sets.
 //!
 //! Support is asked by the edge: an output is asked a feature only where the input reading it
 //! asks for it, and an input asks for the features requested of it that concern a kind of
-//! information its type carries ([`crate::Kind`]: the type's category declares the kinds its
-//! values carry, a feature the kinds it concerns). A structure's output is read by what shows or
-//! takes it, of the output's own type, asking as any input does; an output whose type carries no
+//! information its type carries ([`crate::InformationKind`]: the type's category declares the kinds
+//! its values carry, a feature the kinds it concerns). A pipeline's output is read by what shows
+//! or takes it, of the output's own type, asking as any input does; an output whose type carries no
 //! kind a requested feature concerns is asked nothing. An output asked a feature it does not
-//! support refuses the structure, naming the output, the views asking and the edges into the reader where support is
-//! lost (followed back through carried inputs that ask for it, whose writers lack it too). The
-//! refusal is gathered with the structure's others before any code is made, none hiding another.
+//! support refuses the pipeline, naming the output, the views asking and the edges into the reader
+//! where support is lost (followed back through carried inputs that ask for it, whose writers lack
+//! it too). The refusal is gathered with the pipeline's others before any code is made, none hiding
+//! another.
 //!
-//! Inside the structure the asking goes backwards along the edges: an input asks for what its
-//! node's output is asked for, but not for a feature the node brings to that kind of information
-//! itself (the output carries the kind and supports the feature by the node's own work: a node
-//! adding a feature to the values it reads does not ask it of them, so a chain of such nodes is
-//! valid in any order). So a node supporting a feature in what it gives still asks it of what it
-//! reads of another kind, one carrying two inputs on asks it of both, and an output nobody asks is
-//! asked nothing. Of a writer no view requesting the feature feeds, it is not asked. An output
-//! supports no feature that turning on would so refuse.
+//! Inside the pipeline the asking goes backwards along the edges: an input asks for what its
+//! node instance's output is asked for, but not for a feature the node instance brings to that kind
+//! of information itself (the output carries the kind and supports the feature by the node
+//! instance's own work: a node instance adding a feature to the values it reads does not ask it of
+//! them, so a chain of such node instances is valid in any order). So a node instance supporting a
+//! feature in what it gives still asks it of what it reads of another kind, one carrying two inputs
+//! on asks it of both, and an output nobody asks is asked nothing. Of a writer no view requesting
+//! the feature feeds, it is not asked. An output supports no feature that turning on would so
+//! refuse.
 //!
-//! Features are requested where the view enters the structure: a type states the parts its input
+//! Features are requested where the view enters the pipeline: a type states the parts its input
 //! node requests by its knobs ([`crate::Parts::stated`], `input view : T lighting=1`), and
-//! [`crate::parts::stated`] traces what each edge holds of them. A feature a node's ports exist
-//! only with is on for the node exactly where one of its inputs holds a stated part of that name;
-//! otherwise off, and then its ports existing only with it (alone or with others) are not bound,
-//! not written, and the functions writing only those are neither built nor called; a node read
-//! through those inputs alone is not there, nor is what only it reads, input nodes among them (an
-//! edge observed is read whatever is off; one from an output that is not there is refused). Code of the
-//! functions that remain chooses at compile time (text code: `$with FEATURE`, see
-//! [`crate::chosen`]; a node object: [`crate::Knobs::with`]), never while running. No node is
-//! made twice for a feature: a feature wanted both ways in one structure is two view inputs, each
-//! followed by nodes of its own.
+//! [`crate::parts::stated`] traces what each edge holds of them. A feature a node instance's ports
+//! exist only with is on for the node instance exactly where one of its inputs holds a stated part
+//! of that name; otherwise off, and then its ports existing only with it (alone or with others) are
+//! not bound, not written, and the functions writing only those are neither built nor called; a
+//! node instance read through those inputs alone is not there, nor is what only it reads, input
+//! nodes among them (an edge observed is read whatever is off; one from an output that is not there
+//! is refused). Code of the functions that remain chooses at compile time (text code: `$with
+//! FEATURE`, see [`crate::chosen`]; a node instance object: [`crate::Knobs::with`]), never while
+//! running. No node instance is made twice for a feature: a feature wanted both ways in one
+//! pipeline is two view inputs, each followed by node instances of its own.
 //!
 //! A feature of the set a view states switchable at run time is switched by its knob with no
 //! recompilation: each combination near the present one is compiled apart, folded as here
@@ -66,12 +68,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 mod ungiven;
 
 use ungiven::Ungiven;
-use crate::structure::{EdgeSpec, End, BuiltStructure, GroupSpec, InputSpec};
-use crate::{Component, Feature, FnDecl, Invalid, Kind, Library, Need, Port, Read, Why, Write};
+use crate::pipeline::{EdgeSpec, End, BuiltPipeline, GroupSpec, InputSpec};
+use crate::{Node, Feature, FnDecl, Invalid, InformationKind, Library, Need, Port, Read, Why, Write};
 
 crate::wire::wired! {
     /// What one output node supports: the features its path gives, those of them the view feeding
-    /// it does not request, and the features the library's parts declare that nothing on its path
+    /// it does not request, and the features the library parts declare that nothing on its path
     /// gives.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Supported {
@@ -87,7 +89,7 @@ crate::wire::wired! {
         /// The features the library declares that apply to it and nothing on its path gives.
         pub unsupported: Vec<&'static str>,
         /// The views feeding it: the input nodes on its path whose type states features, in the
-        /// structure's order. Their knobs are what requests the features.
+        /// pipeline's order. Their knobs are what requests the features.
         pub views: Vec<String>,
     }
 }
@@ -114,7 +116,7 @@ pub fn declared(lib: &Library) -> BTreeMap<&'static str, Feature> {
     lib.made()
         .parts
         .iter()
-        .flat_map(|p| p.component.inputs.iter().chain(&p.component.outputs).flat_map(Port::all_features).collect::<Vec<_>>())
+        .flat_map(|p| p.node.inputs.iter().chain(&p.node.outputs).flat_map(Port::all_features).collect::<Vec<_>>())
         .map(|f| (f.name, f))
         .collect()
 }
@@ -130,33 +132,33 @@ pub fn named<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
 
 type PortAt = (usize, usize);
 
-/// The output `e` names, among the nodes made as `comps`.
-fn port_at(structure: &BuiltStructure, comps: &[Option<Component>], e: &End) -> Option<PortAt> {
-    let n = structure.nodes.iter().position(|s| s.id == e.node)?;
+/// The output `e` names, among the node instances made as `comps`.
+fn port_at(pipeline: &BuiltPipeline, comps: &[Option<Node>], e: &End) -> Option<PortAt> {
+    let n = pipeline.instances.iter().position(|s| s.id == e.instance)?;
     Some((n, comps[n].as_ref()?.outputs.iter().position(|o| o.name == e.port)?))
 }
 
-/// Whether an edge of `structure` ends at input `input` of node `n`.
-fn is_bound(structure: &BuiltStructure, n: usize, input: &str) -> bool {
-    structure.edges.iter().any(|e| e.to.node == structure.nodes[n].id && e.to.port == input)
+/// Whether an edge of `pipeline` ends at input `input` of node instance `n`.
+fn is_bound(pipeline: &BuiltPipeline, n: usize, input: &str) -> bool {
+    pipeline.edges.iter().any(|e| e.to.instance == pipeline.instances[n].id && e.to.port == input)
 }
 
-/// The outputs writing input `input` of node `n`, each with the edge it comes by, and those writing
-/// the input it starts as: it holds that one's value in some run or round.
-fn writers<'g>(structure: &'g BuiltStructure, comps: &[Option<Component>], n: usize, input: &str) -> Vec<(&'g EdgeSpec, PortAt)> {
+/// The outputs writing input `input` of node instance `n`, each with the edge it comes by, and
+/// those writing the input it starts as: it holds that one's value in some run or round.
+fn writers<'g>(pipeline: &'g BuiltPipeline, comps: &[Option<Node>], n: usize, input: &str) -> Vec<(&'g EdgeSpec, PortAt)> {
     let starts_as = comps[n].as_ref().and_then(|c| c.inputs.iter().find(|i| i.name == input)).and_then(|i| i.starts_as);
-    let into = |input| structure.edges.iter().filter(move |e: &&EdgeSpec| e.to.node == structure.nodes[n].id && e.to.port == input);
+    let into = |input| pipeline.edges.iter().filter(move |e: &&EdgeSpec| e.to.instance == pipeline.instances[n].id && e.to.port == input);
     let edges = std::iter::once(input).chain(starts_as).flat_map(into);
-    edges.flat_map(|e| structure.sources(&e.from).into_iter().filter_map(move |from| Some((e, port_at(structure, comps, &from)?)))).collect()
+    edges.flat_map(|e| pipeline.sources(&e.from).into_iter().filter_map(move |from| Some((e, port_at(pipeline, comps, &from)?)))).collect()
 }
 
-/// The features output `p` of component `c` supports by itself, its inputs bound where `bound`
+/// The features output `p` of node `c` supports by itself, its inputs bound where `bound`
 /// says (by name): those it exists only with, and those the inputs a function writing it reads
 /// declare ([`Port::features`]; an optional one only where it is bound), but none for which an
 /// input existing only with it ([`Port::exists_with`]) is optional and not bound: a feature is
 /// supported only where everything existing only with it is fed (of an input existing with several
 /// together, the feature it adds to the others).
-pub fn supported_by(c: &Component, p: usize, bound: impl Fn(&str) -> bool) -> BTreeSet<&'static str> {
+pub fn supported_by(c: &Node, p: usize, bound: impl Fn(&str) -> bool) -> BTreeSet<&'static str> {
     let fed = |input: &Port| input.need != Need::Optional || bound(input.name);
     let unfed = unfed(c, &bound);
     let mut own: BTreeSet<&'static str> = c.outputs[p].only_with.iter().map(|f| f.name).collect();
@@ -168,16 +170,17 @@ pub fn supported_by(c: &Component, p: usize, bound: impl Fn(&str) -> bool) -> BT
 }
 
 /// The features an optional input of `c` exists only with, left unbound (`bound`, by name): its
-/// node would do them in part at most. Of one existing with several, those it adds to the others:
-/// not one that another input exists with while asking fewer of them, which the node does without
-/// it (light alone, where the input is of a feature refining it); all of them where none is so.
-/// None of an input the node does its features without too ([`Port::spare`](field@Port::spare)).
-fn unfed(c: &Component, bound: impl Fn(&str) -> bool) -> BTreeSet<&'static str> {
+/// node instance would do them in part at most. Of one existing with several, those it adds to the
+/// others: not one that another input exists with while asking fewer of them, which the node
+/// instance does without it (light alone, where the input is of a feature refining it); all of them
+/// where none is so. None of an input the node instance does its features without too
+/// ([`Port::spare`](field@Port::spare)).
+fn unfed(c: &Node, bound: impl Fn(&str) -> bool) -> BTreeSet<&'static str> {
     unfed_by(c, bound).into_iter().flat_map(|(_, features)| features).collect()
 }
 
 /// [`unfed`], per input left unbound.
-fn unfed_by(c: &Component, bound: impl Fn(&str) -> bool) -> Vec<(&Port, BTreeSet<&'static str>)> {
+fn unfed_by(c: &Node, bound: impl Fn(&str) -> bool) -> Vec<(&Port, BTreeSet<&'static str>)> {
     let with = |i: &Port| i.exists_with().into_iter().map(|f| f.name).collect::<BTreeSet<_>>();
     let each: Vec<BTreeSet<&'static str>> = c.inputs.iter().map(with).collect();
     let left = c.inputs.iter().zip(&each).filter(|(i, _)| i.need == Need::Optional && !i.spare && !bound(i.name));
@@ -188,28 +191,28 @@ fn unfed_by(c: &Component, bound: impl Fn(&str) -> bool) -> Vec<(&Port, BTreeSet
     }).collect()
 }
 
-/// What the nodes of `structure` lose of the features they declare ([`ungiven`]), `stated` what is
-/// requested of each.
-fn lost(structure: &BuiltStructure, comps: &[Option<Component>], lib: &Library, stated: &HashMap<String, crate::parts::Held>) -> Vec<Ungiven> {
-    [ungiven::ungiven(structure, comps, lib), ungiven::unmet(structure, comps, stated)].concat()
+/// What the node instances of `pipeline` lose of the features they declare ([`ungiven`]), `stated`
+/// what is requested of each.
+fn lost(pipeline: &BuiltPipeline, comps: &[Option<Node>], lib: &Library, stated: &HashMap<String, crate::parts::Held>) -> Vec<Ungiven> {
+    [ungiven::ungiven(pipeline, comps, lib), ungiven::unmet(pipeline, comps, stated)].concat()
 }
 
-/// The features of `ungiven` lost at node `n`: it does none of them ([`ungiven`]).
+/// The features of `ungiven` lost at node instance `n`: it does none of them ([`ungiven`]).
 fn lost_at(ungiven: &[Ungiven], n: usize) -> BTreeSet<&'static str> {
-    ungiven.iter().filter(|u| u.node == n).map(|u| u.feature).collect()
+    ungiven.iter().filter(|u| u.instance == n).map(|u| u.feature).collect()
 }
 
-/// Per (node, output) of `structure`, the features it supports (see the module's text), `ungiven`
-/// the reads of it no node gives the part of.
-fn supports(structure: &BuiltStructure, comps: &[Option<Component>], ungiven: &[Ungiven]) -> HashMap<PortAt, BTreeSet<&'static str>> {
+/// Per (node instance, output) of `pipeline`, the features it supports (see the module's text),
+/// `ungiven` the reads of it no node instance gives the part of.
+fn supports(pipeline: &BuiltPipeline, comps: &[Option<Node>], ungiven: &[Ungiven]) -> HashMap<PortAt, BTreeSet<&'static str>> {
     let mut supports: HashMap<PortAt, BTreeSet<&'static str>> = HashMap::new();
     let mut carried: HashMap<PortAt, Vec<PortAt>> = HashMap::new();
     for (n, c) in comps.iter().enumerate() {
         let Some(c) = c else { continue };
         let lost = lost_at(ungiven, n);
         for (p, out) in c.outputs.iter().enumerate() {
-            supports.insert((n, p), &supported_by(c, p, |input| is_bound(structure, n, input)) - &lost);
-            let sources = out.carries.iter().flat_map(|input| writers(structure, comps, n, input));
+            supports.insert((n, p), &supported_by(c, p, |input| is_bound(pipeline, n, input)) - &lost);
+            let sources = out.carries.iter().flat_map(|input| writers(pipeline, comps, n, input));
             carried.insert((n, p), sources.map(|(_, writer)| writer).collect());
         }
     }
@@ -218,7 +221,7 @@ fn supports(structure: &BuiltStructure, comps: &[Option<Component>], ungiven: &[
         let mut changed = false;
         for (at, sources) in &carried {
             let c = comps[at.0].as_ref().expect("known");
-            let unfed = &unfed(c, |input| is_bound(structure, at.0, input)) | &lost_at(ungiven, at.0);
+            let unfed = &unfed(c, |input| is_bound(pipeline, at.0, input)) | &lost_at(ungiven, at.0);
             let carried = sources.iter().flat_map(|s| supports[s].iter().copied());
             let add: BTreeSet<&'static str> = carried.filter(|f| !unfed.contains(f)).collect();
             let set = supports.get_mut(at).expect("every port");
@@ -233,27 +236,27 @@ fn supports(structure: &BuiltStructure, comps: &[Option<Component>], ungiven: &[
     supports
 }
 
-/// Says of each of `apart`, two inputs of a node of the structure given, the features concerning
-/// what each carries that the other's value supports and its own does not
+/// Says of each of `apart`, two inputs of a node instance of the pipeline given, the features
+/// concerning what each carries that the other's value supports and its own does not
 /// ([`crate::identity::Given::lacks`]), requested or not; none where an input node gives either,
 /// which holds whatever is requested of it.
-pub(crate) fn told_lacking((structure, lib): (&BuiltStructure, &Library), apart: &mut [crate::identity::Apart]) {
+pub(crate) fn told_lacking((pipeline, lib): (&BuiltPipeline, &Library), apart: &mut [crate::identity::Apart]) {
     // With no feature left out yet: what is not requested is supported all the same.
-    let (structure, _) = crate::meta::taken(structure, lib);
-    let (structure, listed, _) = crate::lists::listed(structure, lib);
-    let ((structure, lib), _) = crate::split::typed(&structure, &listed);
-    let structure = &*crate::groups::direct(&structure);
-    let comps: Vec<Option<Component>> = structure.nodes.iter().map(|n| lib.component(&n.component)).collect();
-    let (stated, _) = crate::parts::stated(structure, &lib);
-    let (supports, library) = (supports(structure, &comps, &lost(structure, &comps, &lib, &stated)), declared(&lib));
-    let given = |node: &str, input: &str| {
-        let into = structure.edges.iter().filter(|e| e.to.node == node && e.to.port == input);
-        let mut from = into.flat_map(|e| structure.sources(&e.from)).map(|e| supports.get(&port_at(structure, &comps, &e)?));
+    let (pipeline, _) = crate::meta::taken(pipeline, lib);
+    let (pipeline, listed, _) = crate::lists::listed(pipeline, lib);
+    let ((pipeline, lib), _) = crate::split::typed(&pipeline, &listed);
+    let pipeline = &*crate::groups::direct(&pipeline);
+    let comps: Vec<Option<Node>> = pipeline.instances.iter().map(|n| lib.node(&n.node)).collect();
+    let (stated, _) = crate::parts::stated(pipeline, &lib);
+    let (supports, library) = (supports(pipeline, &comps, &lost(pipeline, &comps, &lib, &stated)), declared(&lib));
+    let given = |instance: &str, input: &str| {
+        let into = pipeline.edges.iter().filter(|e| e.to.instance == instance && e.to.port == input);
+        let mut from = into.flat_map(|e| pipeline.sources(&e.from)).map(|e| supports.get(&port_at(pipeline, &comps, &e)?));
         from.next().flatten()
     };
     for a in apart {
-        let at = structure.nodes.iter().position(|n| n.id == a.node).and_then(|n| comps[n].as_ref());
-        let (Some(c), Some(one), Some(other)) = (at, given(&a.node, &a.one.input), given(&a.node, &a.other.input)) else { continue };
+        let at = pipeline.instances.iter().position(|n| n.id == a.instance).and_then(|n| comps[n].as_ref());
+        let (Some(c), Some(one), Some(other)) = (at, given(&a.instance, &a.one.input), given(&a.instance, &a.other.input)) else { continue };
         for (side, own, others) in [(&mut a.one, one, other), (&mut a.other, other, one)] {
             let port = c.inputs.iter().find(|p| p.name == side.input);
             side.lacks = others.difference(own).filter(|f| port.is_some_and(|p| asked_of(&library, p, f))).copied().collect();
@@ -268,15 +271,15 @@ struct Unanswered<'g> {
     writer: PortAt,
 }
 
-/// What the edges of a structure are asked, over its nodes as made.
+/// What the edges of a pipeline are asked, over its node instances as made.
 struct Asking<'g, 'a> {
-    structure: &'g BuiltStructure,
-    comps: &'a [Option<Component>],
+    pipeline: &'g BuiltPipeline,
+    comps: &'a [Option<Node>],
     /// Every feature declared ([`declared`]).
     library: &'a BTreeMap<&'static str, Feature>,
     /// What each output supports ([`supports`]).
     accounted: &'a HashMap<PortAt, BTreeSet<&'static str>>,
-    /// The features each node is made with.
+    /// The features each node instance is made with.
     on: &'a [HashSet<&'static str>],
     /// The features read through a part nothing on the path gives.
     ungiven: &'a [Ungiven],
@@ -286,29 +289,29 @@ impl<'g> Asking<'g, '_> {
     /// Every input asking `feature`, were it requested, of an output that does not support it,
     /// where a reader of the output `shown` asks for it: one walk backwards from there.
     fn unanswered(&self, shown: PortAt, feature: &'static str) -> Vec<Unanswered<'g>> {
-        let comp = |n: usize| self.comps[n].as_ref().expect("an output's node is known");
-        // Whether a port of node `n` exists with `feature` on.
+        let comp = |n: usize| self.comps[n].as_ref().expect("an output's node instance is known");
+        // Whether a port of node instance `n` exists with `feature` on.
         let exists = |p: &Port, n: usize| p.exists(|g| g == feature || self.on[n].contains(g));
-        let carries = |p: &Port, k: &Kind| p.category.is_some_and(|c| c.carries(k));
+        let carries = |p: &Port, k: &InformationKind| p.category.is_some_and(|c| c.carries(k));
         let kinds = self.library.get(feature).map_or(&[][..], |f| f.concerns);
         let mut out = vec![];
         let (mut todo, mut seen) = (vec![shown], HashSet::from([shown]));
         while let Some((n, p)) = todo.pop() {
-            let (c, id) = (comp(n), &self.structure.nodes[n].id);
+            let (c, id) = (comp(n), &self.pipeline.instances[n].id);
             let given = &c.outputs[p];
             if !asked_of(self.library, given, feature) {
                 continue;
             }
-            let own = supported_by(c, p, |i| is_bound(self.structure, n, i)).contains(feature) && !lost_at(self.ungiven, n).contains(feature);
-            for edge in self.structure.edges.iter().filter(|e| e.to.node == *id) {
+            let own = supported_by(c, p, |i| is_bound(self.pipeline, n, i)).contains(feature) && !lost_at(self.ungiven, n).contains(feature);
+            for edge in self.pipeline.edges.iter().filter(|e| e.to.instance == *id) {
                 let Some(input) = c.inputs.iter().find(|i| i.name == edge.to.port) else { continue };
-                // Brought to kind `k` by the node's own work.
-                let brought = |k: &Kind| own && carries(given, k);
+                // Brought to kind `k` by the node instance's own work.
+                let brought = |k: &InformationKind| own && carries(given, k);
                 if !exists(input, n) || !kinds.iter().any(|k| carries(input, k) && !brought(k)) {
                     continue;
                 }
-                let writers = self.structure.sources(&edge.from).into_iter();
-                let writers = writers.filter_map(|from| port_at(self.structure, self.comps, &from));
+                let writers = self.pipeline.sources(&edge.from).into_iter();
+                let writers = writers.filter_map(|from| port_at(self.pipeline, self.comps, &from));
                 for writer in writers.filter(|&(m, o)| exists(&comp(m).outputs[o], m)) {
                     if !self.accounted[&writer].contains(feature) {
                         out.push(Unanswered { edge, writer });
@@ -323,29 +326,30 @@ impl<'g> Asking<'g, '_> {
     }
 }
 
-/// The nodes and input nodes one of `nodes` is reached from, over any edges, themselves among them.
-fn feeding(structure: &BuiltStructure, nodes: impl IntoIterator<Item = String>) -> HashSet<String> {
+/// The node instances and input nodes one of `instances` is reached from, over any edges,
+/// themselves among them.
+fn feeding(pipeline: &BuiltPipeline, instances: impl IntoIterator<Item = String>) -> HashSet<String> {
     let mut seen: HashSet<String> = HashSet::new();
-    let mut todo: Vec<String> = nodes.into_iter().collect();
+    let mut todo: Vec<String> = instances.into_iter().collect();
     while let Some(at) = todo.pop() {
         if !seen.insert(at.clone()) {
             continue;
         }
-        let into = structure.edges.iter().filter(|e| e.to.node == at);
-        todo.extend(into.flat_map(|e| structure.sources(&e.from)).map(|from| from.node));
+        let into = pipeline.edges.iter().filter(|e| e.to.instance == at);
+        todo.extend(into.flat_map(|e| pipeline.sources(&e.from)).map(|from| from.instance));
     }
     seen
 }
 
-/// The nodes and input nodes of `structure` that something reads: an output, an observed edge (with
-/// the node it goes into), or a node that runs whether read or not (`runs`, by index), itself or
-/// through others. Of these nodes the compiler then says, by the same rule, which functions run
-/// (`compile::fuse`).
-fn read(structure: &BuiltStructure, runs: impl Fn(usize) -> bool) -> HashSet<String> {
-    let shown = structure.outputs.iter().flat_map(|(_, end)| structure.sources(end)).map(|from| from.node);
-    let observed = structure.edges.iter().filter(|e| e.observe.is_some()).map(|e| e.to.node.clone());
-    let running = structure.nodes.iter().enumerate().filter(|(n, _)| runs(*n)).map(|(_, s)| s.id.clone());
-    feeding(structure, shown.chain(observed).chain(running))
+/// The node instances and input nodes of `pipeline` that something reads: an output, an observed
+/// edge (with the node instance it goes into), or a node instance that runs whether read or not
+/// (`runs`, by index), itself or through others. Of these node instances the compiler then says, by
+/// the same rule, which functions run (`compile::fuse`).
+fn read(pipeline: &BuiltPipeline, runs: impl Fn(usize) -> bool) -> HashSet<String> {
+    let shown = pipeline.outputs.iter().flat_map(|(_, end)| pipeline.sources(end)).map(|from| from.instance);
+    let observed = pipeline.edges.iter().filter(|e| e.observe.is_some()).map(|e| e.to.instance.clone());
+    let running = pipeline.instances.iter().enumerate().filter(|(n, _)| runs(*n)).map(|(_, s)| s.id.clone());
+    feeding(pipeline, shown.chain(observed).chain(running))
 }
 
 /// The features an input node of the type named `ty` requests by its knobs
@@ -354,11 +358,11 @@ pub(crate) fn stated_by(lib: &Library, ty: &str) -> &'static [&'static str] {
     crate::input::stored_type(lib, ty).ok().and_then(|p| p.parts).map_or(&[], |p| p.stated)
 }
 
-/// The input nodes feeding `node` whose type states features (the views), each with those
-/// features, in the structure's order.
-fn views<'g>(structure: &'g BuiltStructure, lib: &Library, node: &str) -> Vec<(&'g InputSpec, &'static [&'static str])> {
-    let seen = feeding(structure, [node.to_string()]);
-    let fed = structure.inputs.iter().filter(|i| seen.contains(i.name.as_str()));
+/// The input nodes feeding `instance` whose type states features (the views), each with those
+/// features, in the pipeline's order.
+fn views<'g>(pipeline: &'g BuiltPipeline, lib: &Library, instance: &str) -> Vec<(&'g InputSpec, &'static [&'static str])> {
+    let seen = feeding(pipeline, [instance.to_string()]);
+    let fed = pipeline.inputs.iter().filter(|i| seen.contains(i.name.as_str()));
     fed.map(|i| (i, stated_by(lib, &i.ty))).filter(|(_, s)| !s.is_empty()).collect()
 }
 
@@ -368,36 +372,36 @@ fn asks(i: &InputSpec, feature: &str) -> bool {
 }
 
 /// The features requested that the values `shown` use, each with the view requesting it, in the
-/// order of the structure's inputs and what their types state; any other could be switched off
-/// with no value of `shown` changed. Used is a feature on for a node feeding one of them, by every
-/// view feeding that node that requests it: on where the node declares it ([`Port::features`]) and
-/// is made with it, or reads it as a part of the view. A value shown that holds the part itself
-/// uses it too. `None` where that cannot be told: the structure is refused as far as its features
-/// are traced, or `shown` names what is not in it.
-pub fn used(structure: &BuiltStructure, lib: &Library, shown: &[End]) -> Option<Vec<(String, &'static str)>> {
-    let made = crate::compile::featured(structure, lib, &[]);
+/// order of the pipeline's inputs and what their types state; any other could be switched off
+/// with no value of `shown` changed. Used is a feature on for a node instance feeding one of them,
+/// by every view feeding that node instance that requests it: on where the node instance declares
+/// it ([`Port::features`]) and is made with it, or reads it as a part of the view. A value shown
+/// that holds the part itself uses it too. `None` where that cannot be told: the pipeline is
+/// refused as far as its features are traced, or `shown` names what is not in it.
+pub fn used(pipeline: &BuiltPipeline, lib: &Library, shown: &[End]) -> Option<Vec<(String, &'static str)>> {
+    let made = crate::compile::featured(pipeline, lib, &[]);
     if !made.refused.is_empty() {
         return None;
     }
     let (g, lib) = (&made.featured, &*made.lib);
-    // Per node looked at, the features it uses where they are requested of it.
+    // Per node instance looked at, the features it uses where they are requested of it.
     let mut uses: Vec<(String, BTreeSet<&'static str>)> = vec![];
     let mut seen: HashSet<String> = HashSet::new();
     for end in shown.iter().flat_map(|e| g.sources(e)) {
         let port = crate::groups::output(g, lib, &end).ok()?;
-        uses.push((end.node.clone(), port.parts.map_or(&[][..], |p| p.stated).iter().copied().collect()));
-        seen.extend(feeding(g, [end.node.clone()]));
+        uses.push((end.instance.clone(), port.parts.map_or(&[][..], |p| p.stated).iter().copied().collect()));
+        seen.extend(feeding(g, [end.instance.clone()]));
     }
-    for n in g.nodes.iter().filter(|n| seen.contains(&n.id)) {
-        let c = lib.component(&n.component)?;
+    for n in g.instances.iter().filter(|n| seen.contains(&n.id)) {
+        let c = lib.node(&n.node)?;
         let without = g.without(&n.id);
         let declared = c.inputs.iter().chain(&c.outputs).flat_map(Port::features).map(|f| f.name);
         let read = c.inputs.iter().flat_map(|p| &p.reads).map(|(part, _)| *part);
         uses.push((n.id.clone(), declared.filter(|f| !without.contains(f)).chain(read).collect()));
     }
     let mut used: HashSet<(&str, &str)> = HashSet::new();
-    for (node, features) in &uses {
-        for (i, stated) in views(g, lib, node) {
+    for (instance, features) in &uses {
+        for (i, stated) in views(g, lib, instance) {
             used.extend(stated.iter().filter(|f| features.contains(*f) && asks(i, f)).map(|f| (i.name.as_str(), *f)));
         }
     }
@@ -405,48 +409,48 @@ pub fn used(structure: &BuiltStructure, lib: &Library, shown: &[End]) -> Option<
     Some(stated.filter(|u| used.contains(u)).map(|(i, f)| (i.to_string(), f)).collect())
 }
 
-/// The features the views feeding `node` request (their stated parts with knob 1), and the
-/// views' names, in the structure's order.
-fn requested(structure: &BuiltStructure, lib: &Library, node: &str) -> (BTreeSet<&'static str>, Vec<String>) {
-    let views = views(structure, lib, node);
+/// The features the views feeding `instance` request (their stated parts with knob 1), and the
+/// views' names, in the pipeline's order.
+fn requested(pipeline: &BuiltPipeline, lib: &Library, instance: &str) -> (BTreeSet<&'static str>, Vec<String>) {
+    let views = views(pipeline, lib, instance);
     let out = views.iter().flat_map(|&(i, stated)| stated.iter().copied().filter(move |s| asks(i, s)));
     (out.collect(), views.iter().map(|(i, _)| i.name.clone()).collect())
 }
 
-/// `structure` as compiled: each node made with the features its view input holds
-/// ([`BuiltStructure::without`](field@BuiltStructure::without) the others), edges into inputs and
-/// out of outputs that exist only with a feature off for their node dropped, and with them the nodes
-/// nothing reads any more; with what each output supports.
-pub fn apply(structure: &BuiltStructure, lib: &Library) -> Result<(BuiltStructure, Vec<Supported>), Vec<Invalid>> {
-    apply_with_origins(structure, lib).map(|(g, s, _, _)| (g, s))
+/// `pipeline` as compiled: each node instance made with the features its view input holds
+/// ([`BuiltPipeline::without`](field@BuiltPipeline::without) the others), edges into inputs and
+/// out of outputs that exist only with a feature off for their node instance dropped, and with them
+/// the node instances nothing reads any more; with what each output supports.
+pub fn apply(pipeline: &BuiltPipeline, lib: &Library) -> Result<(BuiltPipeline, Vec<Supported>), Vec<Invalid>> {
+    apply_with_origins(pipeline, lib).map(|(g, s, _, _)| (g, s))
 }
 
-/// What [`apply_with_origins`] gives: the structure, what each output supports, per edge the edge
-/// (index) of the structure given it is kept of, and the refusals of support per output (see the
-/// module's text), for the compiler to give where no other refusal of the structure masks them.
-type Applied = (BuiltStructure, Vec<Supported>, Vec<usize>, Vec<Invalid>);
+/// What [`apply_with_origins`] gives: the pipeline, what each output supports, per edge the edge
+/// (index) of the pipeline given it is kept of, and the refusals of support per output (see the
+/// module's text), for the compiler to give where no other refusal of the pipeline masks them.
+type Applied = (BuiltPipeline, Vec<Supported>, Vec<usize>, Vec<Invalid>);
 
-/// [`apply`], with per edge kept its index in `structure`.
-pub fn apply_with_origins(structure: &BuiltStructure, lib: &Library) -> Result<Applied, Vec<Invalid>> {
-    crate::compile::unrefused(gathered(structure, lib))
+/// [`apply`], with per edge kept its index in `pipeline`.
+pub fn apply_with_origins(pipeline: &BuiltPipeline, lib: &Library) -> Result<Applied, Vec<Invalid>> {
+    crate::compile::unrefused(gathered(pipeline, lib))
 }
 
 /// [`apply_with_origins`], and what is refused, the checks after it going on: an edge refused stays,
-/// marked ([`BuiltStructure::refused`](field@BuiltStructure::refused)), as does one from or to what
-/// is of no known type (refused itself where it is made a node).
-pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, Vec<Invalid>) {
-    let structure = &*crate::groups::direct(structure);
-    let comps: Vec<Option<Component>> = structure.nodes.iter().map(|n| lib.component(&n.component)).collect();
-    let (stated, _) = crate::parts::stated(structure, lib);
-    let ungiven = lost(structure, &comps, lib, &stated);
-    let supports = supports(structure, &comps, &ungiven);
+/// marked ([`BuiltPipeline::refused`](field@BuiltPipeline::refused)), as does one from or to what
+/// is of no known type (refused itself where it is made a node instance).
+pub(crate) fn gathered(pipeline: &BuiltPipeline, lib: &Library) -> (Applied, Vec<Invalid>) {
+    let pipeline = &*crate::groups::direct(pipeline);
+    let comps: Vec<Option<Node>> = pipeline.instances.iter().map(|n| lib.node(&n.node)).collect();
+    let (stated, _) = crate::parts::stated(pipeline, lib);
+    let ungiven = lost(pipeline, &comps, lib, &stated);
+    let supports = supports(pipeline, &comps, &ungiven);
     let library = declared(lib);
-    let node_of = |e: &End| structure.nodes.iter().position(|s| s.id == e.node);
-    let port_of = |e: &End| port_at(structure, &comps, e);
-    // A feature one of a node's inputs states the parts of (its value requested at an input
-    // node, `crate::parts::stated`) is on where that input holds it; every other feature off.
-    let on: Vec<HashSet<&'static str>> = structure
-        .nodes
+    let instance_of = |e: &End| pipeline.instances.iter().position(|s| s.id == e.instance);
+    let port_of = |e: &End| port_at(pipeline, &comps, e);
+    // A feature one of a node instance's inputs states the parts of (its value requested at an
+    // input node, `crate::parts::stated`) is on where that input holds it; every other feature off.
+    let on: Vec<HashSet<&'static str>> = pipeline
+        .instances
         .iter()
         .zip(&comps)
         .map(|(spec, c)| {
@@ -461,20 +465,20 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, V
                 .collect()
         })
         .collect();
-    let asking = Asking { structure, comps: &comps, library: &library, accounted: &supports, on: &on, ungiven: &ungiven };
-    let outputs = crate::groups::outputs(structure);
+    let asking = Asking { pipeline, comps: &comps, library: &library, accounted: &supports, on: &on, ungiven: &ungiven };
+    let outputs = crate::groups::outputs(pipeline);
     let report = outputs
         .iter()
         .map(|(name, end)| {
             let mut given: BTreeSet<&'static str> = port_of(end).map(|a| supports[&a].clone()).unwrap_or_default();
             // Not those an input would ask in vain of what a view stating them feeds.
             let stated = |u: &Unanswered, f: &'static str| {
-                views(structure, lib, &structure.nodes[u.writer.0].id).iter().any(|(_, s)| s.contains(&f))
+                views(pipeline, lib, &pipeline.instances[u.writer.0].id).iter().any(|(_, s)| s.contains(&f))
             };
             if let Some(at) = port_of(end) {
                 given.retain(|&f| !asking.unanswered(at, f).iter().any(|u| stated(u, f)));
             }
-            let (asked, views) = requested(structure, lib, &end.node);
+            let (asked, views) = requested(pipeline, lib, &end.instance);
             let port = port_of(end).map(|(n, o)| &comps[n].as_ref().expect("known").outputs[o]);
             let applies = |f: &&'static str| port.is_some_and(|p| asked_of(&library, p, f));
             let missing = || library.keys().copied().filter(|f| !given.contains(f));
@@ -488,9 +492,9 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, V
             }
         })
         .collect();
-    let mut out = structure.clone();
+    let mut out = pipeline.clone();
     out.without = out
-        .nodes
+        .instances
         .iter()
         .enumerate()
         .filter_map(|(n, s)| {
@@ -508,24 +512,24 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, V
             port_of(from).is_none_or(|(m, p)| comps[m].as_ref().expect("known").outputs[p].exists(|f| on[m].contains(f)))
         });
     }
-    let twice = |name: &str| structure.inputs.iter().filter(|i| i.name == name).count() > 1;
-    let unknown: HashSet<&String> = structure
-        .nodes
+    let twice = |name: &str| pipeline.inputs.iter().filter(|i| i.name == name).count() > 1;
+    let unknown: HashSet<&String> = pipeline
+        .instances
         .iter()
         .zip(&comps)
         .filter_map(|(n, c)| c.is_none().then_some(&n.id))
-        .chain(structure.inputs.iter().filter(|i| twice(&i.name) || !crate::input::typed(structure, lib, i)).map(|i| &i.name))
+        .chain(pipeline.inputs.iter().filter(|i| twice(&i.name) || !crate::input::typed(pipeline, lib, i)).map(|i| &i.name))
         .collect();
-    let untyped = structure.edges.iter().filter(|e| unknown.contains(&e.from.node) || unknown.contains(&e.to.node));
+    let untyped = pipeline.edges.iter().filter(|e| unknown.contains(&e.from.instance) || unknown.contains(&e.to.instance));
     let mut refused: Vec<End> = untyped.map(|e| e.to.clone()).collect();
     let mut origins = vec![];
-    // The refusals of the edges, each with the node it goes into.
+    // The refusals of the edges, each with the node instance it goes into.
     let mut wrong: Vec<(&str, Invalid)> = vec![];
     let mut k = 0..;
     out.edges.retain(|_| {
         let origin = k.next().expect("unbounded");
-        let e = &structure.edges[origin];
-        if let Some(n) = node_of(&e.to)
+        let e = &pipeline.edges[origin];
+        if let Some(n) = instance_of(&e.to)
             && let Some(input) = comps[n].as_ref().and_then(|c| c.inputs.iter().find(|i| i.name == e.to.port))
             && !input.exists(|f| on[n].contains(f))
             // Observed, it is read all the same.
@@ -537,17 +541,17 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, V
             let port = &comps[m].as_ref().expect("known").outputs[p];
             if !port.exists(|f| on[m].contains(f)) {
                 let input = |n: usize| Some((n, comps[n].as_ref()?.inputs.iter().find(|i| i.name == e.to.port)?));
-                let reader = node_of(&e.to).and_then(input);
+                let reader = instance_of(&e.to).and_then(input);
                 let needed = reader.is_some_and(|(n, i)| i.need == Need::Always && i.exists(|f| on[n].contains(f)));
                 if needed || e.observe.is_some() {
                     let only = named(port.only_with.iter().map(|f| f.name));
                     let off = named(port.only_with.iter().map(|f| f.name).filter(|f| !on[m].contains(f)));
-                    let why = format!("`{}`, which exists only with {only}, and `{}` is made without {off}", e.from, e.from.node);
+                    let why = format!("`{}`, which exists only with {only}, and `{}` is made without {off}", e.from, e.from.instance);
                     let refusal = match &e.observe {
-                        Some(name) if !needed => Invalid::new(Why::Unknown, structure.edge_said(e), format!("observed as `{name}`, it carries {why}")),
+                        Some(name) if !needed => Invalid::new(Why::Unknown, pipeline.edge_said(e), format!("observed as `{name}`, it carries {why}")),
                         _ => Invalid::new(Why::Unknown, &e.to, format!("reads {why}")),
                     };
-                    wrong.push((&e.to.node, refusal));
+                    wrong.push((&e.to.instance, refusal));
                     refused.push(e.to.clone());
                     origins.push(origin);
                     return true;
@@ -560,34 +564,34 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, V
     });
     out.refused.extend(refused);
     // What was read before those edges were dropped, and is no more, is not there. What nothing read
-    // as the structure was given stands, checked as any; so does a node of no known component, to be
-    // refused. One on a far machine is left out of the program there too ([`crate::far`]).
+    // as the pipeline was given stands, checked as any; so does a node instance of no known node,
+    // to be refused. One on a far machine is left out of the pipeline there too ([`crate::far`]).
     let runs = |n: usize| {
         let Some(c) = &comps[n] else { return true };
-        let spec = &structure.nodes[n];
+        let spec = &pipeline.instances[n];
         let made = || strip(c.clone(), &out.without(&spec.id)).0;
         made().functions.iter().any(FnDecl::runs_unread)
     };
     let runs: Vec<bool> = (0..comps.len()).map(runs).collect();
-    let before = read(structure, |n| runs[n]);
-    let after = read(&out, |n| runs[n] || !before.contains(&structure.nodes[n].id));
-    let gone = |node: &str| before.contains(node) && !after.contains(node);
-    if before.iter().any(|node| gone(node)) {
-        wrong.retain(|(node, _)| !gone(node));
-        let stays: Vec<bool> = out.edges.iter().map(|e| !gone(&e.to.node)).collect();
+    let before = read(pipeline, |n| runs[n]);
+    let after = read(&out, |n| runs[n] || !before.contains(&pipeline.instances[n].id));
+    let gone = |instance: &str| before.contains(instance) && !after.contains(instance);
+    if before.iter().any(|instance| gone(instance)) {
+        wrong.retain(|(instance, _)| !gone(instance));
+        let stays: Vec<bool> = out.edges.iter().map(|e| !gone(&e.to.instance)).collect();
         let mut kept = stays.iter();
         out.edges.retain(|_| *kept.next().expect("one each"));
         let mut kept = stays.iter();
         origins.retain(|_| *kept.next().expect("one each"));
-        let whole = |g: &GroupSpec| g.members.iter().all(|(_, m)| structure.sources(m).iter().all(|from| !gone(&from.node)));
+        let whole = |g: &GroupSpec| g.members.iter().all(|(_, m)| pipeline.sources(m).iter().all(|from| !gone(&from.instance)));
         out.groups.retain(whole);
-        out.nodes.retain(|n| !gone(&n.id));
-        out.without.retain(|(node, _)| !gone(node));
+        out.instances.retain(|n| !gone(&n.id));
+        out.without.retain(|(instance, _)| !gone(instance));
     }
     let errors = wrong.into_iter().map(|(_, e)| e).collect();
     // Of a far machine's part, the readers its outputs have are the rest's, where the whole
-    // structure was judged.
-    let lacking = if structure.given.is_some() { vec![] } else { lacking(&asking, lib) };
+    // pipeline was judged.
+    let lacking = if pipeline.given.is_some() { vec![] } else { lacking(&asking, lib) };
     ((out, report, origins, lacking), errors)
 }
 
@@ -598,36 +602,36 @@ fn asked_of(library: &BTreeMap<&'static str, Feature>, port: &Port, f: &str) -> 
     port.category.is_some_and(|c| concerns.iter().any(|k| c.carries(k)))
 }
 
-/// The refusals of support: a structure's output asked a feature it does not support, asked by its
+/// The refusals of support: a pipeline's output asked a feature it does not support, asked by its
 /// reader, of the output's type, as any input asks (see the module's text), and an input asking
 /// one its writer does not support ([`Asking::unanswered`]); of one loss, the first alone.
 fn lacking(asking: &Asking, lib: &Library) -> Vec<Invalid> {
-    let Asking { structure, comps, library, accounted, ungiven, .. } = *asking;
+    let Asking { pipeline, comps, library, accounted, ungiven, .. } = *asking;
     // Whether a reader of `port`'s type asks for `f`: the type carries a kind `f` concerns.
     let asks = |port: &Port, f: &str| asked_of(library, port, f);
-    let port_of = |e: &End| port_at(structure, comps, e);
+    let port_of = |e: &End| port_at(pipeline, comps, e);
     let request = |views: &[String]| match views {
         [view] => format!("view `{view}` requests"),
         _ => format!("views {} request", named(views.iter().map(String::as_str))),
     };
-    // The output where `at`'s support of `f` is lost, the edges into its node, or the node, as
-    // said, and why where its node reads a part nothing gives (then the edge that part is not given
-    // on): followed back through a carried input asking for it whose writer the request reaches
-    // and lacks it too.
+    // The output where `at`'s support of `f` is lost, the edges into its node instance, or the node
+    // instance, as said, and why where its node instance reads a part nothing gives (then the edge
+    // that part is not given on): followed back through a carried input asking for it whose writer
+    // the request reaches and lacks it too.
     let lost = |mut at: PortAt, f: &str| -> (PortAt, String, Option<&str>) {
         let mut seen = HashSet::from([at]);
         'back: loop {
-            let id = &structure.nodes[at.0].id;
-            let reached = |e: &End| structure.sources(e).iter().any(|s| requested(structure, lib, &s.node).0.contains(f));
-            let into = |input: Option<&str>| -> Vec<&crate::structure::EdgeSpec> {
-                let to = |e: &&crate::structure::EdgeSpec| e.to.node == *id && input.is_none_or(|i| e.to.port == i);
-                structure.edges.iter().filter(to).filter(|e| reached(&e.from)).collect()
+            let id = &pipeline.instances[at.0].id;
+            let reached = |e: &End| pipeline.sources(e).iter().any(|s| requested(pipeline, lib, &s.instance).0.contains(f));
+            let into = |input: Option<&str>| -> Vec<&crate::pipeline::EdgeSpec> {
+                let to = |e: &&crate::pipeline::EdgeSpec| e.to.instance == *id && input.is_none_or(|i| e.to.port == i);
+                pipeline.edges.iter().filter(to).filter(|e| reached(&e.from)).collect()
             };
             let c = comps[at.0].as_ref().expect("known");
             let asking = |input: &&&str| c.inputs.iter().find(|i| i.name == **input).is_some_and(|i| asks(i, f));
             for input in c.outputs[at.1].carries.iter().filter(asking) {
                 for e in into(Some(input)) {
-                    for s in structure.sources(&e.from).iter().filter_map(port_of) {
+                    for s in pipeline.sources(&e.from).iter().filter_map(port_of) {
                         if !accounted[&s].contains(f) && seen.insert(s) {
                             at = s;
                             continue 'back;
@@ -635,7 +639,7 @@ fn lacking(asking: &Asking, lib: &Library) -> Vec<Invalid> {
                     }
                 }
             }
-            if let Some(u) = ungiven.iter().find(|u| u.node == at.0 && u.feature == f) {
+            if let Some(u) = ungiven.iter().find(|u| u.instance == at.0 && u.feature == f) {
                 return (at, format!("`{}`", u.at), Some(&u.why));
             }
             let edges: Vec<String> = into(None).into_iter().map(|e| format!("`{} -> {}`", e.from, e.to)).collect();
@@ -644,9 +648,9 @@ fn lacking(asking: &Asking, lib: &Library) -> Vec<Invalid> {
     };
     let mut errors = vec![];
     let (mut said, mut inner) = (HashSet::new(), vec![]);
-    for (name, end) in &crate::groups::outputs(structure) {
+    for (name, end) in &crate::groups::outputs(pipeline) {
         let Some(at) = port_of(end) else { continue };
-        let (requested, views) = requested(structure, lib, &end.node);
+        let (requested, views) = requested(pipeline, lib, &end.instance);
         let port = &comps[at.0].as_ref().expect("known").outputs[at.1];
         inner.extend(requested.iter().flat_map(|&f| asking.unanswered(at, f).into_iter().map(move |u| (u, f))));
         for f in requested.iter().filter(|f| asks(port, f) && !accounted[&at].contains(*f)) {
@@ -668,7 +672,7 @@ fn lacking(asking: &Asking, lib: &Library) -> Vec<Invalid> {
         }
     }
     for (u, f) in inner {
-        let (requested, views) = requested(structure, lib, &structure.nodes[u.writer.0].id);
+        let (requested, views) = requested(pipeline, lib, &pipeline.instances[u.writer.0].id);
         if !requested.contains(f) {
             continue;
         }
@@ -680,8 +684,8 @@ fn lacking(asking: &Asking, lib: &Library) -> Vec<Invalid> {
                 &u.edge.to,
                 format!(
                     "reads `{}`, whose {} `{f}`, which that output does not support: support is lost at {edges}{why} \
-                     (this input asks for it: what its node gives is asked for it, and its type carries a kind of \
-                     information the feature concerns, to which its own node does not bring it)",
+                     (this input asks for it: what its node instance gives is asked for it, and its type carries a kind of \
+                     information the feature concerns, to which its own node instance does not bring it)",
                     u.edge.from,
                     request(&views),
                 ),
@@ -691,12 +695,13 @@ fn lacking(asking: &Asking, lib: &Library) -> Vec<Invalid> {
     errors
 }
 
-/// `decl` as a node made without the features `without` declares it: its inputs existing only
-/// with one of them (alone or with others) optional and read by nothing, its outputs so written by
-/// nothing, and the functions writing only those left out; with each remaining function's
-/// index among the component's own (by which its node object is called), and the reads it took
-/// out, each its function's name and the input ([`Knobs::left_out`](crate::Knobs::left_out)).
-pub fn strip(mut decl: Component, without: &[&'static str]) -> (Component, Vec<usize>, Vec<(&'static str, usize)>) {
+/// `decl` as a node instance made without the features `without` declares it: its inputs existing
+/// only with one of them (alone or with others) optional and read by nothing, its outputs so
+/// written by nothing, and the functions writing only those left out; with each remaining
+/// function's index among the node's own (by which its node instance object is called), and the
+/// reads it took out, each its function's name and the input
+/// ([`Knobs::left_out`](crate::Knobs::left_out)).
+pub fn strip(mut decl: Node, without: &[&'static str]) -> (Node, Vec<usize>, Vec<(&'static str, usize)>) {
     let gone = |p: &Port| !p.exists(|f| !without.contains(&f));
     let inputs: Vec<usize> = (0..decl.inputs.len()).filter(|&i| gone(&decl.inputs[i])).collect();
     let outputs: Vec<usize> = (0..decl.outputs.len()).filter(|&p| gone(&decl.outputs[p])).collect();

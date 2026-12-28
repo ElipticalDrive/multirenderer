@@ -1,0 +1,4 @@
+{
+  "does": "A tone curve: each channel c >= 0 to c (1 + c / white²) / (1 + c); white becomes 1.",
+  "reference": "references/tone_reference"
+}

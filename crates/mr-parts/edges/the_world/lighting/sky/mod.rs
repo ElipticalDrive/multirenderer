@@ -1,4 +1,4 @@
-//! A world's lights and sky, as the world ideally looks, once a frame: the colour seen where a
+//! A world's lights and sky, as the world ideally looks, once a run: the colour seen where a
 //! ray meets nothing (the sky), and the light falling on a face by the axis direction it faces
 //! (+x, -x, +y, -y, +z, -z), a factor of the face's colour (1: its colour as it is). Light falling
 //! on every face alike is no part of it: that is an ambient light of the list
@@ -42,7 +42,7 @@ pub struct Lights {
 
 impl Lights {
     /// The light on the side a surface of orientation `n` looks most towards: the axis of its
-    /// largest component (of equal ones the first), by that component's sign; all zero (no
+    /// largest coordinate (of equal ones the first), by that coordinate's sign; all zero (no
     /// surface: a ray starting inside a cell) as facing up.
     pub fn side(&self, n: [f32; 3]) -> f32 {
         if n == [0.0; 3] {

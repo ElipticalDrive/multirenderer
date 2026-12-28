@@ -1,14 +1,14 @@
-//! The query through a tree over items ([`crate::tree_mesh`]), the one body of every component
-//! whose tree a rule builds: its hits, its node's calls and the component, given the items'
+//! The query through a tree over items ([`crate::tree_mesh`]), the one body of every node
+//! whose tree a rule builds: its hits, its node instance's calls and the node, given the items'
 //! port, the family's code and the rule. A hit names the cell just behind its point along the
 //! ray (how far, the edge type says: [`super::BEHIND`]), and where asked the item's orientation.
 use super::{
     EXIT, Exit, Finds, Hit, Members, ORIENTATION, WEIGHTS, Weights, cell_behind, held_out, port, put,
 };
-use crate::tree_mesh::{Corners, Items, Meets, Mesh, Node, Rule, Walk};
+use crate::tree_mesh::{Corners, Items, Meets, Mesh, NodeInstance, Rule, Walk};
 use crate::reach::Reach;
 use mr_core::{
-    Access, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, OutputRole, Port, Ray,
+    Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, KnobDecl, OutputRole, Port, Ray,
     Read, Write,
 };
 
@@ -44,7 +44,7 @@ pub fn hit<I: Meets, O: Members>(
     Some(hit.with::<Weights>(|| items.weights(i, ray.origin, ray.dir).into()))
 }
 
-impl<I: Items, T: Walk> DynNode for Node<I, T> {
+impl<I: Items, T: Walk> DynInstance for NodeInstance<I, T> {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
             self.update(&I::input(io));
@@ -56,7 +56,7 @@ impl<I: Items, T: Walk> DynNode for Node<I, T> {
         self.version
     }
     fn words(&self) -> Vec<Vec<u32>> {
-        Node::words(self)
+        NodeInstance::words(self)
     }
     fn takes_words(&self) -> bool {
         true
@@ -66,37 +66,35 @@ impl<I: Items, T: Walk> DynNode for Node<I, T> {
     }
 }
 
-/// The component `doc` reading items `I` on the port `items`, with the code of its family
+/// The node `doc` reading items `I` on the port `items`, with the code of its family
 /// (its walk in WGSL, the path of its scalar query), its tree built by `rule`.
-pub fn component<I: Items, T: Walk>(
-    doc: &'static str,
+pub fn node<I: Items, T: Walk>(
     items: Port,
     family: (&'static str, &'static str),
     rule: Rule<T>,
-) -> Component {
+) -> Node {
     let build = rule.build;
-    declared(doc, vec![items], family, rule.knobs, I::LOSS, move |k| Box::new(node::<I, T>(build, k)))
+    declared(vec![items], family, rule.knobs, I::LOSS, move |k| Box::new(instance::<I, T>(build, k)))
 }
 
 /// The node made with the knobs `k` whose tree over items `I` `build` builds.
-pub fn node<I: Items, T: Walk>(build: fn(&[Corners], &mr_core::Knobs) -> T, k: &mr_core::Knobs) -> Node<I, T> {
-    Node::new(build, k, held_out(k, Out::query), super::BEHIND)
+pub fn instance<I: Items, T: Walk>(build: fn(&[Corners], &mr_core::Knobs) -> T, k: &mr_core::Knobs) -> NodeInstance<I, T> {
+    NodeInstance::new(build, k, held_out(k, Out::query), super::BEHIND)
 }
 
-/// The component `doc` reading `inputs` when they change and answering from what `make` then
+/// The node `doc` reading `inputs` when they change and answering from what `make` then
 /// holds of them, with its code (its walk in WGSL, the path of its scalar query), its `knobs`
 /// and its `loss`: what every query through a
 /// tree declares.
 pub fn declared(
-    doc: &'static str,
     inputs: Vec<Port>,
     (wgsl, scalar): (&'static str, &'static str),
     knobs: Vec<KnobDecl>,
     loss: mr_core::Loss,
-    make: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static,
-) -> Component {
+    make: impl Fn(&mr_core::Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static,
+) -> Node {
     let reads = inputs.iter().map(|port| port.role().read(Access::AtAny)).collect();
-    Component {
+    Node {
         inputs,
         outputs: vec![port(Out::query).gives(ORIENTATION).gives(WEIGHTS).gives(EXIT)],
         knobs,
@@ -118,13 +116,13 @@ pub fn declared(
         cases: mr_core::Cases {
             // Of items met at one distance the one whose computed t rounds lower is hit (of
             // equal ones the first listed).
-            keeps: [("edge", "closed"), ("overlap", "any"), ("plane", "miss"), ("start", "met")]
+            keeps: [("point_on_triangle_edge", "hit"), ("triangles_at_one_distance", "any_of_them"), ("ray_in_triangle_plane", "missed"), ("ray_starts_on_triangle", "hit")]
                 .map(|(case, mode)| mr_core::Keeps { case, mode, ..Default::default() })
                 .to_vec(),
             ..Default::default()
         },
         loss,
-        ..Component::new(doc, mr_core::node_maker(make))
+        ..Node::new(mr_core::instance_maker(make))
     }
 }
 
@@ -179,16 +177,16 @@ pub(crate) fn answers_as_every_item_tried<I: Items, T: Walk>(rule: Rule<T>) {
     use super::{Full, RayQuery, Set};
     use mr_seeded::next;
     let build = rule.build;
-    let c = component::<I, T>("", Port::of::<I>("items"), ("", ""), rule);
+    let c = node::<I, T>(Port::of::<I>("items"), ("", ""), rule);
     let knobs = mr_core::Knobs::checked(&c);
     let mut s = 11u64;
     let mut met = 0;
     for round in 0..400 {
         let mut r = |m: u32| next(&mut s) % m;
         let items = I::random(&mut r);
-        let mut node = Node::<I, T>::new(build, &knobs, 0, super::BEHIND);
-        node.take(items.clone());
-        let mesh = node.query();
+        let mut instance = NodeInstance::<I, T>::new(build, &knobs, 0, super::BEHIND);
+        instance.take(items.clone());
+        let mesh = instance.query();
         for _ in 0..200 {
             let Some(ray) = random_ray(&mut r) else { continue };
             let reach = random_reach(&mut r);

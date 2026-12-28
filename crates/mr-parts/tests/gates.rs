@@ -1,56 +1,56 @@
-//! Gates on edges. Every edge of the plain program (on the CPU and all on the GPU) and faces gated
-//! in turn with no latency gives the plain structure's frames (marked late too: the late
-//! structure's frames), or is refused as a type mismatch, saying why. On the first edge of the
-//! plain program that takes a gate (found by trying, none named): latency L makes every frame take
-//! at least L with the same frames, two gates add up, bandwidth B makes every frame take at least
-//! the bytes the relay passed over B (the relay's sockets are real: it passes bytes every frame).
-//! The world's edge into the plain program's storage, any number waiting, gated: the first frame runs before any value
-//! arrives, which takes at least the latency, and each frame shows the plain structure's world
-//! after some number of its values, never fewer than before and never more than arrived, each value
-//! set once the one before is shown. With the option to make gated edges asynchronous, every
-//! in-frame edge gated is either made so (and streams) or reported with why not, the world's edge
-//! made so. The iterated edge of discover on the CPU and on the GPU gated: it stays
-//! iterated, frames equal the ungated ones (on the CPU the rounds' joined items too), and each
-//! frame takes at least each gate's latency once per round, a round's values crossing it, the
-//! empty one ending the rounds among them. A structure states gates and their knobs; a knob a gate lacks is refused.
-//! Loss: the edge out of the plain program's node `prim` led through a planted pass-through whose
-//! output is shown in its stored form: at loss 0 the plain frames; at loss 1 without resending
-//! the reader gets zeros of the value's length and the frame runs; at loss 0.5 with a seed the
-//! same holes every run, each piece's words either the plain run's or zeros, some of each;
-//! resending, the plain frames, later (at least three latencies a frame: pieces, notice, pieces
-//! again), the relays counting drops. Every edge of the plain program gated at loss 0.3, in its
-//! frame and late, the world's edge any number waits on too, runs or fails contained;
-//! the iterated edge of discover resending gives its plain frames. Every edge carrying
-//! open functions of the plain program (on the CPU, its walk on the GPU, all on the GPU) and
+//! Gates on edges. Every edge of the plain pipeline's code (on the CPU and all on the GPU) and
+//! faces gated in turn with no latency gives the plain pipeline's runs (marked late too: the late
+//! pipeline's runs), or is refused as a type mismatch, saying why. On the first edge of the
+//! plain pipeline that takes a gate (found by trying, none named): latency L makes every run take
+//! at least L with the same runs, two gates add up, bandwidth B makes every run take at least
+//! the bytes the relay passed over B (the relay's sockets are real: it passes bytes every run).
+//! The world's edge into the plain pipeline's storage, any number waiting, gated: the first run is
+//! made before any value arrives, which takes at least the latency, and each run shows the plain
+//! pipeline's world after some number of its values, never fewer than before and never more than
+//! arrived, each value set once the one before is shown. With the option to make gated edges
+//! asynchronous, every in-run edge gated is either made so (and streams) or reported with why not,
+//! the world's edge made so. The iterated edge of discover on the CPU and on the GPU gated: it
+//! stays iterated, runs equal the ungated ones (on the CPU the rounds' joined items too), and each
+//! run takes at least each gate's latency once per round, a round's values crossing it, the
+//! empty one ending the rounds among them. A pipeline states gates and their knobs; a knob a gate
+//! lacks is refused. Loss: the edge out of the plain pipeline's node instance `prim` led through a
+//! planted pass-through whose output is shown in its stored form: at loss 0 the plain runs; at loss
+//! 1 without resending the reader gets zeros of the value's length and the run is made; at loss 0.5
+//! with a seed the same holes every run, each piece's words either the plain run's or zeros, some
+//! of each; resending, the plain runs, later (at least three latencies a run: pieces, notice,
+//! pieces again), the relays counting drops. Every edge of the plain pipeline gated at loss 0.3, in
+//! its run and late, the world's edge any number waits on too, runs or fails contained;
+//! the iterated edge of discover resending gives its plain runs. Every edge carrying
+//! open functions of the plain pipeline (on the CPU, its walk on the GPU, all on the GPU) and
 //! spine-mesh gated (latency 0 and 5 ms): the state they run over crosses (the relay passes bytes),
 //! with the stored value they read where they read one (the triangles of spine-mesh), and the
-//! frames are the plain ones; late, the
-//! late structure's (or the same mismatch); at loss 1 the frame runs or fails contained. A problem
+//! runs are the plain ones; late, the
+//! late pipeline's (or the same mismatch); at loss 1 the run is made or fails contained. A problem
 //! of a gated edge names the edge, quoting names as given. Values set on an input led through a
-//! gate to a planted node taking an asynchronous edge each arrive once, in order, however many
-//! are set between frames, none again once frames run on; as many as the edge lets wait at the
-//! gate (before any frame: the newest replacing the oldest, counted). An asynchronous gated
-//! edge from a planted counting node or planted open functions, in the frame or in a producer:
-//! the source's part never waits for the gate (decided by the order of events: three frames run
-//! while the first value crosses, a producer runs again before it arrives); each value arrives
-//! once, in order, what is neither arrived nor replaced at most what may wait on each side of
-//! the gate. An edge observed in a producer (in its frame or asynchronous) is an output: the
-//! arrivals reported are the edges' as drawn, no name the system gave. A program dropped while
-//! a value crosses a gate of any latency is gone at once. Structures are configured only by node
-//! ids; no component is named.
-use mr_testing::{compiled, frame, frame_stored, structure};
+//! gate to a planted node instance taking an asynchronous edge each arrive once, in order, however
+//! many are set between runs, none again once runs go on; as many as the edge lets wait at the
+//! gate (before any run: the newest replacing the oldest, counted). An asynchronous gated
+//! edge from a planted counting node instance or planted open functions, in the caller's section or
+//! in a producer: the source's part never waits for the gate (decided by the order of events: three
+//! runs are made while the first value crosses, a producer runs again before it arrives); each
+//! value arrives once, in order, what is neither arrived nor replaced at most what may wait on each
+//! side of the gate. An edge observed in a producer (in its run or asynchronous) is an output: the
+//! arrivals reported are the edges' as drawn, no name the system gave. A pipeline dropped while
+//! a value crosses a gate of any latency is gone at once. Pipelines are configured only by node
+//! instance ids; no node is named.
+use mr_testing::{compiled, run_at, run_stored, pipeline};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mr_parts::{Fed, image::Image};
-use mr_core::structure::{
-    Edge, EdgeSpec, End, Gate, GateSpec, NodeSpec, Part as _, Structure, Timing,
+use mr_core::pipeline::{
+    Edge, EdgeSpec, End, Gate, GateSpec, InstanceSpec, Part as _, Pipeline, Timing,
 };
 use mr_testing::built;
 use mr_core::{
-    Access, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputRole, Io,
-    Library, MakeComponent, Options, OutputRole, Port, Program, Read, Write, Why,
+    Access, Node, Domain, DynInstance, EdgeHow, FnDecl, BuiltPipeline, InputRole, Io,
+    Library, MakeNode, Options, OutputRole, Port, CompiledPipeline, Read, Write, Why,
 };
 
 mr_core::roles! { in { r#in } out { out } }
@@ -58,11 +58,11 @@ mr_core::roles! { in { r#in } out { out } }
 mr_core::parts! { Planted { Shown = "shown", Count = "count", Opens = "opens", Asks = "asks" } }
 
 const SCREEN: [u32; 2] = [80, 50];
-const FRAMES: usize = 3;
+const RUNS: usize = 3;
 /// The world's values the asynchronous edge is seen to show.
 const VALUES: usize = 4;
 
-/// `p` fed the test world with 24 edits a frame.
+/// `p` fed the test world with 24 edits a run.
 fn edited(mut p: Fed) -> Fed {
     p.feeder.set("world", "edits", 24.0).unwrap();
     p
@@ -73,16 +73,16 @@ fn options() -> Options {
 }
 
 /// `g` compiled; `None` where its devices cannot be opened here.
-fn compile_with(g: &BuiltStructure, lib: &Library, o: Options) -> Option<Result<Fed, Vec<mr_core::Invalid>>> {
+fn compile_with(g: &BuiltPipeline, lib: &Library, o: Options) -> Option<Result<Fed, Vec<mr_core::Invalid>>> {
     compiled(g, lib, o).map(|made| made.map(mr_testing::fed).map(edited))
 }
 
-fn compile(g: &BuiltStructure, lib: &Library) -> Option<Result<Fed, Vec<mr_core::Invalid>>> {
+fn compile(g: &BuiltPipeline, lib: &Library) -> Option<Result<Fed, Vec<mr_core::Invalid>>> {
     compile_with(g, lib, options())
 }
 
 fn shot(p: &mut Fed) -> Vec<Image> {
-    frame(p, SCREEN)
+    run_at(p, SCREEN)
         .unwrap_or_else(|f| panic!("{f}"))
         .into_iter()
         .map(|(_, i)| i)
@@ -91,21 +91,21 @@ fn shot(p: &mut Fed) -> Vec<Image> {
 
 /// [`shot`], settled.
 fn settled(p: &mut Fed) -> Vec<Image> {
-    let frame = mr_testing::settled_frame(p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
-    frame.into_iter().map(|(_, i)| i).collect()
+    let run_at = mr_testing::settled_run(p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
+    run_at.into_iter().map(|(_, i)| i).collect()
 }
 
-fn frames(p: &mut Fed) -> Vec<Vec<Image>> {
-    (0..FRAMES).map(|_| settled(p)).collect()
+fn runs(p: &mut Fed) -> Vec<Vec<Image>> {
+    (0..RUNS).map(|_| settled(p)).collect()
 }
 
-/// Whether `p`, one of whose edges holds its values back by a gate, which runs from the first frame
-/// on, comes to show each of the frames `want` before the value of the next is set.
+/// Whether `p`, one of whose edges holds its values back by a gate, which runs from the first run
+/// on, comes to show each of the runs `want` before the value of the next is set.
 fn comes_to(p: &mut Fed, want: &[Vec<Image>]) -> bool {
     want.iter().all(|want| {
         let (start, mut shown) = (Instant::now(), settled(p));
         while !same(std::slice::from_ref(&shown), std::slice::from_ref(want)) && start.elapsed() < Duration::from_secs(20) {
-            let next = p.program.next_values().unwrap_or_else(|f| panic!("{f}"));
+            let next = p.compiled.next_values().unwrap_or_else(|f| panic!("{f}"));
             shown = mr_parts::images(&next, Some(SCREEN)).into_iter().map(|(_, i)| i).collect();
         }
         same(&[shown], std::slice::from_ref(want))
@@ -133,14 +133,14 @@ fn unfused(e: &mut EdgeSpec) {
     }
 }
 
-fn gated(g: &BuiltStructure, k: usize, gates: Vec<GateSpec>) -> BuiltStructure {
+fn gated(g: &BuiltPipeline, k: usize, gates: Vec<GateSpec>) -> BuiltPipeline {
     let mut with = g.clone();
     with.edges[k].gates = gates;
     unfused(&mut with.edges[k]);
     with
 }
 
-fn shown(e: &mr_core::structure::EdgeSpec) -> String {
+fn shown(e: &mr_core::pipeline::EdgeSpec) -> String {
     format!("{} -> {}", e.from, e.to)
 }
 
@@ -150,17 +150,17 @@ fn unsendable(e: &[mr_core::Invalid]) -> bool {
 }
 
 #[test]
-fn every_edge_gated_without_latency_gives_the_plain_frames() {
-    // Its many programs find the devices open.
+fn every_edge_gated_without_latency_gives_the_plain_runs() {
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     for name in ["plain", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "faces.rs"] {
-        let g = structure(name);
+        let g = pipeline(name);
         let Some(plain) = compile(&g, &lib) else {
             eprintln!("SKIPPED: {name}");
             continue;
         };
-        let want = frames(&mut plain.unwrap());
+        let want = runs(&mut plain.unwrap());
         let mut crossed = 0;
         for k in 0..g.edges.len() {
             let edge = shown(&g.edges[k]);
@@ -176,17 +176,17 @@ fn every_edge_gated_without_latency_gives_the_plain_frames() {
             assert_eq!(report.gates.len(), 1, "{name}, {edge}: {report}");
             assert!(report.to_string().contains("through gate"), "{report}");
             let only = mr_testing::only_asynchronous(&lib, &g, k);
-            let shows = if only { comes_to(&mut p, &want) } else { same(&frames(&mut p), &want) };
-            assert!(shows, "{name}, {edge} gated: frames differ");
+            let shows = if only { comes_to(&mut p, &want) } else { same(&runs(&mut p), &want) };
+            assert!(shows, "{name}, {edge} gated: runs differ");
             if only {
                 crossed += 1;
                 continue;
             }
-            // From the previous frame, through the gate: the late structure's frames.
+            // From the previous run, through the gate: the late pipeline's runs.
             let mut late = g.clone();
             late.edges[k].timing = Timing::Late;
             let late_want = match compile(&late, &lib).unwrap() {
-                Ok(mut p) => frames(&mut p),
+                Ok(mut p) => runs(&mut p),
                 Err(_) => continue,
             };
             let mut late_gated = gated(&late, k, vec![gate(&[])]);
@@ -194,30 +194,30 @@ fn every_edge_gated_without_latency_gives_the_plain_frames() {
             let mut p = compile(&late_gated, &lib).unwrap().unwrap();
             let report = p.edge_shown(k).unwrap();
             assert_eq!(report.how, EdgeHow::Late, "{name}, {edge}");
-            assert!(same(&frames(&mut p), &late_want), "{name}, {edge} late, gated: frames differ");
-            println!("{name}, {edge}: crosses a gate, in this frame and late");
+            assert!(same(&runs(&mut p), &late_want), "{name}, {edge} late, gated: runs differ");
+            println!("{name}, {edge}: crosses a gate, in this run and late");
             crossed += 1;
         }
         assert!(crossed > 0, "{name}: no edge takes a gate");
     }
 }
 
-/// The plain program and the first of its edges that takes a gate.
-fn spine() -> (BuiltStructure, usize, Vec<Vec<Image>>) {
+/// The plain pipeline and the first of its edges that takes a gate.
+fn spine() -> (BuiltPipeline, usize, Vec<Vec<Image>>) {
     let lib = mr_parts::library();
-    let g = structure("plain");
-    let want = frames(&mut compile(&g, &lib).unwrap().unwrap());
+    let g = pipeline("plain");
+    let want = runs(&mut compile(&g, &lib).unwrap().unwrap());
     let k = (0..g.edges.len())
         .find(|&k| compile(&gated(&g, k, vec![gate(&[])]), &lib).unwrap().is_ok())
         .expect("an edge that takes a gate");
     (g, k, want)
 }
 
-/// Each frame's time and the bytes the relays passed in it.
+/// Each run's time and the bytes the relays passed in it.
 fn timed(p: &mut Fed) -> (Vec<Vec<Image>>, Vec<(Duration, u64)>) {
     let mut out = vec![];
     let mut times = vec![];
-    for _ in 0..FRAMES {
+    for _ in 0..RUNS {
         let (start, bytes) = (Instant::now(), p.traffic().relayed());
         out.push(shot(p));
         times.push((start.elapsed(), p.traffic().relayed() - bytes));
@@ -226,7 +226,7 @@ fn timed(p: &mut Fed) -> (Vec<Vec<Image>>, Vec<(Duration, u64)>) {
 }
 
 #[test]
-fn latency_is_added_to_every_frame_and_gates_add_up() {
+fn latency_is_added_to_every_run_and_gates_add_up() {
     let lib = mr_parts::library();
     let (g, k, want) = spine();
     let edge = shown(&g.edges[k]);
@@ -236,13 +236,13 @@ fn latency_is_added_to_every_frame_and_gates_add_up() {
         let report = p.edge_shown(k).unwrap();
         assert_eq!(report.gates.len(), latencies.len(), "{edge}");
         let (out, times) = timed(&mut p);
-        assert!(same(&out, &want), "{edge} {latencies:?}: frames differ");
+        assert!(same(&out, &want), "{edge} {latencies:?}: runs differ");
         let least = Duration::from_secs_f64(latencies.iter().sum::<f64>() / 1e3);
         for (t, bytes) in &times {
-            assert!(*t >= least, "{edge} {latencies:?}: a frame took {t:?}");
+            assert!(*t >= least, "{edge} {latencies:?}: a run took {t:?}");
             assert!(*bytes > 0, "{edge}: the relay passed nothing");
         }
-        println!("{edge}, latencies {latencies:?} ms: frames took {times:?}");
+        println!("{edge}, latencies {latencies:?} ms: runs took {times:?}");
     }
 }
 
@@ -256,44 +256,44 @@ fn bandwidth_paces_the_bytes() {
         .unwrap()
         .unwrap();
     let (out, times) = timed(&mut p);
-    assert!(same(&out, &want), "{edge}: frames differ");
+    assert!(same(&out, &want), "{edge}: runs differ");
     for (t, bytes) in &times {
         assert!(*bytes > 0, "{edge}: the relay passed nothing");
         let least = Duration::from_secs_f64(*bytes as f64 / (mb * 1e6));
         assert!(*t >= least, "{edge}: {bytes} bytes in {t:?} at {mb} MB/s");
     }
-    println!("{edge} at {mb} MB/s: (frame time, bytes) {times:?}");
+    println!("{edge} at {mb} MB/s: (run time, bytes) {times:?}");
 }
 
 /// The values that arrived at the reader of the asynchronous edge `e`, reported under the
 /// source it was drawn from whatever stands on it; no other node is reported.
-fn arrived(p: &Program, e: &mr_core::structure::EdgeSpec) -> u64 {
+fn arrived(p: &CompiledPipeline, e: &mr_core::pipeline::EdgeSpec) -> u64 {
     let all = p.arrived();
-    assert!(all.iter().all(|(n, _)| *n == e.from.node || n.starts_with(&format!("{}.", e.from.node))), "{}: arrivals reported as {all:?}", shown(e));
+    assert!(all.iter().all(|(n, _)| *n == e.from.instance || n.starts_with(&format!("{}.", e.from.instance))), "{}: arrivals reported as {all:?}", shown(e));
     // Of a world, every member arrives by an edge of its own: the one the edge's port reads.
     let member = e.to.port.split_once('.').map_or(e.to.port.as_str(), |p| p.1);
-    let of_edge = |n: &str| n == e.from.node || !n.contains('.') || n.ends_with(&format!(".{member}")) || member == "changes" && n.ends_with(".volume");
+    let of_edge = |n: &str| n == e.from.instance || !n.contains('.') || n.ends_with(&format!(".{member}")) || member == "changes" && n.ends_with(".volume");
     all.iter().filter(|a| of_edge(&a.0)).map(|a| a.1).sum()
 }
 
-/// The plain program, the edge of its world into its storage stating any number of values waiting,
+/// The plain pipeline, the edge of its world into its storage stating any number of values waiting,
 /// and that edge.
-fn streamed() -> (BuiltStructure, usize) {
-    let mut g = structure("plain");
+fn streamed() -> (BuiltPipeline, usize) {
+    let mut g = pipeline("plain");
     let (world, store) = (mr_testing::world(&g).to_string(), mr_testing::storage(&g).id.clone());
-    let k = g.edges.iter().position(|e| e.from.node == world && e.to.node == store).expect("the world's edge");
+    let k = g.edges.iter().position(|e| e.from.instance == world && e.to.instance == store).expect("the world's edge");
     g.edges[k].timing = Timing::Asynchronous { knobs: vec![("waiting".into(), f64::INFINITY)] };
     (g, k)
 }
 
 #[test]
-fn a_gated_asynchronous_edge_never_holds_the_frame() {
+fn a_gated_asynchronous_edge_never_holds_the_run() {
     let lib = mr_parts::library();
     let (g, k) = streamed();
     let edge = shown(&g.edges[k]);
     let mut plain = compile(&g, &lib).unwrap().unwrap();
     let plain: Vec<Vec<Image>> = (0..VALUES).map(|_| settled(&mut plain)).collect();
-    let empty = settled(&mut compile(&mr_testing::before_its_world(&g, &g.edges[k].from.node), &lib).unwrap().unwrap());
+    let empty = settled(&mut compile(&mr_testing::before_its_world(&g, &g.edges[k].from.instance), &lib).unwrap().unwrap());
     let latency = 150.0;
     let start = Instant::now();
     let mut p = compile(&gated(&g, k, vec![gate(&[("latency", latency)])]), &lib)
@@ -303,34 +303,34 @@ fn a_gated_asynchronous_edge_never_holds_the_frame() {
     assert!(matches!(report.how, EdgeHow::Asynchronous { .. }), "{report}");
     assert_eq!(report.gates.len(), 1, "{report}");
     // Decided by the order of events, whatever the latency (0 alike): the world's value is
-    // given before the first frame, the gates run from that frame on, and it takes what waited
+    // given before the first run, the gates run from that run on, and it takes what waited
     // at its start: a value in it was waited for. Only the gates may have taken a value (from
-    // the edge's source), none the frame.
+    // the edge's source), none the caller's section.
     let first = shot(&mut p);
     assert!(
         same(&[first], std::slice::from_ref(&empty)) && arrived(&p, &g.edges[k]) == 0,
-        "{edge}: the frame waited for the gate: {:?}",
+        "{edge}: the caller's section waited for the gate: {:?}",
         p.arrived()
     );
-    // The world's values a frame shows: never fewer than before, never more than arrived at the
-    // frame (from the gates). Each value set crosses once; the next is set once the last is
-    // shown, and the frames between are run without setting any.
+    // The world's values a run shows: never fewer than before, never more than arrived at the
+    // run (from the gates). Each value set crosses once; the next is set once the last is
+    // shown, and the runs between are made without setting any.
     let (mut shows, mut set, mut first) = (0, 1, None);
     while shows < VALUES {
         assert!(start.elapsed() < Duration::from_secs(60), "{edge}: values stopped arriving");
         if shows == set {
-            p.feeder.feed(&mut p.program).unwrap();
+            p.feeder.feed(&mut p.compiled).unwrap();
             set += 1;
         }
-        let shown: Vec<Image> = match p.program.next_values() {
+        let shown: Vec<Image> = match p.compiled.next_values() {
             Ok(o) => mr_parts::images(&o, Some(SCREEN)).into_iter().map(|(_, i)| i).collect(),
             Err(f) => panic!("{f}"),
         };
-        let at_frame = arrived(&p, &g.edges[k]);
-        let most = (at_frame as usize).min(set);
+        let at_run = arrived(&p, &g.edges[k]);
+        let most = (at_run as usize).min(set);
         shows = (shows..=most)
             .find(|&m| same(std::slice::from_ref(&shown), std::slice::from_ref(if m == 0 { &empty } else { &plain[m - 1] })))
-            .unwrap_or_else(|| panic!("{edge}: the frame shows none of {shows}..={most} values"));
+            .unwrap_or_else(|| panic!("{edge}: the caller's section shows none of {shows}..={most} values"));
         if most > 0 {
             first.get_or_insert(start.elapsed());
         }
@@ -340,16 +340,16 @@ fn a_gated_asynchronous_edge_never_holds_the_frame() {
     println!("{edge} gated, {latency} ms: the first value after {first:?}");
 }
 
-/// Component `make`, its nodes counting in `rounds` the calls of its functions reading its
+/// Node `make`, its node instances counting in `rounds` the calls of its functions reading its
 /// input `input` (a call a round where an iterated edge feeds it); without the code that would run
-/// in place of its nodes' own.
-fn counted(make: MakeComponent, rounds: Arc<AtomicU64>, input: String) -> MakeComponent {
-    mr_core::component_maker(move || {
+/// in place of its node instances' own.
+fn counted(make: MakeNode, rounds: Arc<AtomicU64>, input: String) -> MakeNode {
+    mr_core::node_maker(move || {
         let c = make();
         let i = c.inputs.iter().position(|p| p.name == input).expect("the input counted");
         let marked: Vec<bool> = c.functions.iter().map(|f| f.reads_input(i)).collect();
         let (new, rounds) = (c.new.clone(), rounds.clone());
-        let new = mr_core::node_maker(move |k| {
+        let new = mr_core::instance_maker(move |k| {
             let (rounds, marked) = (rounds.clone(), marked.clone());
             mr_testing::around::around(new(k), move |inner, function, io| {
                 if marked[function] {
@@ -360,44 +360,44 @@ fn counted(make: MakeComponent, rounds: Arc<AtomicU64>, input: String) -> MakeCo
         });
         let native = mr_parts::library().native_apis();
         let code = c.code.iter().filter(|(api, _)| !native.contains(api)).cloned().collect();
-        Component { new, code, ..c }
+        Node { new, code, ..c }
     })
 }
 
-/// Every output of each frame, in its stored form.
-fn stored_frames(p: &mut Fed) -> Vec<Vec<(String, Vec<u32>)>> {
-    (0..FRAMES)
+/// Every output of each run, in its stored form.
+fn stored_runs(p: &mut Fed) -> Vec<Vec<(String, Vec<u32>)>> {
+    (0..RUNS)
         .map(|_| {
-            mr_testing::words(frame_stored(p, SCREEN).unwrap_or_else(|f| panic!("{f}")))
+            mr_testing::words(run_stored(p, SCREEN).unwrap_or_else(|f| panic!("{f}")))
         })
         .collect()
 }
 
 #[test]
 fn a_gate_on_an_iterated_edge_is_crossed_once_a_round() {
-    // Its many programs find the devices open.
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let mut lib = mr_parts::library();
-    let g = structure("discover");
+    let g = pipeline("discover");
     let k = g.edges.iter().position(|e| e.timing == Timing::Iterated).expect("an iterated edge");
-    let (edge, node) = (shown(&g.edges[k]), g.edges[k].to.node.clone());
-    // The same structure, the calls of the node taking the rounds counted, the items fed back
+    let (edge, instance) = (shown(&g.edges[k]), g.edges[k].to.instance.clone());
+    // The same pipeline, the calls of the node taking the rounds counted, the items fed back
     // read after the rounds too.
     let mut with_items = g.clone();
     with_items.outputs.push(("fed".into(), g.edges[k].from.clone()));
     let mut count = with_items.clone();
-    let n = count.nodes.iter().position(|n| n.id == node).unwrap();
-    let make = lib.listed(&count.nodes[n].component).unwrap().1.clone();
+    let n = count.instances.iter().position(|n| n.id == instance).unwrap();
+    let make = lib.listed(&count.instances[n].node).unwrap().1.clone();
     let calls = Arc::new(AtomicU64::new(0));
     let port = g.edges[k].to.port.clone();
-    lib.components_mut().push(("counted", counted(make, calls.clone(), port)));
-    count.nodes[n].component = "counted".into();
+    lib.nodes_mut().push(("counted", counted(make, calls.clone(), port)));
+    count.instances[n].node = "counted".into();
     let mut plain = compile(&count, &lib).unwrap().unwrap();
     let mut rounds = vec![];
-    let want: Vec<_> = (0..FRAMES)
+    let want: Vec<_> = (0..RUNS)
         .map(|_| {
             calls.store(0, Ordering::SeqCst);
-            let out = frame_stored(&mut plain, SCREEN).unwrap();
+            let out = run_stored(&mut plain, SCREEN).unwrap();
             rounds.push(calls.load(Ordering::SeqCst) as u32);
             mr_testing::words::<Vec<_>>(out)
         })
@@ -412,24 +412,24 @@ fn a_gate_on_an_iterated_edge_is_crossed_once_a_round() {
         let report = p.edge_shown(k).unwrap();
         assert_eq!(report.how, EdgeHow::Iterated, "{report}");
         assert_eq!(report.gates.len(), latencies.len(), "{report}");
-        assert_eq!(stored_frames(&mut p), want, "{edge} {latencies:?}: frames differ");
+        assert_eq!(stored_runs(&mut p), want, "{edge} {latencies:?}: runs differ");
         let latency = Duration::from_secs_f64(latencies.iter().sum::<f64>() / 1e3);
         for name in ["discover", "discover store.place=gpu walk.place=gpu disc.place=gpu shade.place=gpu"] {
-            let g = structure(name);
+            let g = pipeline(name);
             let Some(plain) = compile(&g, &lib) else {
                 eprintln!("SKIPPED: {name}");
                 continue;
             };
-            let images = frames(&mut plain.unwrap());
+            let images = runs(&mut plain.unwrap());
             let k = g.edges.iter().position(|e| e.timing == Timing::Iterated).expect("an iterated edge");
             let mut p = compile(&gated(&g, k, gates.clone()), &lib).unwrap().unwrap();
             let (out, times) = timed(&mut p);
-            assert!(same(&out, &images), "{name} {latencies:?}: frames differ");
+            assert!(same(&out, &images), "{name} {latencies:?}: runs differ");
             for ((t, bytes), &r) in times.iter().zip(&rounds) {
                 assert!(*t >= latency * r, "{name} {latencies:?}: {r} rounds in {t:?}");
                 assert!(*bytes > 0, "{name}: the relay passed nothing");
             }
-            println!("{name}, latencies {latencies:?} ms, rounds {rounds:?}: frames took {times:?}");
+            println!("{name}, latencies {latencies:?} ms, rounds {rounds:?}: runs took {times:?}");
         }
     }
 }
@@ -449,7 +449,7 @@ fn gates_are_written_on_edges() {
     });
     assert_eq!(g.edges[a].gates[0].knob("bandwidth"), Some(0.0), "the default");
     let lib = mr_parts::library();
-    let p = Program::compile_with(&g, &lib, options()).map(mr_testing::fed).unwrap();
+    let p = CompiledPipeline::compile_with(&g, &lib, options()).map(mr_testing::fed).unwrap();
     let report = p.edge_shown(a).unwrap().to_string();
     assert!(
         report.contains("waiting=2")
@@ -466,16 +466,16 @@ fn gates_are_written_on_edges() {
         (&[("loss", 1.0), ("resend", 1.0)], Why::Value, "`loss=1`"),
     ] {
         let (g, _) = edged(&|e| e.gates = vec![gate(bad)]);
-        let e = Program::compile_with(&g, &lib, options()).map(mr_testing::fed).err().unwrap();
+        let e = CompiledPipeline::compile_with(&g, &lib, options()).map(mr_testing::fed).err().unwrap();
         let at = "world.volume.value -> store.changes.volume";
         assert!(e.iter().any(|e| *e == (why, at) && e.reason.contains(named)), "{bad:?}: {e:?}");
     }
-    // On an edge of the frame marked `fuse`: the gate stands between what would be one function.
+    // On an edge of the run marked `fuse`: the gate stands between what would be one function.
     let (mut g, _) = streamed();
-    let k = g.edges.iter().position(|e| matches!(e.timing, Timing::InRun { .. })).expect("an edge of the frame");
+    let k = g.edges.iter().position(|e| matches!(e.timing, Timing::InRun { .. })).expect("an edge of the run");
     g.edges[k].timing = Timing::InRun { fuse: Some(true), said: false };
     g.edges[k].gates = vec![gate(&[])];
-    let e = Program::refused(&g, &lib, options());
+    let e = CompiledPipeline::refused(&g, &lib, options());
     assert!(e.iter().any(|e| *e == (Why::Conflict, shown(&g.edges[k]).as_str())), "{e:?}");
 }
 
@@ -484,7 +484,7 @@ fn gates_are_written_on_edges() {
 /// [`mr_core::Parts`]).
 struct Pass(mr_core::PartBits, Port);
 
-impl DynNode for Pass {
+impl DynInstance for Pass {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = self.1.holding(self.0).stored.unwrap();
         let words = (stored.upload)(io.read_value(In::r#in).expect("connected"));
@@ -493,9 +493,9 @@ impl DynNode for Pass {
 }
 
 /// The planted pass-through of type `ty`: input `in`, output `out` carrying it.
-fn pass(ty: Port) -> Component {
+fn pass(ty: Port) -> Node {
     let port = |name| Port { name, within: vec![], carries: vec![], gives: vec![], ..ty.clone() };
-    Component {
+    Node {
         inputs: vec![port("in")],
         outputs: vec![port("out").carries(In::r#in)],
         functions: vec![FnDecl {
@@ -504,30 +504,28 @@ fn pass(ty: Port) -> Component {
             apis: mr_parts::library().native_apis(),
             ..FnDecl::new("pass", Domain::Once)
         }],
-        ..Component::new(
-            "Passes its input on.",
-            mr_core::node_maker(move |k| {
-                let parts = ty.parts.as_ref().map_or(&[][..], |p| p.parts);
-                Box::new(Pass((0..parts.len()).filter(|&b| k.gives(Out::out, parts[b].name)).fold(0, |m, b| m | 1 << b), ty.clone()))
-            }),
-        )
+        doc: "Passes its input on.",
+        ..Node::new(mr_core::instance_maker(move |k| {
+            let parts = ty.parts.as_ref().map_or(&[][..], |p| p.parts);
+            Box::new(Pass((0..parts.len()).filter(|&b| k.gives(Out::out, parts[b].name)).fold(0, |m, b| m | 1 << b), ty.clone()))
+        }))
     }
 }
 
-/// The plain program with the edge out of `prim` led through a planted pass-through (`pass`), its
+/// The plain pipeline with the edge out of `prim` led through a planted pass-through (`pass`), its
 /// first part gated by `gates` and the pass-through's output shown as `crossed`; the library
 /// with the pass-through.
-fn through_pass(gates: Vec<GateSpec>) -> (BuiltStructure, Library) {
+fn through_pass(gates: Vec<GateSpec>) -> (BuiltPipeline, Library) {
     let mut lib = mr_parts::library();
-    let mut g = structure("plain");
-    let k = g.edges.iter().position(|e| e.from.node == "prim").expect("an edge out of prim");
+    let mut g = pipeline("plain");
+    let k = g.edges.iter().position(|e| e.from.instance == "prim").expect("an edge out of prim");
     let from = g.edges[k].from.clone();
-    let spec = g.nodes.iter().find(|n| n.id == from.node).unwrap();
-    let ty = lib.component(&spec.component).unwrap().outputs.into_iter().find(|p| p.name == from.port).unwrap();
-    lib.components_mut().push(("planted_pass", mr_core::component_maker(move || pass(ty.clone()))));
-    g.nodes.push(NodeSpec {
+    let spec = g.instances.iter().find(|n| n.id == from.instance).unwrap();
+    let ty = lib.node(&spec.node).unwrap().outputs.into_iter().find(|p| p.name == from.port).unwrap();
+    lib.nodes_mut().push(("planted_pass", mr_core::node_maker(move || pass(ty.clone()))));
+    g.instances.push(InstanceSpec {
         id: "pass".into(),
-        component: "planted_pass".into(),
+        node: "planted_pass".into(),
         knobs: vec![],
         unit: None,
         api: None,
@@ -538,21 +536,21 @@ fn through_pass(gates: Vec<GateSpec>) -> (BuiltStructure, Library) {
         places: Default::default(),
     });
     let mut out = g.edges[k].clone();
-    out.from = End { node: "pass".into(), port: "out".into() };
-    g.edges[k].to = End { node: "pass".into(), port: "in".into() };
+    out.from = End { instance: "pass".into(), port: "out".into() };
+    g.edges[k].to = End { instance: "pass".into(), port: "in".into() };
     g.edges[k].gates = gates;
     unfused(&mut g.edges[k]);
     g.edges.push(out);
-    g.outputs.push(("crossed".into(), End { node: "pass".into(), port: "out".into() }));
+    g.outputs.push(("crossed".into(), End { instance: "pass".into(), port: "out".into() }));
     (g, lib)
 }
 
-/// Each frame's words of the output `crossed`, the image's words, and the frame's time.
+/// Each run's words of the output `crossed`, the image's words, and the run's time.
 fn crossed(p: &mut Fed) -> Vec<(Vec<u32>, Vec<u32>, Duration)> {
-    (0..FRAMES)
+    (0..RUNS)
         .map(|_| {
             let start = Instant::now();
-            let out = frame_stored(p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
+            let out = run_stored(p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
             let t = start.elapsed();
             let get = |want: bool| out.iter().find(|(n, ..)| (n == "crossed") == want).unwrap().1.to_vec();
             (get(true), get(false), t)
@@ -560,7 +558,7 @@ fn crossed(p: &mut Fed) -> Vec<(Vec<u32>, Vec<u32>, Duration)> {
         .collect()
 }
 
-/// Per frame, what [`crossed`] gives.
+/// Per run, what [`crossed`] gives.
 type Crossed = Vec<(Vec<u32>, Vec<u32>, Duration)>;
 
 fn run_through(gates: Vec<GateSpec>) -> Crossed {
@@ -581,9 +579,9 @@ fn a_lossy_gate_leaves_zeros_where_pieces_were_lost() {
     let same_as_plain = |got: &[(Vec<u32>, Vec<u32>, Duration)]| {
         got.iter().zip(&plain).all(|(a, b)| a.0 == b.0 && a.1 == b.1)
     };
-    // No loss: today's frames.
+    // No loss: today's runs.
     assert!(same_as_plain(&run_through(vec![gate(&[("loss", 0.0)])])), "loss 0");
-    // All lost: zeros of the value's length, and the frame runs on them.
+    // All lost: zeros of the value's length, and the run goes on them.
     let (all, dropped) = run_dropping(vec![gate(&[("loss", 1.0)])]);
     assert!(dropped > 0, "nothing dropped");
     for ((w, image, _), (pw, pimage, _)) in all.iter().zip(&plain) {
@@ -609,13 +607,13 @@ fn a_lossy_gate_leaves_zeros_where_pieces_were_lost() {
         }
     }
     assert!(kept > 0 && lost > 0, "pieces kept {kept}, lost {lost}");
-    println!("loss 0.5, seed 7: {kept} pieces kept, {lost} lost over {FRAMES} frames");
+    println!("loss 0.5, seed 7: {kept} pieces kept, {lost} lost over {RUNS} runs");
     // Resending: complete, late.
     let latency = 20.0;
     let base = run_through(vec![gate(&[("latency", latency)])]);
     let (resent, dropped) = run_dropping(vec![gate(&[("latency", latency), ("loss", 0.5), ("resend", 1.0)])]);
     assert!(dropped > 0, "resending: nothing dropped");
-    assert!(same_as_plain(&resent), "resending: frames differ");
+    assert!(same_as_plain(&resent), "resending: runs differ");
     for (r, b) in resent.iter().zip(&base) {
         assert!(r.2 >= Duration::from_secs_f64(3.0 * latency / 1e3), "resent in {:?}", r.2);
         assert!(b.2 >= Duration::from_secs_f64(latency / 1e3), "without loss in {:?}", b.2);
@@ -628,7 +626,7 @@ fn a_lossy_gate_leaves_zeros_where_pieces_were_lost() {
 fn every_edge_at_loss_runs_or_fails_contained() {
     let lib = mr_parts::library();
     let lossy = || vec![gate(&[("loss", 0.3), ("seed", 3.0), ("piece", 64.0)])];
-    let g = structure("plain");
+    let g = pipeline("plain");
     let (mut ran, mut failed) = (0, vec![]);
     for k in 0..g.edges.len() {
         for late in [false, true] {
@@ -644,8 +642,8 @@ fn every_edge_at_loss_runs_or_fails_contained() {
                     continue;
                 }
             };
-            for _ in 0..FRAMES {
-                match frame(&mut p, SCREEN) {
+            for _ in 0..RUNS {
+                match run_at(&mut p, SCREEN) {
                     Ok(_) => ran += 1,
                     Err(f) => {
                         println!("{edge} (late {late}) at loss 0.3 failed, contained: {f}");
@@ -656,62 +654,62 @@ fn every_edge_at_loss_runs_or_fails_contained() {
             }
         }
     }
-    println!("plain at loss 0.3: {ran} frames ran; failed contained: {failed:?}");
+    println!("plain at loss 0.3: {ran} runs ran; failed contained: {failed:?}");
     assert!(ran > 0);
-    // The world's asynchronous edge: frames run while values arrive with holes.
+    // The world's asynchronous edge: runs are made while values arrive with holes.
     let (g, k) = streamed();
     let mut p = compile(&gated(&g, k, lossy()), &lib).unwrap().unwrap();
     let start = Instant::now();
     while arrived(&p, &g.edges[k]) < 2 {
         assert!(start.elapsed() < Duration::from_secs(60), "values stopped arriving");
-        if let Err(f) = frame(&mut p, SCREEN) {
+        if let Err(f) = run_at(&mut p, SCREEN) {
             println!("the world's edge at loss 0.3 failed, contained: {f}");
             break;
         }
     }
-    // The iterated edge, resending: its plain frames.
-    let g = structure("discover");
+    // The iterated edge, resending: its plain runs.
+    let g = pipeline("discover");
     let k = g.edges.iter().position(|e| e.timing == Timing::Iterated).expect("an iterated edge");
-    let want = frames(&mut compile(&g, &lib).unwrap().unwrap());
+    let want = runs(&mut compile(&g, &lib).unwrap().unwrap());
     let resend = vec![gate(&[("loss", 0.5), ("resend", 1.0), ("piece", 64.0)])];
     let mut p = compile(&gated(&g, k, resend), &lib).unwrap().unwrap();
-    assert!(same(&frames(&mut p), &want), "discover's iterated edge resending: frames differ");
+    assert!(same(&runs(&mut p), &want), "discover's iterated edge resending: runs differ");
 }
 
 /// Whether `e` (an output of a node of `g`) carries open functions.
-fn open(lib: &Library, g: &BuiltStructure, e: &End) -> bool {
-    let Some(node) = g.nodes.iter().find(|n| n.id == e.node) else { return false };
-    let Some(c) = lib.component(&node.component) else { return false };
+fn open(lib: &Library, g: &BuiltPipeline, e: &End) -> bool {
+    let Some(instance) = g.instances.iter().find(|n| n.id == e.instance) else { return false };
+    let Some(c) = lib.node(&instance.node) else { return false };
     let Some(port) = c.outputs.iter().position(|p| p.name == e.port) else { return false };
     c.functions.iter().any(|f| f.writes.contains(&Write::Output { port, how: mr_core::Out::Callable }))
 }
 
 #[test]
 fn every_open_edge_gated_carries_the_state_its_functions_run_over() {
-    // Its many programs find the devices open.
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let mut crossed = 0;
     for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "spine-mesh"] {
-        let g = structure(name);
+        let g = pipeline(name);
         let Some(plain) = compile(&g, &lib) else {
             eprintln!("SKIPPED: {name}");
             continue;
         };
-        let want = frames(&mut plain.unwrap());
+        let want = runs(&mut plain.unwrap());
         for k in (0..g.edges.len()).filter(|&k| open(&lib, &g, &g.edges[k].from)) {
             let edge = shown(&g.edges[k]);
             for latency in [0.0, 5.0] {
-                // In the frame: the state crosses, the far side's nodes made again over it are
-                // called, and the frames are the plain ones.
+                // In the run: the state crosses, the far side's nodes made again over it are
+                // called, and the runs are the plain ones.
                 let with = gated(&g, k, vec![gate(&[("latency", latency)])]);
                 let mut p = compile(&with, &lib).unwrap().unwrap_or_else(|e| panic!("{name}, {edge} gated: {e:?}"));
                 let report = p.edge_shown(k).unwrap().clone();
                 assert_eq!(report.gates.len(), 1, "{name}, {edge}: {report}");
                 assert!(matches!(report.how, EdgeHow::Called(_) | EdgeHow::CompiledIn), "{name}, {edge}: {report}");
-                assert!(same(&frames(&mut p), &want), "{name}, {edge} gated at {latency} ms: frames differ");
+                assert!(same(&runs(&mut p), &want), "{name}, {edge} gated at {latency} ms: runs differ");
                 assert!(p.traffic().relayed() > 0, "{name}, {edge}: the relay passed nothing");
-                // From the frame before, through the gate: as the late edge ungated, or refused
+                // From the run before, through the gate: as the late edge ungated, or refused
                 // as it is (a type stating no empty value).
                 let mut late = g.clone();
                 late.edges[k].timing = Timing::Late;
@@ -719,7 +717,7 @@ fn every_open_edge_gated_carries_the_state_its_functions_run_over() {
                 late_gated.edges[k].timing = Timing::Late;
                 match (compile(&late, &lib).unwrap(), compile(&late_gated, &lib).unwrap()) {
                     (Ok(mut l), Ok(mut lg)) => {
-                        assert!(same(&frames(&mut lg), &frames(&mut l)), "{name}, {edge} late, gated at {latency} ms: frames differ");
+                        assert!(same(&runs(&mut lg), &runs(&mut l)), "{name}, {edge} late, gated at {latency} ms: runs differ");
                     }
                     (Err(a), Err(b)) => {
                         // Said of the edge and its source, gated or not.
@@ -732,16 +730,16 @@ fn every_open_edge_gated_carries_the_state_its_functions_run_over() {
                     (l, lg) => panic!("{name}, {edge} late: ungated {:?}, gated {:?}", l.err(), lg.err()),
                 }
             }
-            // Every piece lost: the far side's nodes take all-zero words; the frame runs or
+            // Every piece lost: the far side's nodes take all-zero words; the run is made or
             // fails contained.
             let mut p = compile(&gated(&g, k, vec![gate(&[("loss", 1.0)])]), &lib).unwrap().unwrap();
-            for _ in 0..FRAMES {
-                if let Err(f) = frame(&mut p, SCREEN) {
+            for _ in 0..RUNS {
+                if let Err(f) = run_at(&mut p, SCREEN) {
                     println!("{name}, {edge} at loss 1 failed, contained: {f}");
                     break;
                 }
             }
-            println!("{name}, {edge}: its state crosses a gate, in this frame and late");
+            println!("{name}, {edge}: its state crosses a gate, in this run and late");
             crossed += 1;
         }
     }
@@ -749,13 +747,13 @@ fn every_open_edge_gated_carries_the_state_its_functions_run_over() {
 }
 
 /// The open edges whose functions those of edge `k`'s source call, at any depth.
-fn called_edges(lib: &Library, g: &BuiltStructure, k: usize) -> Vec<usize> {
-    let (mut found, mut nodes) = (vec![], vec![g.edges[k].from.node.clone()]);
-    while let Some(n) = nodes.pop() {
+fn called_edges(lib: &Library, g: &BuiltPipeline, k: usize) -> Vec<usize> {
+    let (mut found, mut instances) = (vec![], vec![g.edges[k].from.instance.clone()]);
+    while let Some(n) = instances.pop() {
         for (j, e) in g.edges.iter().enumerate() {
-            if e.to.node == n && j != k && !found.contains(&j) && open(lib, g, &e.from) {
+            if e.to.instance == n && j != k && !found.contains(&j) && open(lib, g, &e.from) {
                 found.push(j);
-                nodes.push(e.from.node.clone());
+                instances.push(e.from.instance.clone());
             }
         }
     }
@@ -764,24 +762,24 @@ fn called_edges(lib: &Library, g: &BuiltStructure, k: usize) -> Vec<usize> {
 
 #[test]
 fn open_functions_crossing_a_gate_call_late_ones_as_ungated() {
-    // Its many programs find the devices open.
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let mut crossed = 0;
     for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "spine-mesh"] {
-        let g = structure(name);
+        let g = pipeline(name);
         if compile(&g, &lib).is_none() {
             eprintln!("SKIPPED: {name}");
             continue;
         }
         for k in (0..g.edges.len()).filter(|&k| open(&lib, &g, &g.edges[k].from)) {
             for j in called_edges(&lib, &g, k) {
-                // The called edge late: the crossing functions call what it held as the frame
-                // before ended (its type's empty value in the first frame), as ungated.
+                // The called edge late: the crossing functions call what it held as the run
+                // before ended (its type's empty value in the first run), as ungated.
                 let mut late = g.clone();
                 late.edges[j].timing = Timing::Late;
                 let want = match compile(&late, &lib).unwrap() {
-                    Ok(mut p) => frames(&mut p),
+                    Ok(mut p) => runs(&mut p),
                     Err(e) => {
                         println!("{name}, {} late: refused ungated: {e:?}", shown(&g.edges[j]));
                         continue;
@@ -791,7 +789,7 @@ fn open_functions_crossing_a_gate_call_late_ones_as_ungated() {
                 for latency in [0.0, 5.0] {
                     let with = gated(&late, k, vec![gate(&[("latency", latency)])]);
                     let mut p = compile(&with, &lib).unwrap().unwrap_or_else(|e| panic!("{what}: {e:?}"));
-                    assert!(same(&frames(&mut p), &want), "{what} at {latency} ms: frames differ");
+                    assert!(same(&runs(&mut p), &want), "{what} at {latency} ms: runs differ");
                 }
                 println!("{what}: as ungated");
                 crossed += 1;
@@ -825,10 +823,10 @@ fn numbers(name: &'static str) -> Port {
     })
 }
 
-/// A planted node giving on what it read: in a frame where no value arrived, no numbers.
+/// A planted node giving on what it read: in a run where no value arrived, no numbers.
 struct Shown;
 
-impl DynNode for Shown {
+impl DynInstance for Shown {
     fn call(&mut self, _: usize, io: &mut Io) {
         let value = io.read::<Vec<u32>>(In::r#in).clone();
         io.write_value(Out::out, Box::new(value));
@@ -836,8 +834,8 @@ impl DynNode for Shown {
 }
 
 /// Input `in` taking an asynchronous edge, output `out` giving on what it read.
-fn shown_node() -> Component {
-    Component {
+fn shown_instance() -> Node {
+    Node {
         inputs: vec![numbers("in")],
         outputs: vec![numbers("out")],
         functions: vec![FnDecl {
@@ -847,15 +845,16 @@ fn shown_node() -> Component {
             pure: false,
             ..FnDecl::new("run", Domain::Once)
         }],
-        ..Component::new("Gives on what it read.", mr_core::node_maker(|_| Box::new(Shown)))
+        doc: "Gives on what it read.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Shown)))
     }
 }
 
 /// Input `k` led to the planted `f` over an asynchronous edge on which `waiting` may wait,
 /// through a gate of 5 ms; `f`'s value the output.
-fn set_through_a_gate(waiting: f64) -> Program {
+fn set_through_a_gate(waiting: f64) -> CompiledPipeline {
     let mut lib = mr_parts::library();
-    lib.components_mut().push((Planted::Shown.name(), mr_core::component_maker(shown_node)));
+    lib.nodes_mut().push((Planted::Shown.name(), mr_core::node_maker(shown_instance)));
     let g = built(|s| {
         let k = s.input("Vec<u32>").named("k");
         let f = s.add(Planted::Shown).named("f");
@@ -863,16 +862,16 @@ fn set_through_a_gate(waiting: f64) -> Program {
         f.read(In::r#in, k).asynchronous().knob("waiting", waiting).gate(gate);
         s.output(f.out(Out::out)).named("f");
     });
-    Program::compile_with(&g, &lib, options()).unwrap_or_else(|e| panic!("{e:?}"))
+    CompiledPipeline::compile_with(&g, &lib, options()).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-fn set(p: &mut Program, value: u32) {
+fn set(p: &mut CompiledPipeline, value: u32) {
     p.set_input("k", &mr_core::InputElement::of("Vec<u32>", &[]), vec![value]).unwrap();
 }
 
-/// Runs frames of `p` until `done` holds of the numbers that arrived so far, adding those of
-/// each frame to `got`.
-fn arrive(p: &mut Program, got: &mut Vec<u32>, done: impl Fn(&[u32]) -> bool) {
+/// Makes runs of `p` until `done` holds of the numbers that arrived so far, adding those of
+/// each run to `got`.
+fn arrive(p: &mut CompiledPipeline, got: &mut Vec<u32>, done: impl Fn(&[u32]) -> bool) {
     let start = Instant::now();
     while !done(got) {
         assert!(start.elapsed() < Duration::from_secs(30), "arrived {got:?}");
@@ -882,8 +881,8 @@ fn arrive(p: &mut Program, got: &mut Vec<u32>, done: impl Fn(&[u32]) -> bool) {
 }
 
 /// Values the caller sets on an input led through a gate to a node taking an asynchronous edge
-/// wait as they would ungated: set before any frame, between frames, several between two, each
-/// arrives once, in order, none lost; frames run on after the last, the gate is never passed
+/// wait as they would ungated: set before any run, between runs, several between two, each
+/// arrives once, in order, none lost; runs go on after the last, the gate is never passed
 /// again with one.
 #[test]
 fn every_value_set_through_a_gate_arrives_once_in_order() {
@@ -906,8 +905,8 @@ fn every_value_set_through_a_gate_arrives_once_in_order() {
     assert_eq!(p.replaced(), []);
 }
 
-/// As many values as `waiting` lets wait for the gate: set before any frame, the newest replace
-/// the oldest, counted, and the rest arrive in order. Set while frames run, every value either
+/// As many values as `waiting` lets wait for the gate: set before any run, the newest replace
+/// the oldest, counted, and the rest arrive in order. Set while runs are made, every value either
 /// arrives or is counted replaced, those arriving in order: at most the values waiting at each
 /// side of the gate.
 #[test]
@@ -923,7 +922,7 @@ fn values_set_through_a_gate_wait_as_many_as_the_edge_lets() {
     }
     assert_eq!(got, [9, 10]);
     (11..=30).for_each(|v| set(&mut p, v));
-    let replaced = |p: &Program| p.replaced().iter().map(|r| r.1).sum::<u64>() as usize;
+    let replaced = |p: &CompiledPipeline| p.replaced().iter().map(|r| r.1).sum::<u64>() as usize;
     let start = Instant::now();
     while got.len() + replaced(&p) < 30 {
         assert!(start.elapsed() < Duration::from_secs(30), "arrived {got:?}, replaced {}", replaced(&p));
@@ -941,7 +940,7 @@ type Counts = Arc<AtomicU64>;
 /// Gives [1], [2], [3], ... one a run, counting its runs in its [`Counts`].
 struct Count(Counts);
 
-impl DynNode for Count {
+impl DynInstance for Count {
     fn call(&mut self, _: usize, io: &mut Io) {
         let n = self.0.fetch_add(1, Ordering::SeqCst) as u32 + 1;
         io.write_value(Out::out, Box::new(vec![n]));
@@ -953,8 +952,8 @@ fn native() -> Vec<&'static str> {
 }
 
 /// No input; output `out` giving the next number each run.
-fn count_node(counts: Counts) -> Component {
-    Component {
+fn count_instance(counts: Counts) -> Node {
+    Node {
         outputs: vec![numbers("out")],
         functions: vec![FnDecl {
             writes: vec![Out::out.write(mr_core::Out::One)],
@@ -962,10 +961,8 @@ fn count_node(counts: Counts) -> Component {
             pure: false,
             ..FnDecl::new("run", Domain::Once)
         }],
-        ..Component::new(
-            "Counts its runs.",
-            mr_core::node_maker(move |_| Box::new(Count(counts.clone()))),
-        )
+        doc: "Counts its runs.",
+        ..Node::new(mr_core::instance_maker(move |_| Box::new(Count(counts.clone()))))
     }
 }
 
@@ -983,7 +980,7 @@ fn opened(name: &'static str) -> Port {
 /// A count as its state, raised each run (counted in its [`Counts`]); its open functions add it.
 struct Opens(u32, Counts);
 
-impl DynNode for Opens {
+impl DynInstance for Opens {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
             self.0 = self.1.fetch_add(1, Ordering::SeqCst) as u32 + 1;
@@ -1007,8 +1004,8 @@ impl DynNode for Opens {
 }
 
 /// No input; output `out` of open functions adding the count of its runs.
-fn opens_node(counts: Counts) -> Component {
-    Component {
+fn opens_instance(counts: Counts) -> Node {
+    Node {
         outputs: vec![opened("out")],
         functions: vec![
             FnDecl { reads: vec![Read::State], writes: vec![Write::State], apis: native(), pure: false, ..FnDecl::new("tick", Domain::Once) },
@@ -1019,17 +1016,15 @@ fn opens_node(counts: Counts) -> Component {
                 ..FnDecl::new("f", Domain::Open)
             },
         ],
-        ..Component::new(
-            "Counts its runs; its open functions add the count.",
-            mr_core::node_maker(move |_| Box::new(Opens(0, counts.clone()))),
-        )
+        doc: "Counts its runs; its open functions add the count.",
+        ..Node::new(mr_core::instance_maker(move |_| Box::new(Opens(0, counts.clone()))))
     }
 }
 
 /// Gives what the open functions it takes give for 0, where nonzero.
 struct Asks;
 
-impl DynNode for Asks {
+impl DynInstance for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = io.read::<Opened>(In::r#in)(0);
         io.write_value(Out::out, Box::new(if v == 0 { vec![] } else { vec![v] }));
@@ -1037,8 +1032,8 @@ impl DynNode for Asks {
 }
 
 /// Input `in` taking open functions asynchronously, output `out` what they give for 0.
-fn asks_node() -> Component {
-    Component {
+fn asks_instance() -> Node {
+    Node {
         inputs: vec![opened("in")],
         outputs: vec![numbers("out")],
         functions: vec![FnDecl {
@@ -1048,18 +1043,16 @@ fn asks_node() -> Component {
             pure: false,
             ..FnDecl::new("run", Domain::Once)
         }],
-        ..Component::new(
-            "Asks the open functions it takes.",
-            mr_core::node_maker(|_| Box::new(Asks)),
-        )
+        doc: "Asks the open functions it takes.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Asks)))
     }
 }
 
 /// The kinds of source an asynchronous gated edge can leave from (beside an input node): what
-/// it is, whether it is in the frame, and what builds it, the reader's output `f`, giving the
-/// edge `src.out -> f.in`.
+/// it is, whether it is in the caller's section, and what builds it, the reader's output `f`,
+/// giving the edge `src.out -> f.in`.
 const SOURCES: [(&str, bool, Source); 4] = [
-    ("the frame", true, |s| {
+    ("the caller's section", true, |s| {
         let (src, f) = (s.add(Planted::Count).named("src"), s.add(Planted::Shown).named("f"));
         let edge = f.read(In::r#in, src.out(Out::out));
         s.output(src.out(Out::out)).named("src");
@@ -1071,7 +1064,7 @@ const SOURCES: [(&str, bool, Source); 4] = [
         s.output(f.out(Out::out)).named("f");
         f.read(In::r#in, src.out(Out::out))
     }),
-    ("open functions of the frame", true, |s| {
+    ("open functions of the caller's section", true, |s| {
         let src = s.add(Planted::Opens).named("src");
         let (f, h) = (s.add(Planted::Asks).named("f"), s.add(Planted::Asks).named("h"));
         h.read(In::r#in, src.out(Out::out));
@@ -1087,47 +1080,47 @@ const SOURCES: [(&str, bool, Source); 4] = [
 ];
 
 /// Builds a source and its reader, giving the edge between them.
-type Source = for<'s> fn(&'s Structure) -> Edge<'s>;
+type Source = for<'s> fn(&'s Pipeline) -> Edge<'s>;
 
 /// `source` with its edge asynchronous on which `waiting` may wait, gated at `latency` ms.
-fn gated_source(counts: &Counts, source: Source, waiting: f64, latency: u32) -> Program {
+fn gated_source(counts: &Counts, source: Source, waiting: f64, latency: u32) -> CompiledPipeline {
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([
-        (Planted::Shown.name(), mr_core::component_maker(shown_node)),
-        ("count", { let counts = counts.clone(); mr_core::component_maker(move || count_node(counts.clone())) }),
-        ("opens", { let counts = counts.clone(); mr_core::component_maker(move || opens_node(counts.clone())) }),
-        (Planted::Asks.name(), mr_core::component_maker(asks_node)),
+    lib.nodes_mut().extend([
+        (Planted::Shown.name(), mr_core::node_maker(shown_instance)),
+        ("count", { let counts = counts.clone(); mr_core::node_maker(move || count_instance(counts.clone())) }),
+        ("opens", { let counts = counts.clone(); mr_core::node_maker(move || opens_instance(counts.clone())) }),
+        (Planted::Asks.name(), mr_core::node_maker(asks_instance)),
     ]);
     let mut g = built(|s| {
         let gate = Gate::default().knob("latency", f64::from(latency));
         source(s).asynchronous().knob("waiting", waiting).gate(gate);
     });
-    // The frame's outputs arrive together: one part, the frame (outputs `o.NAME`).
+    // The run's outputs arrive together: one section, the caller's (outputs `o.NAME`).
     mr_testing::together(&mut g, &mut lib);
     counts.store(0, Ordering::SeqCst);
-    Program::compile_with(&g, &lib, options()).unwrap_or_else(|e| panic!("{e:?}"))
+    CompiledPipeline::compile_with(&g, &lib, options()).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-/// The numbers the reader `f` gave in a frame of `p`.
-fn at_f(p: &mut Program) -> Vec<u32> {
+/// The numbers the reader `f` gave in a run of `p`.
+fn at_f(p: &mut CompiledPipeline) -> Vec<u32> {
     let out = p.next_stored().unwrap_or_else(|f| panic!("{f}"));
     out.into_iter().find(|o| o.0 == "o.f").expect("an output f").1.to_vec()
 }
 
 /// Whatever the edge leaves from, its source's part never waits for the gate, decided by the
-/// order of events: the frame runs three times while the first value crosses (none arrived);
-/// a producer runs again before its first value arrived (frames run meanwhile, none showing
+/// order of events: the run is made three times while the first value crosses (none arrived);
+/// a producer runs again before its first value arrived (runs are made meanwhile, none showing
 /// it). The latency only holds the value: no deadline is raced (30 s bound a hang).
 #[test]
 fn the_source_of_a_gated_asynchronous_edge_never_waits_for_the_gate() {
     let counts = Counts::default();
-    for (kind, framed, source) in SOURCES {
+    for (kind, in_run, source) in SOURCES {
         let mut p = gated_source(&counts, source, 1.0, 2000);
         for _ in 0..3 {
             assert!(at_f(&mut p).is_empty(), "{kind}: a value arrived before the source ran on");
         }
         let start = Instant::now();
-        while !framed && counts.load(Ordering::SeqCst) < 2 {
+        while !in_run && counts.load(Ordering::SeqCst) < 2 {
             assert!(start.elapsed() < Duration::from_secs(30), "{kind}: the producer never ran again");
             assert!(at_f(&mut p).is_empty(), "{kind}: the producer waited for the gate");
         }
@@ -1137,13 +1130,14 @@ fn the_source_of_a_gated_asynchronous_edge_never_waits_for_the_gate() {
 /// Whatever the edge leaves from, each value arrives once, in order, as many waiting as the
 /// edge's knob lets: what the source gave and neither arrived nor was replaced is at most what
 /// waits at each side of the gate (`waiting` each), crosses it and is held by each part; with
-/// nothing replaced (a producer waits for room; the frame with `inf`), every value arrives.
+/// nothing replaced (a producer waits for room; the caller's section with `inf`), every value
+/// arrives.
 #[test]
 fn every_value_through_a_gated_asynchronous_edge_arrives_once_in_order() {
     let counts = Counts::default();
-    for (kind, framed, source) in SOURCES {
+    for (kind, in_run, source) in SOURCES {
         for waiting in [1.0, 2.0, f64::INFINITY] {
-            if !framed && waiting == f64::INFINITY {
+            if !in_run && waiting == f64::INFINITY {
                 // A producer would run without end.
                 continue;
             }
@@ -1156,7 +1150,7 @@ fn every_value_through_a_gated_asynchronous_edge_arrives_once_in_order() {
                 let replaced = p.replaced().iter().map(|r| r.1).sum::<u64>();
                 let given = counts.load(Ordering::SeqCst);
                 assert!(got.windows(2).all(|w| w[0] < w[1]), "{kind}, waiting={waiting}: {got:?}");
-                if !framed || waiting == f64::INFINITY {
+                if !in_run || waiting == f64::INFINITY {
                     assert_eq!(replaced, 0, "{kind}, waiting={waiting}");
                     assert!(got.iter().copied().eq(1..=got.len() as u32), "{kind}, waiting={waiting}: {got:?}");
                 }
@@ -1200,15 +1194,15 @@ fn arrivals_through_gates_are_reported_by_the_edge_drawn() {
     }
 }
 
-/// An observation of an edge a producer runs is an output of the frame, no asynchronous edge:
-/// its values reach the frame's caller, and the arrivals are only those of the edges as drawn,
-/// under their source nodes (`src`'s edge to `m` observed in the producer, in its frame and
-/// asynchronous, read by another producer; `m`'s edge to the frame's `f`).
+/// An observation of an edge a producer runs is an output of the image, no asynchronous edge:
+/// its values reach the caller, and the arrivals are only those of the edges as drawn,
+/// under their source nodes (`src`'s edge to `m` observed in the producer, in its run and
+/// asynchronous, read by another producer; `m`'s edge to the caller's section's `f`).
 #[test]
 fn an_observation_in_a_producer_is_no_arrival() {
     let counts = Counts::default();
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([(Planted::Shown.name(), mr_core::component_maker(shown_node)), ("count", { let counts = counts.clone(); mr_core::component_maker(move || count_node(counts.clone())) })]);
+    lib.nodes_mut().extend([(Planted::Shown.name(), mr_core::node_maker(shown_instance)), ("count", { let counts = counts.clone(); mr_core::node_maker(move || count_instance(counts.clone())) })]);
     for (timing, asynchronous, sources) in
         [("", false, ["m"].as_slice()), (" async", true, ["m", "src"].as_slice())]
     {
@@ -1223,7 +1217,7 @@ fn an_observation_in_a_producer_is_no_arrival() {
             s.output(f.out(Out::out)).named("f");
         });
         counts.store(0, Ordering::SeqCst);
-        let mut p = Program::compile_with(&g, &lib, options()).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = CompiledPipeline::compile_with(&g, &lib, options()).unwrap_or_else(|e| panic!("{e:?}"));
         let (mut seen, mut got, start) = (0, 0, Instant::now());
         while seen < 3 || got < 3 {
             assert!(start.elapsed() < Duration::from_secs(30), "{timing}: seen {seen}, arrived {got}");
@@ -1238,7 +1232,7 @@ fn an_observation_in_a_producer_is_no_arrival() {
     }
 }
 
-/// Dropping a program while a value crosses a gate ends at once, whatever its latency: the
+/// Dropping a pipeline while a value crosses a gate ends at once, whatever its latency: the
 /// relay's waits wake and end, the crossing under way is owed to no one, and the producer
 /// running it ends. Decided by events: the value entered the relay (`Traffic::taken`), then
 /// the drop returns, while the latency (49 days) would hold it past any run (30 s bound the

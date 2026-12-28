@@ -10,7 +10,7 @@ use crate::edges::{
     the_world::lighting::{lights::{self, Light}, media::{self, Medium}, sky::Lights},
 };
 use mr_core::{Ray, Value};
-use mr_core::known::{Expect, Frame, Known, given};
+use mr_core::known::{Expect, KnownRun, Known, given};
 
 /// A stretch of which pixel's ray, from where, of what length, of which medium, and what it is to
 /// keep and to add.
@@ -79,5 +79,5 @@ fn answer(name: &'static str, ms: &[Medium], lit: Vec<Option<Value>>, asked: Vec
         given(camera),
     ];
     inputs.extend(lit);
-    Known { name, at: vec![], frames: vec![Frame { inputs, expect: vec![Some(expect)] }] }
+    Known { name, at: vec![], runs: vec![KnownRun { inputs, expect: vec![Some(expect)] }] }
 }

@@ -1,4 +1,4 @@
-//! Every knob of the shown program in one list: a heading per node (its name and component),
+//! Every knob of the shown pipeline in one list: a heading per node instance (its name and node),
 //! per edge and per gate that has knobs, the rows under it as the inspector draws them, a filter
 //! on top. A change is the same edit the inspector and what stands beside its line make.
 use egui::{RichText, ScrollArea, TextEdit, Ui};
@@ -35,19 +35,19 @@ struct Knobs<'a> {
 
 impl Settings {
     pub fn draw(&mut self, editor: &mut Editor, ui: &mut Ui) {
-        ui.add(TextEdit::singleline(&mut self.filter).hint_text("filter: node, component or knob").desired_width(f32::INFINITY));
+        ui.add(TextEdit::singleline(&mut self.filter).hint_text("filter: node instance, node or knob").desired_width(f32::INFINITY));
         let Some(open) = editor.shown() else {
-            ui.label("No program is open.");
+            ui.label("No pipeline is open.");
             return;
         };
         let g = open.doc.graph();
         let mut groups: Vec<Knobs> = vec![];
-        for n in &g.nodes {
-            let about = open.doc.library().node(g, n);
-            let declared = about.component.map_or(vec![], |c| c.knobs);
+        for n in &g.instances {
+            let about = open.doc.library().instance(g, n);
+            let declared = about.node.map_or(vec![], |c| c.knobs);
             let id = n.id.clone();
             let edit = move |knob, value| Edit::SetKnob { id: id.clone(), knob, value };
-            groups.push(Knobs { title: n.id.clone(), what: n.component.clone(), item: Item::Node(n.id.clone()), declared, set: &n.knobs, edit: Box::new(edit) });
+            groups.push(Knobs { title: n.id.clone(), what: n.node.clone(), item: Item::NodeInstance(n.id.clone()), declared, set: &n.knobs, edit: Box::new(edit) });
         }
         for e in &g.edges {
             let edge = EdgeId::of(e);
@@ -89,7 +89,7 @@ impl Settings {
             }
             if !any {
                 match self.filter.trim().is_empty() {
-                    true => ui.weak(format!("The program has no knobs: a node's are listed here once it has any ({}).", super::hint::reached(super::menu::ADD_NODE))),
+                    true => ui.weak(format!("The pipeline has no knobs: a node instance's are listed here once it has any ({}).", super::hint::reached(super::menu::ADD_INSTANCE))),
                     false => ui.weak("No knob is as the filter says."),
                 };
             }

@@ -1,14 +1,14 @@
-//! What a component's WGSL calls and gives over its edges, held to what their types declare
+//! What a node's WGSL calls and gives over its edges, held to what their types declare
 //! ([`EdgeFn`]) before any shader is made: each `$PORT.NAME` names an input and a function of its
 //! type, each `fn $self.PORT.NAME` an output and a function of its type with the arguments and the
 //! result declared, and nothing that gives a closure, nor a helper it calls, names a function
 //! called one at a time ([`Called::Plain`]), nor writes: no `$put`, `$emit` or `$scatter`, no atomic
-//! but the one that loads, and no store to the node's state ([`super::alone`]). The code is read
-//! whole, whatever its lines choose ([`mr_core::chosen`]), so a mistake in a part no program has
-//! built yet is found too.
+//! but the one that loads, and no store to the node instance's state ([`super::alone`]). The code
+//! is read whole, whatever its lines choose ([`mr_core::chosen`]), so a mistake in a part no
+//! pipeline has built yet is found too.
 use std::ops::Range;
 
-use mr_core::{Called, Component, EdgeFn, Passed, Port};
+use mr_core::{Called, Node, EdgeFn, Passed, Port};
 
 use super::{API, alone, extension};
 
@@ -34,7 +34,7 @@ pub(super) struct Named {
 }
 
 /// Why `c`'s WGSL calls or gives over its edges what their types do not declare, if it does.
-pub(super) fn misfit(c: &Component) -> Option<String> {
+pub(super) fn misfit(c: &Node) -> Option<String> {
     let code = c.code(API)?;
     let src = read(code);
     let defined = functions(&src);
@@ -141,7 +141,7 @@ impl Named {
 }
 
 /// Why `path`, not one of the API's own names, calls nothing that is there.
-fn unknown(c: &Component, path: &[&str]) -> Option<String> {
+fn unknown(c: &Node, path: &[&str]) -> Option<String> {
     let said = path.join(".");
     match named(&c.inputs, path) {
         None if port_at(&c.inputs, path).is_some() => Some(format!("its WGSL names `${said}`, an input and no function of it")),
@@ -169,7 +169,7 @@ pub(super) fn in_wgsl(p: &Passed, at: &str) -> Option<String> {
 }
 
 /// Why `f`, where it is given on an output, is not what that output's type declares.
-fn misgiven(c: &Component, f: &Defined) -> Option<String> {
+fn misgiven(c: &Node, f: &Defined) -> Option<String> {
     if f.path.len() < 2 {
         return None;
     }
@@ -212,7 +212,7 @@ fn parameters(params: &str) -> Vec<&str> {
 
 /// Whether `f` gives a closure on an output of `c`: others call it as often as they like, also at
 /// once. (An optional function its type says no form of is one: only [`Called::Plain`] is not.)
-pub(super) fn called_at_once(c: &Component, f: &Defined) -> bool {
+pub(super) fn called_at_once(c: &Node, f: &Defined) -> bool {
     f.path.len() > 1 && named(&c.outputs, &f.path).is_some_and(|n| n.declared().is_ok_and(|d| d.is_none_or(|d| d.form == Called::Closure)))
 }
 
@@ -241,7 +241,7 @@ fn inside(at: &str, f: &str) -> String {
 
 /// Why `f`, where it gives a closure, or a helper it calls names a function called one at a time,
 /// if so: its caller calls it as often as it likes, also at once.
-fn plain_within(c: &Component, defined: &[Defined], f: &Defined) -> Option<String> {
+fn plain_within(c: &Node, defined: &[Defined], f: &Defined) -> Option<String> {
     let plain = |ports: &[Port], path: &[&str]| {
         named(ports, path).is_some_and(|n| n.declared().is_ok_and(|f| f.is_some_and(|f| f.form == Called::Plain)))
     };
@@ -255,7 +255,7 @@ fn plain_within(c: &Component, defined: &[Defined], f: &Defined) -> Option<Strin
 
 /// Why `f`, where it gives a closure, or a helper it calls writes what its text alone shows, if so:
 /// by `$put`, `$emit`, `$scatter` or an atomic.
-fn written_within(c: &Component, defined: &[Defined], f: &Defined) -> Option<String> {
+fn written_within(c: &Node, defined: &[Defined], f: &Defined) -> Option<String> {
     let within = if called_at_once(c, f) { reached(defined, f) } else { vec![] };
     within.into_iter().find_map(|at| {
         let by_name = paths(at.body).find(|p| ["put", "emit", "scatter"].contains(&p[0])).map(|p| format!("`${}`", p.join(".")));

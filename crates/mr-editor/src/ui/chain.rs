@@ -1,8 +1,9 @@
 //! The chain of post effects, as the editor holds it ([`crate::chain`]): its effects in order,
 //! each with the unit it runs on, its knobs drawn by the rows every knob has
 //! ([`super::inspector::rows`]), buttons
-//! moving and removing it, the step closing it last, exchanged but never moved nor removed, and the components the chain may take after the shown program to add.
-//! A change is a [`Command::Chain`], as a script's.
+//! moving and removing it, the step closing it last, exchanged but never moved nor removed, and the
+//! nodes the chain may take after the shown pipeline to add. A change is a [`Command::Chain`], as a
+//! script's.
 use egui::{ComboBox, RichText, ScrollArea, Ui};
 use mr_core::Library;
 use mr_parts::chain::places;
@@ -21,7 +22,7 @@ pub struct Chain {
     known: Option<Known>,
 }
 
-/// The library, the components a chain may hold among its effects, each with the type it refines,
+/// The library, the nodes a chain may hold among its effects, each with the type it refines,
 /// and those that can close one.
 type Known = (Library, Vec<(&'static str, String)>, Vec<&'static str>);
 
@@ -34,12 +35,12 @@ impl Chain {
             (lib, all, closers)
         });
         let mut changes = vec![];
-        ui.weak("Run behind the programs, in this order: the editor's setting, no program's.");
+        ui.weak("Run behind the pipelines, in this order: the editor's setting, no pipeline's.");
         let fits = editor.shown().map_or(vec![], |o| offered(all, o.doc.graph(), lib));
         ui.horizontal(|ui| {
             ComboBox::from_id_salt("chain add").selected_text("add an effect").show_ui(ui, |ui| {
                 if fits.is_empty() {
-                    ui.weak("No component refines what the shown program gives.");
+                    ui.weak("No node refines what the shown pipeline gives.");
                 }
                 for (name, ty) in &fits {
                     if ui.selectable_label(false, *name).tip(format!("refines a `{ty}`")).clicked() {
@@ -48,9 +49,9 @@ impl Chain {
                 }
             });
         });
-        // The outputs of the shown program of the type the first effect refines: the one named is
+        // The outputs of the shown pipeline of the type the first effect refines: the one named is
         // refined, or else the only one.
-        let first = editor.chain.effects.first().and_then(|e| all.iter().find(|(n, _)| *n == e.component));
+        let first = editor.chain.effects.first().and_then(|e| all.iter().find(|(n, _)| *n == e.node));
         let given = editor.shown().map_or(vec![], |o| outputs(o.doc.graph(), lib));
         if let Some((_, ty)) = first {
             let named = editor.chain.refines.clone();
@@ -70,7 +71,7 @@ impl Chain {
                 });
             });
         }
-        // What the chain lacks and an edge of the shown program carries: offered as an output,
+        // What the chain lacks and an edge of the shown pipeline carries: offered as an output,
         // added only as the user says.
         let lacking = editor.shown().map_or(vec![], |o| missing(&editor.chain, o.doc.graph(), lib));
         let mut added = None;
@@ -84,14 +85,14 @@ impl Chain {
         }
         if let Some((from, o)) = added.zip(editor.shown()) {
             let g = o.doc.graph();
-            let taken = |n: &str| g.nodes.iter().any(|m| m.id == n) || g.inputs.iter().any(|i| i.name == n) || g.outputs.iter().any(|o| o.0 == n);
+            let taken = |n: &str| g.instances.iter().any(|m| m.id == n) || g.inputs.iter().any(|i| i.name == n) || g.outputs.iter().any(|o| o.0 == n);
             let name = (1..).map(|i| if i == 1 { from.port.clone() } else { format!("{}{i}", from.port) }).find(|n| !taken(n)).expect("unbounded");
             editor.push(Command::Edit(Which::Shown, Edit::AddOutput { name, from }));
         }
         let last = editor.chain.effects.len().saturating_sub(1);
         ScrollArea::vertical().id_salt("chain").auto_shrink(false).show(ui, |ui| {
             if editor.chain.effects.is_empty() {
-                ui.weak("The chain holds no effect: the programs' outputs are shown as they are, brought to the view's size.");
+                ui.weak("The chain holds no effect: the pipelines' outputs are shown as they are, brought to the view's size.");
             }
             let closes = editor.chain.last(lib);
             for (at, effect) in editor.chain.effects.iter().chain(&closes).enumerate() {
@@ -99,16 +100,16 @@ impl Chain {
                 ui.horizontal(|ui| {
                     if at == editor.chain.effects.len() {
                         ui.label(format!("{at}. to the view's size by"));
-                        ComboBox::from_id_salt("chain closing").selected_text(&effect.component).show_ui(ui, |ui| {
+                        ComboBox::from_id_salt("chain closing").selected_text(&effect.node).show_ui(ui, |ui| {
                             for name in closers.iter() {
-                                if ui.selectable_label(effect.component == *name, *name).clicked() {
+                                if ui.selectable_label(effect.node == *name, *name).clicked() {
                                     changes.push(Change::Closing(Some(name.to_string())));
                                 }
                             }
                         });
                         return;
                     }
-                    ui.label(RichText::new(format!("{at}. {}", effect.component)).strong());
+                    ui.label(RichText::new(format!("{at}. {}", effect.node)).strong());
                     if ui.add_enabled(at > 0, egui::Button::new("⏶")).tip("earlier").clicked() {
                         changes.push(Change::Move(at, at - 1));
                     }
@@ -119,9 +120,9 @@ impl Chain {
                         changes.push(Change::Remove(at));
                     }
                 });
-                // Its place, among the units of the shown program it has code for.
-                let component = lib.component(&effect.component);
-                let units = editor.shown().zip(component).map_or(vec![], |(o, c)| places(o.doc.graph(), lib, &c));
+                // Its place, among the units of the shown pipeline it has code for.
+                let node = lib.node(&effect.node);
+                let units = editor.shown().zip(node).map_or(vec![], |(o, c)| places(o.doc.graph(), lib, &c));
                 ui.horizontal(|ui| {
                     ui.label("runs on");
                     let where_written = "the unit of what it refines";
@@ -138,8 +139,8 @@ impl Chain {
                         }
                     });
                 });
-                let declared = editor.library.component(&effect.component).map_or(vec![], |c| c.knobs.clone());
-                let id = ui.id().with(("chain", at, &effect.component));
+                let declared = editor.library.node(&effect.node).map_or(vec![], |c| c.knobs.clone());
+                let id = ui.id().with(("chain", at, &effect.node));
                 if let Some((knob, value)) = rows(ui, id, &declared, &effect.knobs, &[], &|_| true) {
                     changes.push(Change::Knob(at, knob, value));
                 }

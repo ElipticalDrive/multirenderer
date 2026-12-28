@@ -1,26 +1,28 @@
-//! Failure is defined: every kind of failure, injected, is shown and leaves the program (or
-//! its caller) running. A crash injected into any node of a structure, on the CPU and on the GPU,
-//! fails that frame naming the node (a panic reads `panicked: ...`, a native refusal by
-//! `mr_core::refuse` reads `refused: ...` and prints nothing); the program lives on, giving
-//! the same failure for every later frame, and the structure compiled again runs. Code that does not
-//! build is refused where a structure is compiled: none runs that is not built. A change needing such
-//! code, a structure handed or a knob, is refused with it, and what ran before runs on; while a
-//! change is being built, every frame is that of before. Through a wrapped API: a fused build that fails or panics, a crash in the
-//! compiler, a buffer beyond the device's limits, work beyond its limits at run time, a knob
-//! change whose code does not build or crashes the build (refused), a device
-//! that does not finish. A node's time limit is given to its calls, and to no other's. Names no
-//! component and no API: each node's component and each API of the library is wrapped in turn.
-use mr_testing::{frame, frame_stored, structure, unopened};
+//! Failure is defined: every kind of failure, injected, is shown and leaves the pipeline (or
+//! its caller) running. A crash injected into any node instance of a pipeline, on the CPU and on
+//! the GPU, fails that run naming the node instance (a panic reads `panicked: ...`, a native
+//! refusal by
+//! `mr_core::refuse` reads `refused: ...` and prints nothing); the pipeline's code lives on, giving
+//! the same failure for every later run, and the pipeline compiled again runs. Code that does not
+//! build is refused where a pipeline is compiled: none runs that is not built. A change needing
+//! such code, a pipeline handed or a knob, is refused with it, and what ran before runs on; while a
+//! change is being built, every run is that of before. Through a wrapped API: a fused build that
+//! fails or panics, a crash in the compiler, a buffer beyond the device's limits, work beyond its
+//! limits at run time, a knob change whose code does not build or crashes the build (refused), a
+//! device that does not finish. A node instance's time limit is given to its calls, and to no
+//! other's. Names no node and no API: each node instance's node and each API of the library is
+//! wrapped in turn.
+use mr_testing::{run_at, run_stored, pipeline, unopened};
 use mr_parts::Fed;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mr_core::structure::{Part as _, Timing};
+use mr_core::pipeline::{Part as _, Timing};
 use mr_core::{
-    ApiDecl, Backend, Bind, Buf, Built, Calls, Component, DynNode, MakeComponent,
-    BuiltStructure, Group, InputElement, Invalid, Io, Isolated, Options, Plan, Program, Why,
+    ApiDecl, Backend, Bind, Buf, Built, Calls, Node, DynInstance, MakeNode,
+    BuiltPipeline, Group, InputElement, Invalid, Io, Isolated, Options, Plan, CompiledPipeline, Why,
 };
 use mr_testing::built;
 
@@ -109,10 +111,10 @@ impl Inject {
     }
 }
 
-/// A node passing every call through to its component's own, crashing while armed.
-struct Crashing(Box<dyn DynNode>, Arc<Inject>);
+/// A node instance passing every call through to its node's own, crashing while armed.
+struct Crashing(Box<dyn DynInstance>, Arc<Inject>);
 
-impl DynNode for Crashing {
+impl DynInstance for Crashing {
     fn call(&mut self, function: usize, io: &mut Io) {
         self.1.crash_if_armed();
         self.0.call(function, io);
@@ -141,27 +143,27 @@ impl DynNode for Crashing {
     }
 }
 
-/// Component `make`, each of its nodes `wrap`ped.
-fn wrapped(make: &MakeComponent, wrap: impl Fn(Box<dyn DynNode>) -> Box<dyn DynNode> + Clone + Send + Sync + 'static) -> MakeComponent {
+/// Node `make`, each of its node instances `wrap`ped.
+fn wrapped(make: &MakeNode, wrap: impl Fn(Box<dyn DynInstance>) -> Box<dyn DynInstance> + Clone + Send + Sync + 'static) -> MakeNode {
     let make = make.clone();
-    mr_core::component_maker(move || {
+    mr_core::node_maker(move || {
         let c = make();
         let (new, wrap) = (c.new.clone(), wrap.clone());
-        Component { new: mr_core::node_maker(move |k| wrap(new(k))), ..c }
+        Node { new: mr_core::instance_maker(move |k| wrap(new(k))), ..c }
     })
 }
 
-fn crashing(make: &MakeComponent, inject: &Arc<Inject>) -> MakeComponent {
+fn crashing(make: &MakeNode, inject: &Arc<Inject>) -> MakeNode {
     let inject = inject.clone();
     wrapped(make, move |n| Box::new(Crashing(n, inject.clone())))
 }
 
 /// `g` compiled unfused, every function run in every run (so every native call goes through the nodes), or `None` where its
 /// devices cannot be opened.
-fn compile(g: &BuiltStructure, lib: &mr_core::Library) -> Option<Fed> {
+fn compile(g: &BuiltPipeline, lib: &mr_core::Library) -> Option<Fed> {
     let options = Options { fuse: false, ..Options::default() };
     let every_run = mr_testing::without(g, lib, mr_core::compile::SKIP_UNCHANGED.name);
-    match Program::compile_with(&every_run, lib, options).map(mr_testing::fed) {
+    match CompiledPipeline::compile_with(&every_run, lib, options).map(mr_testing::fed) {
         Ok(p) => Some(p),
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");
@@ -172,25 +174,25 @@ fn compile(g: &BuiltStructure, lib: &mr_core::Library) -> Option<Fed> {
 }
 
 #[test]
-fn a_crash_in_any_node_leaves_the_program_running() {
-    // Its many programs find the devices open.
+fn a_crash_in_any_node_leaves_the_pipeline_running() {
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let inj = Arc::<Inject>::default();
     for name in GRAPH_NAMES {
-        let g = structure(name);
+        let g = pipeline(name);
         let mut crashed = 0;
-        for (i, node) in g.nodes.iter().enumerate() {
+        for (i, instance) in g.instances.iter().enumerate() {
             let mut lib = mr_parts::library();
-            let make = &lib.listed(&node.component).unwrap().1.clone();
-            lib.components_mut().push(("crashing", crashing(make, &inj)));
+            let make = &lib.listed(&instance.node).unwrap().1.clone();
+            lib.nodes_mut().push(("crashing", crashing(make, &inj)));
             let mut with = g.clone();
-            with.nodes[i].component = "crashing".into();
+            with.instances[i].node = "crashing".into();
             // A crash, then the same node refusing natively.
             for refuses in [false, true] {
                 let Some(mut p) = compile(&with, &lib) else { return };
                 inj.refuses.store(refuses, Ordering::SeqCst);
                 inj.armed.store(false, Ordering::SeqCst);
-                frame(&mut p, SCREEN).unwrap_or_else(|f| panic!("{name}, {}: unarmed: {f}", node.id));
+                run_at(&mut p, SCREEN).unwrap_or_else(|f| panic!("{name}, {}: unarmed: {f}", instance.id));
                 inj.crashed.store(false, Ordering::SeqCst);
                 // A refusal prints nothing: the panic hook is not run.
                 let hooked = std::sync::Arc::new(AtomicBool::new(false));
@@ -205,42 +207,42 @@ fn a_crash_in_any_node_leaves_the_program_running() {
                     }
                 }));
                 inj.armed.store(true, Ordering::SeqCst);
-                let second = frame(&mut p, SCREEN);
+                let second = run_at(&mut p, SCREEN);
                 inj.armed.store(false, Ordering::SeqCst);
                 std::panic::set_hook(previous);
                 if !inj.crashed.load(Ordering::SeqCst) {
-                    // Not called into during a frame (its functions compiled into its callers).
-                    second.unwrap_or_else(|f| panic!("{name}, {}: failed uncrashed: {f}", node.id));
+                    // Not called into during a run (its functions compiled into its callers).
+                    second.unwrap_or_else(|f| panic!("{name}, {}: failed uncrashed: {f}", instance.id));
                     continue;
                 }
                 crashed += 1;
-                let failure = second.expect_err("a crash gave a frame");
+                let failure = second.expect_err("a crash gave values");
                 let kind = if refuses { "refusal" } else { "crash" };
-                println!("{name}, {kind} in {}: {failure}", node.id);
+                println!("{name}, {kind} in {}: {failure}", instance.id);
                 if refuses {
                     assert_eq!(failure.reason, "refused: injected refusal", "{failure}");
-                    assert!(!hooked.load(Ordering::SeqCst), "{name}, {}: a refusal ran the panic hook", node.id);
+                    assert!(!hooked.load(Ordering::SeqCst), "{name}, {}: a refusal ran the panic hook", instance.id);
                 } else {
                     assert!(failure.reason.starts_with("panicked: ") && failure.reason.contains("injected crash"), "{failure}");
                 }
-                assert!(failure.at.split(['.', ' ']).next() == Some(node.id.as_str()), "{failure}");
-                assert_eq!(frame(&mut p, SCREEN).expect_err("a failed program ran"), failure);
+                assert!(failure.at.split(['.', ' ']).next() == Some(instance.id.as_str()), "{failure}");
+                assert_eq!(run_at(&mut p, SCREEN).expect_err("a failed pipeline ran"), failure);
                 assert_eq!(p.failure(), Some(&failure));
                 let mut again = compile(&g, &mr_parts::library()).unwrap();
                 for _ in 0..2 {
-                    frame(&mut again, SCREEN).unwrap_or_else(|f| panic!("{name} after a {kind} in {}: {f}", node.id));
+                    run_at(&mut again, SCREEN).unwrap_or_else(|f| panic!("{name} after a {kind} in {}: {f}", instance.id));
                 }
             }
         }
         inj.refuses.store(false, Ordering::SeqCst);
-        assert!(crashed > 0, "{name}: no node was called into");
+        assert!(crashed > 0, "{name}: no node instance was called into");
     }
 }
 
-/// Component `make` with its code text `i` replaced by `text`.
-fn broken(make: &MakeComponent, i: usize, text: &'static str) -> MakeComponent {
+/// Node `make` with its code text `i` replaced by `text`.
+fn broken(make: &MakeNode, i: usize, text: &'static str) -> MakeNode {
     let make = make.clone();
-    mr_core::component_maker(move || {
+    mr_core::node_maker(move || {
         let mut c = make();
         c.code[i].1 = text;
         c
@@ -264,35 +266,36 @@ fn break_code(code: &str) -> String {
     out
 }
 
-/// Each node's code for each API, broken in turn ([`break_code`]): refused at compilation where it is
-/// built, the reason a build's, or before any build where what its component declares is held to its
-/// code, naming the node; where nothing builds it, the frames are those of the unbroken structure.
+/// Each node instance's code for each API, broken in turn ([`break_code`]): refused at compilation
+/// where it is built, the reason a build's, or before any build where what its node declares is
+/// held to its code, naming the node instance; where nothing builds it, the runs are those of the
+/// unbroken pipeline.
 #[test]
-fn a_program_whose_code_does_not_build_is_refused() {
+fn a_pipeline_whose_code_does_not_build_is_refused() {
     let (mut refused, mut by_build) = (BTreeSet::new(), 0);
     let mut skipped = false;
     for name in GRAPH_NAMES {
-        let g = structure(name);
-        let Ok(mut clean) = Program::compile(&g, &mr_parts::library()).map(mr_testing::fed) else {
+        let g = pipeline(name);
+        let Ok(mut clean) = CompiledPipeline::compile(&g, &mr_parts::library()).map(mr_testing::fed) else {
             skipped = true;
             continue;
         };
-        let expected: Vec<_> = (0..3).map(|_| frame(&mut clean, SCREEN).unwrap()).collect();
-        for (n, node) in g.nodes.iter().enumerate() {
+        let expected: Vec<_> = (0..3).map(|_| run_at(&mut clean, SCREEN).unwrap()).collect();
+        for (n, instance) in g.instances.iter().enumerate() {
             let mut lib = mr_parts::library();
-            let make = lib.listed(&node.component).unwrap().1.clone();
+            let make = lib.listed(&instance.node).unwrap().1.clone();
             for i in 0..make().code.len() {
                 let text: &'static str = break_code(make().code[i].1).leak();
-                lib.components_mut().retain(|(c, _)| *c != "broken");
-                lib.components_mut().push(("broken", broken(&make, i, text)));
+                lib.nodes_mut().retain(|(c, _)| *c != "broken");
+                lib.nodes_mut().push(("broken", broken(&make, i, text)));
                 let mut with = g.clone();
-                with.nodes[n].component = "broken".into();
+                with.instances[n].node = "broken".into();
                 let api = make().code[i].0;
-                let mut p = match Program::compile(&with, &lib).map(mr_testing::fed) {
+                let mut p = match CompiledPipeline::compile(&with, &lib).map(mr_testing::fed) {
                     Err(e) => {
-                        println!("{name}, {} {api} code broken: refused: {}", node.id, e[0].at);
+                        println!("{name}, {} {api} code broken: refused: {}", instance.id, e[0].at);
                         let build = e.iter().all(|e| e.why == Why::Build && !e.at.is_empty());
-                        let declared = e.iter().all(|e| e.why == Why::Part && e.at == node.id && e.reason.contains("declares itself wrongly"));
+                        let declared = e.iter().all(|e| e.why == Why::Part && e.at == instance.id && e.reason.contains("declares itself wrongly"));
                         assert!(build || declared, "{e:?}");
                         by_build += usize::from(build);
                         refused.insert(api);
@@ -300,11 +303,11 @@ fn a_program_whose_code_does_not_build_is_refused() {
                     }
                     Ok(p) => p,
                 };
-                assert!(p.builds().iter().all(|b| b.how.is_ok()), "{name}, {} {api}: {:?}", node.id, p.builds());
+                assert!(p.builds().iter().all(|b| b.how.is_ok()), "{name}, {} {api}: {:?}", instance.id, p.builds());
                 let got: Vec<_> = (0..3)
-                    .map(|_| frame(&mut p, SCREEN).unwrap_or_else(|f| panic!("{name}, {} {api}: {f}", node.id)))
+                    .map(|_| run_at(&mut p, SCREEN).unwrap_or_else(|f| panic!("{name}, {} {api}: {f}", instance.id)))
                     .collect();
-                assert_eq!(got, expected, "{name}, {} {api}", node.id);
+                assert_eq!(got, expected, "{name}, {} {api}", instance.id);
             }
         }
     }
@@ -415,8 +418,8 @@ impl Backend for Injecting {
     fn bakes_knobs(&self, plan: &Plan, n: usize) -> bool {
         self.1.bakes.load(Ordering::SeqCst) || self.0.bakes_knobs(plan, n)
     }
-    fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
-        self.0.call(node, f, io)
+    fn call(&self, instance: &mut dyn DynInstance, f: usize, io: &mut Io) {
+        self.0.call(instance, f, io)
     }
     fn call_built(&self, built: &Built, group: &mut Group) {
         if let Some(Differs(b)) = built.downcast_ref::<Differs>() {
@@ -486,16 +489,16 @@ fn with_api_wrapped(a: usize, inject: &Arc<Inject>) -> mr_core::Library {
     lib
 }
 
-/// Each API of the library wrapped in turn, in each structure: every kind of failure it can
-/// inject is shown, and the program (or the caller of the compiler) lives on.
+/// Each API of the library wrapped in turn, in each pipeline: every kind of failure it can
+/// inject is shown, and the pipeline (or the caller of the compiler) lives on.
 #[test]
-fn injected_failures_leave_the_program_running() {
+fn injected_failures_leave_the_pipeline_running() {
     let inj = Arc::<Inject>::default();
     let mut caught: Vec<Mode> = vec![];
-    // Structures with one API wrapped, and those of them whose devices cannot be opened here.
+    // Pipelines with one API wrapped, and those of them whose devices cannot be opened here.
     let (mut cases, mut left) = (0, 0);
     for name in GRAPH_NAMES {
-        let g = structure(name);
+        let g = pipeline(name);
         for a in 0..mr_parts::library().apis().len() {
             let lib = with_api_wrapped(a, &inj);
             let api = lib.apis()[a].0;
@@ -505,11 +508,11 @@ fn injected_failures_leave_the_program_running() {
                 left += 1;
                 continue;
             };
-            let expected: Vec<_> = (0..2).map(|_| frame(&mut clean, SCREEN).unwrap()).collect();
+            let expected: Vec<_> = (0..2).map(|_| run_at(&mut clean, SCREEN).unwrap()).collect();
 
             // A crash in the compiler: compilation refused, naming it.
             inj.set_mode(Mode::OffersPanics);
-            let crashed = Program::compile(&g, &lib).map(mr_testing::fed);
+            let crashed = CompiledPipeline::compile(&g, &lib).map(mr_testing::fed);
             inj.set_mode(Mode::Nothing);
             if let Err(e) = crashed {
                 println!("{name}, {api}: compiler crash: {}", e[0]);
@@ -520,10 +523,10 @@ fn injected_failures_leave_the_program_running() {
             // A fused build failing or crashing: a first open is refused, saying so.
             for m in [Mode::FusedBuildFails, Mode::FusedBuildPanics] {
                 inj.set_mode(m);
-                let made = Program::compile(&g, &lib).map(mr_testing::fed);
+                let made = CompiledPipeline::compile(&g, &lib).map(mr_testing::fed);
                 inj.set_mode(Mode::Nothing);
                 match made {
-                    Ok(mut p) => assert_eq!(frame(&mut p, SCREEN).unwrap(), expected[0], "{name}, {api}, {m:?}: nothing fused"),
+                    Ok(mut p) => assert_eq!(run_at(&mut p, SCREEN).unwrap(), expected[0], "{name}, {api}, {m:?}: nothing fused"),
                     Err(e) => {
                         println!("{name}, {api}, {m:?}: {}", e[0]);
                         assert!(e.iter().any(|f| f.reason.contains("injected")), "{e:?}");
@@ -533,22 +536,22 @@ fn injected_failures_leave_the_program_running() {
             }
 
             // A knob change whose code does not build, or crashes the build, is refused, the
-            // program running on; so is it where the change waits for its builds, a crash then
-            // failing the program.
+            // pipeline running on; so is it where the change waits for its builds, a crash then
+            // failing the pipeline.
             let knobs: Vec<(String, &str, f64)> = g
-                .nodes
+                .instances
                 .iter()
                 .flat_map(|n| {
-                    let decls = lib.component(&n.component).map(|c| c.knobs).unwrap_or_default();
+                    let decls = lib.node(&n.node).map(|c| c.knobs).unwrap_or_default();
                     decls.into_iter().map(|d| (n.id.clone(), d.name, d.default_value() + 1.0))
                 })
                 .collect();
-            for (node, knob, value) in knobs {
+            for (instance, knob, value) in knobs {
                 let mut p = compile(&g, &lib).unwrap();
-                frame(&mut p, SCREEN).unwrap();
+                run_at(&mut p, SCREEN).unwrap();
                 let change = |p: &mut Fed, mode| {
                     inj.set_mode(mode);
-                    p.set_knob(&node, knob, value).unwrap();
+                    p.set_knob(&instance, knob, value).unwrap();
                     p.finish_builds();
                     inj.set_mode(Mode::Nothing);
                     p.unbuilt()
@@ -556,51 +559,51 @@ fn injected_failures_leave_the_program_running() {
                 let refused = change(&mut p, Mode::BuildFails);
                 let [(at, e)] = &refused[..] else { continue };
                 println!("{name}, {api}: knob change refused: {e}");
-                assert!(e.contains("injected") && *at == node, "{at}: {e}");
+                assert!(e.contains("injected") && *at == instance, "{at}: {e}");
                 assert!(p.failure().is_none() && p.unbuilt().is_empty());
-                assert_eq!(frame(&mut p, SCREEN).unwrap(), expected[1], "{name}, {api}: the knob kept");
+                assert_eq!(run_at(&mut p, SCREEN).unwrap(), expected[1], "{name}, {api}: the knob kept");
                 caught.push(Mode::BuildFails);
                 let crashed = change(&mut p, Mode::BuildPanics);
                 assert!(crashed.len() == 1 && crashed[0].1.contains("injected") && p.failure().is_none(), "{crashed:?}");
-                frame(&mut p, SCREEN).unwrap();
+                run_at(&mut p, SCREEN).unwrap();
                 let waits = Options { deterministic: true, ..Options::default() };
-                let mut p = Program::compile_with(&g, &lib, waits).map(mr_testing::fed).unwrap();
-                frame(&mut p, SCREEN).unwrap();
+                let mut p = CompiledPipeline::compile_with(&g, &lib, waits).map(mr_testing::fed).unwrap();
+                run_at(&mut p, SCREEN).unwrap();
                 inj.set_mode(Mode::BuildFails);
-                let refused = p.set_knob(&node, knob, value);
+                let refused = p.set_knob(&instance, knob, value);
                 inj.set_mode(Mode::Nothing);
                 assert!(refused.is_err_and(|e| e.contains("injected")) && p.failure().is_none());
                 inj.set_mode(Mode::BuildPanics);
-                let crashed = p.set_knob(&node, knob, value);
+                let crashed = p.set_knob(&instance, knob, value);
                 inj.set_mode(Mode::Nothing);
                 println!("{name}, {api}: knob change crashed: {crashed:?}");
-                let failure = p.failure().expect("a crash in a knob change fails the program").clone();
-                assert!(failure.reason.contains("injected") && failure.at == node, "{failure}");
-                assert_eq!(frame(&mut p, SCREEN).expect_err("a failed program ran"), failure);
-                assert!(p.set_knob(&node, knob, value + 1.0).is_err(), "a failed program took a knob");
+                let failure = p.failure().expect("a crash in a knob change fails the pipeline").clone();
+                assert!(failure.reason.contains("injected") && failure.at == instance, "{failure}");
+                assert_eq!(run_at(&mut p, SCREEN).expect_err("a failed pipeline ran"), failure);
+                assert!(p.set_knob(&instance, knob, value + 1.0).is_err(), "a failed pipeline took a knob");
                 caught.push(Mode::BuildPanics);
                 break;
             }
 
-            // The device's limits exceeded while a frame runs: that frame fails, the program
-            // stays failed, the structure compiled again runs.
+            // The device's limits exceeded while a run calls: that run fails, the pipeline's code
+            // stays failed, the pipeline compiled again runs.
             for m in [Mode::BeyondSize, Mode::BeyondDispatch] {
                 let mut p = compile(&g, &lib).unwrap();
-                frame(&mut p, SCREEN).unwrap();
+                run_at(&mut p, SCREEN).unwrap();
                 inj.set_mode(m);
-                let got = frame(&mut p, SCREEN);
+                let got = run_at(&mut p, SCREEN);
                 inj.set_mode(Mode::Nothing);
                 let Err(failure) = got else { continue };
                 println!("{name}, {api}, {m:?}: {failure}");
-                assert_eq!(frame(&mut p, SCREEN).expect_err("a failed program ran"), failure);
+                assert_eq!(run_at(&mut p, SCREEN).expect_err("a failed pipeline ran"), failure);
                 let mut again = compile(&g, &lib).unwrap();
-                assert_eq!(frame(&mut again, SCREEN).unwrap(), expected[0], "{name}, {api}, {m:?}: compiled again");
+                assert_eq!(run_at(&mut again, SCREEN).unwrap(), expected[0], "{name}, {api}, {m:?}: compiled again");
                 caught.push(m);
             }
         }
     }
     println!("caught: {caught:?}");
-    println!("SKIPPED: {left} of {cases} cases (a structure with one API wrapped)");
+    println!("SKIPPED: {left} of {cases} cases (a pipeline with one API wrapped)");
     for m in [Mode::FusedBuildFails, Mode::FusedBuildPanics] {
         assert!(caught.contains(&m), "{m:?} never injected");
     }
@@ -613,70 +616,70 @@ fn injected_failures_leave_the_program_running() {
     }
 }
 
-/// A change needing code built, a structure handed or a knob whose value code holds, is built beside
-/// what runs: while a build of it waits, every frame is what it was, the knob's old value in it; once
-/// it is built, every frame is that of the program compiled with the change. Where a build fails, the
-/// change is refused naming it, and the frames are what they were.
+/// A change needing code built, a pipeline handed or a knob whose value code holds, is built beside
+/// what runs: while a build of it waits, every run is what it was, the knob's old value in it; once
+/// it is built, every run is that of the pipeline compiled with the change. Where a build fails,
+/// the change is refused naming it, and the runs are what they were.
 #[test]
-fn what_runs_gives_every_frame_until_a_change_is_built() {
+fn what_runs_gives_every_run_until_a_change_is_built() {
     let _keep = mr_core::Keep::new();
     let inj = Arc::<Inject>::default();
     inj.bakes.store(true, Ordering::SeqCst);
     let mut changed = BTreeSet::new();
     for (place, a) in [("cpu", 0), ("cpu", 1), ("gpu", 0), ("gpu", 1)] {
         let places = ["cam", "store", "walk", "prim", "share", "openness", "shade"].map(|n| format!("{n}.place={place}")).join(" ");
-        let of = |reach| structure(&format!("spine view.occlusion=1 {places} openness.reach={reach}"));
+        let of = |reach| pipeline(&format!("spine view.occlusion=1 {places} openness.reach={reach}"));
         let lib = with_api_wrapped(a, &inj);
-        let made = |reach| match Program::compile(&of(reach), &lib).map(mr_testing::fed) {
+        let made = |reach| match CompiledPipeline::compile(&of(reach), &lib).map(mr_testing::fed) {
             Ok(p) => Some(p),
             Err(e) if unopened(&e) => None,
             Err(e) => panic!("{e:?}"),
         };
         let (Some(mut old), Some(mut new)) = (made(2), made(8)) else { continue };
-        let [was, will] = [&mut old, &mut new].map(|p| (0..2).map(|_| frame(p, SCREEN).unwrap()).next_back().unwrap());
+        let [was, will] = [&mut old, &mut new].map(|p| (0..2).map(|_| run_at(p, SCREEN).unwrap()).next_back().unwrap());
         assert!(was != will, "{place}: the change shows nothing");
-        for by in ["structure", "knob"] {
+        for by in ["pipeline", "knob"] {
             let what = format!("{place}, API {a} wrapped, a {by}");
             for fails in [true, false] {
                 let mut p = made(2).unwrap();
-                (0..2).for_each(|_| _ = frame(&mut p, SCREEN).unwrap());
+                (0..2).for_each(|_| _ = run_at(&mut p, SCREEN).unwrap());
                 inj.waited.store(false, Ordering::SeqCst);
                 inj.set_mode(Mode::BuildWaits);
                 let held = Held(&inj);
                 match by {
-                    "structure" => p.take_structure(&of(8)),
+                    "pipeline" => p.take_pipeline(&of(8)),
                     _ => p.set_knob("openness", "reach", 8.0).unwrap(),
                 }
                 // Until a build waits, or the change is made without one of this API's.
-                while !inj.waited.load(Ordering::SeqCst) && p.took_structure().is_none() && (by == "structure" || !p.building().is_empty()) {
-                    frame(&mut p, SCREEN).unwrap();
+                while !inj.waited.load(Ordering::SeqCst) && p.took_pipeline().is_none() && (by == "pipeline" || !p.building().is_empty()) {
+                    run_at(&mut p, SCREEN).unwrap();
                 }
                 // The API wrapped builds nothing of the change.
                 if !inj.waited.load(Ordering::SeqCst) {
                     continue;
                 }
                 for k in 0..5 {
-                    assert!(frame(&mut p, SCREEN).unwrap() == was, "{what}: frame {k} while it is built");
-                    assert!(p.took_structure().is_none() && p.unbuilt().is_empty(), "{what}");
+                    assert!(run_at(&mut p, SCREEN).unwrap() == was, "{what}: run {k} while it is built");
+                    assert!(p.took_pipeline().is_none() && p.unbuilt().is_empty(), "{what}");
                 }
                 assert_eq!(p.knobs_waiting().count(), usize::from(by == "knob"), "{what}");
                 inj.set_mode(if fails { Mode::BuildFails } else { Mode::Nothing });
                 p.finish_builds();
                 drop(held);
                 let refused = match by {
-                    "structure" => p.took_structure().expect("compiled").err(),
-                    _ => p.unbuilt().pop().map(|(node, why)| format!("{node}: {why}")),
+                    "pipeline" => p.took_pipeline().expect("compiled").err(),
+                    _ => p.unbuilt().pop().map(|(instance, why)| format!("{instance}: {why}")),
                 };
                 assert_eq!(refused.is_some(), fails, "{what}: {refused:?}");
                 assert!(refused.is_none_or(|why| why.contains("injected build failure")), "{what}");
-                let now = (0..2).map(|_| frame(&mut p, SCREEN).unwrap()).next_back().unwrap();
-                assert!(now == *if fails { &was } else { &will }, "{what}, failing {fails}: another frame after");
+                let now = (0..2).map(|_| run_at(&mut p, SCREEN).unwrap()).next_back().unwrap();
+                assert!(now == *if fails { &was } else { &will }, "{what}, failing {fails}: another run after");
                 changed.insert((place, by));
             }
         }
     }
     inj.bakes.store(false, Ordering::SeqCst);
-    assert!(changed.contains(&("cpu", "structure")) && changed.contains(&("cpu", "knob")), "{changed:?}");
+    assert!(changed.contains(&("cpu", "pipeline")) && changed.contains(&("cpu", "knob")), "{changed:?}");
 }
 
 /// What is warned of a value given stands while a change is built, whatever comes of the change, and
@@ -685,15 +688,15 @@ fn what_runs_gives_every_frame_until_a_change_is_built() {
 fn a_warning_stands_while_a_change_is_built() {
     let _keep = mr_core::Keep::new();
     let places = ["cam", "store", "walk", "prim", "share", "openness", "shade"].map(|n| format!("{n}.place=cpu")).join(" ");
-    let of = |reach| structure(&format!("spine view.occlusion=1 {places} openness.reach={reach}"));
+    let of = |reach| pipeline(&format!("spine view.occlusion=1 {places} openness.reach={reach}"));
     let mut waited = BTreeSet::new();
     for a in 0..mr_parts::library().apis().len() {
         let inj = Arc::<Inject>::default();
         inj.bakes.store(true, Ordering::SeqCst);
         let lib = with_api_wrapped(a, &inj);
-        for (by, fails) in [("structure", false), ("structure", true), ("knob", false), ("knob", true)] {
+        for (by, fails) in [("pipeline", false), ("pipeline", true), ("knob", false), ("knob", true)] {
             let what = format!("API {a} wrapped, a {by}, failing {fails}");
-            let mut p = Program::compile(&of(2), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+            let mut p = CompiledPipeline::compile(&of(2), &lib).unwrap_or_else(|e| panic!("{e:?}"));
             let given = mr_testing::sized(&of(2), SCREEN);
             for (name, element, words) in &given {
                 p.set_input(name, element, words.to_vec()).unwrap();
@@ -709,10 +712,10 @@ fn a_warning_stands_while_a_change_is_built() {
             inj.set_mode(Mode::BuildWaits);
             let held = Held(&inj);
             match by {
-                "structure" => p.take_structure(&of(8)),
+                "pipeline" => p.take_pipeline(&of(8)),
                 _ => p.set_knob("openness", "reach", 8.0).unwrap(),
             }
-            while !inj.waited.load(Ordering::SeqCst) && p.took_structure().is_none() && (by == "structure" || !p.building().is_empty()) {
+            while !inj.waited.load(Ordering::SeqCst) && p.took_pipeline().is_none() && (by == "pipeline" || !p.building().is_empty()) {
                 p.next_values().unwrap();
             }
             if !inj.waited.load(Ordering::SeqCst) {
@@ -736,19 +739,19 @@ fn a_warning_stands_while_a_change_is_built() {
     assert_eq!(waited.len(), 4, "{waited:?}");
 }
 
-/// A renderer restarted gives the knobs set before from its first frame on, those whose value code
+/// A renderer restarted gives the knobs set before from its first run on, those whose value code
 /// holds too.
 #[test]
-fn a_restarted_renderer_holds_the_knobs_set_from_its_first_frame() {
+fn a_restarted_renderer_holds_the_knobs_set_from_its_first_run() {
     let _keep = mr_core::Keep::new();
     let places = ["cam", "store", "walk", "prim", "share", "openness", "shade"].map(|n| format!("{n}.place=cpu")).join(" ");
     let mut built = 0;
     for a in 0..mr_parts::library().apis().len() {
         let inj = Arc::<Inject>::default();
         inj.bakes.store(true, Ordering::SeqCst);
-        let (g, lib) = (structure(&format!("spine view.occlusion=1 {places} openness.reach=2")), with_api_wrapped(a, &inj));
-        let mut r = mr_core::Renderer::start("restarted", move || Program::compile(&g, &lib));
-        let shown = |r: &mr_core::Renderer| r.ask(|p| mr_testing::outputs_at(p, SCREEN)).wait().unwrap().unwrap();
+        let (g, lib) = (pipeline(&format!("spine view.occlusion=1 {places} openness.reach=2")), with_api_wrapped(a, &inj));
+        let mut r = mr_core::RendererThread::start("restarted", move || CompiledPipeline::compile(&g, &lib));
+        let shown = |r: &mr_core::RendererThread| r.ask(|p| mr_testing::outputs_at(p, SCREEN)).wait().unwrap().unwrap();
         let was = shown(&r);
         let waited = r.ask(|p| {
             p.set_knob("openness", "reach", 8.0).unwrap();
@@ -760,28 +763,28 @@ fn a_restarted_renderer_holds_the_knobs_set_from_its_first_frame() {
         let set = shown(&r);
         assert!(set != was, "the change shows nothing");
         assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
-        assert!(shown(&r) == set, "API {a} wrapped: another first frame than with the knob set");
+        assert!(shown(&r) == set, "API {a} wrapped: another first run than with the knob set");
     }
     assert!(built > 0, "no API wrapped holds the knob");
 }
 
 /// A device that does not finish (a read of the wrapped API says so: no such work is made)
-/// fails the frame, naming exactly the functions run on it since it was last read; the program
-/// stays failed and the structure compiled again runs.
+/// fails the run, naming exactly the functions run on it since it was last read; the pipeline's
+/// code stays failed and the pipeline compiled again runs.
 #[test]
-fn a_device_that_does_not_finish_fails_the_frame_naming_what_was_submitted() {
+fn a_device_that_does_not_finish_fails_the_run_naming_what_was_submitted() {
     let _keep = mr_core::Keep::new();
     let inj = Arc::<Inject>::default();
     let mut stalled = 0;
     for name in GRAPH_NAMES {
-        let g = structure(name);
+        let g = pipeline(name);
         for a in 0..mr_parts::library().apis().len() {
             let lib = with_api_wrapped(a, &inj);
             inj.unread.lock().unwrap().clear();
             let Some(mut p) = compile(&g, &lib) else { continue };
-            let first = frame(&mut p, SCREEN).unwrap();
+            let first = run_at(&mut p, SCREEN).unwrap();
             inj.set_mode(Mode::Stalls);
-            let got = frame(&mut p, SCREEN);
+            let got = run_at(&mut p, SCREEN);
             inj.set_mode(Mode::Nothing);
             // An API whose values are the host's own reads nothing back.
             let Err(failure) = got else { continue };
@@ -790,50 +793,50 @@ fn a_device_that_does_not_finish_fails_the_frame_naming_what_was_submitted() {
             let unread = std::mem::take(&mut *inj.unread.lock().unwrap());
             assert!(!unread.is_empty() && named == unread, "{failure}: run since the last read: {unread:?}");
             assert!(failure.reason.starts_with("unfinished: injected stall"), "{failure}");
-            assert_eq!(frame(&mut p, SCREEN).expect_err("a failed program ran"), failure);
-            assert_eq!(frame(&mut compile(&g, &lib).unwrap(), SCREEN).unwrap(), first, "{name}: compiled again");
+            assert_eq!(run_at(&mut p, SCREEN).expect_err("a failed pipeline ran"), failure);
+            assert_eq!(run_at(&mut compile(&g, &lib).unwrap(), SCREEN).unwrap(), first, "{name}: compiled again");
             stalled += 1;
         }
     }
     // Where a device holding words was opened (`compile` skips without one).
-    assert!(stalled > 0 || Program::compile(&structure(GRAPH_NAMES[1]), &mr_parts::library()).is_err());
+    assert!(stalled > 0 || CompiledPipeline::compile(&pipeline(GRAPH_NAMES[1]), &mr_parts::library()).is_err());
 }
 
 /// The limit a node's calls are given: its `time_limit` in milliseconds.
 const LIMIT: &str = "time_limit";
 
-/// The structure whose nodes run on the GPU, `change`d.
-fn on_gpu(change: impl FnOnce(&mut BuiltStructure)) -> BuiltStructure {
-    let mut g = structure(GRAPH_NAMES[1]);
+/// The pipeline whose nodes run on the GPU, `change`d.
+fn on_gpu(change: impl FnOnce(&mut BuiltPipeline)) -> BuiltPipeline {
+    let mut g = pipeline(GRAPH_NAMES[1]);
     change(&mut g);
     g
 }
 
-/// Runs `p` until `node` is called, or fails; the limits given to its calls since `inj` was last
-/// asked, and those given to every other's.
-fn limits_given(inj: &Inject, p: &mut Fed, node: &str) -> (Vec<Option<Duration>>, Vec<Option<Duration>>) {
+/// Runs `p` until `instance` is called, or fails; the limits given to its calls since `inj` was
+/// last asked, and those given to every other's.
+fn limits_given(inj: &Inject, p: &mut Fed, instance: &str) -> (Vec<Option<Duration>>, Vec<Option<Duration>>) {
     let began = std::time::Instant::now();
     loop {
-        frame(p, SCREEN).unwrap();
+        run_at(p, SCREEN).unwrap();
         let given: Vec<(String, Option<Duration>)> = inj.limits.lock().unwrap().drain().collect();
-        let (own, others): (Vec<_>, Vec<_>) = given.into_iter().partition(|l| l.0.split('.').next() == Some(node));
+        let (own, others): (Vec<_>, Vec<_>) = given.into_iter().partition(|l| l.0.split('.').next() == Some(instance));
         if !own.is_empty() {
             return (own.into_iter().map(|l| l.1).collect(), others.into_iter().map(|l| l.1).collect());
         }
-        assert!(began.elapsed() < Duration::from_secs(60), "`{node}` never ran");
+        assert!(began.elapsed() < Duration::from_secs(60), "`{instance}` never ran");
     }
 }
 
-/// The wrapped APIs holding words, each with structure `g` compiled for it; what reads the hits
+/// The wrapped APIs holding words, each with pipeline `g` compiled for it; what reads the hits
 /// takes them at another's pace too.
-fn on_devices(g: &BuiltStructure, mut check: impl FnMut(&Inject, Fed, &mr_core::Library)) {
+fn on_devices(g: &BuiltPipeline, mut check: impl FnMut(&Inject, Fed, &mr_core::Library)) {
     for a in (0..mr_parts::library().apis().len()).filter(|&a| !mr_parts::library().apis()[a].1.facts.native) {
         let inj = Arc::<Inject>::default();
         let mut lib = with_api_wrapped(a, &inj);
-        let shade = &g.nodes.iter().find(|n| n.id == "shade").unwrap().component;
-        let (_, listed) = lib.components_mut().iter_mut().find(|c| c.0 == *shade).unwrap();
+        let shade = &g.instances.iter().find(|n| n.id == "shade").unwrap().node;
+        let (_, listed) = lib.nodes_mut().iter_mut().find(|c| c.0 == *shade).unwrap();
         let make = listed.clone();
-        *listed = mr_core::component_maker(move || {
+        *listed = mr_core::node_maker(move || {
             let mut c = make();
             c.inputs.iter_mut().filter(|p| p.name == "hits").for_each(|p| p.modes = Some(mr_core::asking::Modes::SYNCHRONOUS.or_other()));
             c
@@ -851,7 +854,7 @@ fn a_time_limit_set_live_is_given_to_the_node_s_calls_alone() {
     let ms = |n| Some(Duration::from_millis(n));
     on_devices(&on_gpu(|_| ()), |inj, mut p, lib| {
         let mut plain = compile(&on_gpu(|_| ()), lib).unwrap();
-        let expected: Vec<_> = (0..4).map(|_| frame(&mut plain, SCREEN).unwrap()).collect();
+        let expected: Vec<_> = (0..4).map(|_| run_at(&mut plain, SCREEN).unwrap()).collect();
         inj.limits.lock().unwrap().clear();
         let (own, others) = limits_given(inj, &mut p, "store");
         assert!(own.iter().chain(&others).all(|l| *l == ms(10000)) && !others.is_empty(), "{own:?} {others:?}");
@@ -861,7 +864,7 @@ fn a_time_limit_set_live_is_given_to_the_node_s_calls_alone() {
             p.set_knob("prim", LIMIT, value).unwrap();
             assert!([-1.0, f64::NAN, f64::INFINITY].iter().all(|v| p.set_knob("prim", LIMIT, *v).unwrap_err().contains("milliseconds")));
             assert!(p.restarted().is_empty(), "{value}: a state started over");
-            assert_eq!(frame(&mut p, SCREEN).unwrap(), expected[at + 1], "{value}");
+            assert_eq!(run_at(&mut p, SCREEN).unwrap(), expected[at + 1], "{value}");
             let given: HashMap<_, _> = inj.limits.lock().unwrap().drain().collect();
             let of = |n: &str| given.iter().filter(|l| l.0.split('.').next() == Some(n)).map(|l| *l.1).collect::<Vec<_>>();
             assert!(!of("prim").is_empty() && of("prim").iter().chain(&of("store")).all(|l| *l == limit), "{value}: {given:?}");
@@ -871,7 +874,7 @@ fn a_time_limit_set_live_is_given_to_the_node_s_calls_alone() {
     });
 }
 
-/// So is that of a node of a producer of its own pace, on its thread; and a structure handed that
+/// So is that of a node of a producer of its own pace, on its thread; and a pipeline handed that
 /// states another compiles no producer anew, whose state goes on.
 #[test]
 fn a_time_limit_reaches_the_calls_of_a_producer() {
@@ -879,8 +882,8 @@ fn a_time_limit_reaches_the_calls_of_a_producer() {
     let ms = |n| Some(Duration::from_millis(n));
     let apart = |limit: Option<f64>| {
         on_gpu(|g| {
-            g.edges.iter_mut().filter(|e| e.from.node == "prim").for_each(|e| e.timing = Timing::asynchronous());
-            let prim = g.nodes.iter_mut().find(|n| n.id == "prim").unwrap();
+            g.edges.iter_mut().filter(|e| e.from.instance == "prim").for_each(|e| e.timing = Timing::asynchronous());
+            let prim = g.instances.iter_mut().find(|n| n.id == "prim").unwrap();
             prim.knobs.extend(limit.map(|v| (LIMIT.to_string(), v)));
         })
     };
@@ -896,11 +899,11 @@ fn a_time_limit_reaches_the_calls_of_a_producer() {
         assert_eq!(settled(inj, &mut p).iter().find(|l| **l != ms(50)), None);
         let _ = p.restarted();
         let before = built(inj);
-        // A knob set stays set over a structure handed; one never set is as the structure says.
+        // A knob set stays set over a pipeline handed; one never set is as the pipeline says.
         let every_run = |g| mr_testing::without(&g, lib, mr_core::compile::SKIP_UNCHANGED.name);
-        p.take_structure(&every_run(apart(Some(30.0))));
-        while p.took_structure().is_none_or(|t| t.map_err(|e| panic!("{e}")).is_err()) {
-            frame(&mut p, SCREEN).unwrap();
+        p.take_pipeline(&every_run(apart(Some(30.0))));
+        while p.took_pipeline().is_none_or(|t| t.map_err(|e| panic!("{e}")).is_err()) {
+            run_at(&mut p, SCREEN).unwrap();
         }
         assert_eq!(settled(inj, &mut p).iter().find(|l| **l != ms(50)), None);
         assert_eq!(built(inj), before, "the producer compiled anew for a limit");
@@ -922,7 +925,7 @@ fn a_time_limit_stays_across_a_switch() {
             p.finish_preparing().unwrap();
             p.set_knob("view", "lighting", lighting).unwrap();
             p.finish_preparing().unwrap();
-            frame(&mut p, SCREEN).unwrap();
+            run_at(&mut p, SCREEN).unwrap();
             inj.limits.lock().unwrap().clear();
             let (own, others) = limits_given(inj, &mut p, "prim");
             assert!(own.iter().all(|l| *l == Some(Duration::from_millis(50))), "{lighting}: {own:?}");
@@ -933,14 +936,14 @@ fn a_time_limit_stays_across_a_switch() {
 
 /// `make`, its nodes putting [`Another`] on every output a function writes after its own call,
 /// each time it is called while [`Inject::misputting`].
-fn misputting(make: &MakeComponent, inject: &Arc<Inject>) -> MakeComponent {
+fn misputting(make: &MakeNode, inject: &Arc<Inject>) -> MakeNode {
     let (make, inject) = (make.clone(), inject.clone());
-    mr_core::component_maker(move || {
+    mr_core::node_maker(move || {
         let c = make();
         let written = |f: &mr_core::FnDecl| c.outputs.iter().enumerate().filter(|(p, _)| f.writes_output(*p)).map(|(_, o)| o.role()).collect();
         let writes: Vec<Vec<mr_core::PortRole>> = c.functions.iter().map(written).collect();
         let (new, inject) = (c.new.clone(), inject.clone());
-        let new = mr_core::node_maker(move |k| {
+        let new = mr_core::instance_maker(move |k| {
             let (writes, inject) = (writes.clone(), inject.clone());
             mr_testing::around::around(new(k), move |inner, function, io| {
                 inner.call(function, io);
@@ -951,42 +954,42 @@ fn misputting(make: &MakeComponent, inject: &Arc<Inject>) -> MakeComponent {
                 }
             })
         });
-        Component { new, ..c }
+        Node { new, ..c }
     })
 }
 
 /// A node's native code putting a value of another type than its output declares fails the
-/// frame naming the node and the output: put by the node's own call either way, put by built
+/// run naming the node and the output: put by the node's own call either way, put by built
 /// code, whoever reads it and whether it is read at all; called alone, the call is refused.
 #[test]
 fn a_value_of_another_type_than_its_output_is_refused_naming_the_output() {
-    // Its many programs find the devices open.
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let inj = Arc::<Inject>::default();
     let (mut put, mut built) = (0, 0);
-    let names = |name: &str, node: &mr_core::structure::NodeSpec, f: &mr_core::Failure| {
-        println!("{name}, {}: {f}", node.id);
-        let c = mr_parts::library().component(&node.component).unwrap();
+    let names = |name: &str, instance: &mr_core::pipeline::InstanceSpec, f: &mr_core::Failure| {
+        println!("{name}, {}: {f}", instance.id);
+        let c = mr_parts::library().node(&instance.node).unwrap();
         let output = c.outputs.iter().any(|o| f.reason.contains(&format!("output `{}`", o.name)));
-        assert!(f.reason.contains("another type") && output && f.reason.contains(&node.id), "{name}, {}: {f}", node.id);
+        assert!(f.reason.contains("another type") && output && f.reason.contains(&instance.id), "{name}, {}: {f}", instance.id);
     };
     for name in GRAPH_NAMES {
-        let g = structure(name);
-        for (i, node) in g.nodes.iter().enumerate() {
+        let g = pipeline(name);
+        for (i, instance) in g.instances.iter().enumerate() {
             let mut lib = mr_parts::library();
-            let make = &lib.listed(&node.component).unwrap().1.clone();
-            lib.components_mut().push(("misputting", misputting(make, &inj)));
+            let make = &lib.listed(&instance.node).unwrap().1.clone();
+            lib.nodes_mut().push(("misputting", misputting(make, &inj)));
             let mut with = g.clone();
-            with.nodes[i].component = "misputting".into();
+            with.instances[i].node = "misputting".into();
             for how in [1, 2] {
                 let Some(mut p) = compile(&with, &lib) else { return };
                 inj.misput.store(0, Ordering::SeqCst);
                 inj.misputting.store(how, Ordering::SeqCst);
-                let got = frame(&mut p, SCREEN);
+                let got = run_at(&mut p, SCREEN);
                 inj.misputting.store(0, Ordering::SeqCst);
                 if inj.misput.load(Ordering::SeqCst) > 0 {
                     put += 1;
-                    names(name, node, &got.expect_err("a value of another type gave a frame"));
+                    names(name, instance, &got.expect_err("a value of another type gave a run"));
                 }
             }
         }
@@ -995,20 +998,20 @@ fn a_value_of_another_type_than_its_output_is_refused_naming_the_output() {
             inj.set_mode(Mode::BuiltPutsAnother);
             inj.misput.store(0, Ordering::SeqCst);
             let options = Options::default();
-            let got = Program::compile_with(&g, &lib, options).map(mr_testing::fed).map(|mut p| frame(&mut p, SCREEN));
+            let got = CompiledPipeline::compile_with(&g, &lib, options).map(mr_testing::fed).map(|mut p| run_at(&mut p, SCREEN));
             inj.set_mode(Mode::Nothing);
             if inj.misput.load(Ordering::SeqCst) > 0 {
-                let f = got.expect("compiled").expect_err("built code's value of another type gave a frame");
-                let node = g.nodes.iter().find(|n| f.reason.contains(&n.id)).unwrap_or_else(|| panic!("{name}: {f}"));
-                names(name, node, &f);
+                let f = got.expect("compiled").expect_err("built code's value of another type gave a run");
+                let instance = g.instances.iter().find(|n| f.reason.contains(&n.id)).unwrap_or_else(|| panic!("{name}: {f}"));
+                names(name, instance, &f);
                 built += 1;
             }
         }
     }
-    assert!(put > 0 && built > 0, "{put} values put by nodes' own code, {built} by built code");
-    // Called alone, outside any program.
+    assert!(put > 0 && built > 0, "{put} values put by node instances' own code, {built} by built code");
+    // Called alone, outside any pipeline.
     let lib = mr_parts::library();
-    let (name, make) = lib.components().iter().find(|(_, make)| make().inputs.is_empty() && make().outputs.len() == 1).expect("a component of no inputs");
+    let (name, make) = lib.nodes().iter().find(|(_, make)| make().inputs.is_empty() && make().outputs.len() == 1).expect("a node of no inputs");
     inj.misputting.store(1, Ordering::SeqCst);
     let alone = mr_core::known::call(&misputting(make, &inj)(), &[]);
     inj.misputting.store(0, Ordering::SeqCst);
@@ -1020,7 +1023,7 @@ fn a_value_of_another_type_than_its_output_is_refused_naming_the_output() {
 /// those it names for the unit's checks, read beside them where `BESIDE`.
 struct Marks<const BESIDE: bool>;
 
-impl<const BESIDE: bool> DynNode for Marks<BESIDE> {
+impl<const BESIDE: bool> DynInstance for Marks<BESIDE> {
     fn call(&mut self, _: usize, _: &mut Io) {}
     fn words(&self) -> Vec<Vec<u32>> {
         vec![vec![0], vec![0]]
@@ -1034,7 +1037,7 @@ impl<const BESIDE: bool> DynNode for Marks<BESIDE> {
     }
 }
 
-fn marks<const BESIDE: bool>() -> Component {
+fn marks<const BESIDE: bool>() -> Node {
     use mr_core::{Domain, FnDecl, OutputRole, Port, Read, Stored};
     let api = mr_parts::planted::apis(&mr_parts::library()).1;
     static TYPES: std::sync::OnceLock<[mr_core::ApiType; 1]> = std::sync::OnceLock::new();
@@ -1046,7 +1049,7 @@ fn marks<const BESIDE: bool>() -> Component {
             |w, _, _| Box::new(w.to_vec()),
         )
     });
-    Component {
+    Node {
         outputs: vec![numbers],
         functions: vec![FnDecl {
             reads: vec![Read::State],
@@ -1058,14 +1061,15 @@ fn marks<const BESIDE: bool>() -> Component {
         code: vec![(api, "@group(0) @binding($bind.0) var<storage, read_write> $self.a: array<u32>;\n\
              @group(0) @binding($bind.1) var<storage, read_write> $self.b: array<u32>;\n\
              fn $self.run() -> u32 { return 5u + $self.a[0] + $self.b[0]; }\n")],
-        ..Component::new("A planted node.", mr_core::node_maker(|_| Box::new(Marks::<BESIDE>)))
+        doc: "A planted node instance.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Marks::<BESIDE>)))
     }
 }
 
 /// A value set at an input node is refused when it is of another element than the input holds
 /// (another type, however its words divide; fewer parts than it holds), naming the input, what
-/// it holds and what was given; the program runs on as it was, a change set and not yet received
-/// still to be. One a world feeds to it fails the frame.
+/// it holds and what was given; the pipeline runs on as it was, a change set and not yet received
+/// still to be. One a world feeds to it fails the run.
 #[test]
 fn a_value_of_another_element_than_its_input_holds_is_refused_naming_the_input() {
     let types = mr_core::input::stored_types(&mr_parts::library());
@@ -1073,7 +1077,7 @@ fn a_value_of_another_element_than_its_input_holds_is_refused_naming_the_input()
     // A type of members is held as its members, each listed among the stored types.
     let types: Vec<_> = types.into_iter().filter(|t| !t.1.has_members()).collect();
     for (k, (name, port)) in types.iter().enumerate() {
-        // A structure output asks every part its type states but those its input node states (a
+        // A pipeline output asks every part its type states but those its input node states (a
         // request by its knobs, no part of the value given).
         let g = built(|s| {
             let i = s.input(name).named("i");
@@ -1086,8 +1090,8 @@ fn a_value_of_another_element_than_its_input_holds_is_refused_naming_the_input()
         // Whole elements of the type held, and of another: the next type.
         let words = |of: &mr_core::Port| vec![1; port.holding(mr_core::PartBits::MAX).stored.unwrap().words * of.stored.unwrap().words];
         p.set_input("i", &held, words(port)).unwrap();
-        // The program alone: no world feeds the input anew.
-        let before = p.program.next_stored().unwrap()[0].1.clone();
+        // The pipeline alone: no world feeds the input anew.
+        let before = p.compiled.next_stored().unwrap()[0].1.clone();
         // Changes are received by one run: the same set again stand while others are refused.
         if port.changes.is_some() {
             assert!(!before.is_empty(), "{name}: the changes set");
@@ -1105,18 +1109,18 @@ fn a_value_of_another_element_than_its_input_holds_is_refused_naming_the_input()
             refused(InputElement::of(name, &some), words(port));
             fewer += 1;
         }
-        assert!(p.program.next_stored().unwrap()[0].1 == before, "{name}: refused, it runs on as it was");
+        assert!(p.compiled.next_stored().unwrap()[0].1 == before, "{name}: refused, it runs on as it was");
     }
     assert!(others > 0 && fewer > 0);
-    // Fed by a world of another type: the first input of a structure a world feeds and one it does
+    // Fed by a world of another type: the first input of a pipeline a world feeds and one it does
     // not.
-    let g = structure(GRAPH_NAMES[0]);
+    let g = pipeline(GRAPH_NAMES[0]);
     let Some(mut p) = compile(&g, &mr_parts::library()) else { return };
     let inputs = p.inputs();
     let (_, world) = inputs.iter().find(|(n, _)| p.feeder.feeds(n)).unwrap();
     let (name, ty) = inputs.iter().find(|(n, _)| !p.feeder.feeds(n)).unwrap();
     p.feeder = mr_testing::feeder(&[(name.clone(), world.clone())]);
-    let f = p.frame().expect_err("a value of another element gave a frame");
+    let f = p.run_once().expect_err("a value of another element gave a run");
     assert_eq!(f.reason, format!("input node `{name}` holds `{ty}`, given `{world}`"));
 }
 
@@ -1124,16 +1128,16 @@ fn a_value_of_another_element_than_its_input_holds_is_refused_naming_the_input()
 #[test]
 fn a_refusal_read_beside_the_unit_s_checks_is_a_wait_counted() {
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([(Planted::Named.name(), mr_core::component_maker(marks::<false>)), (Planted::Beside.name(), mr_core::component_maker(marks::<true>))]);
+    lib.nodes_mut().extend([(Planted::Named.name(), mr_core::node_maker(marks::<false>)), (Planted::Beside.name(), mr_core::node_maker(marks::<true>))]);
     let mut waits = vec![];
-    for node in [Planted::Named, Planted::Beside] {
+    for instance in [Planted::Named, Planted::Beside] {
         let g = built(|s| {
             let gpu = s.unit(&["gpu"]);
-            let m = s.add(node).named("m").within(gpu);
+            let m = s.add(instance).named("m").within(gpu);
             s.output(m.out(Out::out));
         });
         let Some(mut p) = compile(&g, &lib) else { return };
-        assert_eq!(frame_stored(&mut p, SCREEN).unwrap()[0].1[..], [5]);
+        assert_eq!(run_stored(&mut p, SCREEN).unwrap()[0].1[..], [5]);
         waits.push(p.waits());
     }
     assert_eq!(waits, [1, 2]);

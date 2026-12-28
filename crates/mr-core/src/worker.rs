@@ -1,4 +1,4 @@
-//! A renderer isolated by a process: its program made and run in a worker process of its own,
+//! A renderer isolated by a process: its pipeline made and run in a worker process of its own,
 //! asked over a local connection, so any crash there (an abort, a segfault, a lost device
 //! ending the process, the process killed) is shown as the renderer's failure while the caller
 //! lives on. The cost: the world is made again in the worker and every value crosses the
@@ -6,25 +6,25 @@
 //!
 //! The caller starts the worker with a command of its choosing ([`Worker::start`]); the
 //! worker, told where to connect by the environment ([`ADDRESS`]), connects and serves
-//! ([`serve`]), running its program in a [`Renderer`] so that a crash it can contain is
+//! ([`serve`]), running its pipeline in a [`RendererThread`] so that a crash it can contain is
 //! contained as in any renderer. The connection is a real local one (TCP on the loopback),
 //! carrying [`wire`](crate::wire) messages.
 //!
 //! A restart ([`Isolated::restart`]) ends the process at once, whatever its state (it may never
 //! answer; work it has not answered fails), starts the command anew and sets the knobs set since
 //! the start: the caller's side keeps them, as each answer tells them before any run is made, so
-//! a process dying in a run takes none with it. What the program is compiled from is the
+//! a process dying in a run takes none with it. What the pipeline is compiled from is the
 //! caller's too ([`Worker::start`]'s `source`), handed to each process started, so a restart
 //! compiles from the same.
 //!
-//! A worker whose program is a structure built by Rust ([`serve_built`]) reports that
-//! structure, with the places of its calls ([`Worker::structure`]).
+//! A worker whose compiled pipeline is a pipeline built by Rust ([`serve_built`]) reports that
+//! pipeline, with the places of its calls ([`Worker::pipeline`]).
 //!
-//! A worker may be handed a structure to compile in place of what its source names
-//! ([`Worker::start_built`]), with the library its process holds: the program's structure as its
-//! caller changed it, run where its components are ([`serve_given`]). The structure crosses in the
-//! form a structure is reported in; so does one handed to a running worker
-//! ([`Isolated::take_structure`]).
+//! A worker may be handed a pipeline to compile in place of what its source names
+//! ([`Worker::start_built`]), with the library its process holds: the pipeline as its
+//! caller changed it, run where its nodes are ([`serve_given`]). The pipeline crosses in the
+//! form a pipeline is reported in; so does one handed to a running worker
+//! ([`Isolated::take_pipeline`]).
 mod report;
 
 pub use report::{Declared, DeclaredChoice, DeclaredPort};
@@ -46,34 +46,34 @@ use std::{
 use crate::{
     Library,
     asking::{Answer, Request},
-    compile::{BuildWhen, EdgeHow, Failure, Format, Given, Output, Program, Shared},
+    compile::{BuildWhen, EdgeHow, Failure, Format, Given, Output, CompiledPipeline, Shared},
     input::{InputElement, InputSet, SetWords},
-    structure::{Assembled, Builder, BuiltStructure, Settings},
-    renderer::{self, Asked, InputValue, Isolated, Knob, Renderer, Reply, Restarted, Shot, Status, Unmade, keep, keep_inputs, lock},
+    pipeline::{Assembled, Builder, BuiltPipeline, Settings},
+    renderer::{self, Asked, InputValue, Isolated, Knob, RendererThread, Reply, Restarted, Shot, Status, Unmade, keep, keep_inputs, lock},
     wire::{In, Out, Wire},
 };
 
 /// The kinds of request, the first field of each: a shot, the status, what is asked of the
-/// outputs, the structure built, a structure to take over, nodes to start over.
+/// outputs, the pipeline built, a pipeline to take over, node instances to start over.
 const SHOT: u32 = 0;
 const STATUS: u32 = 1;
 const WANT: u32 = 2;
-const STRUCTURE: u32 = 3;
+const PIPELINE: u32 = 3;
 const TAKE: u32 = 4;
 const START_OVER: u32 = 5;
 /// What a far machine alone is asked besides ([`crate::far`]): to run as told anew, to set a knob,
-/// to start one node over, and to go on with the run it gave last, which its caller left.
+/// to start one node instance over, and to go on with the run it gave last, which its caller left.
 pub(crate) const TOLD: u32 = 6;
 pub(crate) const KNOB: u32 = 7;
 pub(crate) const OVER: u32 = 9;
 pub(crate) const LEFT: u32 = 12;
 
-/// Its program run again, given other settings.
+/// Its pipeline run again, given other settings.
 const BUILD: u32 = 10;
-/// Its program made anew was set as the one before: the inputs filling its state are given
-/// whole next ([`crate::Program::begun`]).
+/// Its pipeline made anew was set as the one before: the inputs filling its state are given
+/// whole next ([`crate::CompiledPipeline::begun`]).
 const BEGUN: u32 = 8;
-/// What crosses between the program and the sources its caller holds ([`Isolated::carry`]): the
+/// What crosses between the pipeline and the sources its caller holds ([`Isolated::carry`]): the
 /// answers given; answered with the requests the caller has not heard.
 const CARRY: u32 = 11;
 
@@ -83,7 +83,7 @@ pub(crate) const ADDRESS: &str = "MR_WORKER";
 /// Where a failure of the worker process itself is said to be.
 const PROCESS: &str = "the worker process";
 
-/// A program in a worker process.
+/// A pipeline in a worker process.
 pub struct Worker {
     name: String,
     process: Arc<Mutex<Process>>,
@@ -96,13 +96,13 @@ pub struct Worker {
 struct Origin {
     command: Command,
     source: String,
-    /// The structure it compiles in place of what `source` names, if one is handed.
-    structure: Option<BuiltStructure>,
-    /// The structure handed since and not taken over yet, as its shots tell.
-    handed: Option<BuiltStructure>,
-    /// The knobs its program has set, as it last told.
+    /// The pipeline it compiles in place of what `source` names, if one is handed.
+    pipeline: Option<BuiltPipeline>,
+    /// The pipeline handed since and not taken over yet, as its shots tell.
+    handed: Option<BuiltPipeline>,
+    /// The knobs its pipeline has set, as it last told.
     knobs: Vec<Knob>,
-    /// The inputs its program took, as last set.
+    /// The inputs its pipeline took, as last set.
     inputs: Vec<InputSet>,
     /// What is asked of its outputs ([`Isolated::want_outputs`], [`Isolated::give_as`]).
     wanted: Asked,
@@ -133,7 +133,7 @@ fn failure(reason: String) -> Failure {
 }
 
 /// Starts the command of `from` with [`ADDRESS`] set as `process`, unless called off since
-/// `count`, waits for it to connect and hands it the source and the structure to compile, if
+/// `count`, waits for it to connect and hands it the source and the pipeline to compile, if
 /// one; how it ended if it ends first.
 fn connect(from: &mut Origin, process: &Mutex<Process>, count: u64) -> Link {
     let refused = |e: io::Error| failure(format!("cannot be started: {e}"));
@@ -154,7 +154,7 @@ fn connect(from: &mut Origin, process: &Mutex<Process>, count: u64) -> Link {
                 let ready = stream
                     .set_nonblocking(false)
                     .and_then(|_| stream.set_nodelay(true))
-                    .and_then(|_| handed(&from.source, &from.structure).send(&mut stream));
+                    .and_then(|_| handed(&from.source, &from.pipeline).send(&mut stream));
                 return match ready {
                     Ok(()) => Ok(stream),
                     Err(e) => Err(ended(process, format!("{e}"))),
@@ -177,11 +177,11 @@ fn connect(from: &mut Origin, process: &Mutex<Process>, count: u64) -> Link {
     }
 }
 
-/// What a worker is handed when it connects: `source`, and the `structure` if one
+/// What a worker is handed when it connects: `source`, and the `pipeline` if one
 /// (checked to be reported when the worker was started, [`Worker::start_built`]).
-fn handed(source: &str, structure: &Option<BuiltStructure>) -> Out {
+fn handed(source: &str, pipeline: &Option<BuiltPipeline>) -> Out {
     let m = Out::new().str(source);
-    match structure {
+    match pipeline {
         Some(g) => report::built_out(m.u32(1), g).expect("checked when started"),
         None => m.u32(0),
     }
@@ -210,9 +210,9 @@ fn exchange<T>(
     })
 }
 
-/// One shot asked of the worker ([`asking`]). It answers twice: first the knobs its program has set, once it
-/// set those asked (kept in `from`; nothing from a renderer that failed), and which of `inputs`
-/// (those asked) it took (likewise), then the shot.
+/// One shot asked of the worker ([`asking`]). It answers twice: first the knobs its pipeline has
+/// set, once it set those asked (kept in `from`; nothing from a renderer that failed), and which of
+/// `inputs` (those asked) it took (likewise), then the shot.
 fn ask(
     link: &mut Link,
     process: &Mutex<Process>,
@@ -244,9 +244,9 @@ fn ask(
     if let Some(took) = &shot.took {
         let handed = from.handed.take();
         if took.is_ok() {
-            from.structure = handed.or(from.structure.take());
-            if let Some(structure) = &from.structure {
-                from.knobs.retain(|k| crate::compile::handed_has(structure, &k.0));
+            from.pipeline = handed.or(from.pipeline.take());
+            if let Some(pipeline) = &from.pipeline {
+                from.knobs.retain(|k| crate::compile::handed_has(pipeline, &k.0));
             }
         }
     }
@@ -265,29 +265,29 @@ fn kill(process: &Mutex<Process>) -> Option<io::Result<ExitStatus>> {
 
 impl Worker {
     /// Starts `command` as the worker named `name`; the command must run [`serve`], whose
-    /// `make` is handed `source` (what to compile the program from: a renderer's name, say). If
+    /// `make` is handed `source` (what to compile the pipeline from: a renderer's name, say). If
     /// it cannot be started, or ends, every answer is that as the renderer's failure, until a
     /// restart starts the command again.
     pub fn start(name: &str, command: Command, source: &str) -> Worker {
         Worker::started(name, command, source, None)
     }
 
-    /// Starts `command` as the worker named `name`, compiling `structure` in place of what
-    /// `source` names, with the library the program of `source` holds ([`serve_given`],
-    /// [`serve_built`]); why not, when the structure holds what only the system sets.
-    pub fn start_built(name: &str, command: Command, source: &str, structure: &BuiltStructure) -> Result<Worker, String> {
-        report::built_out(Out::new(), structure)?;
-        Ok(Worker::started(name, command, source, Some(structure.clone())))
+    /// Starts `command` as the worker named `name`, compiling `pipeline` in place of what
+    /// `source` names, with the library the pipeline of `source` holds ([`serve_given`],
+    /// [`serve_built`]); why not, when the pipeline holds what only the system sets.
+    pub fn start_built(name: &str, command: Command, source: &str, pipeline: &BuiltPipeline) -> Result<Worker, String> {
+        report::built_out(Out::new(), pipeline)?;
+        Ok(Worker::started(name, command, source, Some(pipeline.clone())))
     }
 
-    fn started(name: &str, command: Command, source: &str, structure: Option<BuiltStructure>) -> Worker {
+    fn started(name: &str, command: Command, source: &str, pipeline: Option<BuiltPipeline>) -> Worker {
         let mut worker = Worker {
             name: name.to_string(),
             process: Arc::default(),
             from: Arc::new(Mutex::new(Origin {
                 command,
                 source: source.to_string(),
-                structure,
+                pipeline,
                 handed: None,
                 knobs: vec![],
                 wanted: Asked::default(),
@@ -377,12 +377,12 @@ impl Isolated for Worker {
         self.asked(|a| a.formats = formats)
     }
 
-    fn take_structure(&self, structure: &BuiltStructure) -> Reply<Result<(), String>> {
+    fn take_pipeline(&self, pipeline: &BuiltPipeline) -> Reply<Result<(), String>> {
         let (tell, answer) = channel();
-        let (asked, structure) = (report::built_out(Out::new().u32(TAKE), structure), structure.clone());
+        let (asked, pipeline) = (report::built_out(Out::new().u32(TAKE), pipeline), pipeline.clone());
         self.hand(Box::new(move |link, from, process| {
             let _ = tell.send(match asked {
-                Ok(asked) => told(link, process, asked).inspect(|_| from.handed = Some(structure)),
+                Ok(asked) => told(link, process, asked).inspect(|_| from.handed = Some(pipeline)),
                 Err(e) => Ok(Err(e)),
             });
         }));
@@ -398,10 +398,10 @@ impl Isolated for Worker {
         Reply { answer }
     }
 
-    fn start_over(&self, nodes: Vec<String>) -> Reply<Result<(), String>> {
+    fn start_over(&self, instances: Vec<String>) -> Reply<Result<(), String>> {
         let (tell, answer) = channel();
         self.hand(Box::new(move |link, _, process| {
-            let _ = tell.send(told(link, process, strings_out(Out::new().u32(START_OVER), &nodes)));
+            let _ = tell.send(told(link, process, strings_out(Out::new().u32(START_OVER), &instances)));
         }));
         Reply { answer }
     }
@@ -435,9 +435,9 @@ impl Isolated for Worker {
             // The memory it gave is its own: the process started now numbers its anew.
             from.given.clear();
             *link = connect(from, process, count);
-            if let Some(structure) = &from.handed {
+            if let Some(pipeline) = &from.handed {
                 // A connection lost here is what the next answer says.
-                let asked = report::built_out(Out::new().u32(TAKE), structure).expect("handed before");
+                let asked = report::built_out(Out::new().u32(TAKE), pipeline).expect("handed before");
                 let _ = told(link, process, asked);
             }
             let inputs = from.inputs.iter().filter_map(|i| {
@@ -446,11 +446,11 @@ impl Isolated for Worker {
             });
             let inputs = inputs.collect::<Vec<_>>();
             let knobs = from.knobs.clone();
-            // The outputs of a shot asking for no values say whether the knobs failed the program.
+            // The outputs of a shot asking for no values say whether the knobs failed the pipeline.
             let restarted = ask(link, process, from, &knobs, inputs, false).and_then(|shot| shot.outputs.map(|_| shot.refused));
             let wanted = from.wanted.clone();
             let restarted = restarted.and_then(|r| wanting(link, process, &wanted).map(|()| r));
-            // Its program is made anew: the inputs filling its state are named by its status.
+            // Its pipeline is made anew: the inputs filling its state are named by its status.
             let restarted = restarted.and_then(|refused| {
                 let restarted = Self::status_of(link, process)?.state_inputs;
                 let _ = told(link, process, Out::new().u32(BEGUN))?;
@@ -462,28 +462,30 @@ impl Isolated for Worker {
     }
 }
 
-/// The structure a worker's program built, as the worker reports it ([`Worker::structure`]).
+/// The pipeline a worker's compiled pipeline built, as the worker reports it
+/// ([`Worker::pipeline`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reported {
-    /// The structure built, with the places of its calls.
-    pub structure: BuiltStructure,
-    /// The components its program defines ([`crate::Structure::own_node`]), added to the
+    /// The pipeline built, with the places of its calls.
+    pub pipeline: BuiltPipeline,
+    /// The nodes its pipeline defines ([`crate::Pipeline::own_instance`]), added to the
     /// library it was compiled with, as their declarations ([`Declared::added`] adds them to
     /// another library).
     pub own: Vec<Declared>,
-    /// The choices it gives nodes ([`crate::structure::Node::choice`]), as their declarations.
+    /// The choices it gives node instances ([`crate::pipeline::NodeInstance::choice`]), as their
+    /// declarations.
     pub choices: Vec<DeclaredChoice>,
 }
 
 impl Reported {
     /// What was built, `a`, to be reported.
     pub fn of(a: &Assembled) -> Reported {
-        let own = a.own.iter().filter_map(|n| Some(Declared::of(n, &a.library.component(n)?, &a.library))).collect();
+        let own = a.own.iter().filter_map(|n| Some(Declared::of(n, &a.library.node(n)?, &a.library))).collect();
         let choices = a.library.choices().iter().map(|(n, c)| DeclaredChoice::of(n, c)).collect();
-        Reported { structure: a.structure.clone(), own, choices }
+        Reported { pipeline: a.pipeline.clone(), own, choices }
     }
 
-    /// `lib` with what the program defines added, as declared: by it the structure is shown and fed
+    /// `lib` with what the pipeline defines added, as declared: by it the pipeline is shown and fed
     /// in another process.
     pub fn added(&self, lib: Library) -> Library {
         let mut lib = Declared::added(lib, &self.own);
@@ -495,38 +497,38 @@ impl Reported {
     }
 }
 
-/// What the worker process answers `asked`: a structure it built, or why there is none.
+/// What the worker process answers `asked`: a pipeline it built, or why there is none.
 fn reported(link: &mut Link, process: &Mutex<Process>, asked: Out) -> Result<Result<Reported, String>, Failure> {
     let mut m = exchange(link, process, |stream| {
         asked.send(stream)?;
         In::receive(stream)
     })?;
-    let reported = |m: &mut In| Ok(Reported { structure: report::built_in(m)?, own: list(m, report::declared_in)?, choices: list(m, report::choice_in)? });
+    let reported = |m: &mut In| Ok(Reported { pipeline: report::built_in(m)?, own: list(m, report::declared_in)?, choices: list(m, report::choice_in)? });
     results(&mut m, reported, |m| m.str()).map_err(|e| failure(format!("answered wrongly: {e}")))
 }
 
 /// The answer [`reported`] reads.
 fn reporting(built: &Result<Reported, String>) -> Out {
     let answer = built.as_ref().map_err(Clone::clone).and_then(|r| {
-        report::built_out(Out::new().u32(1), &r.structure).map(|m| count(count(m, &r.own, report::declared_out), &r.choices, report::choice_out))
+        report::built_out(Out::new().u32(1), &r.pipeline).map(|m| count(count(m, &r.own, report::declared_out), &r.choices, report::choice_out))
     });
     answer.unwrap_or_else(|e| Out::new().u32(0).str(&e))
 }
 
 impl Worker {
-    /// The structure its program built, with the places of its calls and the components it
-    /// defines, as the worker process reports it once its program is made (or failed); why
-    /// there is none: it was built by no structure ([`serve`]), the building failed, or the
+    /// The pipeline its compiled pipeline built, with the places of its calls and the nodes it
+    /// defines, as the worker process reports it once its compiled pipeline is made (or failed);
+    /// why there is none: it was built by no pipeline ([`serve`]), the building failed, or the
     /// process did.
-    pub fn structure(&self) -> Reply<Result<Reported, String>> {
+    pub fn pipeline(&self) -> Reply<Result<Reported, String>> {
         let (tell, answer) = channel();
         self.hand(Box::new(move |link, _, process| {
-            let _ = tell.send(reported(link, process, Out::new().u32(STRUCTURE)));
+            let _ = tell.send(reported(link, process, Out::new().u32(PIPELINE)));
         }));
         Reply { answer }
     }
 
-    /// Changes what is asked of its program's outputs, and asks it of the process.
+    /// Changes what is asked of its pipeline's outputs, and asks it of the process.
     fn asked(&self, change: impl FnOnce(&mut Asked) + Send + 'static) -> Reply<()> {
         let (tell, answer) = channel();
         self.hand(Box::new(move |link, from, process| {
@@ -536,7 +538,7 @@ impl Worker {
         Reply { answer }
     }
 
-    /// The status asked of the worker process, which answers with its program's (or, with none,
+    /// The status asked of the worker process, which answers with its pipeline's (or, with none,
     /// why: see [`Isolated::status`]).
     fn status_of(link: &mut Link, process: &Mutex<Process>) -> Result<Status, Failure> {
         let mut m = exchange(link, process, |stream| {
@@ -556,7 +558,7 @@ fn told(link: &mut Link, process: &Mutex<Process>, asked: Out) -> Result<Result<
     done(&mut m).map_err(|e| failure(format!("answered wrongly: {e}")))?
 }
 
-/// The answer to a change asked of a served program: done, why it is refused, or its failure.
+/// The answer to a change asked of a served pipeline: done, why it is refused, or its failure.
 fn done(m: &mut In) -> io::Result<Result<Result<(), String>, Failure>> {
     results(m, |m| results(m, |_| Ok(()), |m| m.str()), Failure::take)
 }
@@ -570,7 +572,7 @@ fn telling(done: &Result<Result<(), String>, Failure>) -> Out {
     }
 }
 
-/// Asks `wanted` of the outputs of the worker process's program.
+/// Asks `wanted` of the outputs of the worker process's pipeline.
 fn wanting(link: &mut Link, process: &Mutex<Process>, wanted: &Asked) -> Result<(), Failure> {
     let mut m = exchange(link, process, |stream| {
         wanted.put(Out::new().u32(WANT)).send(stream)?;
@@ -589,8 +591,8 @@ impl Drop for Worker {
 
 fn knobs_out(mut m: Out, knobs: &[Knob]) -> Out {
     m = m.u64(knobs.len() as u64);
-    for (node, knob, v) in knobs {
-        m = m.str(node).str(knob).f64(*v);
+    for (instance, knob, v) in knobs {
+        m = m.str(instance).str(knob).f64(*v);
     }
     m
 }
@@ -825,73 +827,73 @@ pub fn asked_to_serve() -> bool {
     std::env::var_os(ADDRESS).is_some()
 }
 
-/// Serves as a worker: connects to [`ADDRESS`], makes the program with `make` from the source
-/// it is handed (in a [`Renderer`], so a crash there is the renderer's failure, answered) and
+/// Serves as a worker: connects to [`ADDRESS`], makes the pipeline with `make` from the source
+/// it is handed (in a [`RendererThread`], so a crash there is the renderer's failure, answered) and
 /// answers what is asked until the connection closes. An error only if it cannot connect. A
-/// structure handed ([`Worker::start_built`], a restart after another took over:
-/// [`Isolated::take_structure`]) is refused: it compiles by its source only.
+/// pipeline handed ([`Worker::start_built`], a restart after another took over:
+/// [`Isolated::take_pipeline`]) is refused: it compiles by its source only.
 pub fn serve<E: Into<Unmade>>(
-    make: impl FnMut(&str) -> Result<Program, E> + Send + 'static,
+    make: impl FnMut(&str) -> Result<CompiledPipeline, E> + Send + 'static,
 ) -> Result<(), String> {
     let mut make = make;
-    let make = move |source: &str, structure: Option<&BuiltStructure>, _: &Builder| match structure {
+    let make = move |source: &str, pipeline: Option<&BuiltPipeline>, _: &Builder| match pipeline {
         Some(_) => Err(Unmade::new("this worker compiles by its source only", vec![])),
         None => make(source).map_err(Into::into),
     };
     serving(Arc::default(), |_, _| Err("this worker compiles by its source only".into()), make)
 }
 
-/// [`serve`], a structure handed ([`Worker::start_built`], [`Isolated::take_structure`]) compiled by
-/// `compile` with the library of the program `build` runs, given the source handed at its start and
-/// settings ([`Builder`]).
+/// [`serve`], a pipeline handed ([`Worker::start_built`], [`Isolated::take_pipeline`]) compiled by
+/// `compile` with the library of the compiled pipeline `build` runs, given the source handed at its
+/// start and settings ([`Builder`]).
 pub fn serve_given<E: Into<Unmade>, F: Into<Unmade>>(
-    mut make: impl FnMut(&str) -> Result<Program, E> + Send + 'static,
+    mut make: impl FnMut(&str) -> Result<CompiledPipeline, E> + Send + 'static,
     build: impl FnMut(&str, &Settings) -> Result<Assembled, String> + Send + 'static,
-    mut compile: impl FnMut(&Assembled) -> Result<Program, F> + Send + 'static,
+    mut compile: impl FnMut(&Assembled) -> Result<CompiledPipeline, F> + Send + 'static,
 ) -> Result<(), String> {
-    serving(Arc::default(), build, move |source, structure, builder| match structure {
-        Some(g) => compile(&Assembled { structure: g.clone(), library: builder.library(g)?, own: vec![] }).map_err(Into::into),
+    serving(Arc::default(), build, move |source, pipeline, builder| match pipeline {
+        Some(g) => compile(&Assembled { pipeline: g.clone(), library: builder.library(g)?, own: vec![] }).map_err(Into::into),
         None => make(source).map_err(Into::into),
     })
 }
 
-/// [`serve`], the program a structure `build` builds given `settings` (a structure made
-/// ready to compile, [`crate::Structure::assembled`]), compiled by `compile`; it is run again
+/// [`serve`], the compiled pipeline a pipeline `build` builds given `settings` (a pipeline made
+/// ready to compile, [`crate::Pipeline::assembled`]), compiled by `compile`; it is run again
 /// where others are given ([`Isolated::build`]); asked, it reports
-/// that structure with its places and the components it defines ([`Worker::structure`]), or why
-/// it was not built. A structure handed ([`Worker::start_built`]) is compiled by `compile` in
-/// place of the structure's, with the library the building assembled (the components the
-/// program defines among them); the structure reported is the one built.
+/// that pipeline with its places and the nodes it defines ([`Worker::pipeline`]), or why
+/// it was not built. A pipeline handed ([`Worker::start_built`]) is compiled by `compile` in
+/// place of the pipeline's, with the library the building assembled (the nodes the
+/// compiled pipeline defines among them); the pipeline reported is the one built.
 pub fn serve_built<E: Into<Unmade>>(
     settings: Settings,
     mut build: impl FnMut(&Settings) -> Result<Assembled, String> + Send + 'static,
-    mut compile: impl FnMut(&Assembled) -> Result<Program, E> + Send + 'static,
+    mut compile: impl FnMut(&Assembled) -> Result<CompiledPipeline, E> + Send + 'static,
 ) -> Result<(), String> {
     let built: Built = Arc::default();
     let kept = built.clone();
     let build = move |_: &str, settings: &Settings| {
-        // Said where the building ends the program's making, a panic say.
-        *lock(&kept) = Some(Err("its building did not end: see the program's failure".into()));
+        // Said where the building ends the pipeline's making, a panic say.
+        *lock(&kept) = Some(Err("its building did not end: see the pipeline's failure".into()));
         let assembled = build(settings);
         *lock(&kept) = Some(assembled.as_ref().map(Reported::of).map_err(Clone::clone));
         assembled
     };
-    serving(built, build, move |_, structure, builder| {
+    serving(built, build, move |_, pipeline, builder| {
         let assembled = builder.build(&settings)?;
-        match structure {
-            Some(g) => compile(&Assembled { structure: g.clone(), library: builder.library(g)?, own: assembled.own }).map_err(Into::into),
+        match pipeline {
+            Some(g) => compile(&Assembled { pipeline: g.clone(), library: builder.library(g)?, own: assembled.own }).map_err(Into::into),
             None => compile(&assembled).map_err(Into::into),
         }
     })
 }
 
-/// The structure a worker's program was last built by; `None`: by none.
+/// The pipeline a worker's compiled pipeline was last built by; `None`: by none.
 pub(crate) type Built = Arc<Mutex<Option<Result<Reported, String>>>>;
 
 fn serving(
     built: Built,
     mut build: impl FnMut(&str, &Settings) -> Result<Assembled, String> + Send + 'static,
-    mut make: impl FnMut(&str, Option<&BuiltStructure>, &Builder) -> Result<Program, Unmade> + Send + 'static,
+    mut make: impl FnMut(&str, Option<&BuiltPipeline>, &Builder) -> Result<CompiledPipeline, Unmade> + Send + 'static,
 ) -> Result<(), String> {
     let address = std::env::var(ADDRESS).map_err(|_| format!("{ADDRESS} is not set"))?;
     let cannot = |e: io::Error| format!("cannot connect to {address}: {e}");
@@ -899,11 +901,11 @@ fn serving(
     let _ = stream.set_nodelay(true);
     let mut m = In::receive(&mut stream).map_err(cannot)?;
     let source = m.str().map_err(cannot)?;
-    let structure = optional(&mut m, report::built_in).map_err(cannot)?;
+    let pipeline = optional(&mut m, report::built_in).map_err(cannot)?;
     let of = source.clone();
     let builder = Builder::new(move |settings| build(&of, settings));
     let again = builder.clone();
-    let make = move |source: &str| make(source, structure.as_ref(), &again);
+    let make = move |source: &str| make(source, pipeline.as_ref(), &again);
     answer(stream, Asker::OtherProcess, (&built, Some(builder)), source, make, |_, _, _| None);
     crate::on_disk::written();
     Ok(())
@@ -935,7 +937,7 @@ impl Asker {
     }
 }
 
-/// Answers what is asked over `stream`, the program made with `make` from `source`, until the
+/// Answers what is asked over `stream`, the pipeline made with `make` from `source`, until the
 /// connection closes or a message is not understood: a worker's whole service, whoever opened
 /// the connection (the parent, or a caller from another machine, [`crate::far`]), who is `asker`; a
 /// request of another kind is answered by `more`, none where it is not understood.
@@ -944,10 +946,10 @@ pub(crate) fn answer(
     asker: Asker,
     (built, builder): (&Built, Option<Builder>),
     source: String,
-    mut make: impl FnMut(&str) -> Result<Program, Unmade> + Send + 'static,
-    mut more: impl FnMut(u32, &mut In, &Renderer) -> Option<Out>,
+    mut make: impl FnMut(&str) -> Result<CompiledPipeline, Unmade> + Send + 'static,
+    mut more: impl FnMut(u32, &mut In, &RendererThread) -> Option<Out>,
 ) {
-    let renderer = Renderer::start("worker", move || make(&source));
+    let renderer = RendererThread::start("worker", move || make(&source));
     let renderer = match builder {
         Some(b) => renderer.built_by(b),
         None => renderer,
@@ -983,11 +985,11 @@ pub(crate) fn answer(
             }
             Ok(kind @ (TAKE | START_OVER)) => {
                 let done = if kind == TAKE {
-                    let Ok(structure) = report::built_in(&mut m) else { break };
-                    renderer.take_structure(&structure).wait()
+                    let Ok(pipeline) = report::built_in(&mut m) else { break };
+                    renderer.take_pipeline(&pipeline).wait()
                 } else {
-                    let Ok(nodes) = strings_in(&mut m) else { break };
-                    renderer.start_over(nodes).wait()
+                    let Ok(instances) = strings_in(&mut m) else { break };
+                    renderer.start_over(instances).wait()
                 };
                 if telling(&done).send(&mut stream).is_err() {
                     break;
@@ -1012,12 +1014,12 @@ pub(crate) fn answer(
                 }
                 continue;
             }
-            Ok(STRUCTURE) => {
-                // Built when its program is made, which every answer waits for.
+            Ok(PIPELINE) => {
+                // Built when its pipeline is made, which every answer waits for.
                 if renderer.status().wait().is_err() {
                     break;
                 }
-                let answer = lock(built).as_ref().map_or_else(|| reporting(&Err("its program was built by no structure".into())), reporting);
+                let answer = lock(built).as_ref().map_or_else(|| reporting(&Err("its pipeline was built by no pipeline".into())), reporting);
                 if answer.send(&mut stream).is_err() {
                     break;
                 }

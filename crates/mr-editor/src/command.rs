@@ -1,7 +1,7 @@
 //! Everything the user can do, as commands: the UI pushes them into a [`Queue`], which the
 //! editor drains once a frame, and a script plays them. Their text form, one per line, is
 //! [`crate::script`]'s documentation.
-use mr_core::structure::{End, INPUT_PORT};
+use mr_core::pipeline::{End, INPUT_PORT};
 
 use crate::{
     boundary::Change,
@@ -13,7 +13,7 @@ use crate::{
     ui::panes::Pane,
 };
 
-/// An open program.
+/// An open pipeline.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Which {
     /// The one shown.
@@ -27,7 +27,7 @@ pub enum Which {
 /// What a menu is of.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Of {
-    /// What can be added to the program.
+    /// What can be added to the pipeline.
     Add,
     Item(Item),
     /// A node's port.
@@ -66,21 +66,21 @@ pub enum Command {
     Redo,
     /// Opens a file; `beside`: another time even if it is open.
     Open { path: String, beside: bool },
-    /// Opens a file as a copy: a program of no file, saving asks where and never writes the file
+    /// Opens a file as a copy: a pipeline of no file, saving asks where and never writes the file
     /// read.
     OpenCopy(String),
-    /// A new program's source, its build empty, written to that file (`None`: the first free
-    /// `new.rs` where the user's own programs are) and opened, not built yet.
+    /// A new pipeline's source, its build empty, written to that file (`None`: the first free
+    /// `new.rs` where the user's own pipelines are) and opened, not built yet.
     New(Option<String>),
     Save,
     SaveAs(String),
-    /// Closes a program, asking first if it has unsaved edits.
+    /// Closes a pipeline, asking first if it has unsaved edits.
     Close(Which),
-    /// Closes a program, its unsaved edits dropped.
+    /// Closes a pipeline, its unsaved edits dropped.
     Discard(Which),
     Select(Which),
     Restart(Which),
-    /// A change of how a program is fed and run, and where its outputs go.
+    /// A change of how a pipeline is fed and run, and where its outputs go.
     Around(Which, Change),
     /// Writes an output of the frame shown to its file.
     WriteOne(Which, String),
@@ -128,9 +128,9 @@ pub enum Command {
     Exact(bool),
     /// The tiles' texts shown or not.
     Overlays(bool),
-    /// Selects items of the shown program, alone or beside what is selected.
+    /// Selects items of the shown pipeline, alone or beside what is selected.
     Pick { items: Vec<Item>, add: bool },
-    /// Shows a program, an item of it selected.
+    /// Shows a pipeline, an item of it selected.
     PickIn(Which, Item),
     /// A group of a pane, by its key, opened or folded.
     Section(String, bool),
@@ -158,7 +158,7 @@ pub enum Command {
     Rewire { edge: EdgeId, to: EdgeId },
     /// Keeps what is selected, to be pasted.
     Copy,
-    /// Pastes the source lines copied last, or those given, into the program's source.
+    /// Pastes the source lines copied last, or those given, into the pipeline's source.
     Paste { text: Option<String> },
     /// Another of what is selected, beside it.
     Duplicate,
@@ -171,19 +171,19 @@ pub enum Command {
     SavePicture(Which, String, String),
     /// The element at a pixel of a tile's picture (counted from 0) is shown as if pointed at.
     Point(Option<(usize, [u32; 2])>),
-    /// Closes the editor, asking first if a program has unsaved edits.
+    /// Closes the editor, asking first if a pipeline has unsaved edits.
     Quit,
     /// Closes the editor, unsaved edits dropped.
     Leave,
     /// Takes back a question asked before closing.
     Stay,
-    /// The programs listed (true) or as a tree of their kinds (false).
+    /// The pipelines listed (true) or as a tree of their kinds (false).
     PickerList(bool),
-    /// The listed programs ordered by name, change or number of nodes, up or down.
+    /// The listed pipelines ordered by name, change or number of nodes, up or down.
     PickerSort(crate::choose::Sort),
     /// The hint line along the panes and the pickers shown or not.
     Hints(bool),
-    /// A change of a program's source in its document: typed, or which side kept when its file
+    /// A change of a pipeline's source in its document: typed, or which side kept when its file
     /// changed under unsaved text.
     Code(Which, crate::doc::Typing),
     /// A change of the chain of post effects.
@@ -216,13 +216,13 @@ impl Queue {
     }
 }
 
-/// `node.port`; a bare name is an input node's output.
+/// `instance.port`; a bare name is an input node's output.
 pub fn end(word: &str) -> Result<End, String> {
-    let (node, port) = word.split_once('.').unwrap_or((word, INPUT_PORT));
-    if node.is_empty() || port.is_empty() {
-        return Err(format!("`{word}` is not node.port"));
+    let (instance, port) = word.split_once('.').unwrap_or((word, INPUT_PORT));
+    if instance.is_empty() || port.is_empty() {
+        return Err(format!("`{word}` is not node instance.port"));
     }
-    Ok(End { node: node.into(), port: port.into() })
+    Ok(End { instance: instance.into(), port: port.into() })
 }
 
 pub(crate) fn edge(from: &str, to: &str) -> Result<EdgeId, String> {
@@ -297,11 +297,11 @@ fn side(word: &str) -> Result<Side, String> {
 /// An item: its kind and its name, or an edge's two ends.
 pub fn item(words: &[&str]) -> Result<Item, String> {
     Ok(match words {
-        ["node", id] => Item::Node(id.to_string()),
+        ["instance", id] => Item::NodeInstance(id.to_string()),
         ["input", n] => Item::Input(n.to_string()),
         ["output", n] => Item::Output(n.to_string()),
         ["edge", a, b] => Item::Edge(edge(a, b)?),
-        _ => return Err(format!("`{}` is not node ID, input NAME, output NAME or edge A.out B.in", words.join(" "))),
+        _ => return Err(format!("`{}` is not node instance ID, input NAME, output NAME or edge A.out B.in", words.join(" "))),
     })
 }
 
@@ -326,11 +326,11 @@ fn lines(text: &str) -> String {
 fn edit(words: &[&str], rest: &str) -> Result<Option<Edit>, String> {
     let s = |w: &&str| w.to_string();
     Ok(Some(match words {
-        ["add-node", id, component] => Edit::AddNode { id: s(id), component: s(component) },
-        ["remove-node", id] => Edit::RemoveNode { id: s(id) },
-        ["rename-node", id, to] => Edit::RenameNode { id: s(id), to: s(to) },
-        ["duplicate-node", id, to] => Edit::DuplicateNode { id: s(id), to: s(to) },
-        ["component", id, component] => Edit::SetComponent { id: s(id), component: s(component) },
+        ["add-instance", id, node] => Edit::AddInstance { id: s(id), node: s(node) },
+        ["remove-instance", id] => Edit::RemoveInstance { id: s(id) },
+        ["rename-instance", id, to] => Edit::RenameInstance { id: s(id), to: s(to) },
+        ["duplicate-instance", id, to] => Edit::DuplicateInstance { id: s(id), to: s(to) },
+        ["node", id, node] => Edit::SetNode { id: s(id), node: s(node) },
         ["unit", id, k] => Edit::SetUnit { id: s(id), unit: name(k) },
         ["api", id, a] => Edit::SetApi { id: s(id), api: name(a) },
         ["on", id, devices] => Edit::SetDevices { id: s(id), on: names(devices) },
@@ -388,28 +388,28 @@ fn loose(words: &[&str]) -> Result<Loose, String> {
 /// The pickers `ask` opens: the first word, the arguments after it (the palette's words for
 /// them) and what is picked.
 pub const ASKS: &[(&str, &str, &str)] = &[
-    ("node", "", "a component for a new node (then `from A.out` or `into B.in`: bound there)"),
-    ("component", "ID", "another component for a node"),
+    ("instance", "", "a node for a new node instance (then `from A.out` or `into B.in`: bound there)"),
+    ("node", "ID", "another node for a node instance"),
     ("input", "", "a type for a new input node"),
     ("input-type", "INPUT", "another type for an input node"),
     ("output", "", "what a new output node shows"),
     ("output-from", "OUTPUT", "what an output node shows"),
-    ("unit", "ID", "the unit a node runs"),
-    ("api", "ID", "the API a node's code is in"),
-    ("on", "ID", "the devices a node runs on"),
+    ("unit", "ID", "the unit a node instance runs"),
+    ("api", "ID", "the API a node instance's code is in"),
+    ("on", "ID", "the devices a node instance runs on"),
     ("devices", "UNIT", "the devices driving a unit"),
     ("new-unit", "NEW", "the devices of a new unit of that name"),
-    ("file", "", "a program to open"),
-    ("file-beside", "", "a program to open beside the shown one"),
-    ("copy", "", "a program to copy into the shown one"),
+    ("file", "", "a pipeline to open"),
+    ("file-beside", "", "a pipeline to open beside the shown one"),
+    ("copy", "", "a pipeline to copy into the shown one"),
     ("feeds", "INPUT", "what feeds an input node"),
     ("goes", "OUTPUT", "where an output goes"),
 ];
 
 /// The menus `menu` opens: the first word, the arguments after it and what the menu is of.
 pub const MENUS: &[(&str, &str, &str)] = &[
-    ("add", "", "what can be added to the program"),
-    ("node", "ID", "a node"),
+    ("add", "", "what can be added to the pipeline"),
+    ("instance", "ID", "a node instance"),
     ("input", "INPUT", "an input node"),
     ("output", "OUTPUT", "an output node"),
     ("edge", "A.out B.in", "an edge"),
@@ -427,9 +427,9 @@ fn ask(words: &[&str]) -> Result<Ask, String> {
     let filter = words.get(at + 1..).map_or(String::new(), |f| f.join(" "));
     let s = |w: &&str| w.to_string();
     let choice = match &words[..at] {
-        ["node"] => Choice::Node { bound: None },
-        ["node", w @ ..] => Choice::Node { bound: Some(loose(w)?) },
-        ["component", id] => Choice::Component { id: s(id) },
+        ["instance"] => Choice::NodeInstance { bound: None },
+        ["instance", w @ ..] => Choice::NodeInstance { bound: Some(loose(w)?) },
+        ["node", id] => Choice::Node { id: s(id) },
         ["input"] => Choice::Input,
         ["input-type", n] => Choice::InputType { name: s(n) },
         ["output"] => Choice::Output,
@@ -450,7 +450,7 @@ fn ask(words: &[&str]) -> Result<Ask, String> {
 }
 
 impl Command {
-    /// Whether it asks whether a program is saved: it waits for a program being written.
+    /// Whether it asks whether a pipeline is saved: it waits for a pipeline being written.
     pub(crate) fn asks_saved(&self) -> bool {
         matches!(self, Command::Close(_) | Command::Quit)
     }
@@ -514,7 +514,7 @@ impl Command {
             ["scale", v] => Command::Scale(given(v)? as f32),
             ["picker", w @ ("tree" | "list")] => Command::PickerList(*w == "list"),
             ["picker-sort", by, dir @ ("up" | "down")] => {
-                let by = crate::choose::By::ALL.into_iter().find(|b| b.word() == *by).ok_or(format!("`{by}` is no order: name, changed or nodes"))?;
+                let by = crate::choose::By::ALL.into_iter().find(|b| b.word() == *by).ok_or(format!("`{by}` is no order: name, changed or node-instances"))?;
                 Command::PickerSort(crate::choose::Sort { by, down: *dir == "down" })
             }
             ["hints", w @ ("on" | "off")] => Command::Hints(*w == "on"),
@@ -526,7 +526,7 @@ impl Command {
             ["heard"] => Command::Heard,
             ["pick", "-"] => Command::Pick { items: vec![], add: false },
             ["pick", w @ ..] if w.iter().skip(2).any(|w| *w == "of") => {
-                let (picked, graph) = rest.split_once(" of ").ok_or("no program is named after `of`")?;
+                let (picked, graph) = rest.split_once(" of ").ok_or("no pipeline is named after `of`")?;
                 Command::PickIn(Which::Named(graph.trim().into()), item(&picked.split_whitespace().collect::<Vec<_>>())?)
             }
             ["pick", w @ ..] => Command::Pick { items: vec![item(w)?], add: false },

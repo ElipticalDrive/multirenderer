@@ -1,5 +1,5 @@
 //! A script of the editor (`MR_EDITOR_SCRIPT=FILE`): one command per line, blank lines and
-//! lines starting with `#` skipped. The commands are those the UI gives, the program shown being
+//! lines starting with `#` skipped. The commands are those the UI gives, the pipeline shown being
 //! the one meant; `-` takes a value out (its declared default, or none).
 //!
 //! ```text
@@ -31,26 +31,26 @@
 //! scale 1.25
 //! text-scale 1.1
 //! picker list
-//! picker-sort nodes down
+//! picker-sort node-instances down
 //! hints off
-//! source // A renderer.\nuse mr_core::structure::{Build, Structure};
+//! source // A renderer.\nuse mr_core::pipeline::{Build, Pipeline};
 //! source-keep file
 //! source-keep mine
-//! chain-add a_component
+//! chain-add a_node
 //! chain-knob 0 a_knob 0.5
 //! chain-place 0 a_unit
-//! chain-closing a_component
+//! chain-closing a_node
 //! chain-refines an_output
 //! chain-move 0 0
 //! chain-remove 0
 //! preferences on
 //! heard
-//! pick node n
+//! pick instance n
 //! pick-also edge a.out b.in
 //! pick input i
 //! pick output o
 //! pick -
-//! pick node n of some
+//! pick instance n of some
 //! delete
 //! section status/builds off
 //! filter some words
@@ -58,10 +58,10 @@
 //! copy-log
 //! clear-builds
 //! clear-data
-//! ask node
-//! ask node from a.out filter some words
-//! ask node into b.in
-//! ask component n
+//! ask instance
+//! ask instance from a.out filter some words
+//! ask instance into b.in
+//! ask node n
 //! ask input
 //! ask input-type i
 //! ask output
@@ -76,9 +76,9 @@
 //! ask copy
 //! ask feeds i
 //! ask goes o
-//! choose some_component
+//! choose some_node
 //! menu add
-//! menu node n
+//! menu instance n
 //! menu input i
 //! menu output o
 //! menu edge a.out b.in
@@ -100,11 +100,11 @@
 //! fullscreen off
 //! exact on
 //! overlays off
-//! add-node n some_component
-//! remove-node n
-//! rename-node n m
-//! duplicate-node n m
-//! component n some_component
+//! add-instance n some_node
+//! remove-instance n
+//! rename-instance n m
+//! duplicate-instance n m
+//! node n some_node
 //! unit n k
 //! api n -
 //! on n dev,dev1
@@ -172,8 +172,8 @@
 //! tour
 //! ```
 //!
-//! `open` shows the program if it is open already, `open-beside` opens it another time,
-//! `open-copy` opens it as a copy: a program of no file, which `save` refuses and `save-as` never
+//! `open` shows the pipeline if it is open already, `open-beside` opens it another time,
+//! `open-copy` opens it as a copy: a pipeline of no file, which `save` refuses and `save-as` never
 //! writes over the file read.
 //! `hold` holds the worlds' values; `fly AHEAD RIGHT UP YAW PITCH` moves and turns the pose
 //! flown (lengths, radians). `bind A.out B.in` adds an edge (a bare name is an input node);
@@ -182,9 +182,9 @@
 //! counted from 0. `pick` selects one item (`pick -` none), `pick-also` another
 //! beside it, `delete` removes what is selected. A node's knob is set by `knob`. `describe` and `insert` take the rest of the line, `\n` ending lines in it.
 //!
-//! `pick ... of PROGRAM` shows that program, the item selected. `section KEY on|off` opens or folds a group of the status
+//! `pick ... of PIPELINE` shows that pipeline, the item selected. `section KEY on|off` opens or folds a group of the status
 //! (`status/graph NAME`, `status/builds`) or the library (`library/type NAME`,
-//! `library/component NAME`, `library/edge types`); `filter` says the words the library's entries
+//! `library/node NAME`, `library/edge types`); `filter` says the words the library's entries
 //! shown have, `log-kind` whether the log shows lines of a kind, `copy-log` copies the lines
 //! shown; `clear-builds` removes every build kept on disk, `clear-data` all data nodes keep there.
 //!
@@ -196,19 +196,19 @@
 //! dock a strip, `dock-size` gives it a share of the window, `split` the upper right tabs theirs
 //! of the right dock; `swap` is the toolbar's ⇄. `heard` takes the notice of a start away.
 //!
-//! `ask` opens a picker (`filter` and the words typed in it last): of the component of a new
-//! node, bound from an output or into an input; of another component of a
-//! node; of a new input node's type or one's there; of what a new output node or one there
-//! shows; of a node's unit, API or devices; of a unit's devices, or the first of a new unit; of a
-//! program; of what feeds an input node; of where an output goes. `choose` picks one of its entries by its
-//! key (its name; `-`: none stated; `New`: an empty graph), `menu` opens a menu, `dismiss` closes
-//! either. `connect` binds an output to an input, what is bound there giving way;
+//! `ask` opens a picker (`filter` and the words typed in it last): of the node of a new
+//! node instance, bound from an output or into an input; of another node of a
+//! node instance; of a new input node's type or one's there; of what a new output node or one there
+//! shows; of a node instance's unit, API or devices; of a unit's devices, or the first of a new
+//! unit; of a pipeline; of what feeds an input node; of where an output goes. `choose` picks one of
+//! its entries by its key (its name; `-`: none stated; `New`: an empty graph), `menu` opens a menu,
+//! `dismiss` closes either. `connect` binds an output to an input, what is bound there giving way;
 //! `rewire` takes an edge to other ends likewise.
 //! `copy`, `paste` and `duplicate` are of what is selected; `insert` pastes source lines into the
-//! program's source.
+//! pipeline's source.
 //!
 //! `lock` makes a field of an input node the value typed (the one it has, or the one given), kept
-//! in the program, `drive` what drives it again (the pose flown, the size of the view);
+//! in the pipeline, `drive` what drives it again (the pose flown, the size of the view);
 //! `world` says the one world, feeding every input it can, `setting` sets one of a world's settings. `goes` says
 //! where an output goes, `goes-also` and `goes-not` add a place to those and take one out, `write` whether its files are written every frame, `write-one` writes the
 //! frame shown. `show-as` says how an output or observed edge is shown in the view (`-`: as its
@@ -217,10 +217,10 @@
 //! back among the tiles of the view (`-`). `show-edge` observes an edge and shows it in the view, `show-port` what an
 //! output port hands on; `save-picture` saves a tile as it is shown and beside it the value's
 //! words, `point` shows the element at a pixel of a tile (counted from 0) as if pointed at. A
-//! space in the name of a value is written `\s`. `option` says how the program is compiled.
+//! space in the name of a value is written `\s`. `option` says how the pipeline is compiled.
 //!
-//! `wait N` waits N of the window's frames; `wait compiled` until every open program gave a frame
-//! of its newest program, does not compile or failed; `wait SECONDS s` that long. `window W H`
+//! `wait N` waits N of the window's frames; `wait compiled` until every open pipeline gave a frame
+//! of its newest pipeline, does not compile or failed; `wait SECONDS s` that long. `window W H`
 //! asks for that size; `shot PATH` saves the window as a PNG. `quit` closes the editor, unsaved edits dropped. A
 //! script with a line that is no command is refused whole before the window opens; a command
 //! that cannot be made is said in the log and on the error output, and the script goes on.
@@ -235,20 +235,20 @@ use crate::command::Command;
 /// Every command of a script: its word, its arguments, what it does. A line of the text form
 /// above for each, and a line of the editor's document.
 pub const COMMANDS: &[(&str, &str, &str)] = &[
-    ("open", "PATH [SETTING...]", "show the program in that file, opening it if it is not open; a program given settings (NODE=COMPONENT, NODE.place=UNIT, NAME.KEY=VALUE, KNOB=VALUE) is opened anew with them"),
+    ("open", "PATH [SETTING...]", "show the pipeline in that file, opening it if it is not open; a pipeline given settings (INSTANCE=NODE, INSTANCE.place=UNIT, NAME.KEY=VALUE, KNOB=VALUE) is opened anew with them"),
     ("open-beside", "PATH", "open the file another time, beside the one open"),
     ("open-copy", "PATH", "open the file as a copy: no file of its own, saving asks where and never writes that file"),
-    ("new", "[PATH]", "a new program's source, its build empty, written to PATH (else the first free new.rs) and opened"),
-    ("select", "PROGRAM", "show the open program of that name"),
-    ("save", "", "save the program's source in its file"),
-    ("save-as", "PATH", "save the program's source in another `.rs` file"),
-    ("close", "", "close the shown program (asks first when it has unsaved edits)"),
-    ("discard", "", "close the shown program, its unsaved edits dropped"),
-    ("undo", "", "undo the last edit of the shown program, or change of what stands around it"),
+    ("new", "[PATH]", "a new pipeline's source, its build empty, written to PATH (else the first free new.rs) and opened"),
+    ("select", "PIPELINE", "show the open pipeline of that name"),
+    ("save", "", "save the pipeline's source in its file"),
+    ("save-as", "PATH", "save the pipeline's source in another `.rs` file"),
+    ("close", "", "close the shown pipeline (asks first when it has unsaved edits)"),
+    ("discard", "", "close the shown pipeline, its unsaved edits dropped"),
+    ("undo", "", "undo the last edit of the shown pipeline, or change of what stands around it"),
     ("redo", "", "redo it"),
-    ("restart", "", "restart the shown program's renderer"),
+    ("restart", "", "restart the shown pipeline's renderer"),
     ("pause", "", "stop every renderer asking for frames and following edits"),
-    ("run", "", "let them ask again, each program as it now stands"),
+    ("run", "", "let them ask again, each pipeline as it now stands"),
     ("hold", "on/off", "hold the worlds' values, or let them go on"),
     ("show", "PANE", "bring a pane in front, opening its dock"),
     ("front", "PANE", "bring a pane in front of its tabs"),
@@ -260,21 +260,21 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("swap", "", "the view and the text change places (the toolbar's arrows)"),
     ("scale", "N", "the interface scale (0.5 to 3)"),
     ("text-scale", "N", "the text scale beside it (0.5 to 3)"),
-    ("picker", "tree/list", "programs shown as a tree of their kinds, or listed"),
-    ("picker-sort", "name/changed/nodes up/down", "the listed programs ordered by name, last change or number of nodes"),
+    ("picker", "tree/list", "pipelines shown as a tree of their kinds, or listed"),
+    ("picker-sort", "name/changed/node-instances up/down", "the listed pipelines ordered by name, last change or number of node instances"),
     ("hints", "on/off", "the hint line along the panes and the pickers shown, or not"),
-    ("source", "TEXT", "the shown program's source as that text says (`\\n` ends a line), typed, not saved"),
+    ("source", "TEXT", "the shown pipeline's source as that text says (`\\n` ends a line), typed, not saved"),
     ("source-keep", "file/mine", "its source's file changed on disk under unsaved text: take the file's, or keep the text typed (saving then writes it over the file's)"),
     ("preferences", "on/off", "the preferences window"),
     ("heard", "", "take the notice of a start away"),
-    ("chain-add", "NAME", "the component NAME at the end of the chain of post effects run behind the programs (the editor's setting)"),
+    ("chain-add", "NAME", "the node NAME at the end of the chain of post effects run behind the pipelines (the editor's setting)"),
     ("chain-remove", "N", "the chain's Nth post effect taken out (from 0)"),
     ("chain-move", "N N", "the chain's post effect at the first place moved to the second"),
     ("chain-knob", "N NAME VALUE", "a knob of the chain's Nth post effect set (`-`: back at its default)"),
     ("chain-place", "N UNIT or -", "the unit the chain's Nth post effect runs on (`-`: that of what writes the output refined, where it has code there, else the default unit)"),
-    ("chain-closing", "NAME or -", "the component closing the chain, bringing the picture to the view's size (`-`: the first that can); its place, for a knob or a unit, is the one after the last effect's"),
-    ("chain-refines", "OUTPUT or -", "the program output the chain refines (`-`: the only output of the type its first effect refines)"),
-    ("pick", "ITEM or -", "select one item (`-`: none); `ITEM of PROGRAM` shows that program"),
+    ("chain-closing", "NAME or -", "the node closing the chain, bringing the picture to the view's size (`-`: the first that can); its place, for a knob or a unit, is the one after the last effect's"),
+    ("chain-refines", "OUTPUT or -", "the pipeline output the chain refines (`-`: the only output of the type its first effect refines)"),
+    ("pick", "ITEM or -", "select one item (`-`: none); `ITEM of PIPELINE` shows that pipeline"),
     ("pick-also", "ITEM", "select another beside what is selected"),
     ("delete", "", "remove what is selected"),
     ("section", "KEY on/off", "open or fold a group of the status or the library"),
@@ -282,16 +282,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("log-kind", "KIND on/off", "show the log's lines of a kind, or not"),
     ("copy-log", "", "copy the log's lines shown"),
     ("clear-builds", "", "remove every build kept on disk"),
-    ("clear-data", "", "remove all data nodes keep on disk"),
-    ("ask", "WHAT [filter WORDS]", "open a picker (component, input, unit, api, world, ...)"),
+    ("clear-data", "", "remove all data node instances keep on disk"),
+    ("ask", "WHAT [filter WORDS]", "open a picker (node, input, unit, api, world, ...)"),
     ("choose", "KEY", "pick an entry of the open picker by its key (`-`: none stated)"),
-    ("menu", "WHERE", "open a menu: add, node, input, output, edge, out A.out, in B.in"),
+    ("menu", "WHERE", "open a menu: add, node instance, input, output, edge, out A.out, in B.in"),
     ("dismiss", "", "close the open picker or menu"),
     ("palette", "[COMMAND ...]", "the palette: every command with what it does and its key; the words of one asked for in turn"),
     ("connect", "A.out B.in", "bind an output to an input, what is bound there giving way"),
     ("rewire", "A.out B.in C.out D.in", "take an edge to other ends likewise"),
     ("copy", "", "copy what is selected"),
-    ("paste", "", "paste the source lines copied last into the program's source"),
+    ("paste", "", "paste the source lines copied last into the pipeline's source"),
     ("duplicate", "", "another of what is selected"),
     ("cap", "FPS or -", "the frame cap (`-`: none)"),
     ("want", "FPS or -", "the rate wanted (`-`: none)"),
@@ -301,16 +301,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("fullscreen", "on/off", "the active pane fullscreen, or not"),
     ("exact", "on/off", "one frame pixel per screen pixel, or scaled to fit"),
     ("overlays", "on/off", "the tiles' texts, or not"),
-    ("add-node", "ID COMPONENT", "add a node"),
-    ("remove-node", "ID", "remove a node with its edges"),
-    ("rename-node", "ID NEW", "rename a node"),
-    ("duplicate-node", "ID NEW", "a copy of a node under another id"),
-    ("component", "ID COMPONENT", "change a node's component"),
-    ("unit", "ID UNIT or -", "put a node in a unit (`-`: the default one)"),
-    ("api", "ID API or -", "state a node's API (`-`: none)"),
-    ("on", "ID DEV,DEV or -", "state the devices a node runs on (`-`: none)"),
-    ("knob", "ID NAME VALUE or -", "set a node's knob (`-`: its default); VALUE is a number or the name of one of the knob's modes"),
-    ("own-knob", "NAME VALUE or -", "set a knob of the program's own (`-`: its default), as a number or a mode's name: what it builds with it is swapped in, nothing built"),
+    ("add-instance", "ID NODE", "add a node instance"),
+    ("remove-instance", "ID", "remove a node instance with its edges"),
+    ("rename-instance", "ID NEW", "rename a node instance"),
+    ("duplicate-instance", "ID NEW", "a copy of a node instance under another id"),
+    ("node", "ID NODE", "change a node instance's node"),
+    ("unit", "ID UNIT or -", "put a node instance in a unit (`-`: the default one)"),
+    ("api", "ID API or -", "state a node instance's API (`-`: none)"),
+    ("on", "ID DEV,DEV or -", "state the devices a node instance runs on (`-`: none)"),
+    ("knob", "ID NAME VALUE or -", "set a node instance's knob (`-`: its default); VALUE is a number or the name of one of the knob's modes"),
+    ("own-knob", "NAME VALUE or -", "set a knob of the pipeline's own (`-`: its default), as a number or a mode's name: what it builds with it is swapped in, nothing built"),
     ("bind", "A.out B.in", "add an edge (a bare name is an input node)"),
     ("unbind", "A.out B.in", "remove an edge"),
     ("rebind", "A.out B.in C.out D.in", "take an edge to the last two ends"),
@@ -329,14 +329,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("remove-input", "INPUT", "remove an input node"),
     ("rename-input", "INPUT NEW", "rename an input node"),
     ("input-type", "INPUT TYPE", "change an input node's type"),
-    ("input-field", "INPUT FIELD VALUE or -", "a field of an input node is the value typed, the editor's (`-`: the program's)"),
+    ("input-field", "INPUT FIELD VALUE or -", "a field of an input node is the value typed, the editor's (`-`: the pipeline's)"),
     ("add-output", "NAME A.out", "add an output node showing a port"),
     ("remove-output", "OUTPUT", "remove an output node"),
     ("rename-output", "OUTPUT NEW", "rename an output node"),
     ("output-from", "OUTPUT A.out", "what an output node shows"),
     ("lock", "INPUT FIELD [VALUE]", "make a field the value typed (the one it has, or the one given)"),
     ("drive", "INPUT FIELD", "what drives a field again (the pose flown, the size of the view)"),
-    ("world", "WORLD", "the one world: it feeds every input of the program it can feed"),
+    ("world", "WORLD", "the one world: it feeds every input of the pipeline it can feed"),
     ("setting", "WORLD NAME VALUE or -", "set one of a world's settings"),
     ("goes", "OUTPUT WHERE", "where an output goes, there alone: view, nowhere or file PATH"),
     ("goes-also", "OUTPUT WHERE", "a place an output goes to beside where it goes"),
@@ -351,9 +351,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("write", "OUTPUT on/off", "whether an output's file is written every frame"),
     ("write-one", "OUTPUT", "write the frame shown to the output's file"),
     ("option", "OPTION VALUE or -", "a compile option"),
-    ("describe", "TEXT", "the program's description (`\\n` ends a line)"),
-    ("insert", "TEXT", "paste source lines into the program's source, as pasting does (`\\n` ends a line)"),
-    ("wait", "N/compiled/SECONDS s", "N frames; until all programs compiled or failed; that long"),
+    ("describe", "TEXT", "the pipeline's description (`\\n` ends a line)"),
+    ("insert", "TEXT", "paste source lines into the pipeline's source, as pasting does (`\\n` ends a line)"),
+    ("wait", "N/compiled/SECONDS s", "N frames; until all pipelines compiled or failed; that long"),
     ("window", "W H", "ask for that window size"),
     ("shot", "PATH", "save the window as a PNG"),
     ("quit", "", "close the editor, unsaved edits dropped"),
@@ -423,8 +423,8 @@ impl Script {
         Script { steps, wait: None }
     }
 
-    /// What it does this frame, up to its next wait; `compiled`: every open program's newest
-    /// program is made, or is not to be.
+    /// What it does this frame, up to its next wait; `compiled`: every open pipeline's newest
+    /// pipeline is made, or is not to be.
     pub fn frame(&mut self, compiled: bool) -> Vec<Act> {
         match &mut self.wait {
             Some(Wait::Frames(n)) if *n > 1 => {

@@ -10,22 +10,22 @@ choose camera data
 rename-input data view
 input-field view w 320
 input-field view h 200
-ask node from view
+ask instance from view
 choose pinhole_camera
 ask input
 choose world changes
 rename-input changes world
-ask node from world
+ask instance from world
 choose dense_grid
-ask node from grid.volume
+ask instance from grid.volume
 choose dda
-ask node from dda.query
+ask instance from dda.query
 wait 1 s
 shot target/editor/q-2-picker.png
 choose primary
 connect cam.camera prim.camera
 connect view prim.view
-ask node from prim.hits
+ask instance from prim.hits
 choose face_shade
 connect view shade.view
 ask input
@@ -55,7 +55,7 @@ save
 wait compiled
 wait 1 s
 shot target/editor/q-5-broken.png
-pick node prim
+pick instance prim
 wait 1 s
 shot target/editor/q-6-reasons.png
 connect cam.camera prim.camera
@@ -93,7 +93,7 @@ shot target/editor/q-11-saved.png
 save-as target/editor/q-mine.rs
 wait 1 s
 shot target/editor/q-12-saved.png
-component prim jittered_rays
+node prim jittered_rays
 knob prim grid 2
 wait compiled
 close

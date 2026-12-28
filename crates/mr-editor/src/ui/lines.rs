@@ -1,5 +1,5 @@
-//! The lines of the boundary ([`Line`]), drawn alike beside a program's lines, in the inspector and
-//! in the Inputs pane.
+//! The lines of the boundary ([`Line`]), drawn alike beside a pipeline's lines, in the inspector
+//! and in the Inputs pane.
 use crate::ui::tip::Tip;
 use egui::{Color32, FontId, Id, Rect, RichText, Sense, Stroke, Ui, Vec2};
 

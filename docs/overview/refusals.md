@@ -1,8 +1,8 @@
 # Refusals
 
-A program that cannot work is refused before it draws anything. The message names the place and
+A pipeline that cannot work is refused before it draws anything. The message names the place and
 the reason, and nothing is quietly put in the place of what was asked for. The messages below are
-what the program prints.
+what the pipeline prints.
 
 **A value handed to the wrong input.** A copy of `spine` gives `prim` the camera where the ray query
 belongs. Both faults are listed, not only the first:
@@ -17,9 +17,9 @@ prim: needs input `query`, which is not connected
 ```console
 $ target/release/multirenderer run spine --world=forest store=cell_map store.place=gpu image=none
 spine: world `forest` uses lighting
-spine: making the program failed: spine is invalid:
+spine: making the pipeline failed: spine is invalid:
   store.update: runs on `gpu` and has no `wgsl` code
-  store.volume: invalid in scalar: this node's functions are asked to run in `scalar` on `cpu`, called natively by the node using them, but its state lives in `wgsl` on `gpu`, kept in a layout only its component knows, and the component has no code to rebuild that state here; so this connection is invalid
+  store.volume: invalid in scalar: this node instance's functions are asked to run in `scalar` on `cpu`, called natively by the node instance using them, but its state lives in `wgsl` on `gpu`, kept in a layout only its node knows, and the node has no code to rebuild that state here; so this connection is invalid
 failed: spine
 ```
 
@@ -28,16 +28,16 @@ failed: spine
 ```console
 $ target/release/multirenderer run spine --world=forest view.textures=1 image=none
 spine: world `forest` uses lighting
-spine: making the program failed: spine is invalid:
+spine: making the pipeline failed: spine is invalid:
   image, view: its view `view` requests `textures`, which this output does not support: support is lost at `prim.hits -> shade.hits`, `cam.camera -> shade.camera`, `share.share -> shade.share`, `openness.openness -> shade.openness`, `arriving.arriving -> shade.arriving`, `view.value -> shade.view`, a reader neither supporting it nor carrying it on (its reader, of the output's type, asks for it: the type carries a kind of information the feature concerns)
 failed: spine
 ```
 
-**A component of another type.** `primary` makes hits; the node `walk` answers rays.
+**A node of another type.** `primary` makes hits; the node instance `walk` answers rays.
 
 ```console
 $ target/release/multirenderer time spine 64x40 5 --world=forest walk=primary
-spine: `walk=primary`: `primary` is of node type `query_hits`, the node of node type `volume_query`: a component of another type is another structure (those of its type: brute_walk, dda)
+spine: `walk=primary`: `primary` is of node type `query_hits`, the node instance of node type `volume_query`: a node of another type is another pipeline (those of its type: brute_walk, dda)
 ```
 
 **A knob that is not there.**
@@ -56,7 +56,7 @@ input node `world` may be fed by several worlds (forest, glass_shell, test_world
 ```
 
 In the editor the reason stands [at the node it concerns](editor-tour.md#7-make-a-mistake), and the
-last program that worked goes on running.
+last pipeline that worked goes on running.
 
 What counts as valid is said in
 [validity and failure](../architecture/validity-and-failure.md). Next: [features](features.md).

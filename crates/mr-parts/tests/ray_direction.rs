@@ -1,12 +1,12 @@
 //! The ray's direction, a part of hits given on demand by whoever casts the rays, through real
-//! structures: a camera, a triangle asked by the triangle query, primary rays and face shading.
+//! pipelines: a camera, a triangle asked by the triangle query, primary rays and face shading.
 //! Without a reader no edge holds the direction and no built source names it; with one (the
 //! reference shading asked for mip levels, which reads it with that feature alone) the hits out
 //! of the rays hold it, and no other edge: the rays give it themselves, their query does not.
 use mr_testing::recorded;
 
-use mr_core::{BuiltStructure, Program};
-use mr_core::structure::{Input, Unit, Node, Structure};
+use mr_core::{BuiltPipeline, CompiledPipeline};
+use mr_core::pipeline::{Input, Unit, NodeInstance, Pipeline};
 use mr_testing::{built, placed};
 use mr_parts::parts::{PicturesLevels, QueryHits, Shading, TrianglesQuery, ViewCamera};
 
@@ -21,13 +21,13 @@ struct Scene<'s> {
     view: Input<'s>,
     mesh: Input<'s>,
     world: Input<'s>,
-    cam: Node<'s>,
+    cam: NodeInstance<'s>,
     unit: Option<Unit<'s>>,
 }
 
 /// The scene: the eye at the origin looking at `at`, one triangle facing it across the plane
-/// z = `z` (wide enough to fill the frame).
-fn scene(s: &Structure, at: [f32; 3], z: f32, gpu: bool) -> Scene<'_> {
+/// z = `z` (wide enough to fill the image).
+fn scene(s: &Pipeline, at: [f32; 3], z: f32, gpu: bool) -> Scene<'_> {
     let [tx, ty, tz] = at.map(f64::from);
     let unit = gpu.then(|| s.unit(&["gpu"]));
     let view = [("w", 16.0), ("h", 12.0), ("x", 0.0), ("y", 0.0), ("z", 0.0)]
@@ -43,11 +43,11 @@ fn scene(s: &Structure, at: [f32; 3], z: f32, gpu: bool) -> Scene<'_> {
     let world = s.input("world").named("world");
     let cam = s.add(ViewCamera::PinholeCamera).named("cam");
     cam.view(view);
-    Scene { view, mesh, world, cam: cam.node(), unit }
+    Scene { view, mesh, world, cam: cam.instance(), unit }
 }
 
 /// The rays and their shading: `prim` and `shade`.
-fn chain<'s>(s: &'s Structure, scene: Scene<'s>) -> (Node<'s>, Node<'s>) {
+fn chain<'s>(s: &'s Pipeline, scene: Scene<'s>) -> (NodeInstance<'s>, NodeInstance<'s>) {
     let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
     let prim = placed(s.add(QueryHits::Primary).named("prim"), scene.unit);
     let shade = placed(s.add(Shading::FaceShade).named("shade"), scene.unit);
@@ -60,11 +60,11 @@ fn chain<'s>(s: &'s Structure, scene: Scene<'s>) -> (Node<'s>, Node<'s>) {
     shade.sky(scene.world);
     prim.view(scene.view);
     shade.view(scene.view);
-    (prim.node(), shade.node())
+    (prim.instance(), shade.instance())
 }
 
 /// The rays' shading the output `image`.
-fn shaded(at: [f32; 3], z: f32, gpu: bool) -> BuiltStructure {
+fn shaded(at: [f32; 3], z: f32, gpu: bool) -> BuiltPipeline {
     built(|s| {
         let (_, shade) = chain(s, scene(s, at, z, gpu));
         s.output(shade.out(Out::colour)).named("image");
@@ -73,7 +73,7 @@ fn shaded(at: [f32; 3], z: f32, gpu: bool) -> BuiltStructure {
 
 /// The rays shaded by the reference shading from pictures and their levels, the view asking for
 /// mip levels when `asked`.
-fn pictured(asked: bool) -> BuiltStructure {
+fn pictured(asked: bool) -> BuiltPipeline {
     built(|s| {
         let scene = scene(s, AT, 10.0, false);
         let view = scene.view.field("textures", 1);
@@ -100,7 +100,7 @@ fn pictured(asked: bool) -> BuiltStructure {
 
 /// The image (r, g, b) of `g`, the parts of each edge holding any and the sources built;
 /// `None` where the device does not open here.
-fn shown(g: &BuiltStructure) -> Option<recorded::Shown> {
+fn shown(g: &BuiltPipeline) -> Option<recorded::Shown> {
     recorded::image(g, [16, 12], mr_testing::fed)
 }
 
@@ -127,7 +127,7 @@ fn without_a_reader_nothing_holds_or_names_the_direction() {
 fn a_reader_has_it_held_from_the_rays_alone() {
     for asked in [false, true] {
         let g = pictured(asked);
-        let p = Program::compile(&g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}\n{g}"));
+        let p = CompiledPipeline::compile(&g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}\n{g}"));
         let held: Vec<_> = p.edges().iter().filter(|e| e.parts.contains(&DIRECTION)).map(|e| e.edge.as_str()).collect();
         let want: &[&str] = if asked { &["prim.hits -> shade.hits"] } else { &[] };
         assert_eq!(held, want, "mip levels asked: {asked}");

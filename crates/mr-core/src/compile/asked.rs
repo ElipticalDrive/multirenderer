@@ -1,24 +1,24 @@
 //! Outputs nobody asks for, not computed.
 //!
-//! A program computes the outputs it was compiled for: all as it starts. Asked for fewer
-//! ([`Program::want_outputs`]), it is compiled anew for those, beside the running one and on its
-//! engines, and the calls writing only what no output asked for reads are not in it (the fusion
-//! rule drops them: [`super::fuse`]); what a late edge, a history or a round reads stays, as
-//! everything read does. What the caller's part gives its producers is asked for where one that is
-//! read reads it, and so is what a producer gives; a producer making only outputs not asked
+//! A pipeline computes the outputs it was compiled for: all as it starts. Asked for fewer
+//! ([`CompiledPipeline::want_outputs`]), it is compiled anew for those, beside the running one and
+//! on its engines, and the calls writing only what no output asked for reads are not in it (the
+//! fusion rule drops them: [`super::fuse`]); what a late edge, a history or a round reads stays, as
+//! everything read does. What the caller's section gives its producers is asked for where one that
+//! is read reads it, and so is what a producer gives; a producer making only outputs not asked
 //! for, and those only it reads, wait until one is ([`crate::asynchronous`]). A late edge whose
 //! reader was left out reads, asked for again, the value of the run before, the empty value where its source did not
 //! write it then, as every late edge does. Asked for an output it does not compute, it is compiled
-//! anew for the outputs asked for. The program compiled takes over what runs as a switch does
+//! anew for the outputs asked for. The pipeline compiled takes over what runs as a switch does
 //! ([`Beside::takes_over`]).
 //!
 //! Work is linear in what is asked: one compile per set of outputs asked for, made when asked,
 //! none for a set never asked. Compiled beside it, the present
-//! program runs on until the new one is ready, giving none of the outputs asked for that it
-//! does not compute; a deterministic program waits for the compile where it is asked. Fewer outputs are
-//! compiled for only once they have been asked for over [`Options::narrow_after`] runs, so an
-//! output kept off for a moment costs no compile. A program compiled but not switched to is kept
-//! for its set, up to [`Options::kept_paths`], the oldest dropped; all are dropped when a knob
+//! pipeline runs on until the new one is ready, giving none of the outputs asked for that it
+//! does not compute; a deterministic pipeline waits for the compile where it is asked. Fewer
+//! outputs are compiled for only once they have been asked for over [`Options::narrow_after`] runs,
+//! so an output kept off for a moment costs no compile. A pipeline compiled but not switched to is
+//! kept for its set, up to [`Options::kept_paths`], the oldest dropped; all are dropped when a knob
 //! changes what they were compiled with.
 //!
 //! [`Options::narrow_after`]: super::Options
@@ -28,33 +28,33 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{aside::Aside, Invalid, Program, Source, program::{Beside, Running}};
+use super::{aside::Aside, Invalid, CompiledPipeline, Source, compiled::{Beside, Running}};
 
-/// The outputs a program computes, by name, in order: all where none are named.
+/// The outputs a pipeline computes, by name, in order: all where none are named.
 pub(crate) type Asked = Option<Vec<String>>;
 
 crate::wire::wired! {
-    /// What [`Program::asking`] says of the outputs computed.
+    /// What [`CompiledPipeline::asking`] says of the outputs computed.
     #[derive(Clone, Debug, PartialEq, Eq, Default)]
     pub struct Asking {
-        /// The outputs the running program computes, in order: all where none.
+        /// The outputs the running compiled pipeline computes, in order: all where none.
         pub computes: Option<Vec<String>>,
         /// The outputs asked for, in order: all where none.
         pub asked: Option<Vec<String>>,
-        /// Whether a program computing the outputs asked for is being compiled, the present one
+        /// Whether a pipeline computing the outputs asked for is being compiled, the present one
         /// running on until it is ready.
         pub waiting: bool,
-        /// How many times another program took over for the outputs asked for.
+        /// How many times another pipeline took over for the outputs asked for.
         pub switches: usize,
-        /// How long each program compiled for outputs asked for took to compile, in order.
+        /// How long each pipeline compiled for outputs asked for took to compile, in order.
         pub compiles: Vec<Duration>,
-        /// Sets of outputs whose program could not be made, and why: never switched to.
+        /// Sets of outputs whose pipeline could not be made, and why: never switched to.
         pub refused: Vec<(Option<Vec<String>>, String)>,
     }
 }
 
 impl Asking {
-    /// Whether an output asked for is not computed yet, the program computing it still to come
+    /// Whether an output asked for is not computed yet, the pipeline computing it still to come
     /// (one that could not be made is not awaited).
     pub fn awaited(&self) -> bool {
         !covers(&self.computes, &self.asked) && !self.refused.iter().any(|r| r.0 == self.asked)
@@ -62,10 +62,10 @@ impl Asking {
 }
 
 /// What comes back from the background: the set, the generation it was asked in, how long it
-/// took and the program or why there is none.
+/// took and the pipeline or why there is none.
 type Arrived = (Asked, u64, Duration, Result<Beside, Vec<Invalid>>);
 
-/// The programs compiled for outputs asked for, and what is being compiled.
+/// The pipelines compiled for outputs asked for, and what is being compiled.
 pub(crate) struct Asks {
     /// The runs since the outputs asked for last changed.
     steady: u32,
@@ -75,7 +75,7 @@ pub(crate) struct Asks {
     switches: usize,
     compiles: Vec<Duration>,
     refused: Vec<(Asked, String)>,
-    /// Counts changes of what the programs are compiled with: one compiled before is not used.
+    /// Counts changes of what the pipelines are compiled with: one compiled before is not used.
     generation: u64,
     send: Sender<Arrived>,
     arrive: Receiver<Arrived>,
@@ -107,7 +107,7 @@ impl Asks {
     }
 
     /// Takes what arrived from the background; `wait`: until nothing is being compiled. Keeps
-    /// `cap` programs, the oldest dropped.
+    /// `cap` pipelines, the oldest dropped.
     fn arrived(&mut self, wait: bool, cap: usize) {
         loop {
             let next = match wait && !self.preparing.is_empty() {
@@ -130,7 +130,7 @@ impl Asks {
     }
 }
 
-/// Whether a program computing `has` computes every output of `asked`.
+/// Whether a pipeline computing `has` computes every output of `asked`.
 fn covers(has: &Asked, asked: &Asked) -> bool {
     match (has, asked) {
         (None, _) => true,
@@ -139,8 +139,8 @@ fn covers(has: &Asked, asked: &Asked) -> bool {
     }
 }
 
-impl Program {
-    /// The outputs computed and asked for, and the programs compiled for them (module doc).
+impl CompiledPipeline {
+    /// The outputs computed and asked for, and the pipelines compiled for them (module doc).
     pub fn asking(&self) -> Asking {
         let a = &self.asking;
         Asking {
@@ -158,7 +158,8 @@ impl Program {
         self.computes.as_ref().is_none_or(|c| c.iter().any(|n| n == name))
     }
 
-    /// The outputs asked for ([`Program::want_outputs`]), in order: all where none are named.
+    /// The outputs asked for ([`CompiledPipeline::want_outputs`]), in order: all where none are
+    /// named.
     pub(super) fn asked(&self) -> Asked {
         let mut names: Vec<String> = self.caller.wanted.as_ref()?.iter().cloned().collect();
         names.sort();
@@ -166,13 +167,13 @@ impl Program {
     }
 
     /// Follows the outputs asked for (module doc), `changed` since the last call or not (a
-    /// run): takes over from a program compiled for them where it is ready, else compiles one
+    /// run): takes over from a pipeline compiled for them where it is ready, else compiles one
     /// unless this one computes them and they have not been asked for long enough yet.
-    /// Nothing for a producer's program.
+    /// Nothing for a producer's pipeline.
     pub(super) fn follow_asked(&mut self, changed: bool) {
-        // A structure handed is compiled for the outputs asked for, and so is what is to run without a
-        // machine lost.
-        if matches!(self.source, Source::Part) || self.awaits_structure() || self.diverting.is_some() {
+        // A pipeline handed is compiled for the outputs asked for, and so is what is to run without
+        // a machine lost.
+        if matches!(self.source, Source::Part) || self.awaits_pipeline() || self.diverting.is_some() {
             return;
         }
         let cap = self.options.kept_paths as usize;
@@ -199,8 +200,8 @@ impl Program {
         }
     }
 
-    /// Waits for the program being compiled for the outputs asked for, if one is, and becomes it
-    /// ([`Program::finish_builds`]).
+    /// Waits for the pipeline being compiled for the outputs asked for, if one is, and becomes it
+    /// ([`CompiledPipeline::finish_builds`]).
     pub(super) fn finish_asked(&mut self) {
         if !self.asking.preparing.is_empty() {
             self.asking.arrived(true, self.options.kept_paths as usize);
@@ -208,20 +209,20 @@ impl Program {
         }
     }
 
-    /// Compiles a program computing `asked` in the background, beside this one, unless one is
+    /// Compiles a pipeline computing `asked` in the background, beside this one, unless one is
     /// being compiled.
     fn prepare_asked(&mut self, asked: Asked) {
         let generation = self.asking.generation;
         if self.asking.preparing.iter().any(|p| (&p.0, p.1) == (&asked, generation)) {
             return;
         }
-        let Source::BuiltStructure(structure) = &self.source else { return };
-        let (structure, lib, options) = (structure.clone(), self.lib.clone(), self.options);
+        let Source::BuiltPipeline(pipeline) = &self.source else { return };
+        let (pipeline, lib, options) = (pipeline.clone(), self.lib.clone(), self.options);
         let running = Running { computes: asked.clone(), ..self.running() };
         let (send, of) = (self.asking.send.clone(), asked.clone());
         let compiling = Aside::begin("outputs asked for compiled", move || {
             let begun = Instant::now();
-            let made = Program::compiled_beside(&structure, &lib, options, running, Some(&structure));
+            let made = CompiledPipeline::compiled_beside(&pipeline, &lib, options, running, Some(&pipeline));
             let _ = send.send((of, generation, begun.elapsed(), made));
         });
         match compiling {

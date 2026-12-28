@@ -36,7 +36,7 @@ pub fn edge_type() -> crate::EdgeType {
     crate::EdgeType::default().grid_of::<Rgb8>()
 }
 
-/// The WGSL of [`Rgb8::dithered`] for a component whose `fn $self.noise(px: vec2<u32>) -> f32` is
+/// The WGSL of [`Rgb8::dithered`] for a node whose `fn $self.noise(px: vec2<u32>) -> f32` is
 /// the threshold at a pixel: `fn $self.dithered(px, screen, c: Rgb) -> u32`, the packed levels.
 macro_rules! dithered_wgsl {
     () => {

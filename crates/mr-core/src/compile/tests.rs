@@ -1,10 +1,10 @@
-//! Validity from declarations alone, with stand-in components (a number source, a doubler,
+//! Validity from declarations alone, with stand-in nodes (a number source, a doubler,
 //! and a sink of another type) and stand-in APIs: `native` on the host's device `host`, and
 //! `text` (holding words) on a device `dev`.
-use super::{nodes::check_declaration, *};
-use crate::{Io, Knobs, backend::{ApiFacts, Backend}, structure::{End, BuiltStructure}, model::{Read, Write}};
-use crate::structure::{Gate, Node, Structure};
-use crate::{ApiDecl, Cache, Component, FnDecl, Out, Port, Reach, model::Access};
+use super::{node_instances::check_declaration, *};
+use crate::{Io, Knobs, backend::{ApiFacts, Backend}, pipeline::{End, BuiltPipeline}, model::{Read, Write}};
+use crate::pipeline::{Gate, NodeInstance, Pipeline};
+use crate::{ApiDecl, Cache, Node, FnDecl, Out, Port, Reach, model::Access};
 
 crate::parts! {
     Planted {
@@ -24,8 +24,8 @@ crate::parts! {
 
 struct NativeBackend;
 impl Backend for NativeBackend {
-    fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
-        node.call(f, io);
+    fn call(&self, instance: &mut dyn DynInstance, f: usize, io: &mut Io) {
+        instance.call(f, io);
     }
 }
 struct TextBackend;
@@ -85,7 +85,7 @@ pub(super) fn apis() -> Vec<(&'static str, ApiDecl)> {
 }
 
 struct Num(u32);
-impl DynNode for Num {
+impl DynInstance for Num {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = io.inputs.first().map_or(1, |_| *io.input::<u32>(0) * 2);
         io.put(0, v + self.0);
@@ -98,8 +98,8 @@ fn num(name: &'static str) -> Port {
     Port::of::<u32>(name).stored(crate::Stored::new(1, upload, |w, _, _| Box::new(w.first().copied().unwrap_or(0))))
 }
 
-fn component(input: bool, out: Port) -> Component {
-    Component {
+fn node(input: bool, out: Port) -> Node {
+    Node {
         inputs: if input {
             vec![Port::of::<u32>("in")]
         } else {
@@ -122,41 +122,42 @@ fn component(input: bool, out: Port) -> Component {
             apis: vec!["native"],
             ..FnDecl::new("f", crate::Domain::Once)
         }],
-        ..Component::new("", crate::node_maker(|_| Box::new(Num(0))))
+        doc: "",
+        ..Node::new(crate::instance_maker(|_| Box::new(Num(0))))
     }
 }
 
 const PLANTED: crate::Feature = crate::Feature { name: "planted_feature", doc: "", concerns: &[] };
 
-/// A component whose node object asks whether it is made with `PLANTED`, which a port of it
+/// A node whose node instance object asks whether it is made with `PLANTED`, which a port of it
 /// declares if `declared`.
-fn asking(declared: bool) -> Component {
+fn asking(declared: bool) -> Node {
     let extra = Port::of::<u32>("extra").optional();
-    Component {
+    Node {
         inputs: vec![Port::of::<u32>("in"), if declared { extra.only_with(PLANTED) } else { extra }],
-        new: crate::node_maker(|k| {
+        new: crate::instance_maker(|k| {
             k.with("planted_feature");
             Box::new(Num(0))
         }),
-        ..component(true, num("out"))
+        ..node(true, num("out"))
     }
 }
 
 /// Adds what is connected: one of `a` and `b` (alternatives), and `bias` if there.
 struct Sum;
-impl DynNode for Sum {
+impl DynInstance for Sum {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v: u32 = (0..3).filter_map(|i| io.input_if::<u32>(i)).sum();
         io.put(0, v);
     }
 }
 
-fn sum() -> Component {
+fn sum() -> Node {
     let read = |input| Read::Input {
         input,
         how: Access::AtAny,
     };
-    Component {
+    Node {
         inputs: vec![
             Port::of::<u32>("a").one_of("operand"),
             Port::of::<u32>("b").one_of("operand"),
@@ -172,13 +173,14 @@ fn sum() -> Component {
             apis: vec!["native"],
             ..FnDecl::new("f", crate::Domain::Once)
         }],
-        ..Component::new("", crate::node_maker(|_| Box::new(Sum)))
+        doc: "",
+        ..Node::new(crate::instance_maker(|_| Box::new(Sum)))
     }
 }
 
 /// Doubles its input, taking 30 ms over it.
 struct Slow;
-impl DynNode for Slow {
+impl DynInstance for Slow {
     fn call(&mut self, _: usize, io: &mut Io) {
         std::thread::sleep(std::time::Duration::from_millis(30));
         io.put(0, *io.input::<u32>(0) * 2);
@@ -202,7 +204,7 @@ fn set_port(name: &'static str) -> Port {
 /// Work creating work: each number above 1 is split into two halves for the next round;
 /// ones are done.
 struct Halve;
-impl DynNode for Halve {
+impl DynInstance for Halve {
     fn call(&mut self, _: usize, io: &mut Io) {
         let (mut next, mut done) = (vec![], vec![]);
         for &n in io.input::<Set>(0) {
@@ -217,8 +219,8 @@ impl DynNode for Halve {
     }
 }
 
-fn halve() -> Component {
-    Component {
+fn halve() -> Node {
+    Node {
         inputs: vec![set_port("in").starts_as(crate::PortRole::of("first")), set_port("first").optional()],
         outputs: vec![set_port("next"), set_port("done")],
         functions: vec![FnDecl {
@@ -239,12 +241,13 @@ fn halve() -> Component {
             apis: vec!["native"],
             ..FnDecl::new("f", crate::Domain::Items { input: 0 })
         }],
-        ..Component::new("", crate::node_maker(|_| Box::new(Halve)))
+        doc: "",
+        ..Node::new(crate::instance_maker(|_| Box::new(Halve)))
     }
 }
 
 struct Seeds;
-impl DynNode for Seeds {
+impl DynInstance for Seeds {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.put::<Set>(0, vec![5, 3]);
     }
@@ -252,21 +255,21 @@ impl DynNode for Seeds {
 
 /// A set of one value, its knob `k` plus one.
 struct Dial(u32);
-impl DynNode for Dial {
+impl DynInstance for Dial {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.put::<Set>(0, vec![self.0 + 1]);
     }
 }
 
 struct Count;
-impl DynNode for Count {
+impl DynInstance for Count {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.put(0, io.input::<Set>(0).len() as u32);
     }
 }
 
-fn set_node(input: bool, new: fn(&Knobs) -> Box<dyn DynNode>) -> Component {
-    Component {
+fn set_instance(input: bool, new: fn(&Knobs) -> Box<dyn DynInstance>) -> Node {
+    Node {
         inputs: if input { vec![set_port("in")] } else { vec![] },
         outputs: vec![if input {
             num("out")
@@ -289,7 +292,8 @@ fn set_node(input: bool, new: fn(&Knobs) -> Box<dyn DynNode>) -> Component {
             apis: vec!["native"],
             ..FnDecl::new("f", crate::Domain::Once)
         }],
-        ..Component::new("", crate::node_maker(new))
+        doc: "",
+        ..Node::new(crate::instance_maker(new))
     }
 }
 
@@ -304,19 +308,19 @@ fn look() -> Port {
     Port { name: "view", ..port }
 }
 
-/// A component reading a planted view: what makes its type one of the library's.
-fn viewed() -> Component {
-    Component { inputs: vec![look()], ..component(true, num("out")) }
+/// A node reading a planted view: what makes its type one of the library's.
+fn viewed() -> Node {
+    Node { inputs: vec![look()], ..node(true, num("out")) }
 }
 
 /// The view `v`, read by nothing, its knob [`SKIP_UNCHANGED`] at `value`.
-fn asking_view(value: f64) -> crate::structure::InputSpec {
-    crate::structure::InputSpec { name: "v".into(), ty: "Look".into(), fields: vec![(SKIP_UNCHANGED.name.into(), value)], knobs: vec![], places: Default::default() }
+fn asking_view(value: f64) -> crate::pipeline::InputSpec {
+    crate::pipeline::InputSpec { name: "v".into(), ty: "Look".into(), fields: vec![(SKIP_UNCHANGED.name.into(), value)], knobs: vec![], places: Default::default() }
 }
 
-/// `structure` not requesting that what did not change is skipped.
-fn running_all(structure: &BuiltStructure) -> BuiltStructure {
-    let mut g = structure.clone();
+/// `pipeline` not requesting that what did not change is skipped.
+fn running_all(pipeline: &BuiltPipeline) -> BuiltPipeline {
+    let mut g = pipeline.clone();
     g.inputs.push(asking_view(0.0));
     g
 }
@@ -324,41 +328,41 @@ fn running_all(structure: &BuiltStructure) -> BuiltStructure {
 fn lib() -> Library {
     Library::new(
         vec![
-            ("viewed", crate::component_maker(viewed)),
-            ("halve", crate::component_maker(halve)),
-            ("seeds", crate::component_maker(|| set_node(false, |_| Box::new(Seeds)))),
-            ("count", crate::component_maker(|| set_node(true, |_| Box::new(Count)))),
-            ("sum", crate::component_maker(sum)),
-            ("source", crate::component_maker(|| component(false, num("out")))),
-            ("bare", crate::component_maker(|| component(false, Port::of::<u32>("out")))),
-            ("text_source", crate::component_maker(|| {
-                let mut c = component(false, Port::of::<u32>("out"));
+            ("viewed", crate::node_maker(viewed)),
+            ("halve", crate::node_maker(halve)),
+            ("seeds", crate::node_maker(|| set_instance(false, |_| Box::new(Seeds)))),
+            ("count", crate::node_maker(|| set_instance(true, |_| Box::new(Count)))),
+            ("sum", crate::node_maker(sum)),
+            ("source", crate::node_maker(|| node(false, num("out")))),
+            ("bare", crate::node_maker(|| node(false, Port::of::<u32>("out")))),
+            ("text_source", crate::node_maker(|| {
+                let mut c = node(false, Port::of::<u32>("out"));
                 c.functions[0].apis = vec!["text"];
                 c.code = vec![("text", "")];
                 c
             })),
-            ("double", crate::component_maker(|| component(true, num("out")))),
-            ("asks_undeclared", crate::component_maker(|| asking(false))),
-            ("asks_declared", crate::component_maker(|| asking(true))),
-            ("slow", crate::component_maker(|| Component {
-                new: crate::node_maker(|_| Box::new(Slow)),
-                ..component(true, num("out"))
+            ("double", crate::node_maker(|| node(true, num("out")))),
+            ("asks_undeclared", crate::node_maker(|| asking(false))),
+            ("asks_declared", crate::node_maker(|| asking(true))),
+            ("slow", crate::node_maker(|| Node {
+                new: crate::instance_maker(|_| Box::new(Slow)),
+                ..node(true, num("out"))
             })),
-            ("grow", crate::component_maker(|| Component {
+            ("grow", crate::node_maker(|| Node {
                 outputs: vec![Port::of::<List>("out")],
-                new: crate::node_maker(|_| Box::new(Grow::default())),
-                ..set_node(false, |_| Box::new(Seeds))
+                new: crate::instance_maker(|_| Box::new(Grow::default())),
+                ..set_instance(false, |_| Box::new(Seeds))
             })),
-            ("reads_list", crate::component_maker(|| Component {
+            ("reads_list", crate::node_maker(|| Node {
                 inputs: vec![Port::of::<List>("in")],
-                ..set_node(true, |_| Box::new(Held(false, List::default())))
+                ..set_instance(true, |_| Box::new(Held(false, List::default())))
             })),
-            ("keeps_list", crate::component_maker(|| Component {
+            ("keeps_list", crate::node_maker(|| Node {
                 inputs: vec![Port::of::<List>("in")],
-                ..set_node(true, |_| Box::new(Held(true, List::default())))
+                ..set_instance(true, |_| Box::new(Held(true, List::default())))
             })),
-            ("other", crate::component_maker(|| component(false, Port::of::<f32>("out")))),
-            ("dial", crate::component_maker(|| Component {
+            ("other", crate::node_maker(|| node(false, Port::of::<f32>("out")))),
+            ("dial", crate::node_maker(|| Node {
                 knobs: vec![crate::KnobDecl {
                     name: "k",
                     default: Some(0.0),
@@ -366,8 +370,8 @@ fn lib() -> Library {
                     step: 1.0,
                     ..crate::KnobDecl::NONE
                 }],
-                new: crate::node_maker(|k| Box::new(Dial(k.get("k") as u32))),
-                ..set_node(false, |_| Box::new(Seeds))
+                new: crate::instance_maker(|k| Box::new(Dial(k.get("k") as u32))),
+                ..set_instance(false, |_| Box::new(Seeds))
             })),
         ],
         vec![],
@@ -375,10 +379,10 @@ fn lib() -> Library {
     )
 }
 
-/// A component a library beside [`lib`] lists, which that one has not: `nothing`.
-fn of_another_library() -> crate::structure::Listed {
+/// A node a library beside [`lib`] lists, which that one has not: `nothing`.
+fn of_another_library() -> crate::pipeline::Listed {
     let mut other = lib();
-    other.components_mut().push(("nothing", crate::component_maker(|| component(false, num("out")))));
+    other.nodes_mut().push(("nothing", crate::node_maker(|| node(false, num("out")))));
     other.listing("nothing").expect("listed there")
 }
 
@@ -386,7 +390,7 @@ fn of_another_library() -> crate::structure::Listed {
 type List = std::sync::Arc<Vec<u32>>;
 #[derive(Default)]
 struct Grow(List);
-impl DynNode for Grow {
+impl DynInstance for Grow {
     fn call(&mut self, _: usize, io: &mut Io) {
         let held = std::sync::Arc::get_mut(&mut self.0).is_none();
         std::sync::Arc::make_mut(&mut self.0).push(u32::from(held));
@@ -396,7 +400,7 @@ impl DynNode for Grow {
 
 /// How often the list was held elsewhere; keeps it itself with its field set.
 struct Held(bool, List);
-impl DynNode for Held {
+impl DynInstance for Held {
     fn call(&mut self, _: usize, io: &mut Io) {
         let list: &List = io.input(0);
         if self.0 {
@@ -406,19 +410,19 @@ impl DynNode for Held {
     }
 }
 
-/// The structure `program` builds.
-fn built(program: impl FnOnce(&Structure)) -> BuiltStructure {
-    let s = Structure::default();
-    program(&s);
+/// The pipeline `compiled_pipeline` builds.
+fn built(compiled_pipeline: impl FnOnce(&Pipeline)) -> BuiltPipeline {
+    let s = Pipeline::default();
+    compiled_pipeline(&s);
     s.built().unwrap_or_else(|e| panic!("{e}"))
 }
 
-fn compile(program: impl FnOnce(&Structure)) -> Result<Program, Vec<Invalid>> {
-    Program::compile(&built(program), &lib())
+fn compile(compiled_pipeline: impl FnOnce(&Pipeline)) -> Result<CompiledPipeline, Vec<Invalid>> {
+    CompiledPipeline::compile(&built(compiled_pipeline), &lib())
 }
 
-fn reasons(program: impl FnOnce(&Structure)) -> Vec<Invalid> {
-    compile(program).err().expect("expected invalid")
+fn reasons(compiled_pipeline: impl FnOnce(&Pipeline)) -> Vec<Invalid> {
+    compile(compiled_pipeline).err().expect("expected invalid")
 }
 
 /// How [`counts_apart`] is shaped: a second function apart, `too`; `count` reading the input
@@ -435,10 +439,11 @@ struct Shaped {
 /// what it read beside: `count` its inputs' sum, the others the count of the object called.
 type Called = std::sync::Arc<std::sync::Mutex<Vec<(&'static str, u32, u32)>>>;
 
-/// A node counting its runs, by its knob `by` each: `count` holds the state and gives it as `n`;
+/// A node instance counting its runs, by its knob `by` each: `count` holds the state and gives it
+/// as `n`;
 /// `show` gives as `out` what it reads of `n` ([`Port::reads_own`]) plus 1000 `by`, touching no
 /// state, and so does `too`, as `again`, where there is one ([`Shaped`]).
-fn counts_apart(shaped: Shaped, log: &Called) -> Component {
+fn counts_apart(shaped: Shaped, log: &Called) -> Node {
     struct Counts {
         by: u32,
         count: u32,
@@ -446,7 +451,7 @@ fn counts_apart(shaped: Shaped, log: &Called) -> Component {
         reads: [(Vec<usize>, Vec<usize>); 3],
         log: Called,
     }
-    impl DynNode for Counts {
+    impl DynInstance for Counts {
         fn call(&mut self, f: usize, io: &mut Io) {
             let (numbers, steps) = &self.reads[f];
             let read: u32 = numbers.iter().map(|&i| *io.input::<u32>(i)).sum::<u32>() + steps.iter().flat_map(|&i| &io.input::<Steps>(i).0).sum::<u32>();
@@ -488,27 +493,28 @@ fn counts_apart(shaped: Shaped, log: &Called) -> Component {
     functions.extend(shaped.too.then(|| function(2, "too")));
     let mut outputs = vec![num("n"), num("out")];
     outputs.extend(shaped.too.then(|| num("again")));
-    Component {
+    Node {
         inputs,
         outputs,
         functions,
         knobs: vec![crate::KnobDecl { name: "by", default: Some(1.0), doc: "its step", ..crate::KnobDecl::NONE }],
-        ..Component::new("", crate::node_maker(move |k| Box::new(Counts { by: k.get("by") as u32, count: 0, reads: reads.clone(), log: log.clone() })))
+        doc: "",
+        ..Node::new(crate::instance_maker(move |k| Box::new(Counts { by: k.get("by") as u32, count: 0, reads: reads.clone(), log: log.clone() })))
     }
 }
 
-/// `structure` compiled, deterministic, with [`counts_apart`] so `shaped` as `counts`; and what
+/// `pipeline` compiled, deterministic, with [`counts_apart`] so `shaped` as `counts`; and what
 /// its functions did.
-fn apart(shaped: Shaped, merge: crate::Merge, structure: &BuiltStructure) -> (Program, Called) {
+fn apart(shaped: Shaped, merge: crate::Merge, pipeline: &BuiltPipeline) -> (CompiledPipeline, Called) {
     let log = Called::default();
     let mut lib = knobbed();
     let c = counts_apart(shaped, &log);
-    lib.components_mut().push(("counts", crate::component_maker(move || c.clone())));
+    lib.nodes_mut().push(("counts", crate::node_maker(move || c.clone())));
     // `taking`, joined to what it reads as `with` by an ordinary edge.
-    let beside = || Component { inputs: vec![Port::of::<u32>("in"), Port::of::<u32>("with")], ..component(true, num("out")) };
-    lib.components_mut().push(("taking beside", crate::component_maker(beside)));
+    let beside = || Node { inputs: vec![Port::of::<u32>("in"), Port::of::<u32>("with")], ..node(true, num("out")) };
+    lib.nodes_mut().push(("taking beside", crate::node_maker(beside)));
     let options = Options { deterministic: true, merge, ..Options::default() };
-    (Program::compile_with(structure, &lib, options).unwrap_or_else(|e| panic!("{e:?}")), log)
+    (CompiledPipeline::compile_with(pipeline, &lib, options).unwrap_or_else(|e| panic!("{e:?}")), log)
 }
 
 /// What `function` gave so far, and what it read beside, a call each.
@@ -516,23 +522,23 @@ fn called(log: &Called, function: &str) -> (Vec<u32>, Vec<u32>) {
     log.lock().unwrap().iter().filter(|c| c.0 == function).map(|c| (c.1, c.2)).unzip()
 }
 
-fn asked(p: &mut Program, times: usize) -> Vec<Vec<u32>> {
+fn asked(p: &mut CompiledPipeline, times: usize) -> Vec<Vec<u32>> {
     (0..times).map(|_| p.next_values().unwrap_or_else(|f| panic!("{f}")).iter().map(|v| v.words[0]).collect()).collect()
 }
 
-/// Two functions of one node run apart from its others and from each other: three sections, the
-/// node one in each. One of them held, the other goes on with the node; neither is called on an
-/// object that counted.
+/// Two functions of one node instance run apart from its others and from each other: three
+/// sections, the node instance one in each. One of them held, the other goes on with the node
+/// instance; neither is called on an object that counted.
 #[test]
 fn two_functions_of_a_node_run_apart_each_at_its_own_pace() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let n = s.add(Planted::Counts).named("n");
         s.output(n.out("n")).named("n");
         s.output(n.out("out")).named("seen");
         s.output(n.out("again")).named("again");
     });
-    let (mut p, log) = apart(Shaped { too: true, ..Shaped::default() }, crate::Merge::Off, &structure);
-    assert_eq!(p.producers.len(), 3, "the node's own section and one for each function apart");
+    let (mut p, log) = apart(Shaped { too: true, ..Shaped::default() }, crate::Merge::Off, &pipeline);
+    assert_eq!(p.producers.len(), 3, "the node instance's own section and one for each function apart");
     let held = crate::asynchronous::Paused::new(&p.producers[2..]);
     let given = asked(&mut p, 5);
     assert_eq!(called(&log, "count").0, [1, 2, 3, 4, 5]);
@@ -546,16 +552,17 @@ fn two_functions_of_a_node_run_apart_each_at_its_own_pace() {
     assert!(on_others.iter().all(|count| *count == 0), "called on objects that never counted: {on_others:?}");
 }
 
-/// A function that would run apart, whose output its node's others read by an ordinary edge, is
-/// joined back to them: one part, the node whole in it on one object, its own edge a late one.
+/// A function that would run apart, whose output its node instance's others read by an ordinary
+/// edge, is joined back to them: one part, the node instance whole in it on one object, its own
+/// edge a late one.
 #[test]
 fn a_function_apart_joined_back_to_its_node_by_an_ordinary_edge_is_its_parts() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let n = s.add(Planted::Counts).named("n");
         n.read("back", n.out("out"));
         s.output(n.out("n")).named("n");
     });
-    let (mut p, log) = apart(Shaped { back: true, ..Shaped::default() }, crate::Merge::Off, &structure);
+    let (mut p, log) = apart(Shaped { back: true, ..Shaped::default() }, crate::Merge::Off, &pipeline);
     assert!(p.producers.is_empty(), "one part");
     assert_eq!(asked(&mut p, 3), [[1], [2], [3]]);
     // `show` runs first each run, on the count of the run before, on the object that counts.
@@ -563,10 +570,10 @@ fn a_function_apart_joined_back_to_its_node_by_an_ordinary_edge_is_its_parts() {
     assert_eq!(called(&log, "count"), (vec![1, 2, 3], vec![1000, 1001, 1002]));
 }
 
-/// An input read by a function apart and by its node's others reaches both. From an input node,
-/// which is in every part reading it, the two stay apart and each is given what the caller
-/// set, the edge shown once; from a node, whose every value both are to read of one run, they
-/// are one part.
+/// An input read by a function apart and by its node instance's others reaches both. From an input
+/// node, which is in every part reading it, the two stay apart and each is given what the caller
+/// set, the edge shown once; from a node instance, whose every value both are to read of one run,
+/// they are one part.
 #[test]
 fn an_input_read_by_a_function_apart_and_its_nodes_others_reaches_both() {
     let shaped = Shaped { beside: true, ..Shaped::default() };
@@ -580,12 +587,12 @@ fn an_input_read_by_a_function_apart_and_its_nodes_others_reaches_both() {
     assert_eq!(p.producers.len(), 2);
     p.set_input("k", &crate::InputElement::of("Steps", &[]), vec![3, 4]).unwrap();
     let given = asked(&mut p, 4);
-    assert_eq!(called(&log, "count").1, [7, 0, 0, 0], "the change reaches the node's others, once: {given:?}");
+    assert_eq!(called(&log, "count").1, [7, 0, 0, 0], "the change reaches the node instance's others, once: {given:?}");
     let shown = called(&log, "show").0;
     assert_eq!(shown.iter().filter(|v| **v % 1000 > 6).count(), 1, "and the function apart, once: {shown:?}");
     assert!(called(&log, "show").1.iter().all(|count| *count == 0));
     let edges: Vec<&String> = p.edges().iter().map(|e| &e.edge).filter(|e| e.contains("n.x")).collect();
-    assert_eq!(edges, ["k.value -> n.x"], "one edge of the structure, shown once");
+    assert_eq!(edges, ["k.value -> n.x"], "one edge of the pipeline, shown once");
     let made = built(|s| {
         let n = s.add(Planted::Counts).named("n");
         n.read("x", s.add(Planted::A).named("a").out("out"));
@@ -595,26 +602,26 @@ fn an_input_read_by_a_function_apart_and_its_nodes_others_reaches_both() {
     let log = Called::default();
     let mut lib = folding(&Told::default(), &Told::default());
     let c = counts_apart(shaped, &log);
-    lib.components_mut().push(("counts", crate::component_maker(move || c.clone())));
+    lib.nodes_mut().push(("counts", crate::node_maker(move || c.clone())));
     let options = Options { deterministic: true, merge: crate::Merge::Off, ..Options::default() };
-    let p = Program::compile_with(&made, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = CompiledPipeline::compile_with(&made, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(p.producers.is_empty(), "both read each value of `a` in one run");
 }
 
-/// The edge by which a node reads its own output is one like any other: where its two parts are
-/// provably in lockstep they are one, the node whole in it, the edge an ordinary one, and each
-/// count is shown in the run that made it; with merging off they are two.
+/// The edge by which a node instance reads its own output is one like any other: where its two
+/// parts are provably in lockstep they are one, the node instance whole in it, the edge an ordinary
+/// one, and each count is shown in the run that made it; with merging off they are two.
 #[test]
 fn a_nodes_own_edge_is_collapsed_where_its_parts_are_in_lockstep() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let n = s.add(Planted::Counts).named("n");
         let t = s.add(Planted::Taking).named("t");
         t.read("in", n.out("out")).asynchronous();
         s.output(t.out("out")).named("o");
     });
     let shaped = Shaped { pure: true, ..Shaped::default() };
-    let own = |p: &Program| p.edges().iter().find(|e| e.edge == "n.n -> n.seen").and_then(|e| e.lockstep_said()).expect("said of the node's own edge");
-    let (mut one, log) = apart(shaped, Options::default().merge, &structure);
+    let own = |p: &CompiledPipeline| p.edges().iter().find(|e| e.edge == "n.n -> n.seen").and_then(|e| e.lockstep_said()).expect("said of the node instance's own edge");
+    let (mut one, log) = apart(shaped, Options::default().merge, &pipeline);
     assert_eq!(one.producers.len(), 1, "{}", own(&one));
     assert!(own(&one).starts_with("in lockstep"), "{}", own(&one));
     asked(&mut one, 4);
@@ -622,7 +629,7 @@ fn a_nodes_own_edge_is_collapsed_where_its_parts_are_in_lockstep() {
     assert!(counts.len() >= 3 && counts.len() == shown.0.len(), "{counts:?} {shown:?}");
     assert!(counts.iter().zip(&shown.0).all(|(n, out)| n + 1000 == *out), "each count shown in its run: {counts:?} {shown:?}");
     assert_eq!(shown.1, counts, "on the object that counts");
-    let (mut two, log) = apart(shaped, crate::Merge::Off, &structure);
+    let (mut two, log) = apart(shaped, crate::Merge::Off, &pipeline);
     assert_eq!(two.producers.len(), 2);
     assert!(own(&two).contains("the option `merge` is off"), "{}", own(&two));
     asked(&mut two, 4);
@@ -631,14 +638,14 @@ fn a_nodes_own_edge_is_collapsed_where_its_parts_are_in_lockstep() {
     assert!(shown.0.iter().all(|out| *out == 1000 || counts.contains(&(out - 1000))) && shown.1.iter().all(|count| *count == 0), "{counts:?} {shown:?}");
 }
 
-/// A knob set at run time reaches every part holding the node, and so does starting it over:
-/// the section the node is of and that of a function apart, the caller's part where that holds
-/// the one or the other.
+/// A knob set at run time reaches every part holding the node instance, and so does starting it
+/// over: the section the node instance is of and that of a function apart, the caller's section
+/// where that holds the one or the other.
 #[test]
 fn a_knob_set_at_run_time_reaches_every_part_holding_the_node() {
-    // Which part is the caller's: none of the node's, that of its function apart, its own.
+    // Which part is the caller's: none of the node instance's, that of its function apart, its own.
     for (outputs, producers) in [(&["n", "out"][..], 2), (&["out"], 1), (&[], 1)] {
-        let structure = built(|s| {
+        let pipeline = built(|s| {
             let n = s.add(Planted::Counts).named("n");
             outputs.iter().for_each(|o| _ = s.output(n.out(*o)).named(o));
             if outputs.is_empty() {
@@ -648,14 +655,14 @@ fn a_knob_set_at_run_time_reaches_every_part_holding_the_node() {
                 s.output(t.out("out")).named("o");
             }
         });
-        let (mut p, log) = apart(Shaped::default(), crate::Merge::Off, &structure);
+        let (mut p, log) = apart(Shaped::default(), crate::Merge::Off, &pipeline);
         assert_eq!(p.producers.len(), producers, "{outputs:?}");
         asked(&mut p, 3);
         p.set_knob("n", "by", 3.0).unwrap_or_else(|e| panic!("{outputs:?}: {e}"));
         let before = (called(&log, "count").0.len(), called(&log, "show").0.len());
         asked(&mut p, 3);
         let (counts, shown) = (called(&log, "count").0[before.0..].to_vec(), called(&log, "show").0[before.1..].to_vec());
-        assert!(!counts.is_empty() && counts.iter().all(|n| n % 3 == 0), "{outputs:?}: the node's others count by it: {counts:?}");
+        assert!(!counts.is_empty() && counts.iter().all(|n| n % 3 == 0), "{outputs:?}: the node instance's others count by it: {counts:?}");
         assert!(!shown.is_empty() && shown.iter().all(|out| *out >= 3000), "{outputs:?}: the function apart shows by it: {shown:?}");
         assert!(p.set_knob("n", "no", 1.0).is_err());
         p.start_over("n").unwrap_or_else(|e| panic!("{outputs:?}: {e}"));
@@ -665,18 +672,18 @@ fn a_knob_set_at_run_time_reaches_every_part_holding_the_node() {
     }
 }
 
-/// A program compiled anew takes over a node two parts hold: its state goes on where it was, and
-/// each part is the section it was (an observation made compiles every part anew).
+/// A pipeline compiled anew takes over a node instance two parts hold: its state goes on where it
+/// was, and each part is the section it was (an observation made compiles every part anew).
 #[test]
-fn a_program_compiled_anew_takes_over_a_node_two_parts_hold() {
-    let structure = built(|s| {
+fn a_pipeline_compiled_anew_takes_over_a_node_two_parts_hold() {
+    let pipeline = built(|s| {
         let n = s.add(Planted::Counts).named("n");
         let t = s.add(Planted::Taking).named("t");
         t.read("in", n.out("n")).asynchronous();
         s.output(t.out("out")).named("o");
         s.output(n.out("out")).named("seen");
     });
-    let (mut p, log) = apart(Shaped::default(), crate::Merge::Off, &structure);
+    let (mut p, log) = apart(Shaped::default(), crate::Merge::Off, &pipeline);
     let sections = p.producers.len();
     asked(&mut p, 3);
     let before = (called(&log, "count").0, called(&log, "show").0);
@@ -690,17 +697,17 @@ fn a_program_compiled_anew_takes_over_a_node_two_parts_hold() {
     assert!(shown.1.iter().all(|count| *count == 0), "on an object that never counted: {shown:?}");
 }
 
-/// The value of node `id`'s first output, shown, after one run (what nothing reads does not
-/// run).
-fn run(program: impl FnOnce(&Structure), id: &str) -> u32 {
-    let mut structure = built(program);
-    let node = structure.nodes.iter().find(|n| n.id == id).expect("the node");
-    let first = lib().component(&node.component).expect("known").outputs[0].name;
-    structure.outputs.push(("shown".into(), End { node: id.into(), port: first.into() }));
-    let mut p = Program::compile(&structure, &lib()).unwrap_or_else(|e| panic!("{e:?}"));
+/// The value of node instance `id`'s first output, shown, after one run (what nothing reads does
+/// not run).
+fn run(compiled_pipeline: impl FnOnce(&Pipeline), id: &str) -> u32 {
+    let mut pipeline = built(compiled_pipeline);
+    let instance = pipeline.instances.iter().find(|n| n.id == id).expect("the node instance");
+    let first = lib().node(&instance.node).expect("known").outputs[0].name;
+    pipeline.outputs.push(("shown".into(), End { instance: id.into(), port: first.into() }));
+    let mut p = CompiledPipeline::compile(&pipeline, &lib()).unwrap_or_else(|e| panic!("{e:?}"));
     p.next_values().unwrap();
-    let n = p.plan.nodes.iter().position(|n| n.id == id).unwrap();
-    let slot = p.plan.nodes[n].slots[0];
+    let n = p.plan.instances.iter().position(|n| n.id == id).unwrap();
+    let slot = p.plan.instances[n].slots[0];
     *p.slots[slot]
         .native
         .as_ref()
@@ -710,7 +717,7 @@ fn run(program: impl FnOnce(&Structure), id: &str) -> u32 {
 }
 
 /// A source `x` feeding the ports `ports` of a sum `s`.
-fn fed_sum<'s>(s: &'s Structure, ports: &[&'static str]) -> (Node<'s>, Node<'s>) {
+fn fed_sum<'s>(s: &'s Pipeline, ports: &[&'static str]) -> (NodeInstance<'s>, NodeInstance<'s>) {
     let (x, sum) = (s.add(Planted::Source).named("x"), s.add(Planted::Sum).named("s"));
     for port in ports {
         sum.read(*port, x.out("out"));
@@ -722,7 +729,7 @@ fn fed_sum<'s>(s: &'s Structure, ports: &[&'static str]) -> (Node<'s>, Node<'s>)
 fn a_node_needs_only_the_inputs_it_says_it_needs() {
     assert_eq!(run(|s| { fed_sum(s, &["a"]); }, "s"), 1);
     assert_eq!(run(|s| { fed_sum(s, &["b"]); }, "s"), 1);
-    let both = |s: &Structure| {
+    let both = |s: &Pipeline| {
         let (_, sum) = fed_sum(s, &["a"]);
         let y = s.add(Planted::Source).named("y");
         sum.read("b", y.out("out"));
@@ -737,7 +744,7 @@ fn a_node_needs_only_the_inputs_it_says_it_needs() {
 
 #[test]
 fn a_chain_runs_in_dependency_order_whatever_the_file_order() {
-    let p = compile(|s: &Structure| {
+    let p = compile(|s: &Pipeline| {
         let b = s.add(Planted::Double).named("b");
         let a = s.add(Planted::Source).named("a");
         b.read("in", a.out("out"));
@@ -747,16 +754,16 @@ fn a_chain_runs_in_dependency_order_whatever_the_file_order() {
 }
 
 /// Seeds `s`, halved by `h`, whose done are counted by `c`.
-fn halved(s: &Structure) -> (Node<'_>, Node<'_>, Node<'_>) {
+fn halved(s: &Pipeline) -> (NodeInstance<'_>, NodeInstance<'_>, NodeInstance<'_>) {
     halved_at(s, "in")
 }
 
 /// [`halved`], the seeds being what `h`'s input starts as: it is still to be bound.
-fn begun(s: &Structure) -> (Node<'_>, Node<'_>, Node<'_>) {
+fn begun(s: &Pipeline) -> (NodeInstance<'_>, NodeInstance<'_>, NodeInstance<'_>) {
     halved_at(s, "first")
 }
 
-fn halved_at<'s>(s: &'s Structure, port: &'static str) -> (Node<'s>, Node<'s>, Node<'s>) {
+fn halved_at<'s>(s: &'s Pipeline, port: &'static str) -> (NodeInstance<'s>, NodeInstance<'s>, NodeInstance<'s>) {
     let (seeds, h, c) = (s.add(Planted::Seeds).named("s"), s.add(Planted::Halve).named("h"), s.add(Planted::Count).named("c"));
     h.read(port, seeds.out("out"));
     c.read("in", h.out("done"));
@@ -765,7 +772,7 @@ fn halved_at<'s>(s: &'s Structure, port: &'static str) -> (Node<'s>, Node<'s>, N
 
 #[test]
 fn an_iterated_edge_runs_its_cycle_in_rounds_until_it_carries_nothing() {
-    let rounds = |s: &Structure| {
+    let rounds = |s: &Pipeline| {
         let (_, h, _) = begun(s);
         h.read("in", h.out("next")).iterated();
     };
@@ -774,14 +781,14 @@ fn an_iterated_edge_runs_its_cycle_in_rounds_until_it_carries_nothing() {
     // Without the iterated edge, one round: nothing is done yet.
     assert_eq!(run(|s| { halved(s); }, "c"), 0);
     // Read after the rounds, the fed value joins them too (the last round's is empty).
-    let fed = |s: &Structure| {
+    let fed = |s: &Pipeline| {
         let (_, h, _) = begun(s);
         h.read("in", h.out("next")).iterated();
         s.add(Planted::Count).named("d").read("in", h.out("next"));
     };
     assert_eq!(run(fed, "d"), 4 + 6 + 2);
     assert_eq!(
-        reasons(|s: &Structure| {
+        reasons(|s: &Pipeline| {
             let h = s.add(Planted::Halve).named("h");
             let c = s.add(Planted::Count).named("c");
             c.read("in", h.out("done"));
@@ -795,7 +802,7 @@ fn an_iterated_edge_runs_its_cycle_in_rounds_until_it_carries_nothing() {
     });
     assert_eq!(r, [(Why::TypeMismatch, "t.out -> h.in")]);
     // The only way back is a late edge: the iterated edge closes no cycle of the run.
-    let late = |s: &Structure| {
+    let late = |s: &Pipeline| {
         let s_2 = s.add(Planted::Seeds).named("s");
         let t = s.add(Planted::Halve).named("t");
         let h = s.add(Planted::Halve).named("h");
@@ -807,7 +814,7 @@ fn an_iterated_edge_runs_its_cycle_in_rounds_until_it_carries_nothing() {
     assert_eq!(r, [(Why::TypeMismatch, "h.next -> t.in")]);
     // (That an iterated edge carries items is refused of a planted type that states a start:
     // `an_iterated_edge_of_other_than_items_is_a_type_mismatch`.)
-    let r = reasons(|s: &Structure| {
+    let r = reasons(|s: &Pipeline| {
         let b = s.add(Planted::Double).named("b");
         b.read("in", b.out("out")).iterated();
     });
@@ -817,7 +824,7 @@ fn an_iterated_edge_runs_its_cycle_in_rounds_until_it_carries_nothing() {
 /// Whatever the timings of the two, a second edge into an input is refused, naming the first.
 #[test]
 fn a_second_edge_into_an_input_is_refused_naming_both() {
-    let marks: [fn(crate::structure::Edge<'_>); 3] = [|_| {}, |e| _ = e.late(), |e| _ = e.iterated()];
+    let marks: [fn(crate::pipeline::Edge<'_>); 3] = [|_| {}, |e| _ = e.late(), |e| _ = e.iterated()];
     for first in marks {
         for second in marks {
             let r = reasons(|s| {
@@ -831,10 +838,10 @@ fn a_second_edge_into_an_input_is_refused_naming_both() {
     }
 }
 
-/// That nothing reads an output is found by the compiler, of the program: no component states it.
+/// That nothing reads an output is found by the compiler, of the pipeline: no node states it.
 #[test]
-fn a_component_stating_an_output_unread_is_refused() {
-    let mut c = component(false, num("out"));
+fn a_node_stating_an_output_unread_is_refused() {
+    let mut c = node(false, num("out"));
     c.functions[0].writes.push(Write::Unread { port: 0, how: Out::One });
     let e = check_declaration(&c, &lib()).expect_err("refused");
     assert_eq!(e, "`f` states an output unread, which the compiler alone finds");
@@ -848,10 +855,10 @@ fn a_scatter_its_api_runs_several_times_per_call_writes_nothing_but_scatters() {
     let mut twice = lib.apis().iter().find(|(n, _)| *n == "text").expect("text").1.clone();
     twice.facts.repeats = &[crate::Combine::Unique];
     lib.apis_mut().push(("twice", twice));
-    let node = |apis: Vec<&'static str>, beside: Option<Write>| {
+    let instance = |apis: Vec<&'static str>, beside: Option<Write>| {
         let mut writes = vec![Write::Output { port: 0, how: Out::Scatter(crate::Combine::Unique, crate::Extent { input: 0, shape: &FOUR }) }];
         writes.extend(beside);
-        let mut c = component(false, set_port("grid"));
+        let mut c = node(false, set_port("grid"));
         c.inputs = vec![set_port("in")];
         if matches!(beside, Some(Write::Output { .. })) {
             c.outputs.push(Port::of::<u32>("one"));
@@ -862,24 +869,24 @@ fn a_scatter_its_api_runs_several_times_per_call_writes_nothing_but_scatters() {
         c
     };
     let one = Some(Write::Output { port: 1, how: Out::One });
-    let e = check_declaration(&node(vec!["native", "twice"], one), &lib).expect_err("refused");
+    let e = check_declaration(&instance(vec!["native", "twice"], one), &lib).expect_err("refused");
     assert_eq!(
         e,
         "`f` scatters into `grid` with Unique in `twice`, which runs such a function several times per call, so it writes nothing but scatters; it writes output `one` too"
     );
-    let e = check_declaration(&node(vec!["twice"], Some(Write::State)), &lib).expect_err("refused");
+    let e = check_declaration(&instance(vec!["twice"], Some(Write::State)), &lib).expect_err("refused");
     assert!(e.ends_with("it writes its state too"), "{e}");
     // Beside other writes in an API running it once per call, or alone in one repeating it:
     // valid.
-    assert_eq!(check_declaration(&node(vec!["native", "text"], one), &lib), Ok(()));
-    assert_eq!(check_declaration(&node(vec!["twice"], None), &lib), Ok(()));
+    assert_eq!(check_declaration(&instance(vec!["native", "text"], one), &lib), Ok(()));
+    assert_eq!(check_declaration(&instance(vec!["twice"], None), &lib), Ok(()));
 }
 
 #[test]
 fn only_a_once_function_writing_only_state_chooses_among_samplings() {
     let lib = lib();
     let with = |domain, writes: Vec<Write>, spread| {
-        let mut c = component(false, Port::of::<u32>("out"));
+        let mut c = node(false, Port::of::<u32>("out"));
         c.functions.push(FnDecl {
             reads: vec![Read::State],
             writes,
@@ -899,14 +906,14 @@ fn only_a_once_function_writing_only_state_chooses_among_samplings() {
     }
 }
 
-/// A node whose code asks for a feature none of its component's ports declares is refused,
-/// naming the node and the feature; one whose component declares it is made.
+/// A node instance whose code asks for a feature none of its node's ports declares is refused,
+/// naming the node instance and the feature; one whose node declares it is made.
 #[test]
 fn a_feature_no_port_declares_is_refused_by_name() {
-    let with = |component: Planted| {
-        compile(|s: &Structure| {
+    let with = |node: Planted| {
+        compile(|s: &Pipeline| {
             let a = s.add(Planted::Source).named("a");
-            s.add(component).named("b").read("in", a.out("out"));
+            s.add(node).named("b").read("in", a.out("out"));
         })
     };
     let e = with(Planted::AsksUndeclared).err().expect("refused");
@@ -915,31 +922,31 @@ fn a_feature_no_port_declares_is_refused_by_name() {
     with(Planted::AsksDeclared).unwrap_or_else(|e| panic!("{e:?}"));
 }
 
-/// The features used by what is shown, by view: one on for a node the value shown is made
+/// The features used by what is shown, by view: one on for a node instance the value shown is made
 /// through, though its output carries nothing on and says so of no feature; one read as a part of
 /// the view; one held by the view itself, shown as it enters or passed on. Not used: one no node
-/// on the way declares, one of a view that does not feed what is shown, one not requested. A
-/// structure whose features are refused, a component not known and an output there is none of
+/// instance on the way declares, one of a view that does not feed what is shown, one not requested.
+/// A pipeline whose features are refused, a node not known and an output there is none of
 /// tell nothing.
 #[test]
 fn the_features_used_are_those_on_for_what_feeds_the_values_shown() {
     const LIT: crate::Feature = crate::Feature { name: "lit", doc: "", concerns: &[] };
     let mut lib = lib();
-    let declares = || Component { inputs: vec![look(), Port::of::<u32>("extra").optional().only_with(LIT)], ..component(true, num("out")) };
-    let reads = || Component { inputs: vec![look().reads("lit")], ..component(true, num("out")) };
-    let passes = || component(true, look().carries(crate::PortRole::of("view")));
-    let passes = move || Component { inputs: vec![look()], ..passes() };
-    let gives = || Component { inputs: vec![look()], ..component(true, num("out").only_with(LIT)) };
-    lib.components_mut().push(("declares", crate::component_maker(declares)));
-    lib.components_mut().push(("reads", crate::component_maker(reads)));
-    lib.components_mut().push(("passes", crate::component_maker(passes)));
-    lib.components_mut().push(("gives", crate::component_maker(gives)));
-    let of = |lit: f64, more: &dyn Fn(&Structure)| {
+    let declares = || Node { inputs: vec![look(), Port::of::<u32>("extra").optional().only_with(LIT)], ..node(true, num("out")) };
+    let reads = || Node { inputs: vec![look().reads("lit")], ..node(true, num("out")) };
+    let passes = || node(true, look().carries(crate::PortRole::of("view")));
+    let passes = move || Node { inputs: vec![look()], ..passes() };
+    let gives = || Node { inputs: vec![look()], ..node(true, num("out").only_with(LIT)) };
+    lib.nodes_mut().push(("declares", crate::node_maker(declares)));
+    lib.nodes_mut().push(("reads", crate::node_maker(reads)));
+    lib.nodes_mut().push(("passes", crate::node_maker(passes)));
+    lib.nodes_mut().push(("gives", crate::node_maker(gives)));
+    let of = |lit: f64, more: &dyn Fn(&Pipeline)| {
         built(|s| {
             let v = s.input("Look").named("v").field("lit", lit);
             let w = s.input("Look").named("w").field("lit", 1.0);
-            let on = |component: Planted, name: &str, view| {
-                let n = s.add(component).named(name);
+            let on = |node: Planted, name: &str, view| {
+                let n = s.add(node).named(name);
                 n.read("view", view);
                 n
             };
@@ -952,15 +959,15 @@ fn the_features_used_are_those_on_for_what_feeds_the_values_shown() {
             more(s);
         })
     };
-    let used = |g: &BuiltStructure, shown: &[(&str, &str)]| {
-        let shown: Vec<End> = shown.iter().map(|&(node, port)| End { node: node.into(), port: port.into() }).collect();
+    let used = |g: &BuiltPipeline, shown: &[(&str, &str)]| {
+        let shown: Vec<End> = shown.iter().map(|&(instance, port)| End { instance: instance.into(), port: port.into() }).collect();
         crate::features::used(g, &lib, &shown)
     };
     let (v, w) = (("v".to_string(), "lit"), ("w".to_string(), "lit"));
     let g = of(1.0, &|_| {});
     let supported = crate::features::apply(&{
         let mut g = g.clone();
-        g.outputs.push(("o".into(), End { node: "through".into(), port: "out".into() }));
+        g.outputs.push(("o".into(), End { instance: "through".into(), port: "out".into() }));
         g
     }, &lib).unwrap().1;
     assert!(supported[0].supported.is_empty(), "the output says it supports it: {supported:?}");
@@ -972,7 +979,7 @@ fn the_features_used_are_those_on_for_what_feeds_the_values_shown() {
         (&[("other", "out"), ("beside", "out"), ("through", "out")], vec![v.clone(), w.clone()]),
         (&[("part", "out")], vec![v.clone()]),
         (&[("passed", "view")], vec![v.clone()]),
-        (&[("v", crate::structure::INPUT_PORT)], vec![v.clone()]),
+        (&[("v", crate::pipeline::INPUT_PORT)], vec![v.clone()]),
     ] {
         assert_eq!(used(&g, shown), Some(uses), "{shown:?}");
     }
@@ -992,63 +999,63 @@ fn the_features_used_are_those_on_for_what_feeds_the_values_shown() {
 }
 
 #[test]
-fn invalid_structures_say_why_where() {
-    let r = reasons(|s: &Structure| {
+fn invalid_pipelines_say_why_where() {
+    let r = reasons(|s: &Pipeline| {
         let a = s.add(Planted::Other).named("a");
         let b = s.add(Planted::Double).named("b");
         b.read("in", a.out("out"));
     });
     assert_eq!(r, [(Why::TypeMismatch, "a.out -> b.in")]);
-    let r = reasons(|s: &Structure| {
+    let r = reasons(|s: &Pipeline| {
         let a = s.add(Planted::Source).named("a");
         s.add(Planted::Double).named("b").read("in", a.out("nothing"));
     });
     assert_eq!(r, [(Why::Unknown, "a.nothing")]);
     // Into no input, the one it needs is not connected: both are so.
-    let r = reasons(|s: &Structure| {
+    let r = reasons(|s: &Pipeline| {
         let a = s.add(Planted::Source).named("a");
         s.add(Planted::Double).named("b").read("nothing", a.out("out"));
     });
     assert_eq!(r, [(Why::Unknown, "b.nothing"), (Why::MissingInput, "b")]);
     assert_eq!(
-        reasons(|s: &Structure| {
+        reasons(|s: &Pipeline| {
             s.add(Planted::Double).named("b");
         }),
         [(Why::MissingInput, "b")]
     );
     assert_eq!(
-        reasons(|s: &Structure| {
+        reasons(|s: &Pipeline| {
             s.add(Planted::Source).named("a").knob("k", 1);
         }),
         [(Why::Unknown, "a")]
     );
     assert_eq!(
-        reasons(|s: &Structure| {
+        reasons(|s: &Pipeline| {
             s.add(of_another_library()).named("a");
         }),
         [(Why::Unknown, "a")]
     );
     let r =
-        reasons(|s: &Structure| {
+        reasons(|s: &Pipeline| {
             let a = s.add(Planted::Double).named("a");
             let b = s.add(Planted::Double).named("b");
             b.read("in", a.out("out"));
             a.read("in", b.out("out"));
         });
     assert_eq!(r, [(Why::Cycle, "a.f, b.f")]);
-    let r = reasons(|s: &Structure| {
+    let r = reasons(|s: &Pipeline| {
         let a = s.add(Planted::Bare).named("a");
         let b = s.add(Planted::Double).named("b");
         b.read("in", a.out("out")).gate(Gate::default().knob("latency", 0));
     });
     assert_eq!(r, [(Why::TypeMismatch, "a.out -> b.in")]);
-    let r = reasons(|s: &Structure| {
+    let r = reasons(|s: &Pipeline| {
         let a = s.add(Planted::Bare).named("a");
         s.output(a.out("out")).named("shown");
     });
     assert_eq!(r, [(Why::TypeMismatch, "a.out")]);
     // So too where the API holds words: one reason for one fault.
-    let r = reasons(|s: &Structure| {
+    let r = reasons(|s: &Pipeline| {
         let k = s.unit(&["dev"]).named("k");
         let a = s.add(Planted::TextSource).named("a").within(k);
         s.output(a.out("out")).named("shown");
@@ -1059,19 +1066,19 @@ fn invalid_structures_say_why_where() {
 #[test]
 fn devices_apis_and_units_are_chosen_or_refused_generically() {
     // The default unit lives on the host's device, whose only API is `native`.
-    assert_eq!(run(|s: &Structure| {
+    assert_eq!(run(|s: &Pipeline| {
         s.add(Planted::Source).named("a").api("native");
     }, "a"), 1);
     // An API is refused only for want of a device of the unit supporting it.
     assert_eq!(
-        reasons(|s: &Structure| {
+        reasons(|s: &Pipeline| {
             s.add(Planted::Source).named("a").api("text");
         }),
         [(Why::Placement, "a")]
     );
-    // On a device supporting it, what is missing is the component's code.
+    // On a device supporting it, what is missing is the node's code.
     assert_eq!(
-        reasons(|s: &Structure| {
+        reasons(|s: &Pipeline| {
             let k = s.unit(&["dev"]).named("k");
             s.output(s.add(Planted::Source).named("a").within(k).out("out")).named("shown");
         }),
@@ -1079,7 +1086,7 @@ fn devices_apis_and_units_are_chosen_or_refused_generically() {
     );
     // A unit of two devices: the API decides the device where only one supports it.
     let both = |on: &'static [&'static str]| {
-        move |s: &Structure| {
+        move |s: &Pipeline| {
             let k = s.unit(&["host", "dev"]).named("k");
             s.output(s.add(Planted::Source).named("a").within(k).on(on).out("out")).named("read");
         }
@@ -1100,29 +1107,29 @@ fn devices_apis_and_units_are_chosen_or_refused_generically() {
         [(Why::Twice, "a")]
     );
     assert_eq!(
-        reasons(|s: &Structure| {
+        reasons(|s: &Pipeline| {
             s.unit(&["elsewhere"]).named("k");
         }),
         [(Why::Unknown, "k")]
     );
 }
 
-/// What nothing reads is not asked whether it can run where it stands: a node with no code there, or
-/// split where it cannot be, is refused once an output takes what it makes, itself or through
-/// another node, also while that output is not asked for.
+/// What nothing reads is not asked whether it can run where it stands: a node instance with no code
+/// there, or split where it cannot be, is refused once an output takes what it makes, itself or
+/// through another node instance, also while that output is not asked for.
 #[test]
 fn what_nothing_reads_is_not_refused_for_where_it_stands() {
     let mut lib = lib();
     let apart = crate::ApiDecl { reaches: || vec![crate::Reach { device: "dev", host: false }], ..lib.apis()[1].1.clone() };
     lib.apis_mut().push(("apart", apart));
-    // Per way to stand: the node's devices, those it names, and why it cannot.
+    // Per way to stand: the node instance's devices, those it names, and why it cannot.
     let ways: [(&[&str], &[&str], &str); 2] = [
         (&["dev"], &[], "`source` has code in none of the APIs of its unit's devices"),
         (&["host", "dev"], &["host", "dev"], "is split across devices, and `f` is not a function over a grid"),
     ];
     for (devices, on, why) in ways {
         let made = |shown: Option<&str>| {
-            let g = built(|s: &Structure| {
+            let g = built(|s: &Pipeline| {
                 let k = s.unit(devices).named("k");
                 let here = s.add(Planted::Source).named("here");
                 let there = s.add(Planted::Source).named("there").within(k).on(on);
@@ -1135,7 +1142,7 @@ fn what_nothing_reads_is_not_refused_for_where_it_stands() {
                     None => return,
                 };
             });
-            Program::compile(&g, &lib)
+            CompiledPipeline::compile(&g, &lib)
         };
         let mut p = made(None).unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(p.next_values().unwrap()[0].words[..], [1], "{why}");
@@ -1148,7 +1155,7 @@ fn what_nothing_reads_is_not_refused_for_where_it_stands() {
 
 #[test]
 fn the_time_of_each_function_is_measured_when_asked_and_only_then() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let x = s.add(Planted::Source).named("x");
         let (h, l) = (s.add(Planted::Slow).named("h"), s.add(Planted::Double).named("l"));
         h.read("in", x.out("out"));
@@ -1156,23 +1163,23 @@ fn the_time_of_each_function_is_measured_when_asked_and_only_then() {
         s.output(h.out("out")).named("h");
         s.output(l.out("out")).named("l");
     });
-    let mut off = Program::compile(&structure, &lib()).unwrap();
+    let mut off = CompiledPipeline::compile(&pipeline, &lib()).unwrap();
     off.next_values().unwrap();
-    assert!(off.times().is_empty() && crate::Status::of(&off).node_times().is_empty());
+    assert!(off.times().is_empty() && crate::Status::of(&off).instance_times().is_empty());
     let on = Options { time_functions: true, ..Options::default() };
-    let mut p = Program::compile_with(&structure, &lib(), on).unwrap();
+    let mut p = CompiledPipeline::compile_with(&pipeline, &lib(), on).unwrap();
     let start = std::time::Instant::now();
     p.next_values().unwrap();
     let whole = start.elapsed();
     let times = p.times();
     let names: Vec<&str> = times.iter().map(|t| t.0.as_str()).collect();
     assert_eq!(names, p.ran(), "every function run, once each");
-    let nodes = crate::Status::of(&p).node_times();
-    let took = |id: &str| nodes.iter().find(|n| n.0 == id).map(|n| n.1).unwrap();
-    assert!(nodes.iter().all(|n| n.1.unmeasured == 0), "{nodes:?}");
-    assert!(took("h").took >= std::time::Duration::from_millis(30), "{nodes:?}");
-    assert!(took("h").took > took("l").took * 10, "{nodes:?}");
-    let sum: std::time::Duration = nodes.iter().map(|n| n.1.took).sum();
+    let instances = crate::Status::of(&p).instance_times();
+    let took = |id: &str| instances.iter().find(|n| n.0 == id).map(|n| n.1).unwrap();
+    assert!(instances.iter().all(|n| n.1.unmeasured == 0), "{instances:?}");
+    assert!(took("h").took >= std::time::Duration::from_millis(30), "{instances:?}");
+    assert!(took("h").took > took("l").took * 10, "{instances:?}");
+    let sum: std::time::Duration = instances.iter().map(|n| n.1.took).sum();
     assert!(sum <= whole, "{sum:?} of a run of {whole:?}");
 }
 
@@ -1180,16 +1187,16 @@ fn the_time_of_each_function_is_measured_when_asked_and_only_then() {
 /// timed, and they with the functions' times fit in the shot's own; off, none of them.
 #[test]
 fn the_parts_of_a_shot_are_measured_when_asked_and_only_then() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let x = s.add(Planted::Source).named("x");
         let h = s.add(Planted::Slow).named("h");
         h.read("in", x.out("out"));
     });
-    let mut off = Program::compile(&structure, &lib()).unwrap();
+    let mut off = CompiledPipeline::compile(&pipeline, &lib()).unwrap();
     crate::renderer::shoot(&mut off, vec![], vec![], true);
     assert!(off.parts().is_empty() && off.shot_time().is_none());
     let on = Options { time_functions: true, ..Options::default() };
-    let mut p = Program::compile_with(&structure, &lib(), on).unwrap();
+    let mut p = CompiledPipeline::compile_with(&pipeline, &lib(), on).unwrap();
     crate::renderer::shoot(&mut p, vec![], vec![], true);
     let parts = p.parts();
     let names: Vec<&str> = parts.iter().map(|t| t.0.as_str()).collect();
@@ -1202,18 +1209,18 @@ fn the_parts_of_a_shot_are_measured_when_asked_and_only_then() {
     assert!(functions + outside <= shot, "{functions:?} + {outside:?} of a shot of {shot:?}");
 }
 
-/// A node keeping the value it gave owns it alone when it is called again, unless a reader
+/// A node instance keeping the value it gave owns it alone when it is called again, unless a reader
 /// keeps it too.
 #[test]
 fn a_value_given_is_let_go_before_its_writer_is_called_again() {
     for (reader, held) in [(Planted::ReadsList, 0), (Planted::KeepsList, 3)] {
-        let structure = built(|s| {
+        let pipeline = built(|s| {
             let list = s.add(Planted::Grow).named("g");
             let read = s.add(reader).named("r");
             read.read("in", list.out("out"));
             s.output(read.out("out")).named("o");
         });
-        let mut p = Program::compile(&running_all(&structure), &lib()).unwrap();
+        let mut p = CompiledPipeline::compile(&running_all(&pipeline), &lib()).unwrap();
         let last = (0..4).map(|_| p.next_values().unwrap().remove(0).words).last();
         assert_eq!(last.unwrap()[..], [held], "{reader:?}");
     }
@@ -1225,11 +1232,11 @@ fn a_value_given_is_let_go_before_its_writer_is_called_again() {
 /// with [`SKIP_UNCHANGED`] off every run does.
 #[test]
 fn an_output_nothing_wrote_since_it_was_read_is_not_read_again() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let s_2 = s.add(Planted::Seeds).named("s");
         s.output(s_2.out("out")).named("o");
     });
-    let mut p = Program::compile(&structure, &lib()).unwrap();
+    let mut p = CompiledPipeline::compile(&pipeline, &lib()).unwrap();
     let first = p.next_values().unwrap();
     assert_eq!((p.ran().len(), p.outputs_read()), (1, 1));
     assert!(!first[0].words.is_empty());
@@ -1245,7 +1252,7 @@ fn an_output_nothing_wrote_since_it_was_read_is_not_read_again() {
         assert!(std::sync::Arc::ptr_eq(&stored[0].1, &first[0].words));
         assert_eq!((p.outputs_read(), p.words_copied()), (0, 0));
     }
-    let mut p = Program::compile(&running_all(&structure), &lib()).unwrap();
+    let mut p = CompiledPipeline::compile(&running_all(&pipeline), &lib()).unwrap();
     for _ in 0..3 {
         assert_eq!(p.next_values().unwrap(), first);
         assert_eq!((p.ran().len(), p.outputs_read()), (1, 1));
@@ -1258,11 +1265,11 @@ fn an_output_nothing_wrote_since_it_was_read_is_not_read_again() {
 /// enough; a value but 0 and 1 is refused, set and stated, and so is a knob of its name at no view.
 #[test]
 fn what_did_not_change_is_skipped_while_the_knob_is_on_at_a_view() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         s.output(s.add(Planted::Dial).named("a").out("out")).named("o");
     });
-    let run = |p: &mut Program| (p.next_values().unwrap().remove(0).words[0], p.ran().len(), p.unchanged.counts());
-    let mut p = Program::compile(&running_all(&structure), &lib()).unwrap();
+    let run = |p: &mut CompiledPipeline| (p.next_values().unwrap().remove(0).words[0], p.ran().len(), p.unchanged.counts());
+    let mut p = CompiledPipeline::compile(&running_all(&pipeline), &lib()).unwrap();
     for _ in 0..3 {
         assert_eq!(run(&mut p), (1, 1, false));
     }
@@ -1282,17 +1289,17 @@ fn what_did_not_change_is_skipped_while_the_knob_is_on_at_a_view() {
     p.next_values().unwrap();
     p.want_outputs(None).unwrap();
     assert_eq!(run(&mut p), (5, 0, true), "the words the last run left");
-    let mut two = running_all(&structure);
-    two.inputs.push(crate::structure::InputSpec { name: "w".into(), ..asking_view(1.0) });
-    let mut p = Program::compile(&two, &lib()).unwrap();
+    let mut two = running_all(&pipeline);
+    two.inputs.push(crate::pipeline::InputSpec { name: "w".into(), ..asking_view(1.0) });
+    let mut p = CompiledPipeline::compile(&two, &lib()).unwrap();
     assert!(run(&mut p).2);
     p.set_knob("w", SKIP_UNCHANGED.name, 0.0).unwrap();
     assert!(!run(&mut p).2);
     assert!(p.set_knob("w", SKIP_UNCHANGED.name, 0.5).unwrap_err().contains("not 0.5"));
     assert!(p.set_knob("a", SKIP_UNCHANGED.name, 0.0).is_err());
-    let mut wrong = structure.clone();
+    let mut wrong = pipeline.clone();
     wrong.inputs.push(asking_view(2.0));
-    let e = Program::compile(&wrong, &lib()).err().expect("refused");
+    let e = CompiledPipeline::compile(&wrong, &lib()).err().expect("refused");
     assert_eq!(e, [(Why::Value, "v")]);
 }
 
@@ -1310,7 +1317,7 @@ type Told = std::sync::Arc<std::sync::Mutex<Vec<u32>>>;
 
 /// Gives the changes it is told, at each of its runs.
 struct Tells(Told);
-impl DynNode for Tells {
+impl DynInstance for Tells {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.put(0, Steps(self.0.lock().unwrap().clone()));
     }
@@ -1319,7 +1326,7 @@ impl DynNode for Tells {
 /// Adds the changes it reads to its state and gives the sum, its input `base` added where it has
 /// one; its second function adds 100.
 struct Folds(u32);
-impl DynNode for Folds {
+impl DynInstance for Folds {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 1 {
             self.0 += 100;
@@ -1333,7 +1340,7 @@ impl DynNode for Folds {
 
 /// Counts the changes it reads and hands them on.
 struct HandsOn(u32);
-impl DynNode for HandsOn {
+impl DynInstance for HandsOn {
     fn call(&mut self, _: usize, io: &mut Io) {
         let all = io.input::<Steps>(0).0.clone();
         self.0 += all.len() as u32;
@@ -1348,17 +1355,19 @@ fn folding(a: &Told, b: &Told) -> Library {
     let one = Write::Output { port: 0, how: Out::One };
     let tells = |told: &Told| {
         let told = told.clone();
-        Component {
+        Node {
             outputs: vec![steps("out")],
             functions: vec![FnDecl { pure: false, ..once("tell", vec![], vec![one]) }],
-            ..Component::new("", crate::node_maker(move |_| Box::new(Tells(told.clone()))))
+            doc: "",
+            ..Node::new(crate::instance_maker(move |_| Box::new(Tells(told.clone()))))
         }
     };
-    let folds = Component {
+    let folds = Node {
         inputs: vec![steps("changes")],
         outputs: vec![num("out")],
         functions: vec![once("fold", vec![read(0), Read::State], vec![Write::State, one])],
-        ..Component::new("", crate::node_maker(|_| Box::new(Folds(0))))
+        doc: "",
+        ..Node::new(crate::instance_maker(|_| Box::new(Folds(0))))
     };
     let mut beside = folds.clone();
     beside.inputs.push(Port::of::<u32>("base"));
@@ -1367,9 +1376,9 @@ fn folding(a: &Told, b: &Told) -> Library {
     poked.functions.push(FnDecl { pure: false, ..once("poke", vec![], vec![Write::State]) });
     let mut regardless = folds.clone();
     regardless.functions[0].pure = false;
-    let hands_on = Component { outputs: vec![steps("out")], new: crate::node_maker(|_| Box::new(HandsOn(0))), ..folds.clone() };
+    let hands_on = Node { outputs: vec![steps("out")], new: crate::instance_maker(|_| Box::new(HandsOn(0))), ..folds.clone() };
     let all = [("a", tells(a)), ("b", tells(b)), ("folds", folds), ("beside", beside), ("poked", poked), ("regardless", regardless), ("hands_on", hands_on), ("viewed", viewed())];
-    let made = all.into_iter().map(|(name, c)| (name, crate::component_maker(move || c.clone()))).collect();
+    let made = all.into_iter().map(|(name, c)| (name, crate::node_maker(move || c.clone()))).collect();
     Library::new(made, vec![], apis())
 }
 
@@ -1377,15 +1386,15 @@ fn folding(a: &Told, b: &Told) -> Library {
 /// second, whether what did not change is skipped or every function runs each time.
 #[test]
 fn a_change_set_once_is_received_once() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let folds = s.add(Planted::Folds).named("folds");
         folds.read("changes", s.input("Steps").named("k"));
         s.output(folds.out("out")).named("sum");
     });
     let lib = folding(&Told::default(), &Told::default());
     let element = crate::InputElement::of("Steps", &[]);
-    for g in [structure.clone(), running_all(&structure)] {
-        let mut p = Program::compile(&g, &lib).unwrap();
+    for g in [pipeline.clone(), running_all(&pipeline)] {
+        let mut p = CompiledPipeline::compile(&g, &lib).unwrap();
         p.set_input("k", &element, vec![1, 2]).unwrap();
         let sums: Vec<u32> = (0..3).map(|_| p.next_values().unwrap()[0].words[0]).collect();
         assert_eq!(sums, [3, 3, 3]);
@@ -1399,16 +1408,16 @@ fn a_change_set_once_is_received_once() {
 /// named as filling a state begun again replaces what waits, and those set after it join it.
 #[test]
 fn changes_set_before_a_run_are_all_received_by_it() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let folds = s.add(Planted::HandsOn).named("folds");
         folds.read("changes", s.input("Steps").named("k"));
         s.output(folds.out("out")).named("steps");
     });
     let lib = folding(&Told::default(), &Told::default());
     let element = crate::InputElement::of("Steps", &[]);
-    for g in [structure.clone(), running_all(&structure)] {
-        let mut p = Program::compile(&g, &lib).unwrap();
-        let received = |p: &mut Program, set: &[&[u32]]| {
+    for g in [pipeline.clone(), running_all(&pipeline)] {
+        let mut p = CompiledPipeline::compile(&g, &lib).unwrap();
+        let received = |p: &mut CompiledPipeline, set: &[&[u32]]| {
             set.iter().for_each(|v| p.set_input("k", &element, v.to_vec()).unwrap());
             p.next_values().unwrap()[0].words.to_vec()
         };
@@ -1423,7 +1432,7 @@ fn changes_set_before_a_run_are_all_received_by_it() {
         p.set_input("k", &element, vec![7]).unwrap();
         assert_eq!(p.restarted(), ["k"]);
         assert_eq!(received(&mut p, &[&[6, 7], &[8]]), [6, 7, 8]);
-        // What is kept for a program made anew is what this one received last.
+        // What is kept for a pipeline made anew is what this one received last.
         assert_eq!(p.inputs_set()[0].words.as_ref().unwrap().1.one()[..], [6, 7, 8]);
     }
 }
@@ -1436,10 +1445,10 @@ fn changes_set_before_a_run_are_all_received_by_it() {
 #[test]
 fn an_empty_change_runs_no_function_folding_changes() {
     let (a, b) = (Told::default(), Told::default());
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let (a, b) = (s.add(Planted::A).named("a"), s.add(Planted::B).named("b"));
-        let fold = |component: Planted, id: &str, from: &Node| {
-            let n = s.add(component).named(id);
+        let fold = |node: Planted, id: &str, from: &NodeInstance| {
+            let n = s.add(node).named(id);
             n.read("changes", from.out("out"));
             s.output(n.out("out")).named(id);
             n
@@ -1451,7 +1460,7 @@ fn an_empty_change_runs_no_function_folding_changes() {
         fold(Planted::Regardless, "regardless", &a);
         fold(Planted::Folds, "after", &fold(Planted::HandsOn, "hands_on", &a));
     });
-    let tell = |p: &mut Program, to_a: &[u32], to_b: &[u32]| {
+    let tell = |p: &mut CompiledPipeline, to_a: &[u32], to_b: &[u32]| {
         (*a.lock().unwrap(), *b.lock().unwrap()) = (to_a.to_vec(), to_b.to_vec());
         let out = p.next_values().unwrap();
         let of = |name: &str| out.iter().find(|o| o.name == name).expect("an output").words.to_vec();
@@ -1468,7 +1477,7 @@ fn an_empty_change_runs_no_function_folding_changes() {
     };
     let every = and(&["after.fold", "base.fold", "beside.fold", "folds.fold"]);
     let lib = folding(&a, &b);
-    let mut p = Program::compile(&structure, &lib).unwrap();
+    let mut p = CompiledPipeline::compile(&pipeline, &lib).unwrap();
     assert_eq!(tell(&mut p, &[1, 2], &[5]), ([3, 5, 8, 3], vec![1, 2], every.clone()));
     for _ in 0..3 {
         assert_eq!(tell(&mut p, &[], &[]), ([3, 5, 8, 3], vec![], and(&[])));
@@ -1477,21 +1486,21 @@ fn an_empty_change_runs_no_function_folding_changes() {
     assert_eq!(tell(&mut p, &[], &[]), ([3, 12, 15, 3], vec![], and(&[])));
     assert_eq!(tell(&mut p, &[3], &[]), ([6, 12, 18, 6], vec![3], and(&["after.fold", "beside.fold", "folds.fold"])));
     assert_eq!(tell(&mut p, &[], &[]), ([6, 12, 18, 6], vec![], and(&[])));
-    let mut p = Program::compile(&running_all(&structure), &lib).unwrap();
+    let mut p = CompiledPipeline::compile(&running_all(&pipeline), &lib).unwrap();
     assert_eq!(tell(&mut p, &[1, 2], &[5]).2, every);
     assert_eq!(tell(&mut p, &[], &[]), ([3, 5, 8, 3], vec![], every));
 }
 
 /// An output kept from run to run is handed out shared: two runs in which nothing changed
 /// give the very words of the run before (the same allocation, also by
-/// [`Program::next_stored`]); a run after a change gives other words, then shared again.
+/// [`CompiledPipeline::next_stored`]); a run after a change gives other words, then shared again.
 #[test]
 fn an_unchanged_output_is_handed_out_as_the_same_words() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let a = s.add(Planted::Dial).named("a");
         s.output(a.out("out")).named("o");
     });
-    let mut p = Program::compile(&structure, &lib()).unwrap();
+    let mut p = CompiledPipeline::compile(&pipeline, &lib()).unwrap();
     let mut before = p.next_values().unwrap().remove(0).words;
     for v in 2..4 {
         let same = p.next_values().unwrap().remove(0).words;
@@ -1509,16 +1518,16 @@ fn an_unchanged_output_is_handed_out_as_the_same_words() {
 /// never refused: `k` (step 1) at 2.4 reads 2, set live to 6.6 reads 7, then to 7.2 the same 7.
 #[test]
 fn a_value_between_steps_reads_as_its_nearest_step() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         s.output(s.add(Planted::Dial).named("a").knob("k", 2.4).out("out")).named("o");
     });
-    let mut p = Program::compile(&structure, &lib()).unwrap();
+    let mut p = CompiledPipeline::compile(&pipeline, &lib()).unwrap();
     assert_eq!(&*p.next_values().unwrap().remove(0).words, &[3][..]);
     p.set_knob("a", "k", 6.6).unwrap();
     assert_eq!(&*p.next_values().unwrap().remove(0).words, &[8][..]);
     p.set_knob("a", "k", 7.2).unwrap();
     assert_eq!(&*p.next_values().unwrap().remove(0).words, &[8][..]);
-    assert_eq!(p.plan.nodes.iter().find(|n| n.id == "a").unwrap().knobs.get("k"), 7.0);
+    assert_eq!(p.plan.instances.iter().find(|n| n.id == "a").unwrap().knobs.get("k"), 7.0);
 }
 
 /// An output not asked for is not read back: with two outputs and one asked for, a run
@@ -1529,14 +1538,14 @@ fn a_value_between_steps_reads_as_its_nearest_step() {
 #[test]
 fn an_output_not_asked_for_is_not_read_back() {
     // The two outputs arrive together, one group's: one part, the caller's.
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let a = s.add(Planted::Dial).named("a");
         let b = s.add(Planted::Dial).named("b");
         s.output(s.group("two numbers").member("a", a.out("out")).member("b", b.out("out"))).named("o");
     };
     let mut lib = lib();
-    lib.components_mut().push(("two", crate::component_maker(|| Component { inputs: vec![two_numbers()], ..component(false, num("out")) })));
-    let mut p = Program::compile(&built(text), &lib).unwrap();
+    lib.nodes_mut().push(("two", crate::node_maker(|| Node { inputs: vec![two_numbers()], ..node(false, num("out")) })));
+    let mut p = CompiledPipeline::compile(&built(text), &lib).unwrap();
     let words =
         |o: &[Output]| o.iter().map(|o| (o.name.clone(), o.words.to_vec())).collect::<Vec<_>>();
     let pair = |n: &str, v: u32| (n.to_string(), vec![v]);
@@ -1563,29 +1572,29 @@ fn an_output_not_asked_for_is_not_read_back() {
     assert_eq!(p.outputs_read(), 1);
 }
 
-/// An output not asked for is not computed: two outputs from two nodes, one asked for, the
-/// program compiled anew holds no call of the other's node; the other asked for again, it is
-/// compiled for once more and gives its value with the knob set on its node while it was left
-/// out. One compile per switch. Asked for fewer outputs a moment only (fewer runs than
-/// `narrow_after`), nothing is compiled; built in the background, the program running gives
+/// An output not asked for is not computed: two outputs from two node instances, one asked for, the
+/// pipeline compiled anew holds no call of the other's node instance; the other asked for again, it
+/// is compiled for once more and gives its value with the knob set on its node instance while it
+/// was left out. One compile per switch. Asked for fewer outputs a moment only (fewer runs than
+/// `narrow_after`), nothing is compiled; built in the background, the pipeline running gives
 /// the outputs it computes until the one compiled takes over between two runs.
 #[test]
 fn an_output_not_asked_for_is_not_computed() {
     // The two outputs arrive together, one group's: one part, the caller's.
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let a = s.add(Planted::Dial).named("a");
         let b = s.add(Planted::Dial).named("b");
         s.output(s.group("two numbers").member("a", a.out("out")).member("b", b.out("out"))).named("o");
     });
     let mut lib = lib();
-    lib.components_mut().push(("two", crate::component_maker(|| Component { inputs: vec![two_numbers()], ..component(false, num("out")) })));
+    lib.nodes_mut().push(("two", crate::node_maker(|| Node { inputs: vec![two_numbers()], ..node(false, num("out")) })));
     let at_once = Options { narrow_after: 0, deterministic: true, ..Options::default() };
-    let mut p = Program::compile_with(&structure, &lib, at_once).unwrap();
+    let mut p = CompiledPipeline::compile_with(&pipeline, &lib, at_once).unwrap();
     let words =
         |o: &[Output]| o.iter().map(|o| (o.name.clone(), o.words.to_vec())).collect::<Vec<_>>();
     let pair = |n: &str, v: u32| (n.to_string(), vec![v]);
-    let of = |p: &Program, node: &str| {
-        p.calls().iter().filter(|c| c.starts_with(&format!("{node}."))).count()
+    let of = |p: &CompiledPipeline, instance: &str| {
+        p.calls().iter().filter(|c| c.starts_with(&format!("{instance}."))).count()
     };
     assert_eq!(words(&p.next_values().unwrap()), vec![pair("o.a", 1), pair("o.b", 1)]);
     assert_eq!((of(&p, "a"), of(&p, "b"), p.asking().computes), (1, 1, None));
@@ -1604,7 +1613,7 @@ fn an_output_not_asked_for_is_not_computed() {
 
     // Built in the background and asked for fewer a moment only: nothing compiled.
     let later = Options { narrow_after: 3, ..Options::default() };
-    let mut p = Program::compile_with(&structure, &lib, later).unwrap();
+    let mut p = CompiledPipeline::compile_with(&pipeline, &lib, later).unwrap();
     p.next_values().unwrap();
     p.want_outputs(Some(&["o.b"])).unwrap();
     p.next_values().unwrap();
@@ -1631,32 +1640,32 @@ struct TwoNumbers;
 /// an asynchronous edge) and the group `two counts`, two numbers arriving together: one part.
 fn knobbed() -> Library {
     let mut lib = lib();
-    let make = || Component {
+    let make = || Node {
         knobs: vec![crate::KnobDecl { name: "k", default: Some(0.0), doc: "its value", ..crate::KnobDecl::NONE }],
-        new: crate::node_maker(|k| Box::new(Num(k.get("k") as u32))),
-        ..component(false, num("out"))
+        new: crate::instance_maker(|k| Box::new(Num(k.get("k") as u32))),
+        ..node(false, num("out"))
     };
-    lib.components_mut().push(("knobbed", crate::component_maker(make)));
-    let taking = || Component { inputs: vec![Port::of::<u32>("in")], ..component(true, num("out")) };
-    lib.components_mut().push(("taking", crate::component_maker(taking)));
-    let two = || Component { inputs: vec![two_counts()], ..component(false, num("out")) };
-    lib.components_mut().push(("two counts", crate::component_maker(two)));
+    lib.nodes_mut().push(("knobbed", crate::node_maker(make)));
+    let taking = || Node { inputs: vec![Port::of::<u32>("in")], ..node(true, num("out")) };
+    lib.nodes_mut().push(("taking", crate::node_maker(taking)));
+    let two = || Node { inputs: vec![two_counts()], ..node(false, num("out")) };
+    lib.nodes_mut().push(("two counts", crate::node_maker(two)));
     lib
 }
 
 /// Narrowed at once, compiled before the first run, producers run after each run of the
-/// caller's part, no parts merged.
+/// caller's section, no parts merged.
 fn narrowed_at_once() -> Options {
     Options { narrow_after: 0, deterministic: true, merge: Merge::Off, ..Options::default() }
 }
 
-/// What the caller's part gives its producers is computed whatever outputs are asked for: a
-/// pure node of the caller's part (`plan`) read asynchronously by a producer (`load`) whose value
-/// the output asked for reads asynchronously in turn still runs with the other output left out,
-/// so the knob set on its source after the narrowing reaches the output asked for.
+/// What the caller's section gives its producers is computed whatever outputs are asked for: a
+/// pure node instance of the caller's section (`plan`) read asynchronously by a producer (`load`)
+/// whose value the output asked for reads asynchronously in turn still runs with the other output
+/// left out, so the knob set on its source after the narrowing reaches the output asked for.
 #[test]
 fn what_the_callers_part_gives_a_producer_is_computed_whatever_is_asked() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let a = s.add(Planted::Knobbed).named("a");
         let plan = s.add(Planted::Double).named("plan");
         plan.read("in", a.out("out"));
@@ -1666,8 +1675,8 @@ fn what_the_callers_part_gives_a_producer_is_computed_whatever_is_asked() {
         walk.read("in", load.out("out")).asynchronous();
         s.output(s.group("two counts").member("a", walk.out("out")).member("b", a.out("out"))).named("o");
     });
-    let mut p = Program::compile_with(&structure, &knobbed(), narrowed_at_once()).unwrap();
-    let given = |p: &mut Program| p.next_values().unwrap().iter().find(|o| o.name == "o.a").unwrap().words[0];
+    let mut p = CompiledPipeline::compile_with(&pipeline, &knobbed(), narrowed_at_once()).unwrap();
+    let given = |p: &mut CompiledPipeline| p.next_values().unwrap().iter().find(|o| o.name == "o.a").unwrap().words[0];
     let values: Vec<u32> = (0..4).map(|_| given(&mut p)).collect();
     assert_eq!(values.last(), Some(&8), "{values:?}");
     p.want_outputs(Some(&["o.a"])).unwrap();
@@ -1684,7 +1693,7 @@ fn what_the_callers_part_gives_a_producer_is_computed_whatever_is_asked() {
 /// nothing (0 doubled) in the first run, then the depth of the knob set while it was out.
 #[test]
 fn a_late_edge_asked_for_again_reads_no_value_older_than_the_run_before() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let a = s.add(Planted::Knobbed).named("a");
         let d = s.add(Planted::Double).named("d");
         d.read("in", a.out("out"));
@@ -1693,8 +1702,8 @@ fn a_late_edge_asked_for_again_reads_no_value_older_than_the_run_before() {
         let b = s.add(Planted::Source).named("b");
         s.output(s.group("two counts").member("a", r.out("out")).member("b", b.out("out"))).named("o");
     });
-    let mut p = Program::compile_with(&structure, &knobbed(), narrowed_at_once()).unwrap();
-    let debug = |p: &mut Program| p.next_values().unwrap().iter().find(|o| o.name == "o.a").map(|o| o.words[0]);
+    let mut p = CompiledPipeline::compile_with(&pipeline, &knobbed(), narrowed_at_once()).unwrap();
+    let debug = |p: &mut CompiledPipeline| p.next_values().unwrap().iter().find(|o| o.name == "o.a").map(|o| o.words[0]);
     assert_eq!([debug(&mut p), debug(&mut p)], [Some(0), Some(4)]);
     p.want_outputs(Some(&["o.b"])).unwrap();
     p.set_knob("a", "k", 2.0).unwrap();
@@ -1710,13 +1719,13 @@ fn a_late_edge_asked_for_again_reads_no_value_older_than_the_run_before() {
 /// A set of as many sevens as its input says, written whole by one call, and the size of a set
 /// read late times 100 plus its sum, read with the number it is as large as.
 struct Sevens;
-impl DynNode for Sevens {
+impl DynInstance for Sevens {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.put::<Set>(0, vec![7; *io.input::<u32>(0) as usize]);
     }
 }
 struct Measured;
-impl DynNode for Measured {
+impl DynInstance for Measured {
     fn call(&mut self, _: usize, io: &mut Io) {
         let set: &Set = io.input(1);
         io.put(0, 100 * set.len() as u32 + set.iter().sum::<u32>());
@@ -1728,22 +1737,22 @@ const ROW: crate::Shape = crate::Shape::new("row", |w| [w[0], 1]);
 const WIDE: crate::GridSize = crate::Extent { input: 0, shape: &ROW };
 
 /// `Sevens`, its once-a-run function writing its output as `how`.
-fn sevens(how: Out) -> Component {
-    let mut c = component(true, set_port("out"));
+fn sevens(how: Out) -> Node {
+    let mut c = node(true, set_port("out"));
     c.inputs = vec![num("size")];
     c.functions[0].writes = vec![Write::Output { port: 0, how }];
-    Component { new: crate::node_maker(|_| Box::new(Sevens)), ..c }
+    Node { new: crate::instance_maker(|_| Box::new(Sevens)), ..c }
 }
 
 /// `knobbed`, `sevens` over the grid its input states, and `measured`, reading it.
 fn grids() -> Library {
     let mut lib = knobbed();
-    lib.components_mut().push(("sevens", crate::component_maker(|| sevens(Out::Whole(WIDE)))));
-    lib.components_mut().push(("measured", crate::component_maker(|| {
-        let mut c = component(true, num("out"));
+    lib.nodes_mut().push(("sevens", crate::node_maker(|| sevens(Out::Whole(WIDE)))));
+    lib.nodes_mut().push(("measured", crate::node_maker(|| {
+        let mut c = node(true, num("out"));
         c.inputs = vec![num("size"), set_port("in")];
         c.functions[0].reads.push(Read::Input { input: 1, how: Access::AtAny });
-        Component { new: crate::node_maker(|_| Box::new(Measured)), ..c }
+        Node { new: crate::instance_maker(|_| Box::new(Measured)), ..c }
     })));
     lib
 }
@@ -1753,7 +1762,7 @@ fn grids() -> Library {
 #[test]
 fn a_grid_written_whole_by_one_call_is_fitted_where_it_is_read_late() {
     let lib = grids();
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let size = s.add(Planted::Knobbed).named("size");
         let grid = s.add(Planted::Sevens).named("grid");
         grid.read("size", size.out("out"));
@@ -1762,7 +1771,7 @@ fn a_grid_written_whole_by_one_call_is_fitted_where_it_is_read_late() {
         seen.read("in", grid.out("out")).late();
         s.output(seen.out("out")).named("o");
     });
-    let mut p = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&pipeline, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     let mut runs = |k: f64| {
         p.set_knob("size", "k", k).unwrap();
         [0, 1].map(|_| p.next_values().unwrap()[0].words[0])
@@ -1771,35 +1780,35 @@ fn a_grid_written_whole_by_one_call_is_fitted_where_it_is_read_late() {
 }
 
 /// How many numbers the set it reads holds.
-fn length() -> Component {
+fn length() -> Node {
     struct Length;
-    impl DynNode for Length {
+    impl DynInstance for Length {
         fn call(&mut self, _: usize, io: &mut Io) {
             io.put(0, io.input::<Set>(0).len() as u32);
         }
     }
-    let mut c = component(true, num("out"));
+    let mut c = node(true, num("out"));
     c.inputs = vec![set_port("in")];
-    Component { new: crate::node_maker(|_| Box::new(Length)), ..c }
+    Node { new: crate::instance_maker(|_| Box::new(Length)), ..c }
 }
 
-/// The order nodes are declared in changes no value of a grid read late by what does not read its
-/// size: it is fitted to this run's, made before it, but where the size is made of the reader. So
-/// too where of two such readers each makes the size of the grid the other reads.
+/// The order node instances are declared in changes no value of a grid read late by what does not
+/// read its size: it is fitted to this run's, made before it, but where the size is made of the
+/// reader. So too where of two such readers each makes the size of the grid the other reads.
 #[test]
 fn the_order_of_declaration_does_not_decide_what_a_late_grid_is_fitted_to() {
     let mut lib = grids();
-    lib.components_mut().push(("length", crate::component_maker(length)));
-    lib.components_mut().push(("grows", crate::component_maker(|| {
+    lib.nodes_mut().push(("length", crate::node_maker(length)));
+    lib.nodes_mut().push(("grows", crate::node_maker(|| {
         struct Grows;
-        impl DynNode for Grows {
+        impl DynInstance for Grows {
             fn call(&mut self, _: usize, io: &mut Io) {
                 io.put(0, (2 * io.input::<Set>(0).len() as u32 + 1) % 11);
             }
         }
-        Component { new: crate::node_maker(|_| Box::new(Grows)), ..length() }
+        Node { new: crate::instance_maker(|_| Box::new(Grows)), ..length() }
     })));
-    // Per structure its nodes, and the edges: from, to, whether late.
+    // Per pipeline its node instances, and the edges: from, to, whether late.
     type Drawn = (&'static [(&'static str, Planted)], &'static [(&'static str, &'static str, &'static str, bool)]);
     let stated: Drawn = (
         &[("size", Planted::Knobbed), ("grid", Planted::Sevens), ("seen", Planted::Length)],
@@ -1813,9 +1822,9 @@ fn the_order_of_declaration_does_not_decide_what_a_late_grid_is_fitted_to() {
         &[("a", Planted::Sevens), ("b", Planted::Sevens), ("seen", Planted::Grows), ("other", Planted::Grows)],
         &[("other", "a", "size", false), ("a", "seen", "in", true), ("seen", "b", "size", false), ("b", "other", "in", true)],
     );
-    let given = |(nodes, edges): Drawn, turned: usize, back: bool| -> Vec<u32> {
-        let structure = built(|s| {
-            let mut order = nodes.to_vec();
+    let given = |(instances, edges): Drawn, turned: usize, back: bool| -> Vec<u32> {
+        let pipeline = built(|s| {
+            let mut order = instances.to_vec();
             order.rotate_left(turned);
             if back {
                 order.reverse();
@@ -1829,9 +1838,9 @@ fn the_order_of_declaration_does_not_decide_what_a_late_grid_is_fitted_to() {
             }
             s.output(made["seen"].out("out")).named("o");
         });
-        let mut p = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = CompiledPipeline::compile(&pipeline, &lib).unwrap_or_else(|e| panic!("{e:?}"));
         let mut run = |k: u32| {
-            if nodes[0].0 == "size" {
+            if instances[0].0 == "size" {
                 p.set_knob("size", "k", k.into()).unwrap();
             }
             p.next_values().unwrap()[0].words[0]
@@ -1853,21 +1862,21 @@ fn the_order_of_declaration_does_not_decide_what_a_late_grid_is_fitted_to() {
 /// calling them, and what open functions give.
 type Opened = std::sync::Arc<dyn Fn() -> u32 + Send + Sync>;
 struct Opens;
-impl DynNode for Opens {
+impl DynInstance for Opens {
     fn call(&mut self, _: usize, io: &mut Io) {
         let sum = io.input::<Set>(0).iter().sum::<u32>();
         io.put::<Opened>(0, std::sync::Arc::new(move || sum));
     }
 }
 struct Relays;
-impl DynNode for Relays {
+impl DynInstance for Relays {
     fn call(&mut self, _: usize, io: &mut Io) {
         let called = io.input::<Opened>(0).clone();
         io.put::<Opened>(0, std::sync::Arc::new(move || called()));
     }
 }
 struct Asks;
-impl DynNode for Asks {
+impl DynInstance for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.put(0, io.input::<Opened>(0)());
     }
@@ -1880,30 +1889,30 @@ fn opened(name: &'static str) -> Port {
 /// Late readers of one grid as wide as knob `k` of `size` plus one, drawn in `order`, each an
 /// output: `m` measures it; any other gives its sum by open functions read late in turn, called
 /// by ones that cross a gate, so of the grid two runs before.
-fn late_readers(order: &[&str]) -> (Library, BuiltStructure) {
+fn late_readers(order: &[&str]) -> (Library, BuiltPipeline) {
     let mut lib = grids();
-    lib.components_mut().push(("opens", crate::component_maker(|| {
-        let mut c = component(true, opened("out"));
+    lib.nodes_mut().push(("opens", crate::node_maker(|| {
+        let mut c = node(true, opened("out"));
         c.inputs = vec![set_port("in")];
         c.functions[0].domain = crate::Domain::Open;
         c.functions[0].writes = vec![Write::Output { port: 0, how: Out::Callable }];
-        Component { new: crate::node_maker(|_| Box::new(Opens)), ..c }
+        Node { new: crate::instance_maker(|_| Box::new(Opens)), ..c }
     })));
-    lib.components_mut().push(("relays", crate::component_maker(|| {
-        let mut c = component(true, opened("out"));
+    lib.nodes_mut().push(("relays", crate::node_maker(|| {
+        let mut c = node(true, opened("out"));
         c.inputs = vec![opened("in")];
         c.functions[0].domain = crate::Domain::Open;
         c.functions[0].reads = vec![Read::Input { input: 0, how: Access::Calls }];
         c.functions[0].writes = vec![Write::Output { port: 0, how: Out::Callable }];
-        Component { new: crate::node_maker(|_| Box::new(Relays)), ..c }
+        Node { new: crate::instance_maker(|_| Box::new(Relays)), ..c }
     })));
-    lib.components_mut().push(("asks", crate::component_maker(|| {
-        let mut c = component(true, num("out"));
+    lib.nodes_mut().push(("asks", crate::node_maker(|| {
+        let mut c = node(true, num("out"));
         c.inputs = vec![opened("in")];
         c.functions[0].reads = vec![Read::Input { input: 0, how: Access::Calls }];
-        Component { new: crate::node_maker(|_| Box::new(Asks)), ..c }
+        Node { new: crate::instance_maker(|_| Box::new(Asks)), ..c }
     })));
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let size = s.add(Planted::Knobbed).named("size");
         let grid = s.add(Planted::Sevens).named("grid");
         grid.read("size", size.out("out"));
@@ -1925,21 +1934,21 @@ fn late_readers(order: &[&str]) -> (Library, BuiltStructure) {
             s.output(shown.out("out")).named(id);
         }
     });
-    (lib, structure)
+    (lib, pipeline)
 }
 
 /// Late readers of one output, one read late itself (its open functions, called by ones that
 /// cross a gate, run over the value of two runs before), each hold after a takeover what they
-/// held before it: every run gives what the program never observed gives, whichever reader is
+/// held before it: every run gives what the pipeline never observed gives, whichever reader is
 /// drawn first, as the grid read changes its size from run to run (so one reader holds it
 /// fitted, the other as it was written).
 #[test]
 fn late_readers_of_one_output_each_keep_its_value_as_an_edge_is_observed() {
     let sizes = [1.0, 4.0, 2.0, 2.0, 5.0, 3.0, 7.0, 6.0, 6.0, 6.0];
     for order in [["m", "a", "b"], ["a", "m", "b"], ["b", "a", "m"]] {
-        let (lib, structure) = late_readers(&order);
+        let (lib, pipeline) = late_readers(&order);
         let runs = |observed: Option<usize>| -> Vec<Vec<(String, u32)>> {
-            let mut p = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+            let mut p = CompiledPipeline::compile(&pipeline, &lib).unwrap_or_else(|e| panic!("{e:?}"));
             let run = |k: usize| {
                 match observed {
                     Some(edge) if k == 3 => p.observe(edge, Some("seen")).unwrap(),
@@ -1956,19 +1965,19 @@ fn late_readers_of_one_output_each_keep_its_value_as_an_edge_is_observed() {
         let a = |k: usize| plain[k].iter().find(|o| o.0 == "a").unwrap().1;
         // The sum of the grid two runs before.
         assert_eq!([2, 3, 4, 5, 6, 7].map(a), [14, 35, 21, 21, 42, 28], "{order:?}");
-        for (k, edge) in structure.edges.iter().enumerate().filter(|(_, e)| e.from.node == "grid") {
+        for (k, edge) in pipeline.edges.iter().enumerate().filter(|(_, e)| e.from.instance == "grid") {
             assert_eq!(runs(Some(k)), plain, "{order:?}, {} -> {} observed", edge.from, edge.to);
         }
     }
 }
 
-/// A reader the running program had not holds, asked for again, what the reader it kept holds:
-/// the grid two runs before from the first run on.
+/// A reader the running compiled pipeline had not holds, asked for again, what the reader it kept
+/// holds: the grid two runs before from the first run on.
 #[test]
 fn a_late_reader_asked_for_again_takes_the_value_another_kept() {
     for order in [["a", "b"], ["b", "a"]] {
-        let (lib, structure) = late_readers(&order);
-        let mut p = Program::compile_with(&structure, &lib, narrowed_at_once()).unwrap();
+        let (lib, pipeline) = late_readers(&order);
+        let mut p = CompiledPipeline::compile_with(&pipeline, &lib, narrowed_at_once()).unwrap();
         let mut given = |k: usize, asked: Option<&[&str]>| {
             p.want_outputs(asked).unwrap();
             p.set_knob("size", "k", k as f64).unwrap();
@@ -2006,12 +2015,12 @@ fn a_whole_grid_is_written_by_a_once_a_run_function_in_a_native_api() {
     assert_eq!(far, "`f` states a grid's extent from input 1, which does not exist");
 }
 
-/// Two functions of one node writing its state, the second over what the first left: each run gives
-/// what every function run gives, though nothing they read changed.
+/// Two functions of one node instance writing its state, the second over what the first left: each
+/// run gives what every function run gives, though nothing they read changed.
 #[test]
 fn a_state_writer_runs_again_once_another_function_wrote_its_state() {
     struct Sets(u32);
-    impl DynNode for Sets {
+    impl DynInstance for Sets {
         fn call(&mut self, f: usize, io: &mut Io) {
             match f {
                 0 => self.0 = *io.input::<u32>(0),
@@ -2022,7 +2031,7 @@ fn a_state_writer_runs_again_once_another_function_wrote_its_state() {
     }
     let of = |name, reads: Vec<Read>, writes: Vec<Write>| FnDecl { reads, writes, apis: vec!["native"], ..FnDecl::new(name, crate::Domain::Once) };
     let read = |input| Read::Input { input, how: Access::AtAny };
-    let sets = Component {
+    let sets = Node {
         inputs: vec![Port::of::<u32>("x"), Port::of::<u32>("y")],
         outputs: vec![num("out")],
         functions: vec![
@@ -2030,29 +2039,30 @@ fn a_state_writer_runs_again_once_another_function_wrote_its_state() {
             of("add", vec![read(1), Read::State], vec![Write::State]),
             of("show", vec![Read::State], vec![Write::Output { port: 0, how: Out::One }]),
         ],
-        ..Component::new("", crate::node_maker(|_| Box::new(Sets(0))))
+        doc: "",
+        ..Node::new(crate::instance_maker(|_| Box::new(Sets(0))))
     };
     let mut lib = knobbed();
-    lib.components_mut().push(("sets", crate::component_maker(move || sets.clone())));
-    let structure = built(|s| {
+    lib.nodes_mut().push(("sets", crate::node_maker(move || sets.clone())));
+    let pipeline = built(|s| {
         let n = s.add(Planted::Sets).named("n");
         n.read("x", s.add(Planted::Knobbed).named("a").knob("k", 3.0).out("out"));
         n.read("y", s.add(Planted::Knobbed).named("b").knob("k", 4.0).out("out"));
         s.output(n.out("out")).named("o");
     });
-    for g in [running_all(&structure), structure] {
-        let mut p = Program::compile(&g, &lib).unwrap();
+    for g in [running_all(&pipeline), pipeline] {
+        let mut p = CompiledPipeline::compile(&g, &lib).unwrap();
         let given: Vec<u32> = (0..3).map(|_| p.next_values().unwrap()[0].words[0]).collect();
         assert_eq!(given, [4 + 5; 3]);
     }
 }
 
-/// A node counting its runs, with an input reading its own count ([`Port::reads_own`]): `count`
-/// holds the state and gives it as `n`; `show` gives as `out` what it reads of `n`, touching the
-/// state as well where `with_state`. Each logs what it gave, a call each, in `log`.
-fn counts_and_reads_itself(with_state: bool, log: &Gave) -> Component {
+/// A node instance counting its runs, with an input reading its own count ([`Port::reads_own`]):
+/// `count` holds the state and gives it as `n`; `show` gives as `out` what it reads of `n`,
+/// touching the state as well where `with_state`. Each logs what it gave, a call each, in `log`.
+fn counts_and_reads_itself(with_state: bool, log: &Gave) -> Node {
     struct Counts(u32, Gave);
-    impl DynNode for Counts {
+    impl DynInstance for Counts {
         fn call(&mut self, f: usize, io: &mut Io) {
             if f == 0 {
                 self.0 += 1;
@@ -2070,30 +2080,31 @@ fn counts_and_reads_itself(with_state: bool, log: &Gave) -> Component {
     let of = |name, reads: Vec<Read>, writes: Vec<Write>| FnDecl { reads, writes, apis: vec!["native"], ..FnDecl::new(name, crate::Domain::Once) };
     let out = |port| Write::Output { port, how: Out::One };
     let seen = Read::Input { input: 0, how: Access::AtAny };
-    Component {
+    Node {
         inputs: vec![num("seen").reads_own(crate::PortRole::of("n"))],
         outputs: vec![num("n"), num("out")],
         functions: vec![
             of("count", vec![Read::State], vec![Write::State, out(0)]),
             of("show", if with_state { vec![seen, Read::State] } else { vec![seen] }, vec![out(1)]),
         ],
-        ..Component::new("", crate::node_maker(move |_| Box::new(Counts(0, log.clone()))))
+        doc: "",
+        ..Node::new(crate::instance_maker(move |_| Box::new(Counts(0, log.clone()))))
     }
 }
 
 /// What `count` and `show` of [`counts_and_reads_itself`] gave, a call each.
 type Gave = std::sync::Arc<std::sync::Mutex<[Vec<u32>; 2]>>;
 
-/// A function that declares it reads its own node asynchronously and touches no state runs apart
-/// from the node's others: its section held for five runs, it holds nothing, the node counting on;
-/// let go, it takes the newest count in the run that made it, those it missed counted, and the
-/// caller has what it made of it the next time it asks. It is called on an object of the node that
-/// never counted: no state reaches it. A node of the same functions whose reader touches the state
-/// is one section's, as before.
+/// A function that declares it reads its own node instance asynchronously and touches no state runs
+/// apart from the node instance's others: its section held for five runs, it holds nothing, the
+/// node instance counting on; let go, it takes the newest count in the run that made it, those it
+/// missed counted, and the caller has what it made of it the next time it asks. It is called on an
+/// object of the node instance that never counted: no state reaches it. A node instance of the same
+/// functions whose reader touches the state is one section's, as before.
 #[test]
 fn a_function_reading_no_state_is_held_and_its_node_runs_on() {
     let options = Options { deterministic: true, merge: crate::Merge::Off, ..Options::default() };
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let n = s.add(Planted::Counts).named("n");
         s.output(n.out("n")).named("n");
         s.output(n.out("out")).named("seen");
@@ -2102,45 +2113,46 @@ fn a_function_reading_no_state_is_held_and_its_node_runs_on() {
         let gave = Gave::default();
         let mut lib = knobbed();
         let c = counts_and_reads_itself(with_state, &gave);
-        lib.components_mut().push(("counts", crate::component_maker(move || c.clone())));
-        (Program::compile_with(&structure, &lib, options).unwrap_or_else(|e| panic!("{e:?}")), gave)
+        lib.nodes_mut().push(("counts", crate::node_maker(move || c.clone())));
+        (CompiledPipeline::compile_with(&pipeline, &lib, options).unwrap_or_else(|e| panic!("{e:?}")), gave)
     };
     let (whole, _) = compiled(true);
-    assert!(whole.producers.is_empty(), "a reader touching the state is its node's section's");
+    assert!(whole.producers.is_empty(), "a reader touching the state is its node instance's section's");
     let (mut p, gave) = compiled(false);
-    assert_eq!(p.producers.len(), 2, "the node's own section and that of the function apart");
-    let ask = |p: &mut Program| p.next_values().unwrap_or_else(|f| panic!("{f}")).iter().map(|v| v.words[0]).collect::<Vec<u32>>();
+    assert_eq!(p.producers.len(), 2, "the node instance's own section and that of the function apart");
+    let ask = |p: &mut CompiledPipeline| p.next_values().unwrap_or_else(|f| panic!("{f}")).iter().map(|v| v.words[0]).collect::<Vec<u32>>();
     let held = crate::asynchronous::Paused::new(&p.producers[1..]);
     let asked: Vec<Vec<u32>> = (0..5).map(|_| ask(&mut p)).collect();
-    assert_eq!(gave.lock().unwrap().clone(), [vec![1, 2, 3, 4, 5], vec![]], "the node ran on: {asked:?}");
+    assert_eq!(gave.lock().unwrap().clone(), [vec![1, 2, 3, 4, 5], vec![]], "the node instance ran on: {asked:?}");
     assert!(asked.iter().all(|v| v[1] == 0), "nothing of the function held: {asked:?}");
     // An output another section makes reaches the caller the next time it asks.
     assert_eq!(asked[4][0], 4, "{asked:?}");
     drop(held);
     let after: Vec<Vec<u32>> = (0..2).map(|_| ask(&mut p)).collect();
-    // Each of them takes the newest count, in the run it was made in, on an object of the node that
-    // never counted (a count there would show in the hundreds).
+    // Each of them takes the newest count, in the run it was made in, on an object of the node
+    // instance that never counted (a count there would show in the hundreds).
     assert_eq!(gave.lock().unwrap()[1], [6, 7], "{after:?}");
     assert_eq!(after, [[5, 0], [6, 6]], "what it made reaches the caller the next time it asks");
     assert_eq!(p.replaced(), [("n".to_string(), 5)], "the counts it missed while held are counted");
 }
 
-/// An input stating that it reads its own node's output is bound by the system, by an asynchronous
-/// edge: read by a function holding the node's state it is the node's own part's, so each value
-/// arrives in the next run and the empty value in the first. An edge of the program entering it is
-/// refused, and so is a declaration naming no output, or one of another type.
+/// An input stating that it reads its own node instance's output is bound by the system, by an
+/// asynchronous edge: read by a function holding the node instance's state it is the node
+/// instance's own part's, so each value arrives in the next run and the empty value in the first.
+/// An edge of the pipeline entering it is refused, and so is a declaration naming no output, or one
+/// of another type.
 #[test]
 fn an_input_reading_its_own_nodes_output_is_bound_by_the_system() {
     let mut lib = knobbed();
     let counts = counts_and_reads_itself(true, &Gave::default());
     let planted = counts.clone();
-    lib.components_mut().push(("counts", crate::component_maker(move || planted.clone())));
-    let structure = built(|s| {
+    lib.nodes_mut().push(("counts", crate::node_maker(move || planted.clone())));
+    let pipeline = built(|s| {
         let n = s.add(Planted::Counts).named("n");
         s.output(n.out("n")).named("n");
         s.output(n.out("out")).named("seen");
     });
-    let mut p = Program::compile(&structure, &lib).unwrap();
+    let mut p = CompiledPipeline::compile(&pipeline, &lib).unwrap();
     let given: Vec<[u32; 2]> = (0..3).map(|_| p.next_values().unwrap()).map(|v| [v[0].words[0], v[1].words[0]]).collect();
     assert_eq!(given, [[1, 0], [2, 1], [3, 2]]);
     let wired = built(|s| {
@@ -2148,31 +2160,31 @@ fn an_input_reading_its_own_nodes_output_is_bound_by_the_system() {
         n.read("seen", s.add(Planted::Knobbed).named("a").out("out"));
         s.output(n.out("out")).named("seen");
     });
-    let refused = Program::compile(&wired, &lib).err().expect("refused");
-    assert!(refused.iter().any(|e| e.to_string().contains("reads `n.n`, its own node's, by the system alone: leave it unconnected")), "{refused:?}");
-    let declared = |change: &dyn Fn(&mut Component)| {
+    let refused = CompiledPipeline::compile(&wired, &lib).err().expect("refused");
+    assert!(refused.iter().any(|e| e.to_string().contains("reads `n.n`, its own node instance's, by the system alone: leave it unconnected")), "{refused:?}");
+    let declared = |change: &dyn Fn(&mut Node)| {
         let mut c = counts.clone();
         change(&mut c);
         check_declaration(&c, &lib).err().unwrap_or_default()
     };
     assert_eq!(declared(&|_| {}), "");
-    assert_eq!(declared(&|c| c.inputs[0].reads_own = Some("absent")), "input `seen` reads its node's output `absent`, which does not exist");
+    assert_eq!(declared(&|c| c.inputs[0].reads_own = Some("absent")), "input `seen` reads its node instance's output `absent`, which does not exist");
     let other = declared(&|c| c.outputs[0] = Port::of::<f32>("n"));
-    assert!(other.starts_with("input `seen` reads its node's output `n`, which carries "), "{other}");
+    assert!(other.starts_with("input `seen` reads its node instance's output `n`, which carries "), "{other}");
 }
 
-/// A program dropped while code a knob needs is being built, or a structure handed is compiled, is
-/// let go at once where another is alive: what takes over from it waits for no build of the program
-/// before. The build under way ends, and no other is begun.
+/// A compiled pipeline dropped while code a knob needs is being built, or a pipeline handed is
+/// compiled, is let go at once where another is alive: what takes over from it waits for no build
+/// of the pipeline before. The build under way ends, and no other is begun.
 #[test]
-fn who_drops_a_program_does_not_wait_for_its_build_nor_has_more_begun() {
+fn who_drops_a_pipeline_does_not_wait_for_its_build_nor_has_more_begun() {
     static HELD: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
     static BEGUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     use std::{sync::atomic::Ordering::SeqCst, time::{Duration, Instant}};
     struct Slow;
     impl Backend for Slow {
-        fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
-            node.call(f, io);
+        fn call(&self, instance: &mut dyn DynInstance, f: usize, io: &mut Io) {
+            instance.call(f, io);
         }
         fn bakes_knobs(&self, _: &Plan, _: usize) -> bool {
             true
@@ -2185,25 +2197,25 @@ fn who_drops_a_program_does_not_wait_for_its_build_nor_has_more_begun() {
         fn call_built(&self, _: &crate::Built, _: &mut crate::Group) {}
     }
     struct Copies;
-    impl DynNode for Copies {
+    impl DynInstance for Copies {
         fn call(&mut self, _: usize, io: &mut Io) {
             let all = io.input::<Set>(1).clone();
             io.put(0, all);
         }
     }
     let mut lib = knobbed();
-    let knobs = lib.component("knobbed").unwrap().knobs;
+    let knobs = lib.node("knobbed").unwrap().knobs;
     let api = &mut lib.apis_mut()[0].1;
     (api.facts.fuses, api.open) = (true, crate::opener(|_| Ok(Box::new(Slow))));
-    let over = |c: Component, reads: Vec<Read>| {
+    let over = |c: Node, reads: Vec<Read>| {
         let f = FnDecl { domain: crate::Domain::Grid(WIDE), reads, ..c.functions[0].clone() };
-        Component { functions: vec![f], ..c }
+        Node { functions: vec![f], ..c }
     };
     let writes = over(sevens(Out::One), vec![]);
-    let copies = Component { knobs, inputs: vec![num("size"), set_port("in")], new: crate::node_maker(|_| Box::new(Copies)), ..writes.clone() };
+    let copies = Node { knobs, inputs: vec![num("size"), set_port("in")], new: crate::instance_maker(|_| Box::new(Copies)), ..writes.clone() };
     let copies = over(copies, vec![Read::Input { input: 1, how: Access::AtOwn }]);
-    lib.components_mut().push(("writes", crate::component_maker(move || writes.clone())));
-    lib.components_mut().push(("copies", crate::component_maker(move || copies.clone())));
+    lib.nodes_mut().push(("writes", crate::node_maker(move || writes.clone())));
+    lib.nodes_mut().push(("copies", crate::node_maker(move || copies.clone())));
     let copying = |copies: &[&str]| built(|s| {
         let size = s.add(Planted::Knobbed).named("size").knob("k", 4.0);
         for name in copies {
@@ -2214,8 +2226,8 @@ fn who_drops_a_program_does_not_wait_for_its_build_nor_has_more_begun() {
             s.output(c.out("out")).named(name);
         }
     });
-    let structure = copying(&["copies"]);
-    let compiled = || Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let pipeline = copying(&["copies"]);
+    let compiled = || CompiledPipeline::compile(&pipeline, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     let (mut p, mut q, _other) = (compiled(), compiled(), compiled());
     let hold = |held| {
         *HELD.0.lock().unwrap() = held;
@@ -2225,7 +2237,7 @@ fn who_drops_a_program_does_not_wait_for_its_build_nor_has_more_begun() {
     p.set_knob("copies", "k", 5.0).unwrap();
     let building = p.building();
     // Dropped with its build held: whether that was waited for.
-    let dropped = |p: Program| {
+    let dropped = |p: CompiledPipeline| {
         let (tell, told) = std::sync::mpsc::channel();
         let drops = std::thread::spawn(move || {
             drop(p);
@@ -2238,10 +2250,10 @@ fn who_drops_a_program_does_not_wait_for_its_build_nor_has_more_begun() {
     };
     assert_eq!(dropped(p), Ok(()), "it waited for the build");
     assert_eq!(building, ["copies.f"]);
-    // The library of the structure handed goes with the thread compiling it.
+    // The library of the pipeline handed goes with the thread compiling it.
     let (held, handed) = (Arc::new(()), copying(&["copies", "more"]));
-    let (mut its, holds, like) = (lib.clone(), held.clone(), lib.component("writes").unwrap());
-    its.components_mut().push(("holding", crate::component_maker(move || {
+    let (mut its, holds, like) = (lib.clone(), held.clone(), lib.node("writes").unwrap());
+    its.nodes_mut().push(("holding", crate::node_maker(move || {
         let _ = &holds;
         like.clone()
     })));
@@ -2254,7 +2266,7 @@ fn who_drops_a_program_does_not_wait_for_its_build_nor_has_more_begun() {
     };
     hold(true);
     let before = BEGUN.load(SeqCst);
-    q.take_structure_in(&handed, &its);
+    q.take_pipeline_in(&handed, &its);
     drop(its);
     until("no build begun", &|| BEGUN.load(SeqCst) > before);
     assert_eq!(dropped(q), Ok(()), "it waited for the compile");
@@ -2262,15 +2274,15 @@ fn who_drops_a_program_does_not_wait_for_its_build_nor_has_more_begun() {
     assert_eq!(BEGUN.load(SeqCst) - before, 1, "builds begun of two");
 }
 
-/// A program's back end goes with it whoever holds a keep beside it: one another thread took holds
+/// A pipeline's back end goes with it whoever holds a keep beside it: one another thread took holds
 /// only what is opened for that thread. That is what it opens itself and what the threads doing work
 /// of its do, a piece of it or all they were started for; what they open goes with the keep.
 #[test]
 fn a_keep_holds_what_is_opened_for_whoever_took_it_alone() {
     struct Counted(#[allow(dead_code)] Arc<()>);
     impl Backend for Counted {
-        fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
-            node.call(f, io);
+        fn call(&self, instance: &mut dyn DynInstance, f: usize, io: &mut Io) {
+            instance.call(f, io);
         }
     }
     // Per back end alive one hold on `open`; on a device of its own, which no other test opens.
@@ -2279,9 +2291,9 @@ fn a_keep_holds_what_is_opened_for_whoever_took_it_alone() {
     let (api, to) = (&mut lib.apis_mut()[0].1, open.clone());
     api.reaches = || vec![Reach { device: "kept_alone", host: true }];
     api.open = crate::opener(move |_| Ok(Box::new(Counted(to.clone()))));
-    let structure = built(|s| _ = s.output(s.add(Planted::Source).out("out")).named("o"));
+    let pipeline = built(|s| _ = s.output(s.add(Planted::Source).out("out")).named("o"));
     let runs = || {
-        let mut p = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = CompiledPipeline::compile(&pipeline, &lib).unwrap_or_else(|e| panic!("{e:?}"));
         p.next_values().unwrap_or_else(|e| panic!("{e}"));
     };
     // Beside the opener's own hold and the one here.
@@ -2328,30 +2340,30 @@ fn a_keep_holds_what_is_opened_for_whoever_took_it_alone() {
     assert_eq!(kept(), 0, "gone with it");
 }
 
-/// A knob the system itself gives a node is no component's to declare: its value would never
-/// reach the component's code.
+/// A knob the system itself gives a node instance is no node's to declare: its value would never
+/// reach the node's code.
 #[test]
-fn a_component_declaring_a_knob_of_the_system_s_is_refused() {
+fn a_node_declaring_a_knob_of_the_system_s_is_refused() {
     let mut c = sevens(Out::Whole(WIDE));
     c.knobs = vec![crate::KnobDecl { name: "limit", ..crate::KnobDecl::NONE }];
     assert_eq!(check_declaration(&c, &lib()), Ok(()));
     c.knobs[0].name = crate::model::NODE_KNOBS[0].name;
-    assert!(check_declaration(&c, &lib()).unwrap_err().contains("which the system itself gives a node"));
+    assert!(check_declaration(&c, &lib()).unwrap_err().contains("which the system itself gives a node instance"));
 }
 
 /// What the caller asked for stays asked for as an edge is observed and as it is observed no
 /// longer: the outputs named are the ones given, each in the format asked for.
 #[test]
 fn an_edge_observed_the_outputs_asked_for_stay_asked_for() {
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let d = s.add(Planted::Double).named("d");
         d.read("in", s.add(Planted::Knobbed).named("a").out("out"));
         let b = s.add(Planted::Knobbed).named("b");
         s.output(s.group("two counts").member("a", d.out("out")).member("b", b.out("out"))).named("o");
     });
-    let mut p = Program::compile_with(&structure, &knobbed(), narrowed_at_once()).unwrap();
-    let edge = structure.edges.iter().position(|e| e.from.node == "a").expect("the edge from `a`");
-    let given = |p: &mut Program| p.next_values().unwrap().into_iter().map(|o| o.name).collect::<Vec<_>>();
+    let mut p = CompiledPipeline::compile_with(&pipeline, &knobbed(), narrowed_at_once()).unwrap();
+    let edge = pipeline.edges.iter().position(|e| e.from.instance == "a").expect("the edge from `a`");
+    let given = |p: &mut CompiledPipeline| p.next_values().unwrap().into_iter().map(|o| o.name).collect::<Vec<_>>();
     p.want_outputs(Some(&["o.b"])).unwrap();
     p.give_as(&[("o.b", Format::Here)]).unwrap();
     assert_eq!(given(&mut p), ["o.b"]);
@@ -2397,10 +2409,10 @@ fn two_numbers() -> Port {
     Port { name: "in", ..variant(0) }.parts(parts)
 }
 
-/// A component building its state in `built` and read through an open function listing
+/// A node building its state in `built` and read through an open function listing
 /// `queried`, with code text in `text`.
-fn built_and_queried(built: &[&'static str], queried: &[&'static str]) -> Component {
-    Component {
+fn built_and_queried(built: &[&'static str], queried: &[&'static str]) -> Node {
+    Node {
         outputs: vec![Port::of::<u32>("out")],
         functions: vec![
             FnDecl {
@@ -2417,7 +2429,8 @@ fn built_and_queried(built: &[&'static str], queried: &[&'static str]) -> Compon
             },
         ],
         code: vec![("text", "")],
-        ..Component::new("", crate::node_maker(|_| Box::new(Num(0))))
+        doc: "",
+        ..Node::new(crate::instance_maker(|_| Box::new(Num(0))))
     }
 }
 
@@ -2425,24 +2438,26 @@ fn built_and_queried(built: &[&'static str], queried: &[&'static str]) -> Compon
 fn a_node_has_code_where_it_runs_its_functions_and_its_open_ones_run_where_callers_do() {
     let mut lib = lib();
     let only_open = || built_and_queried(&["native"], &["native", "text"]);
-    lib.components_mut().push(("only_open", crate::component_maker(only_open)));
+    lib.nodes_mut().push(("only_open", crate::node_maker(only_open)));
     let (open, half) = (only_open(), built_and_queried(&["native", "text"], &["native"]));
-    // Its only code in `text` is its open function: the node cannot be put there whole, callers
-    // there may call it, and a check places it there (only the open function running there).
+    // Its only code in `text` is its open function: the node instance cannot be put there whole,
+    // callers there may call it, and a check places it there (only the open function running
+    // there).
     assert!(lib.has_code(&open, "native") && !lib.has_code(&open, "text"));
     assert!(lib.open_in(&open, "text"));
     let apis =
-        |c: &Component| crate::check::placements(&lib, c).iter().map(|p| p.api).collect::<Vec<_>>();
+        |c: &Node| crate::scoring::placements(&lib, c).iter().map(|p| p.api).collect::<Vec<_>>();
     assert_eq!(apis(&open), ["native", "text"]);
-    // The compiler refuses the node put there whole by the same decision.
-    let text = |s: &Structure| {
+    // The compiler refuses the node instance put there whole by the same decision.
+    let text = |s: &Pipeline| {
         let k = s.unit(&["dev"]).named("k");
         s.add(Planted::OnlyOpen).named("a").within(k);
     };
-    let r = Program::compile(&built(text), &lib);
+    let r = CompiledPipeline::compile(&built(text), &lib);
     let r = r.err().expect("refused");
     assert!(r.iter().any(|e| *e == (Why::Unfit, "a.build")), "{r:?}");
-    // Built in `text` but its open function not: the node may be put there, its callers not.
+    // Built in `text` but its open function not: the node instance may be put there, its callers
+    // not.
     assert!(lib.has_code(&half, "text") && !lib.open_in(&half, "text"));
     assert_eq!(apis(&half), ["native"]);
 }
@@ -2457,7 +2472,7 @@ fn opened_or_stored() -> Library {
         let empty = crate::Empty { native: || Box::new(0u32), code: &[("text", "")], offers: &[] };
         Port::of::<u32>(name).stored(stored).empty(empty)
     }
-    let part = |reads: Option<Access>, out: Out| Component {
+    let part = |reads: Option<Access>, out: Out| Node {
         inputs: reads.map(|_| port("in")).into_iter().collect(),
         outputs: vec![port("out")],
         functions: vec![FnDecl {
@@ -2467,36 +2482,36 @@ fn opened_or_stored() -> Library {
             ..FnDecl::new("f", if out == Out::Callable { crate::Domain::Open } else { crate::Domain::Once })
         }],
         code: vec![("text", "")],
-        ..component(false, num("out"))
+        ..node(false, num("out"))
     };
-    let turns = move || Component {
+    let turns = move || Node {
         inputs: vec![port("in").starts_as(crate::PortRole::of("first")), port("first")],
         ..part(Some(Access::AtAny), Out::Work)
     };
     let mut lib = lib();
-    lib.components_mut().extend([
-        ("gives", crate::component_maker(move || part(None, Out::Callable))),
-        ("calls", crate::component_maker(move || part(Some(Access::Calls), Out::Callable))),
-        ("takes", crate::component_maker(move || part(Some(Access::Calls), Out::One))),
-        ("makes", crate::component_maker(move || part(None, Out::One))),
-        ("reads", crate::component_maker(move || part(Some(Access::AtAny), Out::One))),
-        ("turns", crate::component_maker(turns)),
+    lib.nodes_mut().extend([
+        ("gives", crate::node_maker(move || part(None, Out::Callable))),
+        ("calls", crate::node_maker(move || part(Some(Access::Calls), Out::Callable))),
+        ("takes", crate::node_maker(move || part(Some(Access::Calls), Out::One))),
+        ("makes", crate::node_maker(move || part(None, Out::One))),
+        ("reads", crate::node_maker(move || part(Some(Access::AtAny), Out::One))),
+        ("turns", crate::node_maker(turns)),
     ]);
     lib
 }
 
 /// An input called and bound to a stored value, or read as stored and bound to open functions, is
 /// refused once, however the edge into it is marked and however what is made over it is read: in
-/// the run, as the run before ended, from another program or across a gate, where the node's open
-/// functions are made again.
+/// the run, as the run before ended, from another pipeline or across a gate, where the node
+/// instance's open functions are made again.
 #[test]
 fn a_value_of_the_other_kind_is_refused_however_it_is_read() {
     let _keep = crate::Keep::new();
-    type Mark = fn(crate::structure::Edge<'_>);
+    type Mark = fn(crate::pipeline::Edge<'_>);
     let marks: [(&str, Mark); 4] =
         [("in the run", |_| {}), ("late", |e| _ = e.late()), ("asynchronous", |e| _ = e.asynchronous()), ("gated", |e| _ = e.gate(Gate::default()))];
     let lib = opened_or_stored();
-    let refused = |g: &BuiltStructure| -> Vec<Invalid> { Program::compile(g, &lib).err().unwrap_or_default() };
+    let refused = |g: &BuiltPipeline| -> Vec<Invalid> { CompiledPipeline::compile(g, &lib).err().unwrap_or_default() };
     // One refusal, at the input, saying what to bind it to instead.
     let one = |e: &[Invalid], at: &str, cure: &str| *e == [(Why::TypeMismatch, at)] && e[0].reason.contains(cure);
     let (gives_open, is_stored) = ("bind it to an output that gives open functions", "bind it to an output that is a stored value");
@@ -2539,14 +2554,14 @@ fn a_value_of_the_other_kind_is_refused_however_it_is_read() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A component is checked once per API its code is in, on the first slot the API reaches: a run
+/// A node is checked once per API its code is in, on the first slot the API reaches: a run
 /// with more devices of a kind multiplies no check.
 #[test]
-fn a_check_places_a_component_once_per_api_whatever_slots_it_reaches() {
+fn a_check_places_a_node_once_per_api_whatever_slots_it_reaches() {
     let mut lib = lib();
     lib.apis_mut()[1].1.reaches = || ["dev", "dev2"].map(|device| Reach { device, host: false }).into();
     let c = built_and_queried(&["native", "text"], &["native", "text"]);
-    let shown: Vec<String> = crate::check::placements(&lib, &c).into_iter().map(|p| p.shown).collect();
+    let shown: Vec<String> = crate::scoring::placements(&lib, &c).into_iter().map(|p| p.shown).collect();
     assert_eq!(shown, ["native on host", "text on dev"]);
 }
 

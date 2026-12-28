@@ -1,5 +1,5 @@
 //! Arithmetic a reference writes once and works twice: in f32, each operation one correctly
-//! rounded step (the contract a component is held to), and in f64, rounded to f32 once at the
+//! rounded step (the contract a node is held to), and in f64, rounded to f32 once at the
 //! end (the truth it approximates, [`mr_core::Port::truth_of`]). A reference writes its formula
 //! over [`Real`] and calls it at both.
 

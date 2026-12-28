@@ -1,6 +1,6 @@
 //! The record of speed and the judgement "slower than recorded beyond noise".
 //!
-//! One entry is one measure taken: what was measured (the program by its identity, the
+//! One entry is one measure taken: what was measured (the pipeline by its identity, the
 //! knobs given, the inputs' sizes, the devices, the placement, the circumstance and, for a
 //! build, which build it was and how it was made), under what (the machine, the commit, the
 //! build options), the measure's name, the method's name, and its samples (or their summary:
@@ -125,8 +125,8 @@ pub fn machine() -> String {
 /// with like.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct What {
-    /// The identity ([`identity`]) of the program building what ran.
-    pub program: String,
+    /// The identity ([`identity`]) of the pipeline building what ran.
+    pub compiled: String,
     /// The renderer's name as given (shown; not compared: the identity is).
     pub name: String,
     /// The knobs, fields and settings given, as said.
@@ -139,7 +139,7 @@ pub struct What {
     pub placement: String,
     /// What the caller measured in (a view or a path through views).
     pub circumstance: String,
-    /// For a build: which (`node.function (API, when)`) and how it was made; empty for a run.
+    /// For a build: which (`instance.function (API, when)`) and how it was made; empty for a run.
     pub build: String,
 }
 
@@ -282,8 +282,8 @@ impl Entry {
     /// machine, the build options, the measure and the method (not the commit, not the name).
     pub(crate) fn alike(&self, other: &Entry) -> bool {
         let (a, b) = (&self.what, &other.what);
-        (&a.program, &a.knobs, &a.sizes, &a.devices, &a.placement, &a.circumstance, &a.build)
-            == (&b.program, &b.knobs, &b.sizes, &b.devices, &b.placement, &b.circumstance, &b.build)
+        (&a.compiled, &a.knobs, &a.sizes, &a.devices, &a.placement, &a.circumstance, &a.build)
+            == (&b.compiled, &b.knobs, &b.sizes, &b.devices, &b.placement, &b.circumstance, &b.build)
             && self.under.machine == other.under.machine
             && self.under.options == other.under.options
             && self.measure == other.measure
@@ -301,7 +301,7 @@ impl Entry {
         let mut fields: Vec<(&str, String)> = vec![
             ("measure", self.measure.clone()),
             ("method", self.method.clone()),
-            ("graph", w.program.clone()),
+            ("graph", w.compiled.clone()),
             ("name", w.name.clone()),
             ("knobs", w.knobs.clone()),
             ("sizes", w.sizes.clone()),
@@ -347,7 +347,7 @@ impl Entry {
             match k {
                 "measure" => (e.measure, measure) = (v, true),
                 "method" => (e.method, method) = (v, true),
-                "graph" => w.program = v,
+                "graph" => w.compiled = v,
                 "name" => w.name = v,
                 "knobs" => w.knobs = v,
                 "sizes" => w.sizes = v,
@@ -619,7 +619,7 @@ pub(crate) fn entry(what: &What, under: &Under, measure: Measure, method: &str, 
 
 /// The entries of a run measured as `what` (its `build` field unused) under `under`: its run
 /// times, and each build's time and, where its API says, size. A build's entries name it
-/// (`node.function (API, when): how`, how without the file named) as part of what was
+/// (`instance.function (API, when): how`, how without the file named) as part of what was
 /// measured; failed builds are left out.
 pub fn entries(what: &What, under: &Under, times: &[f64], builds: &[BuildCost]) -> Vec<Entry> {
     let mut out = vec![entry(what, under, FRAME_TIME, PER_FRAME, times.to_vec())];

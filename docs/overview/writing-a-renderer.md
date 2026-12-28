@@ -1,12 +1,12 @@
 # Writing a renderer
 
 A renderer is a Rust struct named `Renderer` with one function, `build`, which places nodes in the
-structure `s` it is given. The [overview](README.md) shows a whole one, `spine`. Being plain Rust,
+pipeline `s` it is given. The [overview](README.md) shows a whole one, `spine`. Being plain Rust,
 it may use loops, conditions and functions like any other program.
 
 ## Running one
 
-The programs in [`crates/mr-parts/programs/`](../../crates/mr-parts/programs/) are built into the
+The pipelines in [`crates/mr-parts/pipelines/`](../../crates/mr-parts/pipelines/) are built into the
 binary and known by their file names. After `cargo build --release`:
 
 ```sh
@@ -14,7 +14,7 @@ target/release/multirenderer run spine --world=forest 480x300 image=file:forest.
 target/release/multirenderer fly spine --world=forest
 ```
 
-The first writes one picture; `image` is the name the program gave its output. The second opens a
+The first writes one picture; `image` is the name the pipeline gave its output. The second opens a
 window to fly in. Here the camera is placed too, which gives the overview's picture:
 
 ```sh
@@ -23,15 +23,15 @@ target/release/multirenderer run spine --world=forest \
 ```
 
 `view` is the name of an input, and `x` to `tz` are fields of it: where the eye is and what it looks
-at. The knobs of nodes are set the same way, as `NODE.KNOB=VALUE`. `target/release/multirenderer
+at. The knobs of nodes are set the same way, as `INSTANCE.KNOB=VALUE`. `target/release/multirenderer
 --help` lists the rest.
 
-Renderers of many other structures are kept as source, to open, change and build upon: [Graphs kept
+Renderers of many other pipelines are kept as source, to open, change and build upon: [Graphs kept
 as source](graphs.md).
 
 ## A knob of its own
 
-A program may state a knob while it builds, declared as a node's is, and gets its value there. One
+A pipeline may state a knob while it builds, declared as a node's is, and gets its value there. One
 that counts is walked:
 
 ```rust
@@ -42,8 +42,8 @@ for k in s.times(layers) {
 ```
 
 `layers=5` on the command line makes five, and the editor shows the knob beside its line. Set there,
-the program is run again and what it builds is swapped in, without compiling any Rust; a node goes
-on where its name, its component and all it reads are as before, so name what should. `s.knob(...)`
+the pipeline is run again and what it builds is swapped in, without compiling any Rust; a node instance goes
+on where its name, its node and all it reads are as before, so name what should. `s.knob(...)`
 gives the value alone.
 
 ## Making your own
@@ -80,7 +80,7 @@ A file kept anywhere else opens in the editor, which builds it and runs it:
 target/release/multirenderer show spine --world=forest
 ```
 
-prints the program and then, for each value read, how it travels and why. Some of its lines:
+prints the pipeline and then, for each value read, how it travels and why. Some of its lines:
 
 ```text
 // edge store.volume -> walk.volume: compiled into its caller; [...]
@@ -89,14 +89,14 @@ prints the program and then, for each value read, how it travels and why. Some o
 // edge view.value -> shade.view: stored: `shade` reads it other than at its own index; holds lighting
 ```
 
-The program does not choose these; it can ask for them, by a mark on the value read (`.fuse()`,
+The pipeline does not choose these; it can ask for them, by a mark on the value read (`.fuse()`,
 `.apart()`). Marks also say [when a value arrives](pace-splitting-history.md).
 
 ## Nodes are Rust values
 
-`s.add(QueryHits::Primary)` places a component as a Rust value, one of its type of node: its inputs
-are methods and its outputs fields, so the Rust compiler finds a wrong name. A program that
-chooses a node by text while it runs asks for the value of that name, `"primary".parse::<Nodes>()?`
+`s.add(QueryHits::Primary)` places a node as a Rust value, one of its type of node: its inputs
+are methods and its outputs fields, so the Rust compiler finds a wrong name. A pipeline that
+chooses a node instance by text while it runs asks for the value of that name, `"primary".parse::<Nodes>()?`
 (an unknown one is refused with the nearest there is), and places it alike; its inputs and outputs
 are then named by their roles, `.read(In::camera, ..)` and `.out(Out::hits)`. This piece of [a test](../../crates/mr-parts/tests/sources/wrong_typed.rs) is wrong in its last three
 lines:
@@ -117,7 +117,7 @@ shade.hits(prim.hit);
 | `shade.hits(prim.hit)` | no field `hit` on type `mr_parts::nodes::query_hits::QueryHits<'_>` |
 
 Both ways mix freely. What neither shows Rust, such as an input left unconnected, the library
-[refuses](refusals.md) when it compiles the structure.
+[refuses](refusals.md) when it compiles the pipeline.
 
-The rules are in the architecture: [the program and its
-structure](../architecture/program.md). Next: [combinations](combinations.md).
+The rules are in the architecture: [the pipeline's code and its
+pipeline](../architecture/pipeline.md). Next: [combinations](combinations.md).

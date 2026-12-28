@@ -1,5 +1,5 @@
-//! A knob declared on one line by its nature, whoever declares it: a component, a world. Each states its range,
-//! which is no clamp: what a value outside it makes is the declaring part's to say.
+//! A knob declared on one line by its nature, whoever declares it: a node, a world. Each states its
+//! range, which is no clamp: what a value outside it makes is the declaring part's to say.
 use mr_core::{KnobDecl, Spacing};
 
 /// A whole number walked evenly: a count, or one with 0 for none.

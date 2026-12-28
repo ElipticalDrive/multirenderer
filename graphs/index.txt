@@ -1,42 +1,42 @@
-# What each graph here is made of, derived from the structure it builds.
+# What each graph here is made of, derived from the pipeline it builds.
 # Written by `multirenderer graphs index`, never by hand.
 
 mesh-copies
-  source: 243a680f6ec441ba
-  nodes: 7
+  source: bcacb3fc5cdf8307
+  node instances: 7
   kinds: query_pair | dense_grid → dda | default unit | post
   node types: changes_volume, query_hits, query_pair, shading, triangles_query, view_camera, volume_query
-  components: dda, dense_grid, face_shade, pinhole_camera, primary, query_join, triangle_bvh
+  nodes: dda, dense_grid, face_shade, pinhole_camera, primary, query_join, triangle_bvh
   inputs: camera data, instances, triangles, world
 
 path-traced
-  source: 9251d8c2f01040ff
-  nodes: 9
+  source: 0bfe95216a9beb60
+  node instances: 9
   kinds: query_hits | dense_grid → dda | default unit | post, late
   node types: arriving_lights, changes_volume, colour_history, light_shares, lit_shading, query_hits, sky_opennesses, view_camera, volume_query
-  components: ambient_occlusion, bounce_rays, dda, dense_grid, jittered_rays, light_rays, lit_shade, pinhole_camera, temporal_accumulate
+  nodes: ambient_occlusion, bounce_rays, dda, dense_grid, jittered_rays, light_rays, lit_shade, pinhole_camera, temporal_accumulate
   inputs: camera data, world
 
 rays-and-raster
-  source: eee4d60f4d654a81
-  nodes: 8
+  source: f782d64e7a7a03aa
+  node instances: 8
   kinds: query_hits | dense_grid → dda → exposed_faces | default unit | post
   node types: changes_faces, changes_volume, face_hits, query_hits, shading, view_camera, volume_query
-  components: dda, dense_grid, exposed_faces, face_raster, face_shade, pinhole_camera, primary
+  nodes: dda, dense_grid, exposed_faces, face_raster, face_shade, pinhole_camera, primary
   inputs: camera data, world
 
 textures-mipped
-  source: 4d427897b4213643
-  nodes: 6
+  source: f85078586bb3a8ce
+  node instances: 6
   kinds: query_hits | dense_grid → dda → picture_levels | default unit | reference, post
   node types: changes_volume, pictures_levels, query_hits, shading, view_camera, volume_query
-  components: dda, dense_grid, face_shade, picture_levels, pinhole_camera, primary
+  nodes: dda, dense_grid, face_shade, picture_levels, pinhole_camera, primary
   inputs: camera data, world
 
 two-views
-  source: e5243b3441a2ea48
-  nodes: 8
+  source: 4c3284e6efab47e5
+  node instances: 8
   kinds: query_hits | dense_grid → dda + orthographic_camera | default unit | plain
   node types: changes_volume, query_hits, shading, view_camera, volume_query
-  components: dda, dense_grid, face_shade, orthographic_camera, pinhole_camera, primary
+  nodes: dda, dense_grid, face_shade, orthographic_camera, pinhole_camera, primary
   inputs: camera data, world

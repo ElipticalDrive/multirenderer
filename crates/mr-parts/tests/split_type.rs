@@ -1,16 +1,16 @@
 //! The split type: a type whose pieces are of another type than itself (a run of numbers that
 //! knows where it starts), split for a work group, each member given its own piece, and the
-//! bundle the members write joined by the join it carries, the split's; a program's own join in
+//! bundle the members write joined by the join it carries, the split's; a pipeline's own join in
 //! its place, checked to take that piece and give that whole; a whole given where a piece is
 //! taken, and the other way about, refused by name. And every type of the library stating a
 //! split, found by itself, gives back the values its providers give split and joined, word for
 //! word; a split planted wrong is caught.
 use std::sync::Arc;
 
-use mr_core::structure::{Part as _, Structure, Unit, generic};
+use mr_core::pipeline::{Part as _, Pipeline, Unit, generic};
 use mr_core::{
-    Access, Across, Cells, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Io, Joins,
-    Library, Options, Port, Program, Why, Invalid,
+    Access, Across, Cells, Node, Domain, DynInstance, FnDecl, BuiltPipeline, InputRole, Io, Joins,
+    Library, Options, Port, CompiledPipeline, Why, Invalid,
 };
 use mr_core::{Read, Split, Stored, Write, split::joined};
 
@@ -51,7 +51,7 @@ impl Split for Runs {
     }
 }
 
-/// A program's own join: the runs in the other order.
+/// A pipeline's own join: the runs in the other order.
 struct Reversed;
 
 impl Joins for Reversed {
@@ -84,7 +84,7 @@ fn numbers(name: &'static str) -> Port {
 /// Gives the numbers 0..COUNT.
 struct Counted;
 
-impl DynNode for Counted {
+impl DynInstance for Counted {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write_value(Out::numbers, Box::new(Arc::new((0..COUNT).collect::<Vec<u32>>()) as Numbers));
     }
@@ -93,7 +93,7 @@ impl DynNode for Counted {
 /// Each number of its run plus 1000 times where the run starts.
 struct Placed;
 
-impl DynNode for Placed {
+impl DynInstance for Placed {
     fn call(&mut self, _: usize, io: &mut Io) {
         let run = io.read_value(In::run).expect("a run").downcast_ref::<Run>().expect("a run, not the numbers");
         let numbers = run.numbers.iter().map(|n| n + 1000 * run.first).collect();
@@ -104,7 +104,7 @@ impl DynNode for Placed {
 /// Each number of its run plus the number at its place in the whole beside it.
 struct Beside;
 
-impl DynNode for Beside {
+impl DynInstance for Beside {
     fn call(&mut self, _: usize, io: &mut Io) {
         let whole = io.read_value(In::whole).expect("the whole").downcast_ref::<Numbers>().expect("the numbers").clone();
         let run = io.read_value(In::run).expect("a run").downcast_ref::<Run>().expect("a run, not the numbers");
@@ -123,68 +123,71 @@ fn placed(numbers: &[u32], members: usize) -> Vec<u32> {
 fn library() -> Library {
     let mut lib = mr_parts::library();
     let f = |domain, reads| FnDecl { reads, writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], apis: vec!["scalar"], ..FnDecl::new("f", domain) };
-    let counted = Component {
+    let counted = Node {
         outputs: vec![numbers("numbers")],
         functions: vec![f(Domain::Once, vec![])],
-        ..Component::new("The numbers to COUNT.", mr_core::node_maker(|_| Box::new(Counted)))
+        doc: "The numbers to COUNT.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Counted)))
     };
-    let placed = Component {
+    let placed = Node {
         inputs: vec![Port::of::<Run>("run")],
         outputs: vec![Port::of::<Run>("placed")],
         functions: vec![f(In::run.items(), vec![In::run.read(Access::AtOwn)])],
-        ..Component::new("A run placed by where it starts.", mr_core::node_maker(|_| Box::new(Placed)))
+        doc: "A run placed by where it starts.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Placed)))
     };
-    let summed = Component { inputs: vec![numbers("numbers")], ..counted.clone() };
+    let summed = Node { inputs: vec![numbers("numbers")], ..counted.clone() };
     let reads = vec![Read::Input { input: 0, how: Access::AtOwn }, In::whole.read(Access::AtAny)];
-    let beside = Component {
+    let beside = Node {
         inputs: vec![Port::of::<Run>("run"), numbers("whole")],
         outputs: vec![Port::of::<Run>("beside")],
         functions: vec![f(In::run.items(), reads)],
-        ..Component::new("A run beside the whole.", mr_core::node_maker(|_| Box::new(Beside)))
+        doc: "A run beside the whole.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Beside)))
     };
-    lib.components_mut().extend([
-        (Planted::Counted.name(), mr_core::component_maker(move || counted.clone())),
-        (Planted::Placed.name(), mr_core::component_maker(move || placed.clone())),
-        (Planted::Summed.name(), mr_core::component_maker(move || summed.clone())),
-        (Planted::Beside.name(), mr_core::component_maker(move || beside.clone())),
+    lib.nodes_mut().extend([
+        (Planted::Counted.name(), mr_core::node_maker(move || counted.clone())),
+        (Planted::Placed.name(), mr_core::node_maker(move || placed.clone())),
+        (Planted::Summed.name(), mr_core::node_maker(move || summed.clone())),
+        (Planted::Beside.name(), mr_core::node_maker(move || beside.clone())),
     ]);
     lib
 }
 
 /// A work group of `n` units of one core each.
-fn all(s: &Structure, n: usize) -> Unit<'_> {
+fn all(s: &Pipeline, n: usize) -> Unit<'_> {
     let units: Vec<_> = (0..n).map(|k| s.unit(&["cpu"]).cores(1).named(&format!("u{k}"))).collect();
     s.work_group(&units).named("all")
 }
 
-/// A component of the program's own: its name, and what makes it.
-type Own = (&'static str, fn() -> Component);
+/// A node of the pipeline's own: its name, and what makes it.
+type Own = (&'static str, fn() -> Node);
 
 /// The numbers split over `members`, placed by each member, joined by the generic join, or by
-/// `own`, the program's own `Joins` named so.
-fn program(members: usize, own: Option<Own>) -> (BuiltStructure, Library) {
-    let s = Structure::default();
+/// `own`, the pipeline's own `Joins` named so.
+fn compiled(members: usize, own: Option<Own>) -> (BuiltPipeline, Library) {
+    let s = Pipeline::default();
     let cut = s.add(generic::Split).named("cut");
     cut.whole(s.add(Planted::Counted).named("source").out(Out::numbers));
     let placed = s.add(Planted::Placed).named("placed").within(all(&s, members));
     placed.read(In::run, cut.pieces);
     let joined = match own {
-        Some((name, make)) => s.own_node(name, make),
-        None => s.add(generic::Join).node(),
+        Some((name, make)) => s.own_instance(name, make),
+        None => s.add(generic::Join).instance(),
     };
     joined.named("joined").read(In::pieces, placed.out(Out::placed));
     s.output(joined.out(Out::whole)).named("o");
     let made = s.assembled(library()).unwrap_or_else(|e| panic!("{e}"));
-    (made.structure, made.library)
+    (made.pipeline, made.library)
 }
 
-fn run((g, lib): &(BuiltStructure, Library)) -> Vec<u32> {
-    let mut p = Program::compile_with(g, lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}\n{g}"));
+fn run((g, lib): &(BuiltPipeline, Library)) -> Vec<u32> {
+    let mut p = CompiledPipeline::compile_with(g, lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}\n{g}"));
     p.next_stored().unwrap_or_else(|f| panic!("{f}")).remove(0).1.to_vec()
 }
 
-fn refused((g, lib): &(BuiltStructure, Library)) -> Vec<Invalid> {
-    Program::refused(g, lib, Options::default())
+fn refused((g, lib): &(BuiltPipeline, Library)) -> Vec<Invalid> {
+    CompiledPipeline::refused(g, lib, Options::default())
 }
 
 /// That `e` has a refusal of kind `why` at `at`, naming each of `named`.
@@ -202,25 +205,25 @@ fn assert_one(e: &[Invalid], why: Why, at: &str, named: &[&str]) {
 fn each_member_is_given_its_own_piece_and_the_bundle_joins_by_the_split() {
     let numbers: Vec<u32> = (0..COUNT).collect();
     for members in [1, 2, 3, 12] {
-        assert_eq!(run(&program(members, None)), placed(&numbers, members), "{members} members");
+        assert_eq!(run(&compiled(members, None)), placed(&numbers, members), "{members} members");
     }
 }
 
 #[test]
-fn a_program_joins_by_its_own_join_checked_to_take_the_piece_and_give_the_whole() {
+fn a_pipeline_joins_by_its_own_join_checked_to_take_the_piece_and_give_the_whole() {
     let numbers: Vec<u32> = (0..COUNT).collect();
-    let reversed = program(3, Some(("reversed", mr_core::joining::<Reversed>)));
+    let reversed = compiled(3, Some(("reversed", mr_core::joining::<Reversed>)));
     let runs = placed(&numbers, 3);
     let want: Vec<u32> = [&runs[6..], &runs[3..6], &runs[..3]].concat();
     assert_eq!(run(&reversed), want);
-    let elsewhere = refused(&program(3, Some(("elsewhere", mr_core::joining::<Elsewhere>))));
+    let elsewhere = refused(&compiled(3, Some(("elsewhere", mr_core::joining::<Elsewhere>))));
     assert_one(&elsewhere, Why::TypeMismatch, "joined", &["`alloc::vec::Vec<f32>`"]);
 }
 
 #[test]
 fn a_whole_given_for_a_piece_and_a_piece_for_a_whole_are_refused_by_name() {
     let whole = {
-        let s = Structure::default();
+        let s = Pipeline::default();
         let placed = s.add(Planted::Placed).named("placed").within(all(&s, 2));
         placed.read(In::run, s.add(Planted::Counted).named("source").out(Out::numbers));
         let joined = s.add(generic::Join).named("joined");
@@ -231,7 +234,7 @@ fn a_whole_given_for_a_piece_and_a_piece_for_a_whole_are_refused_by_name() {
     };
     assert_among(&refused(&whole), Why::TypeMismatch, "source.numbers -> placed.run", &["put a `split` between"]);
     let piece = {
-        let s = Structure::default();
+        let s = Pipeline::default();
         let cut = s.add(generic::Split).named("cut");
         cut.whole(s.add(Planted::Counted).named("source").out(Out::numbers));
         let group = all(&s, 2);
@@ -260,7 +263,7 @@ fn dropping(words: &[u32], reuse: Option<mr_core::Value>, held: mr_core::PartBit
 #[test]
 fn every_type_stating_a_split_gives_its_values_back_word_for_word() {
     let lib = mr_parts::library();
-    let all = mr_core::check::split_round_trips(&lib);
+    let all = mr_core::scoring::split_round_trips(&lib);
     let failed: Vec<_> = all.iter().filter(|(_, _, r)| !matches!(r, Ok(n) if *n > 0)).collect();
     assert!(all.len() > 1 && failed.is_empty(), "{} splits; failed: {failed:#?}", all.len());
     // Each of the algorithms of a type stating several.
@@ -279,12 +282,12 @@ fn every_type_stating_a_split_gives_its_values_back_word_for_word() {
         p.splittings = wrong.splits_as_stored(Across::Anywhere).splittings;
     };
     planted.edges_mut().iter_mut().flat_map(|e| &mut e.1).filter(|p| p.ty == first.ty).for_each(fault);
-    for (_, make) in planted.components_mut().iter_mut() {
+    for (_, make) in planted.nodes_mut().iter_mut() {
         let mut c = make();
         c.inputs.iter_mut().chain(c.outputs.iter_mut()).filter(|p| p.ty == first.ty).for_each(fault);
-        *make = mr_core::component_maker(move || c.clone());
+        *make = mr_core::node_maker(move || c.clone());
     }
-    let caught = mr_core::check::split_round_trips(&planted);
+    let caught = mr_core::scoring::split_round_trips(&planted);
     let wrong: Vec<_> = caught.iter().filter(|(_, _, r)| r.is_err()).collect();
     assert!(wrong.len() == 1 && wrong[0].0 == all[0].0, "{wrong:?}");
     assert!(wrong[0].2.as_ref().unwrap_err().contains("a piece holds one value per cell of its share"), "{wrong:?}");
@@ -293,8 +296,8 @@ fn every_type_stating_a_split_gives_its_values_back_word_for_word() {
 /// The numbers split over the `members` first of units `u0`.., placed by a node on that work
 /// group, and placed again by one on the work group of the `other` first, given what the first
 /// wrote (the same group where `other` is none), joined.
-fn twice(members: usize, other: Option<usize>) -> (BuiltStructure, Library) {
-    let s = Structure::default();
+fn twice(members: usize, other: Option<usize>) -> (BuiltPipeline, Library) {
+    let s = Pipeline::default();
     let units: Vec<_> = (0..members.max(other.unwrap_or(0))).map(|k| s.unit(&["cpu"]).cores(1).named(&format!("u{k}"))).collect();
     let first = s.work_group(&units[..members]).named("all");
     let second = other.map_or(first, |m| s.work_group(&units[..m]).named("other"));
@@ -325,7 +328,7 @@ fn a_member_is_given_the_piece_its_own_member_wrote_of_a_type_stating_no_split()
     }
     // The pieces the first wrote joined too, by a join said before the second: the second is
     // given them all the same, the join taking them after.
-    let s = Structure::default();
+    let s = Pipeline::default();
     let group = all(&s, 3);
     let cut = s.add(generic::Split).named("cut");
     cut.whole(s.add(Planted::Counted).named("source").out(Out::numbers));
@@ -341,7 +344,7 @@ fn a_member_is_given_the_piece_its_own_member_wrote_of_a_type_stating_no_split()
     s.output(joined.whole).named("o");
     let lib = library();
     let g = s.built_in(&lib).unwrap_or_else(|e| panic!("{e}"));
-    let mut p = Program::compile_with(&g, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&g, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let out = p.next_stored().unwrap_or_else(|f| panic!("{f}"));
     let of = |name: &str| out.iter().find(|o| o.0 == name).map(|o| o.1.to_vec());
     let once = placed(&numbers, 3);
@@ -355,8 +358,8 @@ fn a_member_is_given_the_piece_its_own_member_wrote_of_a_type_stating_no_split()
 /// takes the pieces once every member read its own, so the member cannot be given what comes of
 /// it; refused, naming both reads. `apart`: the member reads the pieces a second node of the
 /// group made of them, which the join does not take: ordered, and run.
-fn beside(members: usize, apart: bool) -> (BuiltStructure, Library) {
-    let s = Structure::default();
+fn beside(members: usize, apart: bool) -> (BuiltPipeline, Library) {
+    let s = Pipeline::default();
     let group = all(&s, members);
     let cut = s.add(generic::Split).named("cut");
     cut.whole(s.add(Planted::Counted).named("source").out(Out::numbers));
@@ -416,7 +419,7 @@ impl Split for Dealt {
 /// Each pair of numbers of its two inputs summed.
 struct Paired;
 
-impl DynNode for Paired {
+impl DynInstance for Paired {
     fn call(&mut self, _: usize, io: &mut Io) {
         let of = |input| io.read_value(input).expect("numbers").downcast_ref::<Numbers>().expect("the numbers").clone();
         let sums: Vec<u32> = of(In::a).iter().zip(of(In::b).iter()).map(|(a, b)| a + b).collect();
@@ -427,38 +430,40 @@ impl DynNode for Paired {
 /// The numbers, stating two ways to divide, split twice, by `first` and by `second` (none: the
 /// type's default), summed pair by pair by a node on a work group of two; `source`: the way the
 /// source is said to divide by, which divides nothing.
-fn paired(first: Option<&str>, second: Option<&str>, source: Option<&str>) -> (BuiltStructure, Library) {
+fn paired(first: Option<&str>, second: Option<&str>, source: Option<&str>) -> (BuiltPipeline, Library) {
     let port = |name| {
         let up = |v: &mr_core::Value| v.downcast_ref::<Numbers>().expect("numbers").to_vec();
         let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Arc::new(w.to_vec()) as Numbers) as mr_core::Value;
         Port::of::<Numbers>(name).stored(Stored::new(1, up, down)).splits_as_stored(Across::Never).splits::<Dealt>()
     };
     let writes = vec![Write::Output { port: 0, how: mr_core::Out::One }];
-    let given = Component {
+    let given = Node {
         outputs: vec![port("numbers")],
         functions: vec![FnDecl { writes: writes.clone(), apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
-        ..Component::new("The numbers to COUNT.", mr_core::node_maker(|_| Box::new(Counted)))
+        doc: "The numbers to COUNT.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Counted)))
     };
     let reads = vec![In::a.read(Access::AtOwn), In::b.read(Access::AtOwn)];
-    let paired = Component {
+    let paired = Node {
         inputs: vec![port("a"), port("b")],
         outputs: vec![port("sums")],
         functions: vec![FnDecl { reads, writes, apis: vec!["scalar"], ..FnDecl::new("f", In::a.items()) }],
-        ..Component::new("Numbers summed pair by pair.", mr_core::node_maker(|_| Box::new(Paired)))
+        doc: "Numbers summed pair by pair.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Paired)))
     };
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([
-        (Planted::Given.name(), mr_core::component_maker(move || given.clone())),
-        (Planted::Paired.name(), mr_core::component_maker(move || paired.clone())),
+    lib.nodes_mut().extend([
+        (Planted::Given.name(), mr_core::node_maker(move || given.clone())),
+        (Planted::Paired.name(), mr_core::node_maker(move || paired.clone())),
     ]);
-    let s = Structure::default();
-    let by = |node: mr_core::structure::Node<'_>, by: Option<&str>| { by.map(|b| node.by(b)); };
+    let s = Pipeline::default();
+    let by = |instance: mr_core::pipeline::NodeInstance<'_>, by: Option<&str>| { by.map(|b| instance.by(b)); };
     let given = s.add(Planted::Given).named("source");
     by(given, source);
     let sum = s.add(Planted::Paired).named("sum").within(all(&s, 2));
     for (name, port, way) in [("one", In::a, first), ("two", In::b, second)] {
         let cut = s.add(generic::Split).named(name);
-        by(cut.node(), way);
+        by(cut.instance(), way);
         cut.whole(given.out(Out::numbers));
         sum.read(port, cut.pieces);
     }

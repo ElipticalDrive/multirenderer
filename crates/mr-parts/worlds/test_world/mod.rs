@@ -1,4 +1,4 @@
-//! A small world for tests and first images, fed by the program to input nodes of the types it
+//! A small world for tests and first images, fed by the pipeline to input nodes of the types it
 //! offers: a floor, pillars, a ball, an overhang. Its world changes: first the whole world as
 //! changes from an empty one; after that, `edits` cells a value (none by default), a run of cells
 //! along x or z set to materials 0-5 (dug or built), chosen by `seed` and the value's number. How
@@ -102,7 +102,7 @@ fn changes(values: &[f64]) -> crate::Feed {
     })
 }
 
-/// The test world as a world the program feeds input nodes with.
+/// The test world as a world the pipeline feeds input nodes with.
 pub fn world() -> crate::World {
     crate::edges::the_world::world::<Look>(
         "A floor of size x size cells, three pillars, a ball and an overhang (materials 1-5); then `edits` cells a value. Colours, a sky and side lights.",
@@ -116,6 +116,6 @@ impl crate::edges::the_world::Own for Look {
     const SUN_SIZE: f64 = 0.0;
     const VOLUME: Option<crate::NewFeed> = Some(changes);
     /// A ground fog around the cells, thinning with height (0.05 at height 1, halving over 2 going
-    /// up), so a structure showing media shows some.
+    /// up), so a pipeline showing media shows some.
     const MEDIA: &'static [Medium] = &[Medium { halving: 2.0, base: 1.0, ..Medium::everywhere(0.05) }];
 }

@@ -7,7 +7,7 @@
 //! each piece back by the gate's latency and paces the pieces by its bandwidth, as a link of
 //! that speed would; it needs no rights of any kind. Serializing and sending are part of what
 //! the gate costs. One code for every type with a stored form; nothing per type, per
-//! component or per pair.
+//! node or per pair.
 //!
 //! The connections are streams (TCP), not datagrams: over loopback, datagrams are dropped
 //! when a socket's buffer fills, which would be loss nobody asked for. Each piece is sent as
@@ -21,40 +21,41 @@
 //! travel reliably, as a header would). Without `resend` the receiver rebuilds the value with
 //! zeros where pieces are missing (a value none of whose pieces arrived is all zeros of its
 //! length) and hands it on: whatever the type's decoding makes of those bytes runs, and a
-//! decoding or a reader failing on them fails as any node does; nothing per type guards it.
-//! With `resend` the receiver sends the sender a notice of the missing pieces back through the
+//! decoding or a reader failing on them fails as any node instance does; nothing per type guards
+//! it. With `resend` the receiver sends the sender a notice of the missing pieces back through the
 //! relay (held back by the latency too) and the sender sends them again in a new round, until
 //! all arrived: the value complete, late.
 //!
-//! A gate stands in the compiled program as a node of the system's own on its edge (never
+//! A gate stands in the compiled pipeline as a node instance of the system's own on its edge (never
 //! fused away), its one function, once a run, carrying the value across. Several gates on an
 //! edge are passed in turn. A gate keeps its edge's timing: on a plain edge the run waits
 //! for what crosses (the latency is added to the run, each gate's in turn); on an edge from
 //! the previous run the value crosses within the run it was made in and is read in the
 //! next; on an asynchronous edge the gate is passed in the producer, the reader never waiting.
-//! A gate and the node it feeds are together an asynchronous node with an asynchronous input:
-//! on an asynchronous edge, whatever its source (an input node the caller sets, a node of the
-//! caller's part or of a producer, open functions), the source's values reach the first gate over
-//! an asynchronous edge with the edge's knobs, so its part never waits for the gates, and each
-//! value waits its turn as ungated (as many as `waiting` lets; the caller's and its part's
-//! newest replacing the oldest, counted; a producer waiting for room), crosses once, in order,
-//! and goes on to its node; the gates run only on a value arriving ([`crate::asynchronous`]).
+//! A gate and the node instance it feeds are together an asynchronous node instance with an
+//! asynchronous input: on an asynchronous edge, whatever its source (an input node the caller sets,
+//! a node instance of the caller's section or of a producer, open functions), the source's values
+//! reach the first gate over an asynchronous edge with the edge's knobs, so its part never waits
+//! for the gates, and each value waits its turn as ungated (as many as `waiting` lets; the caller's
+//! and its part's newest replacing the oldest, counted; a producer waiting for room), crosses once,
+//! in order, and goes on to its node instance; the gates run only on a value arriving
+//! ([`crate::asynchronous`]).
 //!
 //! An edge carrying open functions is gated like any other: what crosses is the state they
-//! run over, the words of their node and of every node they call, then the stored words of
-//! each value they read, once (the same sequence an asynchronous edge hands between programs),
-//! and the far side makes those nodes again, their open functions only, over the words that
-//! arrived, each value given to them as it crossed, which its readers then call. Lost pieces
-//! leave zeros in those words as in any others. A gate on an edge carrying a type with no stored
-//! form is a type mismatch: nothing of such a value can be sent as bytes.
+//! run over, the words of their node instance and of every node instance they call, then the stored
+//! words of each value they read, once (the same sequence an asynchronous edge hands between
+//! pipelines), and the far side makes those node instances again, their open functions only, over
+//! the words that arrived, each value given to them as it crossed, which its readers then call.
+//! Lost pieces leave zeros in those words as in any others. A gate on an edge carrying a type with
+//! no stored form is a type mismatch: nothing of such a value can be sent as bytes.
 //!
-//! In a check's structure a gate may instead be a run behind or stand still ([`GateSpec::holds`]): it
-//! has no link, and hands on what reached it the run before (in its first run what reaches it
+//! In a check's pipeline a gate may instead be a run behind or stand still ([`GateSpec::holds`]):
+//! it has no link, and hands on what reached it the run before (in its first run what reaches it
 //! then), or in its second, stored values and open functions alike.
 //!
-//! What a far machine runs stands among the gates as one node of the system's own
-//! ([`crate::far`]): an edge from or to a node there is one from or to that node, the gates it
-//! states on it as on any other.
+//! What a far machine runs stands among the gates as one node instance of the system's own
+//! ([`crate::far`]): an edge from or to a node instance there is one from or to that node instance,
+//! the gates it states on it as on any other.
 use std::{
     io::{self, BufReader, BufWriter, Read as _, Write as _},
     net::{Shutdown, TcpListener, TcpStream},
@@ -70,10 +71,10 @@ use std::{
 };
 
 use crate::{
-    Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, Mode, Port, Read, Spacing, Stored,
+    Access, Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Library, Mode, Port, Read, Spacing, Stored,
     compile::{EdgeShown, Invalid, Why},
     far::{Run, StatedBy, There, Written, machine_of},
-    structure::{EdgeSpec, End, GateSpec, Kept, BuiltStructure, NodeSpec, Through, Timing},
+    pipeline::{EdgeSpec, End, GateSpec, Kept, BuiltPipeline, InstanceSpec, Through, Timing},
     model::{Out, Write},
     scheduler::waiting,
     wire,
@@ -128,8 +129,8 @@ pub const KNOBS: &[KnobDecl] = &[
     },
 ];
 
-/// What the relays of a program's gates have done so far, its producers' and its programs
-/// compiled anew included ([`Program::traffic`](crate::Program::traffic)).
+/// What the relays of a pipeline's gates have done so far, its producers' and its pipelines
+/// compiled anew included ([`CompiledPipeline::traffic`](crate::CompiledPipeline::traffic)).
 #[derive(Debug, Default)]
 pub struct Traffic {
     taken: AtomicU64,
@@ -246,19 +247,19 @@ impl std::fmt::Display for Setting {
     }
 }
 
-/// A gate as the compiler sees it: the system's node standing on its edge, or in the place of a
-/// far machine's nodes.
+/// A gate as the compiler sees it: the system's node instance standing on its edge, or in the place
+/// of a far machine's node instances.
 #[derive(Clone)]
 pub(crate) struct Gate {
-    pub(crate) node: String,
+    pub(crate) instance: String,
     crosses: Crosses,
-    /// Where its relay counts what it does: the program's ([`Expanded::sharing`]).
+    /// Where its relay counts what it does: the pipeline's ([`Expanded::sharing`]).
     traffic: Arc<Traffic>,
-    /// What the program's views request of the system, told to a far machine.
+    /// What the pipeline's views request of the system, told to a far machine.
     requests: Arc<crate::of_system::Requests>,
 }
 
-/// What a gate's node carries its values over.
+/// What a gate's node instance carries its values over.
 #[derive(Clone)]
 enum Crosses {
     /// Its one edge: the bench's own relay there, or what it holds.
@@ -269,19 +270,20 @@ enum Crosses {
         /// It carries open functions: their state's words cross, made again past it.
         open: bool,
     },
-    /// The connection to a far machine, whose nodes run between what enters and what leaves.
+    /// The connection to a far machine, whose node instances run between what enters and what
+    /// leaves.
     Far(Box<Run>),
 }
 
-/// The id of node `id` made again on the far side of gate `gate`, over the state words that
-/// crossed it.
+/// The id of node instance `id` made again on the far side of gate `gate`, over the state words
+/// that crossed it.
 pub(crate) fn across(id: &str, gate: &str) -> String {
     format!("{id} across {gate}")
 }
 
 /// Made only by the system, from a [`Gate`].
-fn made_by_the_system(_: &crate::Knobs) -> Box<dyn DynNode> {
-    unreachable!("a gate's node is made by the system")
+fn made_by_the_system(_: &crate::Knobs) -> Box<dyn DynInstance> {
+    unreachable!("a gate's node instance is made by the system")
 }
 
 impl Gate {
@@ -308,13 +310,13 @@ impl Gate {
 
     /// Its declaration: the edge's type in and out, one function once a run reading the
     /// whole value and writing it whole, with no code of its own, so run by any native API.
-    pub(crate) fn component(&self, lib: &Library) -> Component {
+    pub(crate) fn node(&self, lib: &Library) -> Node {
         let (port, how, open) = match &self.crosses {
             Crosses::Edge { port, how, open, .. } => (port, *how, *open),
-            Crosses::Far(run) => return run.component(lib),
+            Crosses::Far(run) => return run.node(lib),
         };
-        // Its input takes an asynchronous edge: a gate and the node it feeds are together an
-        // asynchronous node with an asynchronous input.
+        // Its input takes an asynchronous edge: a gate and the node instance it feeds are together
+        // an asynchronous node instance with an asynchronous input.
         let port = Port {
             within: vec![],
             offers: vec![],
@@ -323,11 +325,11 @@ impl Gate {
         };
         let apis: Vec<&'static str> = lib.native_apis();
         if open {
-            // Open functions: `cross` carries the words of the nodes they are made over (the
-            // program gives and takes them, see `Program::cross_closure`) and holds what
-            // arrived; the nodes made again over those stand for its open function, which is
-            // never called.
-            return Component {
+            // Open functions: `cross` carries the words of the node instances they are made over
+            // (the pipeline gives and takes them, see `CompiledPipeline::cross_closure`) and holds
+            // what arrived; the node instances made again over those stand for its open function,
+            // which is never called.
+            return Node {
                 inputs: vec![port.clone()],
                 outputs: vec![port.handed_on()],
                 functions: vec![
@@ -339,13 +341,11 @@ impl Gate {
                         ..FnDecl::new("crossed", Domain::Open)
                     },
                 ],
-                ..Component::new(
-                    "Carries the state of open functions across a gate.",
-                    crate::node_maker(made_by_the_system),
-                )
+                doc: "Carries the state of open functions across a gate.",
+                ..Node::new(crate::instance_maker(made_by_the_system))
             };
         }
-        Component {
+        Node {
             inputs: vec![port.clone()],
             outputs: vec![port.handed_on()],
             functions: vec![FnDecl {
@@ -358,15 +358,13 @@ impl Gate {
                 pure: false,
                 ..FnDecl::new("cross", Domain::Once)
             }],
-            ..Component::new(
-                "Carries a value across a gate.",
-                crate::node_maker(made_by_the_system),
-            )
+            doc: "Carries a value across a gate.",
+            ..Node::new(crate::instance_maker(made_by_the_system))
         }
     }
 
-    /// Its node: the connections opened, the relay running.
-    pub(crate) fn crossing(&self) -> Result<Box<dyn DynNode>, String> {
+    /// Its node instance: the connections opened, the relay running.
+    pub(crate) fn crossing(&self) -> Result<Box<dyn DynInstance>, String> {
         let (port, does, open) = match &self.crosses {
             Crosses::Edge { port, does, open, .. } => (port, *does, *open),
             Crosses::Far(run) => return Ok(run.running(&self.requests)),
@@ -392,23 +390,23 @@ impl Gate {
     }
 }
 
-/// A structure with each gate stood on its edge as a node ([`BuiltStructure::gated`] says which),
-/// and how to say what became of it.
+/// A pipeline with each gate stood on its edge as a node instance ([`BuiltPipeline::gated`] says
+/// which), and how to say what became of it.
 pub(crate) struct Expanded {
-    pub(crate) structure: BuiltStructure,
+    pub(crate) pipeline: BuiltPipeline,
     pub(crate) gates: Vec<Gate>,
-    /// Per edge of the structure given, the edge into its input here (an index; several entering a
+    /// Per edge of the pipeline given, the edge into its input here (an index; several entering a
     /// far machine as one value have one); `Err`: why there is none, as its report says.
     last: Vec<Result<usize, String>>,
     /// The gated ones.
     edges: Vec<Gated>,
-    /// Per edge of the structure given, as written.
+    /// Per edge of the pipeline given, as written.
     given: Vec<String>,
-    /// Per node of a far machine, the node standing for what that machine runs.
+    /// Per node instance of a far machine, the node instance standing for what that machine runs.
     away: Vec<(String, String)>,
 }
 
-/// A gated edge: its index in the structure given, its gates as shown.
+/// A gated edge: its index in the pipeline given, its gates as shown.
 struct Gated {
     of: usize,
     gates: Vec<String>,
@@ -416,12 +414,12 @@ struct Gated {
 
 /// The run of id `run` among `runs`.
 fn run_of<'r>(runs: &'r mut [Run], run: &str) -> &'r mut Run {
-    runs.iter_mut().find(|r| r.node() == run).expect("a run of each section of a far machine")
+    runs.iter_mut().find(|r| r.instance() == run).expect("a run of each section of a far machine")
 }
 
-/// The far run of `there` node `id` of `structure` is of, by its id.
-fn far_of<'g>(structure: &'g BuiltStructure, there: &'g [There], inputs: &[crate::input::Input], id: &str) -> Option<&'g str> {
-    let m = machine_of(structure, id).far().filter(|_| !inputs.iter().any(|i| i.node == id))?;
+/// The far run of `there` node instance `id` of `pipeline` is of, by its id.
+fn far_of<'g>(pipeline: &'g BuiltPipeline, there: &'g [There], inputs: &[crate::input::Input], id: &str) -> Option<&'g str> {
+    let m = machine_of(pipeline, id).far().filter(|_| !inputs.iter().any(|i| i.instance == id))?;
     let of = || there.iter().filter(|t| t.machine() == m);
     of().find(|t| t.has(id)).or_else(|| of().next()).map(There::label)
 }
@@ -431,18 +429,18 @@ fn machine_at<'g>(there: &'g [There], run: &str) -> &'g str {
     there.iter().find(|t| t.label() == run).map_or("", There::machine)
 }
 
-/// The far runs of `structure` whose values something here is made of (`far`: the far run of a
-/// node, by its id).
-fn read_here<'g>(structure: &'g BuiltStructure, far: &impl Fn(&str) -> Option<&'g str>) -> HashSet<&'g str> {
+/// The far runs of `pipeline` whose values something here is made of (`far`: the far run of a
+/// node instance, by its id).
+fn read_here<'g>(pipeline: &'g BuiltPipeline, far: &impl Fn(&str) -> Option<&'g str>) -> HashSet<&'g str> {
     // Whoever observes an edge reads its value here, wherever its ends run.
-    let observed = structure.edges.iter().filter(|e| e.observe.is_some()).map(|e| &e.to);
+    let observed = pipeline.edges.iter().filter(|e| e.observe.is_some()).map(|e| &e.to);
     let mut read: HashSet<&str> =
-        structure.outputs.iter().map(|(_, end)| end).chain(observed).filter_map(|end| far(&end.node)).collect();
+        pipeline.outputs.iter().map(|(_, end)| end).chain(observed).filter_map(|end| far(&end.instance)).collect();
     loop {
         let before = read.len();
-        for e in &structure.edges {
-            if let Some(m) = far(&e.from.node)
-                && far(&e.to.node).is_none_or(|to| to != m && read.contains(to))
+        for e in &pipeline.edges {
+            if let Some(m) = far(&e.from.instance)
+                && far(&e.to.instance).is_none_or(|to| to != m && read.contains(to))
             {
                 read.insert(m);
             }
@@ -453,63 +451,66 @@ fn read_here<'g>(structure: &'g BuiltStructure, far: &impl Fn(&str) -> Option<&'
     }
 }
 
-/// `structure` with every gate a node of its own on its edge: `A.x -> B.y gate gate` becomes
+/// `pipeline` with every gate a node instance of its own on its edge: `A.x -> B.y gate gate`
+/// becomes
 /// `A.x -> g1`, `g1 -> g2` (in this run) and `g2 -> B.y` (the edge's own timing). And what is
 /// refused, the checks after it going on: an edge refused, here or before
-/// ([`BuiltStructure::refused`](field@BuiltStructure::refused)), stays without its gates.
+/// ([`BuiltPipeline::refused`](field@BuiltPipeline::refused)), stays without its gates.
 ///
-/// What `there` says each far machine runs ([`crate::far`]) stands as one node in the place of
-/// its nodes, `origins` saying of which edge of the structure as given each edge here is made: an
-/// edge from one of them is one from that node, an edge into one of them one into it, gated as
-/// it states, one refused gone; one between two of them is run there. A machine nothing here is
-/// made of is asked nothing.
+/// What `there` says each far machine runs ([`crate::far`]) stands as one node instance in the
+/// place of its node instances, `origins` saying of which edge of the pipeline as given each edge
+/// here is made: an edge from one of them is one from that node instance, an edge into one of them
+/// one into it, gated as it states, one refused gone; one between two of them is run there. A
+/// machine nothing here is made of is asked nothing.
 pub(crate) fn expand(
-    structure: &BuiltStructure,
+    pipeline: &BuiltPipeline,
     lib: &Library,
     inputs: &[crate::input::Input],
     (there, origins): (&[There], &[usize]),
 ) -> (Expanded, Vec<Invalid>) {
     let mut out = Expanded {
-        structure: BuiltStructure {
+        pipeline: BuiltPipeline {
             edges: vec![],
-            ..structure.clone()
+            ..pipeline.clone()
         },
         gates: vec![],
         last: vec![],
         edges: vec![],
-        given: structure.edges.iter().map(|e| format!("{} -> {}", e.from, e.to)).collect(),
+        given: pipeline.edges.iter().map(|e| format!("{} -> {}", e.from, e.to)).collect(),
         away: vec![],
     };
     let mut errors = vec![];
-    let mut runs: Vec<Run> = there.iter().map(|t| Run::of(t, structure, lib)).collect();
-    // The far run a node is of, by its id (one of no section known: the machine's first): an input
-    // node is this machine's, wherever nodes placed nowhere run.
-    let far = |id: &str| far_of(structure, there, inputs, id);
+    let mut runs: Vec<Run> = there.iter().map(|t| Run::of(t, pipeline, lib)).collect();
+    // The far run a node instance is of, by its id (one of no section known: the machine's first):
+    // an input node is this machine's, wherever node instances placed nowhere run.
+    let far = |id: &str| far_of(pipeline, there, inputs, id);
     let on = |run: &str| machine_at(there, run);
     let places: Vec<(&str, &str)> = there.iter().map(|t| (t.label(), t.machine())).collect();
-    for n in structure.nodes.iter().filter(|n| far(&n.id).is_some() && lib.component(&n.component).is_none()) {
-        errors.push(Invalid::new(Why::Unknown, &n.id, format!("no component `{}` in the library", n.component)));
+    for n in pipeline.instances.iter().filter(|n| far(&n.id).is_some() && lib.node(&n.node).is_none()) {
+        errors.push(Invalid::new(Why::Unknown, &n.id, format!("no node `{}` in the library", n.node)));
     }
-    let component = |end: &End| {
-        let spec = structure.nodes.iter().find(|n| n.id == end.node)?;
-        match inputs.iter().find(|i| i.node == spec.id) {
-            Some(i) => Some(i.component(lib)),
-            None => crate::parts::component(lib, structure, spec),
+    let node = |end: &End| {
+        let spec = pipeline.instances.iter().find(|n| n.id == end.instance)?;
+        match inputs.iter().find(|i| i.instance == spec.id) {
+            Some(i) => Some(i.node(lib)),
+            None => crate::parts::node(lib, pipeline, spec),
         }
     };
-    let crosses = |e: &EdgeSpec| far(&e.from.node) != far(&e.to.node);
+    let crosses = |e: &EdgeSpec| far(&e.from.instance) != far(&e.to.instance);
     let plain = |e: &EdgeSpec| e.timing.in_run();
-    let (twice, wrong) = crate::far::again(structure, &places, far, |e| {
-        !structure.refused.contains(&e.to) && e.timing != Timing::Late && !e.timing.is_asynchronous()
+    let (twice, wrong) = crate::far::again(pipeline, &places, far, |e| {
+        !pipeline.refused.contains(&e.to) && e.timing != Timing::Late && !e.timing.is_asynchronous()
     });
     errors.extend(wrong);
-    let read = read_here(structure, &far);
-    // Every section of a machine something here is made of runs: a node there that nothing
-    // reads runs each run, as one here does; one whose nodes a feature turned off leaves out runs none.
+    let read = read_here(pipeline, &far);
+    // Every section of a machine something here is made of runs: a node instance there that nothing
+    // reads runs each run, as one here does; one whose node instances a feature turned off leaves
+    // out runs none.
     let asked = places.iter().filter(|p| read.iter().any(|r| on(r) == p.1));
     let read: HashSet<&str> = asked.map(|p| p.0).filter(|id| !run_of(&mut runs, id).is_empty()).collect();
-    // Open functions between machines: what crosses is the state of the nodes they are made
-    // over, once a run, and the other side makes those nodes again. Why those of `e` do not.
+    // Open functions between machines: what crosses is the state of the node instances they are
+    // made over, once a run, and the other side makes those node instances again. Why those of `e`
+    // do not.
     let marked = |e: &EdgeSpec| !plain(e) || !e.gates.is_empty();
     let open_refused = |e: &EdgeSpec| -> Option<String> {
         if marked(e) {
@@ -519,26 +520,26 @@ pub(crate) fn expand(
                     .into(),
             );
         }
-        let (nodes, through) = crate::far::made_over(structure, lib, &e.from)?;
-        if let Some(d) = through.iter().map(|&j| &structure.edges[j]).find(|d| marked(d)) {
+        let (instances, through) = crate::far::made_over(pipeline, lib, &e.from)?;
+        if let Some(d) = through.iter().map(|&j| &pipeline.edges[j]).find(|d| marked(d)) {
             return Some(format!(
                 "open functions between machines that call through an edge that is late, asynchronous, iterated or \
                  gated ({} -> {}): not built",
                 d.from, d.to
             ));
         }
-        let other = nodes.iter().find(|n| far(n) != far(&e.from.node))?;
+        let other = instances.iter().find(|n| far(n) != far(&e.from.instance))?;
         Some(format!(
-            "open functions between machines that call those of a node of another machine than theirs (`{other}`): \
-             not built; put the nodes they are made over on one machine"
+            "open functions between machines that call those of a node instance of another machine than theirs (`{other}`): \
+             not built; put the node instances they are made over on one machine"
         ))
     };
     let mut mixed: Vec<usize> = vec![];
-    // The edges observed between two nodes of one far run: each observation's name, and the output
-    // of the run its value is.
+    // The edges observed between two node instances of one far run: each observation's name, and
+    // the output of the run its value is.
     let mut observed: Vec<(String, End)> = vec![];
-    for (of, e) in structure.edges.iter().enumerate() {
-        let (from_far, to_far) = (far(&e.from.node), far(&e.to.node));
+    for (of, e) in pipeline.edges.iter().enumerate() {
+        let (from_far, to_far) = (far(&e.from.instance), far(&e.to.instance));
         let crossing = crosses(e);
         let shown = format!("{} -> {}", e.from, e.to);
         if let Some(m) = from_far.filter(|_| !crossing) {
@@ -553,12 +554,12 @@ pub(crate) fn expand(
                     on(m)
                 )));
             }
-            if let Some(name) = e.observe.as_ref().filter(|_| !structure.refused.contains(&e.to)) {
+            if let Some(name) = e.observe.as_ref().filter(|_| !pipeline.refused.contains(&e.to)) {
                 // Its source's value leaves the run as any other, under the observation's name.
-                let before = structure.edges[..of].iter().zip(origins).filter(|(_, o)| **o != origins[of]);
-                let taken = structure.outputs.iter().any(|(n, _)| n == name) || before.map(|d| &d.0.observe).any(|o| o.as_ref() == Some(name));
+                let before = pipeline.edges[..of].iter().zip(origins).filter(|(_, o)| **o != origins[of]);
+                let taken = pipeline.outputs.iter().any(|(n, _)| n == name) || before.map(|d| &d.0.observe).any(|o| o.as_ref() == Some(name));
                 let pieces = origins.iter().filter(|o| **o == origins[of]).count() > 1;
-                let source = component(&e.from).and_then(|c| {
+                let source = node(&e.from).and_then(|c| {
                     let o = c.outputs.iter().position(|p| p.name == e.from.port)?;
                     Some((c.outputs[o].clone(), Written::of(&c, o)))
                 });
@@ -580,19 +581,19 @@ pub(crate) fn expand(
                     ))),
                     None => Some((Why::NotBuilt, format!("{there}, and its source is a group or not known: not built"))),
                 };
-                errors.extend(refused.map(|(why, reason)| Invalid::new(why, structure.edge_said(e), reason)));
+                errors.extend(refused.map(|(why, reason)| Invalid::new(why, pipeline.edge_said(e), reason)));
             }
             out.last.push(Err(format!("it is run on machine `{}`, both its ends there", on(m))));
             continue;
         }
         let stay = |out: &mut Expanded, e: EdgeSpec| {
-            out.last.push(Ok(out.structure.edges.len()));
-            out.structure.edges.push(e);
+            out.last.push(Ok(out.pipeline.edges.len()));
+            out.pipeline.edges.push(e);
         };
-        if structure.refused.contains(&e.to) || twice.contains(&of) {
+        if pipeline.refused.contains(&e.to) || twice.contains(&of) {
             match crossing {
                 true => {
-                    out.structure.refused.push(e.to.clone());
+                    out.pipeline.refused.push(e.to.clone());
                     out.last.push(Err("it is refused".into()));
                 }
                 false => stay(&mut out, EdgeSpec { gates: vec![], ..e.clone() }),
@@ -603,12 +604,12 @@ pub(crate) fn expand(
             stay(&mut out, e.clone());
             continue;
         }
-        let ends = (component(&e.from), component(&e.to));
-        let known = |c: &Option<Component>, end: &End, outputs: bool| -> Result<usize, Option<Invalid>> {
+        let ends = (node(&e.from), node(&e.to));
+        let known = |c: &Option<Node>, end: &End, outputs: bool| -> Result<usize, Option<Invalid>> {
             let Some(c) = c else {
-                // One of an unknown component is said once, where it is made.
-                let none = !structure.nodes.iter().any(|n| n.id == end.node);
-                return Err(none.then(|| Invalid::new(Why::Unknown, end, format!("no node `{}`", end.node))));
+                // One of an unknown node is said once, where it is made.
+                let none = !pipeline.instances.iter().any(|n| n.id == end.instance);
+                return Err(none.then(|| Invalid::new(Why::Unknown, end, format!("no node instance `{}`", end.instance))));
             };
             let (ports, kind) = if outputs { (&c.outputs, "output") } else { (&c.inputs, "input") };
             ports.iter().position(|p| p.name == end.port).ok_or_else(|| {
@@ -618,13 +619,13 @@ pub(crate) fn expand(
         };
         let at = (known(&ends.0, &e.from, true), known(&ends.1, &e.to, false));
         if crossing && (at.0.is_err() || at.1.is_err()) {
-            let from = at.0.err().flatten().map(|why| why.read_by(format!("`{}`", structure.end_said(&e.to))));
+            let from = at.0.err().flatten().map(|why| why.read_by(format!("`{}`", pipeline.end_said(&e.to))));
             errors.extend([from, at.1.err().flatten()].into_iter().flatten());
-            out.structure.refused.push(e.to.clone());
+            out.pipeline.refused.push(e.to.clone());
             out.last.push(Err("it is refused".into()));
             continue;
         }
-        // Of an edge staying here, ends that are not known are refused when the structure compiles.
+        // Of an edge staying here, ends that are not known are refused when the pipeline compiles.
         let (Ok(o), (Some(fc), Some(tc))) = (at.0, ends) else {
             stay(&mut out, e.clone());
             continue;
@@ -647,14 +648,14 @@ pub(crate) fn expand(
             let why = crate::split::whole_or_piece(&port, p).unwrap_or_default();
             Some((Why::TypeMismatch, format!("mismatched types: {} carries {}, {} takes {}{why}", e.from, port.category_name(), e.to, p.category_name())))
         } else if e.timing.fuse() == Some(true) {
-            Some((Why::Conflict, format!("a gated edge is never fused: its gates stand on it in the compiled program{between}")))
+            Some((Why::Conflict, format!("a gated edge is never fused: its gates stand on it in the compiled pipeline{between}")))
         } else if how != Some(Out::Callable) && port.stored.is_none() {
             Some((Why::TypeMismatch, format!(
                 "mismatched types: a gate on an edge carrying {}, which has no stored form to send: a gate sends what crosses as bytes, and of this {}{between}",
                 port.category_name(), port.unsent().unwrap_or_default()
             )))
         } else if crossing && how == Some(Out::Callable) {
-            let handed = || crate::asynchronous::handed(structure, lib, inputs, &e.from).map_err(|r| (Why::TypeMismatch, r));
+            let handed = || crate::asynchronous::handed(pipeline, lib, inputs, &e.from).map_err(|r| (Why::TypeMismatch, r));
             let made = open_refused(e).map_or_else(handed, |r| Err((Why::NotBuilt, r)));
             match made {
                 Ok(made) => {
@@ -668,7 +669,7 @@ pub(crate) fn expand(
         };
         if let Some((why, reason)) = refused {
             errors.push(Invalid::new(why, &shown, reason));
-            out.structure.refused.push(e.to.clone());
+            out.pipeline.refused.push(e.to.clone());
             match crossing {
                 true => out.last.push(Err("it is refused".into())),
                 false => stay(&mut out, EdgeSpec { gates: vec![], ..e.clone() }),
@@ -684,21 +685,21 @@ pub(crate) fn expand(
             gates: vec![],
             ..e.clone()
         };
-        // Each gate a node; the value passes them in turn within the run, then the edge's
+        // Each gate a node instance; the value passes them in turn within the run, then the edge's
         // own timing takes it to its input. An asynchronous edge reaches its first gate
         // asynchronously too, with the edge's knobs: its source's part never waits for the
-        // gates, and the values it gives wait for them as for the node ungated, each crossing
-        // once, in order.
+        // gates, and the values it gives wait for them as for the node instance ungated, each
+        // crossing once, in order.
         let caller = last.timing.is_asynchronous();
         let mut from = match from_far {
             Some(m) => run_of(&mut runs, m).leaves(&e.from, &port, written, over.clone()),
             None => e.from.clone(),
         };
         for (i, does) in settings.iter().enumerate() {
-            let node = format!("gate {} of {shown}", i + 1);
-            out.structure.nodes.push(NodeSpec::system(node.clone(), e.gates[i].places.clone()));
+            let instance = format!("gate {} of {shown}", i + 1);
+            out.pipeline.instances.push(InstanceSpec::system(instance.clone(), e.gates[i].places.clone()));
             out.gates.push(Gate {
-                node: node.clone(),
+                instance: instance.clone(),
                 crosses: Crosses::Edge {
                     port: Box::new(port.clone()),
                     how: match how {
@@ -712,12 +713,12 @@ pub(crate) fn expand(
                 requests: Arc::default(),
             });
             let through = Through { edge: shown.clone(), source: e.from.clone(), gate: i + 1 };
-            out.structure.gated.push((node.clone(), through));
+            out.pipeline.gated.push((instance.clone(), through));
             let to = End {
-                node,
+                instance,
                 port: port.name.into(),
             };
-            out.structure.edges.push(EdgeSpec {
+            out.pipeline.edges.push(EdgeSpec {
                 from: from.clone(),
                 to: to.clone(),
                 // In the run, whatever its type's default: said so.
@@ -731,16 +732,17 @@ pub(crate) fn expand(
         last.from = from;
         if let Some(m) = to_far {
             let reader = into.expect("checked: known");
-            // Made on another far machine, their state is held here by the nodes made again.
+            // Made on another far machine, their state is held here by the node instances made
+            // again.
             let over = over.map(|c| if from_far.is_some() { c.named(crate::compile::arrived_id) } else { c });
-            let knobs = &structure.held(&e.to.node).knobs;
+            let knobs = &pipeline.held(&e.to.instance).knobs;
             // Its writer's grid is known here; else a late one is fitted to its reader's.
             let fitted = tc.inputs.iter().position(|p| e.timing == Timing::Late && written.over.is_none() && p.name == e.to.port);
             let grid = fitted.and_then(|i| tc.functions.iter().find_map(|f| f.grid_read(i))).map(|g| StatedBy::of(&tc, g));
             last.to = run_of(&mut runs, m).enters(origins[of], &e.to, &port, (reader, e.timing == Timing::Late, grid), knobs, over);
         }
         // Entering with others as one value, it is there already.
-        let one = out.structure.edges.iter().position(|d| to_far.is_some() && d.to == last.to);
+        let one = out.pipeline.edges.iter().position(|d| to_far.is_some() && d.to == last.to);
         match one {
             Some(k) => out.last.push(Ok(k)),
             None => stay(&mut out, last),
@@ -753,19 +755,19 @@ pub(crate) fn expand(
         });
     }
     // An output shows a far machine's value as anything here reads it.
-    out.structure.outputs.clear();
-    for (name, end) in &structure.outputs {
-        let shown = far(&end.node).and_then(|m| {
-            let c = component(end)?;
+    out.pipeline.outputs.clear();
+    for (name, end) in &pipeline.outputs {
+        let shown = far(&end.instance).and_then(|m| {
+            let c = node(end)?;
             let o = c.outputs.iter().position(|p| p.name == end.port)?;
             Some((m, c.outputs[o].clone(), Written::of(&c, o)))
         });
         let Some((m, port, written)) = shown else {
-            match far(&end.node) {
-                // Of an unknown component, said already.
-                Some(_) if component(end).is_none() => {}
+            match far(&end.instance) {
+                // Of an unknown node, said already.
+                Some(_) if node(end).is_none() => {}
                 Some(_) => errors.push(Invalid::new(Why::Unknown, end, format!("no output `{}`", end.port)).read_by(format!("the output `{name}`"))),
-                None => out.structure.outputs.push((name.clone(), end.clone())),
+                None => out.pipeline.outputs.push((name.clone(), end.clone())),
             }
             continue;
         };
@@ -774,53 +776,53 @@ pub(crate) fn expand(
             continue;
         }
         let end = run_of(&mut runs, m).leaves(end, &port, written, None);
-        out.structure.outputs.push((name.clone(), end));
+        out.pipeline.outputs.push((name.clone(), end));
     }
-    out.structure.outputs.extend(observed);
-    // The far machines' nodes run there, one node here for each machine.
-    let away = structure.nodes.iter().filter_map(|n| Some((n.id.clone(), run_of(&mut runs, far(&n.id)?).node())));
+    out.pipeline.outputs.extend(observed);
+    // The far machines' node instances run there, one node instance here for each machine.
+    let away = pipeline.instances.iter().filter_map(|n| Some((n.id.clone(), run_of(&mut runs, far(&n.id)?).instance())));
     out.away = away.collect();
-    out.structure.nodes.retain(|n| far(&n.id).is_none());
-    for mut run in runs.into_iter().filter(|r| read.contains(r.node().as_str())) {
+    out.pipeline.instances.retain(|n| far(&n.id).is_none());
+    for mut run in runs.into_iter().filter(|r| read.contains(r.instance().as_str())) {
         errors.extend(run.settle());
-        let node = run.node();
-        out.structure.nodes.push(NodeSpec::system(node.clone(), crate::source::Places::default()));
-        let source = End { node: node.clone(), port: String::new() };
-        out.structure.gated.push((node.clone(), Through { edge: node.clone(), source, gate: 0 }));
-        out.gates.push(Gate { node, crosses: Crosses::Far(Box::new(run)), traffic: Arc::default(), requests: Arc::default() });
+        let instance = run.instance();
+        out.pipeline.instances.push(InstanceSpec::system(instance.clone(), crate::source::Places::default()));
+        let source = End { instance: instance.clone(), port: String::new() };
+        out.pipeline.gated.push((instance.clone(), Through { edge: instance.clone(), source, gate: 0 }));
+        out.gates.push(Gate { instance, crosses: Crosses::Far(Box::new(run)), traffic: Arc::default(), requests: Arc::default() });
     }
     (out, errors)
 }
 
 impl Expanded {
     /// Its gates' relays count what they do in `traffic`, and its far runs tell their machines
-    /// `requests`: the program's.
+    /// `requests`: the pipeline's.
     pub(crate) fn sharing(&mut self, traffic: &Arc<Traffic>, requests: &Arc<crate::of_system::Requests>) {
         for g in &mut self.gates {
             (g.traffic, g.requests) = (traffic.clone(), requests.clone());
         }
     }
 
-    /// The nodes a joining part ([`crate::groups`]) of `joined` stands beside, each set's in one
-    /// program: the makers it joins, named by the part, and the gates its joined value passes
-    /// into one reader.
+    /// The node instances a joining section ([`crate::groups`]) of `joined` stands beside, each
+    /// set's in one pipeline: the makers it joins, named by the part, and the gates its joined
+    /// value passes into one reader.
     pub(crate) fn together(&self, joined: &[crate::groups::Joined]) -> Vec<crate::asynchronous::Together> {
         let mut sets = vec![];
         for j in joined {
-            // A far machine's nodes make what its run gives.
+            // A far machine's node instances make what its run gives.
             let here = |m: &String| self.away.iter().find(|a| a.0 == *m).map_or(m, |a| &a.1).clone();
             sets.push((Some(j.join.name.clone()), j.makers.iter().map(here).collect()));
             for read in &j.reads {
                 let gates = self.edges.iter().filter(|g| read.contains(&g.of));
                 let edge = |of: usize| {
-                    let nodes = &self.structure.gated;
+                    let instances = &self.pipeline.gated;
                     let Ok(last) = self.last[of] else { return vec![] };
-                    let mut at = &self.structure.edges[last].from.node;
+                    let mut at = &self.pipeline.edges[last].from.instance;
                     let mut own = vec![];
                     // Back from the edge's last piece, gate by gate.
-                    while nodes.iter().any(|(n, through)| n == at && through.gate > 0) {
+                    while instances.iter().any(|(n, through)| n == at && through.gate > 0) {
                         own.push(at.clone());
-                        at = &self.structure.edges.iter().find(|e| e.to.node == *at).expect("a gate is fed").from.node;
+                        at = &self.pipeline.edges.iter().find(|e| e.to.instance == *at).expect("a gate is fed").from.instance;
                     }
                     own
                 };
@@ -830,7 +832,7 @@ impl Expanded {
         sets
     }
 
-    /// The report of the edges of the structure given, from that of the edges they became (`shown`,
+    /// The report of the edges of the pipeline given, from that of the edges they became (`shown`,
     /// by index): a gated edge as one, how its last part came out (its own timing), with its
     /// gates.
     pub(crate) fn show(&self, shown: Vec<Option<EdgeShown>>) -> Vec<EdgeShown> {
@@ -875,7 +877,7 @@ struct Still {
     runs: u32,
     /// Whether the words are changes: none after the second run.
     changes: bool,
-    /// The word holding the number of the value's frame, if one does.
+    /// The word holding the number of the value's run, if one does.
     number: Option<usize>,
 }
 
@@ -912,13 +914,14 @@ impl Over {
     }
 }
 
-/// A gate's node: each value it is given, through its stored form, across the relay and back.
+/// A gate's node instance: each value it is given, through its stored form, across the relay and
+/// back.
 struct ValueGate {
     stored: Stored,
     link: Over,
 }
 
-impl DynNode for ValueGate {
+impl DynInstance for ValueGate {
     fn call(&mut self, _: usize, io: &mut Io) {
         let words = io.value(0).map(|v| (self.stored.upload)(v)).unwrap_or_default();
         let (arrived, _) = self.link.cross(words, vec![]);
@@ -926,16 +929,16 @@ impl DynNode for ValueGate {
     }
 }
 
-/// A gate's node on an edge of open functions: the words it is given (the state of the nodes
-/// they are made over) and their layout ([`crate::compile`]'s), across the relay and back, the
-/// layout as a header; it holds what arrived.
+/// A gate's node instance on an edge of open functions: the words it is given (the state of the
+/// node instances they are made over) and their layout ([`crate::compile`]'s), across the relay and
+/// back, the layout as a header; it holds what arrived.
 struct OpenGate {
     link: Over,
     layout: Vec<u32>,
     words: Vec<u32>,
 }
 
-impl DynNode for OpenGate {
+impl DynInstance for OpenGate {
     fn call(&mut self, _: usize, _: &mut Io) {
         (self.words, self.layout) = self.link.cross(std::mem::take(&mut self.words), std::mem::take(&mut self.layout));
     }
@@ -1006,8 +1009,8 @@ impl Closing {
     }
 }
 
-/// The links of a program whose owner ends them at once when it goes (a producer's, its program
-/// running a gate on a core of the scheduler while the program that owns it is dropped).
+/// The links of a pipeline whose owner ends them at once when it goes (a producer's, its pipeline
+/// running a gate on a core of the scheduler while the pipeline that owns it is dropped).
 /// `None` once closed: a link opened into it then closes at once.
 pub(crate) struct Links(Mutex<Option<Vec<Weak<Closing>>>>);
 
@@ -1112,7 +1115,7 @@ impl Link {
     }
 
     /// A crossing failed: a panic, or, the link closed under it, an unwinding no one is told
-    /// of (the program running it is going).
+    /// of (the pipeline running it is going).
     fn failed(&self, e: io::Error) -> ! {
         if self.closing.closed() {
             std::panic::resume_unwind(Box::new("the gate closed"));
@@ -1340,10 +1343,10 @@ mod tests {
     use super::*;
 
     /// A gate standing still gives the first run what reaches it, and each later one what reached it
-    /// in the second, but for the number of its frame, which goes on by one a run; of changes, none
+    /// in the second, but for the number of its run, which goes on by one a run; of changes, none
     /// after the second.
     #[test]
-    fn a_value_standing_still_is_the_second_its_frames_number_going_on() {
+    fn a_value_standing_still_is_the_second_its_runs_number_going_on() {
         let given = |still: Still| {
             let mut gate = Over::Still(Box::new(still));
             [[5, 7], [6, 8], [9, 1], [2, 2]].map(|v| gate.cross(v.to_vec(), vec![v[0]]))

@@ -21,7 +21,7 @@ AppData, and the installer stops on it).
 It asks before installing what is missing: the Rust toolchain (rustup) and a C compiler (on
 Windows, Visual Studio Build Tools with C++ and a Windows SDK; `install.py status` lists what is
 missing). It builds from this checkout (or `--source <git URL or directory>`) into
-`~/.local/share/multirenderer` (Windows: `%LOCALAPPDATA%\multirenderer`) and puts the program
+`~/.local/share/multirenderer` (Windows: `%LOCALAPPDATA%\multirenderer`) and puts the pipeline
 in its `bin` with the shared libraries it runs on (the core, the parts and Rust's std), on your
 PATH, with a desktop or Start menu entry. The sources and the toolchain stay installed:
 generated builds are compiled against them.
@@ -34,9 +34,9 @@ generated builds are compiled against them.
 On Windows, `target\release\multirenderer.exe` runs as built too: the build puts Rust's std DLL
 beside it.
 
-The program opens as its source, what each line makes beside it, its renderer running; the View
+The pipeline opens as its source, what each line makes beside it, its renderer running; the View
 shows what it gives. Click a tile of the View and fly with W A S D and the mouse (Esc gives the
-keyboard back). The first edit of a shipped program makes your own copy of it, a `.rs` file where the editor was started.
+keyboard back). The first edit of a shipped pipeline makes your own copy of it, a `.rs` file where the editor was started.
 The [tour of the editor](docs/overview/editor-tour.md) goes on from there; the Keys pane lists every
 key and gesture.
 

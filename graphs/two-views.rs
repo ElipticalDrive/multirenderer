@@ -1,7 +1,7 @@
 //! One world, two cameras: the picture and beside it a map, seen straight down by parallel rays,
 //! both asking the one walk through the one store. Two outputs, `image` and `map`, each of its own
 //! view input. Nothing is lost.
-use mr_core::structure::{Build, Structure};
+use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{ChangesVolume, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 /// The renderer.
@@ -10,7 +10,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let world = s.input("world").named("world");
         let above = s

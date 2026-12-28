@@ -1,10 +1,10 @@
-//! What the last measured frame of a program cost, as rows: each function the frame ran with its
-//! node's sum, each part of the frame outside the functions measured by the program or by its
+//! What the last measured frame of a pipeline cost, as rows: each function the frame ran with its
+//! node's sum, each part of the frame outside the functions measured by the pipeline or by its
 //! driver, and what is left of the frame's time, unaccounted. What the Cost pane shows. And, per
 //! node, what the last frames ran of it and what they took: what stands beside its line.
 use std::{collections::VecDeque, time::Duration};
 
-use mr_core::{BuiltStructure, NodeTime, Status};
+use mr_core::{BuiltPipeline, InstanceTime, Status};
 
 use crate::{
     doc::Item,
@@ -13,12 +13,12 @@ use crate::{
     session::Cost,
 };
 
-/// One row: a function (`node.function`) or a part of the frame, and what it took.
+/// One row: a function (`instance.function`) or a part of the frame, and what it took.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub what: String,
     /// Its node, a function's.
-    pub node: Option<String>,
+    pub instance: Option<String>,
     /// Its wall time; none: run on a device, not measured.
     pub took: Option<Duration>,
     /// How many times the frame ran it, a function's.
@@ -34,16 +34,16 @@ pub fn rows(cost: &Cost) -> Vec<Row> {
         .iter()
         .map(|(f, took)| Row {
             what: f.clone(),
-            node: Some(f.rsplit_once('.').map_or(f.as_str(), |(n, _)| n).to_string()),
+            instance: Some(f.rsplit_once('.').map_or(f.as_str(), |(n, _)| n).to_string()),
             took: *took,
             runs: Some(s.ran.iter().filter(|r| *r == f).count()),
         })
         .collect();
     let parts = s.parts.iter().map(|(n, t)| (n.clone(), *t));
     let parts = parts.chain(cost.parts.iter().map(|(n, t)| (n.to_string(), *t)));
-    out.extend(parts.map(|(what, t)| Row { what, node: None, took: Some(t), runs: None }));
+    out.extend(parts.map(|(what, t)| Row { what, instance: None, took: Some(t), runs: None }));
     let sum: Duration = out.iter().filter_map(|r| r.took).sum();
-    out.push(Row { what: UNACCOUNTED.into(), node: None, took: Some(cost.whole.saturating_sub(sum)), runs: None });
+    out.push(Row { what: UNACCOUNTED.into(), instance: None, took: Some(cost.whole.saturating_sub(sum)), runs: None });
     out.sort_by_key(|r| std::cmp::Reverse(r.took));
     out
 }
@@ -57,23 +57,23 @@ pub(crate) fn measured_share(cost: &Cost) -> f64 {
     if cost.whole.is_zero() { 0.0 } else { 1.0 - left.as_secs_f64() / cost.whole.as_secs_f64() }
 }
 
-pub(crate) const COLUMNS: &[Column] = &[("what", false), ("ms", true), ("share", false), ("runs", true), ("node ms", true)];
+pub(crate) const COLUMNS: &[Column] = &[("what", false), ("ms", true), ("share", false), ("runs", true), ("node instance ms", true)];
 
 /// How many characters a share of the whole is as a bar.
 const BAR: usize = 20;
 
 /// The rows as cells under [`COLUMNS`]: a function names its node where `graph` has it (a click
 /// selects it), its share a bar.
-pub fn cells(cost: &Cost, graph: &BuiltStructure) -> Vec<Vec<Cell>> {
+pub fn cells(cost: &Cost, graph: &BuiltPipeline) -> Vec<Vec<Cell>> {
     let rows = rows(cost);
     let whole = cost.whole.as_secs_f64().max(f64::MIN_POSITIVE);
-    let node_sum = |node: &str| -> Duration {
-        rows.iter().filter(|r| r.node.as_deref() == Some(node)).filter_map(|r| r.took).sum()
+    let instance_sum = |instance: &str| -> Duration {
+        rows.iter().filter(|r| r.instance.as_deref() == Some(instance)).filter_map(|r| r.took).sum()
     };
     rows.iter()
         .map(|r| {
-            let what = match &r.node {
-                Some(n) => Cell { item: Some(Item::Node(n.clone())).filter(|i| i.is_in(graph)), ..Cell::new(&r.what) },
+            let what = match &r.instance {
+                Some(n) => Cell { item: Some(Item::NodeInstance(n.clone())).filter(|i| i.is_in(graph)), ..Cell::new(&r.what) },
                 None if r.what == UNACCOUNTED => Cell {
                     tip: "the frame's time no other row holds: scheduling, waits for devices, \
                           what is not measured"
@@ -94,8 +94,8 @@ pub fn cells(cost: &Cost, graph: &BuiltStructure) -> Vec<Vec<Cell>> {
                 ),
             };
             let runs = r.runs.map_or(Cell::weak(""), |n| Cell::new(n.to_string()));
-            let node = r.node.as_deref().map_or(Cell::weak(""), |n| Cell::new(format!("{:.3}", 1e3 * node_sum(n).as_secs_f64())));
-            vec![what, ms, share, runs, node]
+            let instance = r.instance.as_deref().map_or(Cell::weak(""), |n| Cell::new(format!("{:.3}", 1e3 * instance_sum(n).as_secs_f64())));
+            vec![what, ms, share, runs, instance]
         })
         .collect()
 }
@@ -106,7 +106,7 @@ pub const WINDOW: usize = 8;
 
 /// What a node cost of the frames, averaged ([`Heat::costs`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct NodeCost {
+pub struct InstanceCost {
     /// Its measured functions' wall time, averaged over the frames kept of it.
     pub took: Duration,
     /// That time's share of all the nodes' measured time, from 0 to 1.
@@ -116,10 +116,10 @@ pub struct NodeCost {
     pub unmeasured: usize,
 }
 
-impl NodeCost {
+impl InstanceCost {
     /// What several cost together; `None`: none of them.
-    pub fn sum(all: impl Iterator<Item = NodeCost>) -> Option<NodeCost> {
-        all.reduce(|a, b| NodeCost { took: a.took + b.took, share: a.share + b.share, unmeasured: a.unmeasured + b.unmeasured })
+    pub fn sum(all: impl Iterator<Item = InstanceCost>) -> Option<InstanceCost> {
+        all.reduce(|a, b| InstanceCost { took: a.took + b.took, share: a.share + b.share, unmeasured: a.unmeasured + b.unmeasured })
     }
 
     /// What is said of it beside its line: its milliseconds and share, or that it is not measured.
@@ -133,48 +133,48 @@ impl NodeCost {
     }
 }
 
-/// Per node its time in the last [`WINDOW`] frames that measured it, fed each status its program
+/// Per node its time in the last [`WINDOW`] frames that measured it, fed each status its pipeline
 /// tells: a frame that ran other nodes takes nothing of it away.
 #[derive(Clone, Debug, Default)]
 pub struct Heat {
     /// The times last fed: a status seen again is not another frame.
     last: Vec<(String, Option<Duration>)>,
-    /// Per node its times kept ([`Status::node_times`]), oldest first: those of the newest frame in
-    /// its order, then the others.
-    nodes: Vec<(String, VecDeque<NodeTime>)>,
+    /// Per node its times kept ([`Status::instance_times`]), oldest first: those of the newest
+    /// frame in its order, then the others.
+    instances: Vec<(String, VecDeque<InstanceTime>)>,
 }
 
 impl Heat {
     /// Keeps the frame `status` says of, if it measured one not kept yet: one that ran nothing
-    /// measured nothing, and those kept stay. A node the program holds no more goes.
+    /// measured nothing, and those kept stay. A node the pipeline holds no more goes.
     pub fn feed(&mut self, status: &Status) {
         if status.times.is_empty() || status.times == self.last {
             return;
         }
         self.last.clone_from(&status.times);
-        let mut before = std::mem::take(&mut self.nodes);
-        for (id, time) in status.node_times() {
+        let mut before = std::mem::take(&mut self.instances);
+        for (id, time) in status.instance_times() {
             let kept = before.iter().position(|n| n.0 == id).map(|at| before.remove(at).1);
             let mut kept = kept.unwrap_or_default();
             kept.push_back(time);
             if kept.len() > WINDOW {
                 kept.pop_front();
             }
-            self.nodes.push((id, kept));
+            self.instances.push((id, kept));
         }
         before.retain(|n| status.placement.iter().any(|p| p.0 == n.0));
-        self.nodes.append(&mut before);
+        self.instances.append(&mut before);
     }
 
     /// Per node with a time kept (an input or output too: its functions run as well), what it
     /// cost, in the order of the newest frame.
-    pub fn costs(&self) -> Vec<(String, NodeCost)> {
-        let cost = |of: &VecDeque<NodeTime>| NodeCost {
+    pub fn costs(&self) -> Vec<(String, InstanceCost)> {
+        let cost = |of: &VecDeque<InstanceTime>| InstanceCost {
             took: of.iter().map(|t| t.took).sum::<Duration>() / of.len().max(1) as u32,
             share: 0.0,
             unmeasured: of.back().map_or(0, |t| t.unmeasured),
         };
-        let mut costs: Vec<(String, NodeCost)> = self.nodes.iter().map(|(id, of)| (id.clone(), cost(of))).collect();
+        let mut costs: Vec<(String, InstanceCost)> = self.instances.iter().map(|(id, of)| (id.clone(), cost(of))).collect();
         let all: Duration = costs.iter().map(|c| c.1.took).sum();
         for c in &mut costs {
             c.1.share = if all.is_zero() { 0.0 } else { c.1.took.as_secs_f32() / all.as_secs_f32() };
@@ -184,22 +184,22 @@ impl Heat {
 }
 
 /// Per node, what the last frame ran of it and what it cost.
-pub type Ran = (Vec<(String, usize)>, Vec<(String, NodeCost)>);
+pub type Ran = (Vec<(String, usize)>, Vec<(String, InstanceCost)>);
 
 /// What the last frame ran of each node of `open` and, where its functions are timed, what each
 /// cost ([`ran`], [`Heat::costs`]).
 pub(crate) fn run(open: &Open) -> Ran {
-    // Of a program that does not compile nothing ran: what runs is another.
+    // Of a pipeline that does not compile nothing ran: what runs is another.
     let status = open.session.status().filter(|_| open.session.reasons().is_empty());
     let ran = status.map_or(vec![], |s| ran(open.doc.graph(), s));
     let timed = status.is_some() && open.doc.around().options.time_functions;
     (ran, open.session.heat().filter(|_| timed).map_or(vec![], Heat::costs))
 }
 
-/// Per node of `graph` the program places, what the last frame ran of it: the most times one
+/// Per node of `graph` the pipeline places, what the last frame ran of it: the most times one
 /// of its functions ran. 0: none ran, what they read being as before; more than 1: in rounds.
-pub fn ran(graph: &BuiltStructure, status: &Status) -> Vec<(String, usize)> {
-    let placed = graph.nodes.iter().filter(|n| status.placement.iter().any(|p| p.0 == n.id));
+pub fn ran(graph: &BuiltPipeline, status: &Status) -> Vec<(String, usize)> {
+    let placed = graph.instances.iter().filter(|n| status.placement.iter().any(|p| p.0 == n.id));
     let most = |id: &str| {
         let mut runs: Vec<(&str, usize)> = vec![];
         for f in status.ran.iter().filter_map(|r| r.rsplit_once('.').filter(|(n, _)| *n == id).map(|(_, f)| f)) {

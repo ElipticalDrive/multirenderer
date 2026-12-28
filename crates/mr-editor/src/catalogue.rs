@@ -11,12 +11,12 @@ use crate::{
 /// A section: its key and its groups.
 pub(crate) type Section = (&'static str, Vec<Group>);
 
-pub const COMPONENTS: &str = "components";
+pub const NODES: &str = "nodes";
 pub const TYPES: &str = "edge types";
 pub(crate) const APIS: &str = "APIs";
 pub const WORLDS: &str = "worlds";
 
-/// Every component by node type, every edge type, API and world, those with each word of
+/// Every node by node type, every edge type, API and world, those with each word of
 /// `filter`.
 pub fn sections(library: &Described, filter: &str) -> Vec<Section> {
     let one = |name: &str, entries: Vec<Entry>| vec![Group { name: name.into(), entries, ..Group::default() }];
@@ -28,7 +28,7 @@ pub fn sections(library: &Described, filter: &str) -> Vec<Section> {
         entry(w.name, w.doc.to_string() + &settings.collect::<String>())
     });
     let all = [
-        (COMPONENTS, choose::components(library, None, &|_| None)),
+        (NODES, choose::nodes(library, None, &|_| None)),
         (TYPES, one(TYPES, types.collect())),
         (APIS, one(APIS, apis.collect())),
         (WORLDS, one(WORLDS, worlds.collect())),
@@ -58,9 +58,9 @@ impl Scores {
         Scores(Records::parse(text))
     }
 
-    /// Those of `component`: each key and its outputs as recorded, a line each.
-    pub fn of(&self, component: &str) -> Result<Vec<(&str, Vec<String>)>, &str> {
-        let start = format!("{component} vs ");
+    /// Those of `node`: each key and its outputs as recorded, a line each.
+    pub fn of(&self, node: &str) -> Result<Vec<(&str, Vec<String>)>, &str> {
+        let start = format!("{node} vs ");
         let records = self.0.as_ref().map_err(String::as_str)?;
         let mine = records.scores.iter().filter(|(key, _)| key.starts_with(&start));
         Ok(mine.map(|(key, outputs)| (key.as_str(), outputs.iter().map(|o| mr_core::guard::line(o).replace('\t', "  ")).collect())).collect())

@@ -1,4 +1,4 @@
-//! The blend of one colour channel with the last frame's, `last + w (c - last)`, as the family's
+//! The blend of one colour channel with the last run's, `last + w (c - last)`, as the family's
 //! histories take it: the exact `last + w c - w last` rounded once to the nearest f32, ties to
 //! even, `last` and the two products added exactly by [`Exact`] ([`Exact::add_product`]), so no
 //! difference, product or sum is rounded on the way, no compiler can fuse or reorder them, and
@@ -7,7 +7,7 @@
 //! +0.
 use crate::mean::Exact;
 
-/// One channel `c` blended with the last frame's `l` by the new frame's share `w`.
+/// One channel `c` blended with the last run's `l` by the new run's share `w`.
 #[inline]
 pub fn blend(c: f32, l: f32, w: f32) -> f32 {
     let mut a = Exact::default();
@@ -42,7 +42,7 @@ mod tests {
     use super::blend;
     use crate::mean::rounded_sum;
 
-    /// Over a few thousand pairs (equal ones, black last frames, negatives) and four weights,
+    /// Over a few thousand pairs (equal ones, black last images, negatives) and four weights,
     /// the blend is `last + w c - w last` (each product exact in f64) rounded once; equal colours
     /// stay. A pair where two roundings (the difference, then the product and sum) are a step
     /// off: colour 0x1.5ff286p-1, last 0x1.d624aap-3 at weight 1/4 blend to 0x1.604702p-2, not

@@ -1,50 +1,53 @@
-//! Features switched while a program runs, without waiting for it to be compiled again.
+//! Features switched while a pipeline runs, without waiting for it to be compiled again.
 //!
 //! A view input states the set of its features that may be switched at run time by its knobs
 //! `switchable.FEATURE` (1: in the set; 0, or not given: not), one per feature its type states
 //! ([`crate::Parts::stated`]). The set empty, nothing here is made and nothing is paid for. A
-//! member the structure cannot be switched to (requested, or no longer requested, where its program
-//! would be refused) is refused with its name and the reasons the request gives.
+//! member the pipeline cannot be switched to (requested, or no longer requested, where its compiled
+//! pipeline would be refused) is refused with its name and the reasons the request gives.
 //!
 //! A switch is the feature's own knob of the view (`lighting`, set as any knob is:
-//! [`Program::set_knob`] on the input node), needing no recompilation: it chooses between
-//! programs compiled for the combinations of the set, each folded for its own combination, so no
+//! [`CompiledPipeline::set_knob`] on the input node), needing no recompilation: it chooses between
+//! pipelines compiled for the combinations of the set, each folded for its own combination, so no
 //! path carries a flag for it. Work is linear in the set: beside the present combination, the
 //! ones a single switch away are compiled in the background (k for k features, never 2^k), on
-//! the present program's engines, their code found in the back ends' caches where unchanged;
+//! the present pipeline's engines, their code found in the back ends' caches where unchanged;
 //! after a switch, the new neighbours. A combination left is kept, up to the cap of
 //! [`Options::kept_paths`] besides the neighbours, the least recently used dropped, and
 //! while no producer came or went since it was compiled. A switch to one compiled is made at
-//! once, between two runs; to one not compiled yet (several switches at once) the present program
-//! runs on until it is, and [`Program::switching`] says it waits; it is then made as the next run
-//! is fed, or begins where nobody feeds it, never between ([`Program::before_fed`]).
+//! once, between two runs; to one not compiled yet (several switches at once) the present pipeline
+//! runs on until it is, and [`CompiledPipeline::switching`] says it waits; it is then made as the
+//! next run is fed, or begins where nobody feeds it, never between
+//! ([`CompiledPipeline::before_fed`]).
 //!
-//! The program switched to takes over what runs by the rule a program compiled anew has
-//! ([`Program::observe`]): every node both hold keeps its object and its state; a node only the
-//! new one has starts as compiled; one only the old one has is dropped with it. What is made,
-//! however far back and over late edges too, of something now made otherwise starts over, state
-//! and late values, and the input nodes filling such state are named ([`Program::restarted`]); in
-//! another section, as the first value made otherwise arrives there ([`super::since`]);
-//! what keeps histories of the outputs outside is told too ([`Program::switched`]). Input values
-//! set are kept, also for input nodes the new one lacks, and given again where a later switch
-//! brings them back; so are the knobs set on nodes the new one lacks, which it is compiled with.
+//! The pipeline switched to takes over what runs by the rule a pipeline compiled anew has
+//! ([`CompiledPipeline::observe`]): every node instance both hold keeps its object and its state; a
+//! node instance only the new one has starts as compiled; one only the old one has is dropped with
+//! it. What is made, however far back and over late edges too, of something now made otherwise
+//! starts over, state and late values, and the input nodes filling such state are named
+//! ([`CompiledPipeline::restarted`]); in another section, as the first value made otherwise arrives
+//! there ([`super::since`]); what keeps histories of the outputs outside is told too
+//! ([`CompiledPipeline::switched`]). Input values set are kept, also for input nodes the new one
+//! lacks, and given again where a later switch brings them back; so are the knobs set on node
+//! instances the new one lacks, which it is compiled with.
 //!
-//! What the set's programs take and give is stated once, over all its combinations: the input
+//! What the set's pipelines take and give is stated once, over all its combinations: the input
 //! nodes any of them has, which one requesting every member does (a feature brings ports, and
-//! takes none away), and the outputs each computes, those the running program does. Every program
-//! is compiled for them, and compiled again as the outputs asked for change ([`super::asked`]),
-//! so a switch finds none made for others. A node only a feature leads to is not there without it,
-//! and may be what brings a device: each is compiled on the engines of the program running, which
-//! are never fewer after a switch, and compiled again where one it lacks came since.
+//! takes none away), and the outputs each computes, those the running compiled pipeline does. Every
+//! pipeline is compiled for them, and compiled again as the outputs asked for change
+//! ([`super::asked`]), so a switch finds none made for others. A node instance only a feature leads
+//! to is not there without it, and may be what brings a device: each is compiled on the engines of
+//! the pipeline running, which are never fewer after a switch, and compiled again where one it
+//! lacks came since.
 //!
-//! A producer of asynchronous edges is taken over with its state as a program
+//! A producer of asynchronous edges is taken over with its state as a pipeline
 //! compiled anew takes it over, by the same function ([`Beside::takes_over`]): compiled beside the
 //! running one, on its producers' lines, a combination starts no producer of its own; switched
 //! to, each running producer is compiled anew from its part there where that differs.
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use crate::{Library, structure::BuiltStructure};
-use super::{Invalid, Options, Program, aside::Aside, asked::Asked, failure::Why, program::{Beside, Running}};
+use crate::{Library, pipeline::BuiltPipeline};
+use super::{Invalid, Options, CompiledPipeline, aside::Aside, asked::Asked, failure::Why, compiled::{Beside, Running}};
 
 /// The prefix of a view's knobs stating the switchable set: `switchable.FEATURE`.
 pub const SWITCHABLE: &str = "switchable.";
@@ -64,7 +67,7 @@ crate::wire::wired! {
 pub type Combination = Vec<bool>;
 
 crate::wire::wired! {
-    /// What [`Program::switching`] says of the switchable set.
+    /// What [`CompiledPipeline::switching`] says of the switchable set.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Switching {
         /// The set, in the order the combinations list it.
@@ -77,55 +80,55 @@ crate::wire::wired! {
         pub preparing: Vec<Combination>,
         /// A combination switched to that is not ready yet: the present one runs until it is.
         pub waiting: Option<Combination>,
-        /// The programs compiled for the set since the first, which is among them.
+        /// The pipelines compiled for the set since the first, which is among them.
         pub compiled: usize,
-        /// Combinations whose program could not be made, and why: never switched to.
+        /// Combinations whose pipeline could not be made, and why: never switched to.
         pub refused: Vec<(Combination, String)>,
     }
 }
 
-/// A program compiled for a combination: made with the knobs of `generation`.
+/// A pipeline compiled for a combination: made with the knobs of `generation`.
 type Prepared = (Combination, u64, Beside);
 
 /// What comes back from the background: the combination, the generation it was asked in, the
-/// program or why there is none.
+/// pipeline or why there is none.
 type Arrived = (Combination, u64, Result<Beside, Vec<Invalid>>);
 
-/// The switchable set of a running program and the programs compiled for it.
+/// The switchable set of a running pipeline and the pipelines compiled for it.
 pub(crate) struct Switches {
     set: Vec<Member>,
     present: Combination,
-    /// The structure as given, for the present combination.
-    structure: BuiltStructure,
+    /// The pipeline as given, for the present combination.
+    pipeline: BuiltPipeline,
     options: Options,
     lib: Library,
     /// The input nodes of all its combinations, and what each holds with every member on.
     inputs: Vec<(String, crate::input::InputElement)>,
-    /// The outputs every program of the set computes: those the running one does.
+    /// The outputs every pipeline of the set computes: those the running one does.
     outputs: Asked,
     prepared: Vec<Prepared>,
     preparing: Vec<(Combination, u64, Aside)>,
     waiting: Option<Combination>,
     compiled: usize,
     refused: Vec<(Combination, String)>,
-    /// Counts changes of what its programs are compiled with (knobs outside the set, the outputs
-    /// computed): a program compiled before one is not used.
+    /// Counts changes of what its pipelines are compiled with (knobs outside the set, the outputs
+    /// computed): a pipeline compiled before one is not used.
     generation: u64,
     send: Sender<Arrived>,
     arrive: Receiver<Arrived>,
 }
 
-/// Whether input node `input` of `structure` requests `feature` (its knob of that name is 1).
-fn requests(structure: &BuiltStructure, input: &str, feature: &str) -> bool {
-    let spec = structure.inputs.iter().find(|i| i.name == input);
+/// Whether input node `input` of `pipeline` requests `feature` (its knob of that name is 1).
+fn requests(pipeline: &BuiltPipeline, input: &str, feature: &str) -> bool {
+    let spec = pipeline.inputs.iter().find(|i| i.name == input);
     spec.and_then(|i| i.fields.iter().rev().find(|f| f.0 == feature)).is_some_and(|f| f.1 == 1.0)
 }
 
-/// `structure` requesting the features of `set` as `c` says.
-fn with(structure: &BuiltStructure, set: &[Member], c: &[bool]) -> BuiltStructure {
-    let mut g = structure.clone();
+/// `pipeline` requesting the features of `set` as `c` says.
+fn with(pipeline: &BuiltPipeline, set: &[Member], c: &[bool]) -> BuiltPipeline {
+    let mut g = pipeline.clone();
     for (m, &on) in set.iter().zip(c) {
-        // Another structure handed may have no such input node.
+        // Another pipeline handed may have no such input node.
         let Some(spec) = g.inputs.iter_mut().find(|i| i.name == m.input) else { continue };
         spec.fields.retain(|f| f.0 != m.feature);
         spec.fields.push((m.feature.clone(), f64::from(u8::from(on))));
@@ -142,20 +145,20 @@ fn neighbours(c: &[bool]) -> impl Iterator<Item = Combination> + '_ {
     })
 }
 
-/// The input nodes `structure` has as compiled: those of its members among them, those nothing
+/// The input nodes `pipeline` has as compiled: those of its members among them, those nothing
 /// reads or a feature off leaves out not; with each what it holds; no code made.
-fn input_nodes(structure: &BuiltStructure, lib: &Library) -> Vec<(String, crate::input::InputElement)> {
-    let made = super::stages(structure, lib, &[]);
+fn input_instances(pipeline: &BuiltPipeline, lib: &Library) -> Vec<(String, crate::input::InputElement)> {
+    let made = super::stages(pipeline, lib, &[]);
     let ((_, inputs), _) = crate::input::expand(&made.traced, &made.lib);
-    inputs.into_iter().map(|i| (i.node.clone(), i.element().clone())).collect()
+    inputs.into_iter().map(|i| (i.instance.clone(), i.element().clone())).collect()
 }
 
-/// The set `structure` states (module doc), in the order of its input nodes and their knobs; with
+/// The set `pipeline` states (module doc), in the order of its input nodes and their knobs; with
 /// the refusals of what it states: a knob of a feature the input's type does not state, a value
 /// other than 0 or 1.
-pub(crate) fn stated(structure: &BuiltStructure, lib: &Library) -> (Vec<Member>, Vec<Invalid>) {
+pub(crate) fn stated(pipeline: &BuiltPipeline, lib: &Library) -> (Vec<Member>, Vec<Invalid>) {
     let (mut set, mut refused) = (vec![], vec![]);
-    for i in &structure.inputs {
+    for i in &pipeline.inputs {
         let named = i.fields.iter().filter_map(|(f, v)| Some((f.strip_prefix(SWITCHABLE)?, *v)));
         for (name, v) in named {
             let stated = crate::features::stated_by(lib, &i.ty);
@@ -176,14 +179,14 @@ pub(crate) fn stated(structure: &BuiltStructure, lib: &Library) -> (Vec<Member>,
     (set, refused)
 }
 
-/// The refusals of the members of `set` for `structure` (itself not refused): each combination one
+/// The refusals of the members of `set` for `pipeline` (itself not refused): each combination one
 /// switch away checked as compiling it would, no code made, its refusals named by the member.
-pub(crate) fn unswitchable(structure: &BuiltStructure, lib: &Library, options: Options, set: &[Member]) -> Vec<Invalid> {
-    let present: Combination = set.iter().map(|m| requests(structure, &m.input, &m.feature)).collect();
+pub(crate) fn unswitchable(pipeline: &BuiltPipeline, lib: &Library, options: Options, set: &[Member]) -> Vec<Invalid> {
+    let present: Combination = set.iter().map(|m| requests(pipeline, &m.input, &m.feature)).collect();
     let mut refused = vec![];
     for (k, (m, c)) in set.iter().zip(neighbours(&present)).enumerate() {
         let on = c[k];
-        for e in Program::refused(&with(structure, set, &c), lib, options) {
+        for e in CompiledPipeline::refused(&with(pipeline, set, &c), lib, options) {
             let reason = format!(
                 "`{}` of the switchable set cannot be switched {}: {}: {}",
                 m.feature,
@@ -198,20 +201,20 @@ pub(crate) fn unswitchable(structure: &BuiltStructure, lib: &Library, options: O
 }
 
 impl Switches {
-    /// The set `set` of `program` (compiled from `structure` with `options`), its neighbours being
+    /// The set `set` of `compiled` (compiled from `pipeline` with `options`), its neighbours being
     /// compiled.
-    pub(crate) fn start(program: &Program, set: Vec<Member>, structure: &BuiltStructure, options: Options, lib: &Library) -> Switches {
-        let present: Combination = set.iter().map(|m| requests(structure, &m.input, &m.feature)).collect();
-        let inputs = input_nodes(&with(structure, &set, &vec![true; set.len()]), lib);
+    pub(crate) fn start(compiled: &CompiledPipeline, set: Vec<Member>, pipeline: &BuiltPipeline, options: Options, lib: &Library) -> Switches {
+        let present: Combination = set.iter().map(|m| requests(pipeline, &m.input, &m.feature)).collect();
+        let inputs = input_instances(&with(pipeline, &set, &vec![true; set.len()]), lib);
         let (send, arrive) = channel();
         let mut s = Switches {
             set,
             present,
-            structure: structure.clone(),
+            pipeline: pipeline.clone(),
             options,
             lib: lib.clone(),
             inputs,
-            outputs: program.computes.clone(),
+            outputs: compiled.computes.clone(),
             prepared: vec![],
             preparing: vec![],
             waiting: None,
@@ -221,7 +224,7 @@ impl Switches {
             send,
             arrive,
         };
-        s.prepare_around(program);
+        s.prepare_around(compiled);
         s
     }
 
@@ -240,19 +243,19 @@ impl Switches {
         self.waiting.clone().unwrap_or_else(|| self.present.clone())
     }
 
-    /// Compiles `c` in the background, beside `program`, unless it is ready or being compiled.
-    fn prepare(&mut self, c: Combination, program: &Program) {
+    /// Compiles `c` in the background, beside `compiled`, unless it is ready or being compiled.
+    fn prepare(&mut self, c: Combination, compiled: &CompiledPipeline) {
         let known = |p: &Combination| *p == c;
         let generation = self.generation;
         if self.prepared.iter().any(|p| known(&p.0)) || self.preparing.iter().any(|p| known(&p.0) && p.1 == generation) {
             return;
         }
-        let structure = with(&self.structure, &self.set, &c);
+        let pipeline = with(&self.pipeline, &self.set, &c);
         let (lib, options) = (self.lib.clone(), self.options);
-        let running = Running { computes: self.outputs.clone(), ..program.running() };
+        let running = Running { computes: self.outputs.clone(), ..compiled.running() };
         let (send, of) = (self.send.clone(), c.clone());
         let begun = Aside::begin("a switch prepared", move || {
-            let made = Program::compiled_beside(&structure, &lib, options, running, Some(&structure));
+            let made = CompiledPipeline::compiled_beside(&pipeline, &lib, options, running, Some(&pipeline));
             let _ = send.send((of, generation, made));
         });
         match begun {
@@ -261,31 +264,32 @@ impl Switches {
         }
     }
 
-    /// Drops what cannot take over from `program`: compiled before a producer, or what the
-    /// caller's part gives them, came or went, or before an engine came.
-    fn drop_stale(&mut self, program: &Program) {
-        let now = program.running();
+    /// Drops what cannot take over from `compiled`: compiled before a producer, or what the
+    /// caller's section gives them, came or went, or before an engine came.
+    fn drop_stale(&mut self, compiled: &CompiledPipeline) {
+        let now = compiled.running();
         self.prepared.retain(|p| p.2.goes_on(&now));
     }
 
     /// Compiles the neighbours of the present combination and the one waited for.
-    fn prepare_around(&mut self, program: &Program) {
-        self.drop_stale(program);
+    fn prepare_around(&mut self, compiled: &CompiledPipeline) {
+        self.drop_stale(compiled);
         let around: Vec<Combination> = neighbours(&self.present).chain(self.waiting.clone()).collect();
-        around.into_iter().for_each(|c| self.prepare(c, program));
+        around.into_iter().for_each(|c| self.prepare(c, compiled));
     }
 
-    /// What its programs are compiled with changed: all but `program`, which runs, compiled again.
-    fn prepare_anew(&mut self, program: &Program) {
+    /// What its pipelines are compiled with changed: all but `compiled`, which runs, compiled
+    /// again.
+    fn prepare_anew(&mut self, compiled: &CompiledPipeline) {
         self.generation += 1;
         self.prepared.clear();
-        self.prepare_around(program);
+        self.prepare_around(compiled);
     }
 
-    /// `program`, computing other outputs, runs from now on: so does every program of the set.
-    pub(super) fn computing_as(&mut self, program: &Program) {
-        self.outputs = program.computes.clone();
-        self.prepare_anew(program);
+    /// `compiled`, computing other outputs, runs from now on: so does every pipeline of the set.
+    pub(super) fn computing_as(&mut self, compiled: &CompiledPipeline) {
+        self.outputs = compiled.computes.clone();
+        self.prepare_anew(compiled);
     }
 
     /// Takes what arrived from the background; `wait`: until nothing is being compiled.
@@ -332,11 +336,11 @@ impl Switches {
         }
     }
 
-    /// Heads for `c`: its program if ready (taken out, `c` the present one from now), else none,
+    /// Heads for `c`: its pipeline if ready (taken out, `c` the present one from now), else none,
     /// `c` waited for and being compiled.
-    fn take(&mut self, c: Combination, program: &Program) -> Option<Beside> {
+    fn take(&mut self, c: Combination, compiled: &CompiledPipeline) -> Option<Beside> {
         self.arrived(false);
-        self.drop_stale(program);
+        self.drop_stale(compiled);
         if c == self.present {
             self.waiting = None;
             return None;
@@ -345,17 +349,17 @@ impl Switches {
             Some(k) => Some(self.prepared.remove(k).2),
             None => {
                 self.waiting = Some(c.clone());
-                self.prepare(c, program);
+                self.prepare(c, compiled);
                 None
             }
         }
     }
 }
 
-impl Program {
+impl CompiledPipeline {
     /// The switchable set (module doc): what runs, what is ready and what is being compiled, as
-    /// of the last switch, run or [`Program::finish_preparing`]; none where the structure states
-    /// none.
+    /// of the last switch, run or [`CompiledPipeline::finish_preparing`]; none where the pipeline
+    /// states none.
     pub fn switching(&self) -> Option<Switching> {
         let s = self.switch.as_ref()?;
         Some(Switching {
@@ -369,14 +373,14 @@ impl Program {
         })
     }
 
-    /// `structure`, handed to take over, requesting the members of the set as last switched.
-    pub(super) fn as_switched(&self, structure: &BuiltStructure) -> BuiltStructure {
-        self.switch.as_ref().map_or_else(|| structure.clone(), |s| with(structure, &s.set, &s.heading()))
+    /// `pipeline`, handed to take over, requesting the members of the set as last switched.
+    pub(super) fn as_switched(&self, pipeline: &BuiltPipeline) -> BuiltPipeline {
+        self.switch.as_ref().map_or_else(|| pipeline.clone(), |s| with(pipeline, &s.set, &s.heading()))
     }
 
-    /// Whether a feature was switched, or a structure taken over made something otherwise, since this was last asked: what runs on its outputs, a
-    /// program of its own, starts its histories over with it, as this one did its own. Asking
-    /// takes it.
+    /// Whether a feature was switched, or a pipeline taken over made something otherwise, since
+    /// this was last asked: what runs on its outputs, a pipeline of its own, starts its histories
+    /// over with it, as this one did its own. Asking takes it.
     pub fn switched(&mut self) -> bool {
         std::mem::take(&mut self.caller.switched)
     }

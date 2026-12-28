@@ -11,8 +11,8 @@
 - A node states the default value of each of its knobs: any value, not necessarily off (owner,
   2026-12-23). One stated without a default has the global one, 0, and a warning says so (owner,
   2026-12-24).
-- Whatever could be tuned is a knob or is derived, never a number fixed in code, in components too;
-  the fixed numbers of a component's own layout may stay, each named with why. A knob whose nature
+- Whatever could be tuned is a knob or is derived, never a number fixed in code, in nodes too;
+  the fixed numbers of a node's own layout may stay, each named with why. A knob whose nature
   is logarithmic is logarithmic (owner, 2026-12-23): its range is walked evenly in ratio, its value
   still the plain number. A knob working in steps states the step's size in its own natural unit (1:
   whole numbers); the system takes a value to the nearest step in one place, before any code reads
@@ -27,9 +27,9 @@
 ### N3 A node knows its inputs only through their types
 
 - **◇** It knows its inputs only as things it can read or call through their types, never which
-  component is on the other end.
+  node is on the other end.
 - A node expects good data and is faithful to what it is given: apart from the region it states
-  ([Validity and failure](validity-and-failure.md)) and from what enters the structure or
+  ([Validity and failure](validity-and-failure.md)) and from what enters the pipeline or
   comes from another machine ([G9]), it neither doubts nor repairs its inputs (owner, 2026-12-26).
 
 ### N4 What a node needs of each input
@@ -38,10 +38,10 @@
   alternatives of which at least one must be connected. It can tell which of its inputs are
   connected, never what is on the other end.
 
-### N5 A component declares itself
+### N5 A node declares itself
 
-- **◇** A component declares itself entirely in data and its own code: adding one that uses existing
-  types touches no other file. No other part of the program names a component, but a component its
+- **◇** A node declares itself entirely in data and its own code: adding one that uses existing
+  types touches no other file. No other part of the pipeline names a node, but a node its
   reference ([Q9]).
 
 ### N6 What a function states
@@ -63,16 +63,16 @@ to run regardless states so, or reads something that moves (owner, 2026-12-24).
 - Any synchronous function of a node may write the node's state, several of them too; a closure
   writes nothing, on any API. How they keep out of each other's way is the node's own plan; a node
   failing at it is incorrect, its author's error and no matter of its contract (owner, 2026-12-25).
-- **◇** Each output of a component is written by exactly one of its functions; a component stating
+- **◇** Each output of a node is written by exactly one of its functions; a node stating
   none or two for an output is refused by the output's name.
 - A function may state that its calls run in bands: one band is a whole group of a GPU's threads,
   sharing room and waiting for each other (owner, 2026-12-23). The name "work group" stays the group
   of CPU units.
 - **◇** A band is consecutive calls in the domain's order (items in order, a grid row by row),
-  sharing room its component's code declares; one call alone by default. A band is over items or a
+  sharing room its node's code declares; one call alone by default. A band is over items or a
   grid and reads nothing at its own index; it is at most the largest band each API it has code for
-  runs, and its node's own code runs it. A writer in bands is never fused into its reader, and a
-  node in bands is never split or put on a work group. Each refusal names the function and why.
+  runs, and its node instance's own code runs it. A writer in bands is never fused into its reader, and a
+  node instance in bands is never split or put on a work group. Each refusal names the function and why.
 
 ### N7 Scatters
 
@@ -104,7 +104,7 @@ to run regardless states so, or reads something that moves (owner, 2026-12-24).
 **Work that creates work** (a tile split into smaller tiles) is given out by the node, which never
 runs it itself; **◇** the system runs it, as follows.
 
-- **◇** In a structure: the node emits the new work into an output bound back to its input by an
+- **◇** In a pipeline: the node emits the new work into an output bound back to its input by an
   edge marked `iterated`. That input states another input of its node it starts as: it holds that
   one's value in the first round, and the value the round before wrote in each round after. The
   system repeats the functions of the cycle (those on a path from the input's readers to the value's
@@ -133,7 +133,7 @@ runs it itself; **◇** the system runs it, as follows.
 - An iterated edge, and a join after the rounds, need the stored form of what they carry or join:
   the system counts, copies and joins values only through it. Without one it is a type mismatch
   (owner, 2026-12-01).
-- **◇** Each round ends (calls are bounded); that the rounds end is the component's to ensure (tiles
+- **◇** Each round ends (calls are bounded); that the rounds end is the node's to ensure (tiles
   shrink to a pixel).
 - Keeping the rounds and their joins on a device that holds the values, with no wait between rounds,
   is an optimisation, made after correctness (owner, 2026-11-30).

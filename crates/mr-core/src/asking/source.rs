@@ -1,17 +1,17 @@
-//! A source outside the structure: whatever gives an input node its values and hears what the
-//! input's readers want ([`Source`]). It is a task of the program's scheduler ([`Sourced`]), run
+//! A source outside the pipeline: whatever gives an input node its values and hears what the
+//! input's readers want ([`Source`]). It is a task of the pipeline's scheduler ([`Sourced`]), run
 //! while its request is not answered: when what is wanted becomes another, when its readers begin
 //! over, and when whoever made it says that something changed for it ([`Sourced::rouse`]). So it
-//! answers between two runs of the program and while none is asked for. What it gives waits for the
-//! program's next run, which sets it at the input node, what the source says of it beside it.
+//! answers between two runs of the pipeline and while none is asked for. What it gives waits for
+//! the pipeline's next run, which sets it at the input node, what the source says of it beside it.
 //!
-//! Deterministic, it runs as every task does: once at most where a run of the program begins,
+//! Deterministic, it runs as every task does: once at most where a run of the pipeline begins,
 //! before the run, so what it gives for a request is in the run after the one that made the request.
 //!
 //! A source in another process stands at the far end of the same line ([`Sourced::far`]): the
 //! request standing crosses to it where it has not heard it ([`Sourced::crosses`]), and what it
 //! gives arrives ([`Sourced::arrive`]), both whenever whoever holds the connection carries them
-//! ([`crate::Program::carry`]), a run asked for or not; nothing runs here for it.
+//! ([`crate::CompiledPipeline::carry`]), a run asked for or not; nothing runs here for it.
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
@@ -83,13 +83,13 @@ impl Answers {
     }
 }
 
-/// What gives an input node its values, outside the structure.
+/// What gives an input node its values, outside the pipeline.
 pub trait Source: Send {
     /// Asked as `wanted` stands now: gives what it has for it, none or several values, and comes
     /// back at once. What takes long it does elsewhere, and is not settled meanwhile.
     fn asked(&mut self, wanted: &Request, to: &mut Answers);
     /// Whether all that is wanted of it was given or cannot ever be. One that is not is asked
-    /// again when the program's next run begins, and by whoever waits for the program to settle.
+    /// again when the pipeline's next run begins, and by whoever waits for the pipeline to settle.
     fn settled(&self) -> bool {
         true
     }
@@ -110,13 +110,13 @@ pub struct Sourced {
     /// Its source is at the far end: no step of it here asks anything.
     far: bool,
     task: Task,
-    /// Its program's, gone with it: whoever still holds this rouses nothing, and no thread stays.
+    /// Its pipeline's, gone with it: whoever still holds this rouses nothing, and no thread stays.
     scheduler: Weak<Scheduler>,
     source: Mutex<Box<dyn Source>>,
     line: Mutex<Line>,
 }
 
-/// What stands between a source and its program.
+/// What stands between a source and its pipeline.
 #[derive(Default)]
 struct Line {
     wanted: Request,
@@ -126,7 +126,7 @@ struct Line {
     roused: bool,
     /// The source said it was not settled when last asked.
     unsettled: bool,
-    /// What it gave and the program has not taken.
+    /// What it gave and the pipeline has not taken.
     given: Vec<Answer>,
     /// Why it crashed, not yet taken.
     failed: Option<String>,
@@ -176,7 +176,7 @@ impl Sourced {
         Some(wanted)
     }
 
-    /// What the far end gave arrives: it waits for the program's next run.
+    /// What the far end gave arrives: it waits for the pipeline's next run.
     pub(crate) fn arrive(&self, answer: Answer) {
         lock(&self.line).given.push(answer);
     }
@@ -191,7 +191,7 @@ impl Sourced {
         &self.input
     }
 
-    /// It is ready to be asked; with its program gone, nobody asks.
+    /// It is ready to be asked; with its pipeline gone, nobody asks.
     fn ready(self: &Arc<Self>) {
         if let Some(scheduler) = self.scheduler.upgrade() {
             scheduler.rouse(self.clone());
@@ -214,7 +214,7 @@ impl Sourced {
         }
     }
 
-    /// The request standing is `request`, as it crossed from the program's end, its number with
+    /// The request standing is `request`, as it crossed from the pipeline's end, its number with
     /// it: the source is asked.
     fn hears(self: &Arc<Self>, request: Request) {
         let mut line = lock(&self.line);
@@ -225,7 +225,7 @@ impl Sourced {
     }
 
     /// Waits until it was asked since it was last roused and since its request became another, no
-    /// step of it under way: what it gave for them is there for the program's next run.
+    /// step of it under way: what it gave for them is there for the pipeline's next run.
     /// Deterministic, nothing: it is asked as that run begins.
     pub fn wait(self: &Arc<Self>) {
         let Some(scheduler) = self.scheduler.upgrade().filter(|s| !self.far && !s.deterministic()) else { return };
@@ -260,7 +260,7 @@ impl Sourced {
         });
     }
 
-    /// Whether its readers want less than everything (`less`), as the program holds them now.
+    /// Whether its readers want less than everything (`less`), as the pipeline holds them now.
     pub(crate) fn wants_less(self: &Arc<Self>, less: bool) {
         self.request(|r| {
             let other = r.wants.is_some() != less;
@@ -307,7 +307,7 @@ impl Sourced {
 
     /// Whether it does nothing until something changes for it: its request is answered, it is
     /// settled and no step of it is under way; `taken`: and nothing it gave waits to be taken. A
-    /// source not settled is asked again. Deterministic, it runs with the program's next run only.
+    /// source not settled is asked again. Deterministic, it runs with the pipeline's next run only.
     pub(crate) fn settled(self: &Arc<Self>, taken: bool) -> bool {
         if self.far {
             let line = lock(&self.line);
@@ -357,10 +357,10 @@ impl Work for Sourced {
     }
 }
 
-/// The sources of the input nodes of a program in another process, at their end of the
+/// The sources of the input nodes of a pipeline in another process, at their end of the
 /// connection: whoever holds it hands them the requests that crossed
-/// ([`crate::Program::carry`]) and what they give goes back the same way, a run asked for or
-/// not. Each is asked here, on the thread calling, as a source of a program is on a task.
+/// ([`crate::CompiledPipeline::carry`]) and what they give goes back the same way, a run asked for
+/// or not. Each is asked here, on the thread calling, as a source of a pipeline is on a task.
 pub struct Sources {
     scheduler: Arc<Scheduler>,
     sources: Vec<Arc<Sourced>>,
@@ -409,8 +409,8 @@ impl Sources {
     }
 
     /// The readers of input node `input` hold nothing any more, as whoever holds the connection
-    /// knows of a program begun again or naming the input so ([`crate::Program::restarted`]): its
-    /// source gives next what holds now.
+    /// knows of a pipeline begun again or naming the input so
+    /// ([`crate::CompiledPipeline::restarted`]): its source gives next what holds now.
     pub fn anew(&mut self, input: &str) {
         self.sources.iter().filter(|s| s.input() == input).for_each(Sourced::anew);
     }

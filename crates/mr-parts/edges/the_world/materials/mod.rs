@@ -70,7 +70,7 @@ impl Element for Material {
     fn read(w: &[u32]) -> Self {
         Material { colour: Vec3::read(w) }
     }
-    /// Per component of the colour, its rounding steps.
+    /// Per node of the colour, its rounding steps.
     const FIELDS: &'static [Field] = &[
         Field { name: "r", word: 0, number: Number::F32 },
         Field { name: "g", word: 1, number: Number::F32 },

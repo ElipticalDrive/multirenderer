@@ -1,17 +1,17 @@
-//! An open program as a document: its structure, the leading comment lines of its file, every
+//! An open pipeline as a document: its pipeline, the leading comment lines of its file, every
 //! change as an [`Edit`], and what stands around it ([`Around`]), undo and redo over all of them
 //! one history.
 //!
 //! An edit is made exactly as asked: nothing is filled in, dropped or rewritten beyond what it
-//! says, and a structure that cannot run is as editable as any. An edit is refused, saying why,
+//! says, and a pipeline that cannot run is as editable as any. An edit is refused, saying why,
 //! only where there is nothing to make it on (no such node or edge), or where a name it gives is
-//! taken (two things of one name could not be told apart). A document of a program's Rust source not built in, run by its host
-//! ([`crate::session::Source`]), takes the node knobs live and writes them into its source; a
-//! structural edit is written into the source alone, where its calls are plain, else refused
-//! naming the line of the source that made what it edits (or the file): its structure comes
-//! from the source ([`Document::rebuilt`]). Such a
+//! taken (two things of one name could not be told apart). A document of a pipeline's Rust source
+//! not built in, run by its host ([`crate::session::Source`]), takes the node knobs live and writes
+//! them into its source; a structural edit is written into the source alone, where its calls are
+//! plain, else refused naming the line of the source that made what it edits (or the file): its
+//! pipeline comes from the source ([`Document::rebuilt`]). Such a
 //! document is its source's text ([`Code`]): saved, drafted and copied as that text, opened
-//! where it does not build (its structure empty until it does); a shipped program's source is
+//! where it does not build (its pipeline empty until it does); a shipped pipeline's source is
 //! shown, never written: an edit of it asks for the user's own copy
 //! ([`Document::asks_own`]), which the editor makes and edits in its place.
 use std::{
@@ -21,12 +21,12 @@ use std::{
 };
 
 use mr_core::{
-    BuiltStructure, Library, UnitSpec, model::knob_value,
-    structure::{self, EdgeSpec, End, GateSpec, InputSpec, NodeSpec},
+    BuiltPipeline, Library, UnitSpec, model::knob_value,
+    pipeline::{self, EdgeSpec, End, GateSpec, InputSpec, InstanceSpec},
 };
 
 use mr_core::source::{Call, Place};
-use mr_core::structure::Settings;
+use mr_core::pipeline::Settings;
 
 use crate::{
     boundary::{Around, Change},
@@ -36,16 +36,16 @@ use crate::{
     splice::{self, Source as Text, Splice, Value},
 };
 
-/// What a program states: its head comment, as leading comment lines (each with its line end),
-/// and the structure it builds.
+/// What a pipeline states: its head comment, as leading comment lines (each with its line end),
+/// and the pipeline it builds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Content {
     pub header: String,
-    pub graph: BuiltStructure,
+    pub graph: BuiltPipeline,
 }
 
 impl Content {
-    /// Read from `path`, a shipped program (its name, or its file) or a program's source, its
+    /// Read from `path`, a shipped pipeline (its name, or its file) or a pipeline's source, its
     /// head comment as the leading comment.
     pub fn read(path: &Path) -> Result<Content, String> {
         read(path, &Settings::default()).map(|(c, _, _)| c)
@@ -58,8 +58,8 @@ impl Content {
     }
 }
 
-/// [`Content::read`], with the source of a program run by its host, and a program's text. A
-/// program's description is its source's head comment, its structure what it built given
+/// [`Content::read`], with the source of a pipeline run by its host, and a pipeline's text. A
+/// pipeline's description is its source's head comment, its pipeline what it built given
 /// `settings`.
 fn read(path: &Path, settings: &Settings) -> Result<(Content, Option<Source>, Option<String>), String> {
     read_built(path, settings, true)
@@ -69,11 +69,11 @@ fn read(path: &Path, settings: &Settings) -> Result<(Content, Option<Source>, Op
 fn read_built(path: &Path, settings: &Settings, build: bool) -> Result<(Content, Option<Source>, Option<String>), String> {
     match built(path, settings, build)? {
         Some(b) => Ok((Content { header: head(&b.text), graph: b.graph }, b.source, Some(b.text))),
-        None => Err("no program: a program is a shipped one's name or a Rust source (.rs)".into()),
+        None => Err("no pipeline: a pipeline is a shipped one's name or a Rust source (.rs)".into()),
     }
 }
 
-/// The words of an open command: the path, then the settings given the program (the words
+/// The words of an open command: the path, then the settings given the pipeline (the words
 /// holding `=`, after it: [`Settings::parse`]).
 pub fn opened(words: &str) -> Result<(PathBuf, Settings), String> {
     let all: Vec<&str> = words.split_whitespace().collect();
@@ -85,26 +85,26 @@ pub fn opened(words: &str) -> Result<(PathBuf, Settings), String> {
     Ok((PathBuf::from(path.join(" ")), Settings::parse(set.iter().copied())?))
 }
 
-/// The head comment of a program's source `text` (its `//!` lines), as a leading comment.
+/// The head comment of a pipeline's source `text` (its `//!` lines), as a leading comment.
 fn head(text: &str) -> String {
     text.lines().map_while(|l| l.strip_prefix("//!")).map(|l| format!("#{l}\n")).collect()
 }
 
-/// A program read: its text, the structure it builds, and how it runs where its host builds it.
+/// A pipeline read: its text, the pipeline it builds, and how it runs where its host builds it.
 struct Built {
     text: String,
-    graph: BuiltStructure,
+    graph: BuiltPipeline,
     source: Option<Source>,
 }
 
-/// The program at `at`: a shipped one as built in, any other `.rs` file as the worker of its
+/// The pipeline at `at`: a shipped one as built in, any other `.rs` file as the worker of its
 /// host reports it ([`mr_parts::host`], built and started here, the worker kept); `None`: `at`
-/// is no program. A source that does not build, or whose program builds no structure, is read
-/// all the same: its structure empty, nothing started, its reasons why ([`Source`]). Its
-/// structure is given `settings` ([`mr_parts::set`]; a host's, by its worker); not built where
+/// is no pipeline. A source that does not build, or whose pipeline's code builds no pipeline, is
+/// read all the same: its pipeline empty, nothing started, its reasons why ([`Source`]). Its
+/// pipeline is given `settings` ([`mr_parts::set`]; a host's, by its worker); not built where
 /// `build` is false.
 fn built(at: &Path, settings: &Settings, build: bool) -> Result<Option<Built>, String> {
-    if let Some(p) = mr_parts::program_at(at)? {
+    if let Some(p) = mr_parts::pipeline_at(at)? {
         return Ok(Some(Built { text: p.text.into(), graph: p.built_with(settings)?, source: None }));
     }
     if at.extension().is_none_or(|x| x != "rs") {
@@ -112,15 +112,15 @@ fn built(at: &Path, settings: &Settings, build: bool) -> Result<Option<Built>, S
     }
     let text = fs::read_to_string(at).map_err(|e| format!("{}: {e}", at.display()))?;
     let file = at.canonicalize().map_err(|e| format!("{}: {e}", at.display()))?;
-    let none = mr_core::worker::Reported { structure: BuiltStructure::default(), own: vec![], choices: vec![] };
+    let none = mr_core::worker::Reported { pipeline: BuiltPipeline::default(), own: vec![], choices: vec![] };
     let mut source = Source { file: file.clone(), host: None, reported: none, started: None, settings: settings.clone(), text: text.clone(), reasons: vec![] };
     if !build {
-        return Ok(Some(Built { text, graph: BuiltStructure::default(), source: Some(source) }));
+        return Ok(Some(Built { text, graph: BuiltPipeline::default(), source: Some(source) }));
     }
     match mr_parts::host::build(at) {
         Ok(host) => {
             let worker = mr_parts::host::start_with(&host, &mr_core::Options::default(), settings);
-            match worker.structure().wait().map_err(|f| f.to_string()).and_then(|r| r) {
+            match worker.pipeline().wait().map_err(|f| f.to_string()).and_then(|r| r) {
                 Ok(reported) => (source.host, source.reported, source.started) = (Some(host), reported, Some(worker)),
                 Err(why) => source.reasons = vec![mr_core::Invalid::new(mr_core::Why::Build, file.display().to_string(), &why)],
             }
@@ -130,18 +130,18 @@ fn built(at: &Path, settings: &Settings, build: bool) -> Result<Option<Built>, S
     if source.host.is_none() && source.reasons.is_empty() {
         source.reasons = vec![mr_core::Invalid::new(mr_core::Why::Build, file.display().to_string(), "its build failed")];
     }
-    Ok(Some(Built { text, graph: source.reported.structure.clone(), source: Some(source) }))
+    Ok(Some(Built { text, graph: source.reported.pipeline.clone(), source: Some(source) }))
 }
 
-/// Whether `path` is a renderer written as a Rust program (a shipped one's name, or a program's
+/// Whether `path` is a renderer written as a Rust program (a shipped one's name, or a pipeline's
 /// `.rs` file).
-pub(crate) fn is_program(path: &Path) -> bool {
+pub(crate) fn is_pipeline(path: &Path) -> bool {
     is_shipped(path) || path.extension().is_some_and(|x| x == "rs")
 }
 
 /// Whether `path` is the name of a shipped renderer.
 pub(crate) fn is_shipped(path: &Path) -> bool {
-    path.to_str().is_some_and(|name| mr_parts::program(name).is_some())
+    path.to_str().is_some_and(|name| mr_parts::pipeline(name).is_some())
 }
 
 /// `path` as it is kept to be read from anywhere: a shipped renderer's name as it is.
@@ -168,10 +168,10 @@ impl std::fmt::Display for EdgeId {
     }
 }
 
-/// Something of a structure that can be pointed at.
+/// Something of a pipeline that can be pointed at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
-    Node(String),
+    NodeInstance(String),
     Input(String),
     Output(String),
     Edge(EdgeId),
@@ -179,9 +179,9 @@ pub enum Item {
 
 impl Item {
     /// Whether `g` has it.
-    pub(crate) fn is_in(&self, g: &BuiltStructure) -> bool {
+    pub(crate) fn is_in(&self, g: &BuiltPipeline) -> bool {
         match self {
-            Item::Node(id) => g.nodes.iter().any(|n| n.id == *id),
+            Item::NodeInstance(id) => g.instances.iter().any(|n| n.id == *id),
             Item::Input(name) => g.inputs.iter().any(|i| i.name == *name),
             Item::Output(name) => g.outputs.iter().any(|o| o.0 == *name),
             Item::Edge(id) => g.edges.iter().any(|e| EdgeId::of(e) == *id),
@@ -191,7 +191,7 @@ impl Item {
     /// The edit taking it out.
     pub(crate) fn removed(&self) -> Edit {
         match self.clone() {
-            Item::Node(id) => Edit::RemoveNode { id },
+            Item::NodeInstance(id) => Edit::RemoveInstance { id },
             Item::Input(name) => Edit::RemoveInput { name },
             Item::Output(name) => Edit::RemoveOutput { name },
             Item::Edge(id) => Edit::Unbind(id),
@@ -201,7 +201,7 @@ impl Item {
     /// The edit naming it `to`; none of an edge, which has no name.
     pub(crate) fn renamed(&self, to: String) -> Option<Edit> {
         match self.clone() {
-            Item::Node(id) => Some(Edit::RenameNode { id, to }),
+            Item::NodeInstance(id) => Some(Edit::RenameInstance { id, to }),
             Item::Input(name) => Some(Edit::RenameInput { name, to }),
             Item::Output(name) => Some(Edit::RenameOutput { name, to }),
             Item::Edge(_) => None,
@@ -238,11 +238,11 @@ pub const OUTCOME_SAID: Outcome = Outcome {
         value is still stored for any other reader, and a writer whose every read is fused \
         is not run",
     stored: "the writer's value is written to a buffer and the reader reads it from there; the \
-        program's reason says why it is not fused",
+        pipeline's reason says why it is not fused",
     compiled_in: "the value is an open function (only called, never stored, such as one asked \
         along a ray), and its code is compiled into its caller's, running where the caller runs",
     called: "the value is an open function, and its caller calls it through the value while the \
-        program runs, its code not compiled into the caller's",
+        pipeline runs, its code not compiled into the caller's",
 };
 
 impl Outcome {
@@ -256,8 +256,8 @@ impl Outcome {
 /// its word in a script and what it is.
 pub const FUSIONS: [(Option<bool>, &str, &str); 3] = [
     (None, "rules", "fused or not as the rules decide"),
-    (Some(true), "fuse", "its two nodes made in one piece of code"),
-    (Some(false), "apart", "its two nodes kept in separate code"),
+    (Some(true), "fuse", "its two node instances made in one piece of code"),
+    (Some(false), "apart", "its two node instances kept in separate code"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -274,7 +274,7 @@ impl Timing {
         (Timing::InFrame, "in-frame", "handed on within the frame it is made in"),
         (Timing::Late, "late", "handed on to the next frame"),
         (Timing::Async, "async", "handed on when it is ready, no frame waiting for it"),
-        (Timing::Iterated, "iterated", "fed back to the node it comes from, round after round"),
+        (Timing::Iterated, "iterated", "fed back to the node instance it comes from, round after round"),
     ];
 
     /// Its word in a script.
@@ -285,43 +285,43 @@ impl Timing {
     /// Of an edge.
     pub fn of(e: &EdgeSpec) -> Timing {
         match e.timing {
-            structure::Timing::InRun { .. } => Timing::InFrame,
-            structure::Timing::Late => Timing::Late,
-            structure::Timing::Asynchronous { .. } => Timing::Async,
-            structure::Timing::Iterated => Timing::Iterated,
+            pipeline::Timing::InRun { .. } => Timing::InFrame,
+            pipeline::Timing::Late => Timing::Late,
+            pipeline::Timing::Asynchronous { .. } => Timing::Async,
+            pipeline::Timing::Iterated => Timing::Iterated,
         }
     }
 
     /// It as an edge holds it, nothing else said of the edge.
-    fn stated(self) -> structure::Timing {
+    fn stated(self) -> pipeline::Timing {
         match self {
-            Timing::InFrame => structure::Timing::default(),
-            Timing::Late => structure::Timing::Late,
-            Timing::Async => structure::Timing::asynchronous(),
-            Timing::Iterated => structure::Timing::Iterated,
+            Timing::InFrame => pipeline::Timing::default(),
+            Timing::Late => pipeline::Timing::Late,
+            Timing::Async => pipeline::Timing::asynchronous(),
+            Timing::Iterated => pipeline::Timing::Iterated,
         }
     }
 }
 
-/// A change of a structure. A knob, field or gate knob set to `None` is taken out of the text: it
+/// A change of a pipeline. A knob, field or gate knob set to `None` is taken out of the text: it
 /// has its declared default.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {
-    AddNode { id: String, component: String },
+    AddInstance { id: String, node: String },
     /// The node and the edges at it; a group ([`mr_core::groups`]) is given nothing by it more.
-    RemoveNode { id: String },
+    RemoveInstance { id: String },
     /// The edges at it and the outputs of it follow.
-    RenameNode { id: String, to: String },
-    /// The node alone (its component, place and knobs), bound to nothing.
-    DuplicateNode { id: String, to: String },
-    SetComponent { id: String, component: String },
+    RenameInstance { id: String, to: String },
+    /// The node instance alone (its node, place and knobs), bound to nothing.
+    DuplicateInstance { id: String, to: String },
+    SetNode { id: String, node: String },
     SetUnit { id: String, unit: Option<String> },
     SetApi { id: String, api: Option<String> },
     SetDevices { id: String, on: Vec<String> },
     SetKnob { id: String, knob: String, value: Option<f64> },
-    /// A knob of the program's own ([`mr_core::Structure::knob`]), by a number or a mode's name (`None`:
-    /// its default): a setting the program is given, which builds its structure anew; it is in no
-    /// source.
+    /// A knob of the pipeline's own ([`mr_core::Pipeline::knob`]), by a number or a mode's name
+    /// (`None`: its default): a setting the pipeline's code is given, which builds its pipeline
+    /// anew; it is in no source.
     SetOwnKnob { knob: String, value: Option<String> },
     /// The knob given the value of one of its modes, by the mode's name.
     SetKnobMode { id: String, knob: String, mode: String },
@@ -337,7 +337,7 @@ pub enum Edit {
     AddGate { edge: EdgeId },
     RemoveGate { edge: EdgeId, gate: usize },
     SetGateKnob { edge: EdgeId, gate: usize, knob: String, value: Option<f64> },
-    /// The program's own statement observing an edge, of one the editor adds ([`Edit::Insert`]):
+    /// The pipeline's own statement observing an edge, of one the editor adds ([`Edit::Insert`]):
     /// what the editor observes is its own ([`crate::boundary::Change::Observe`]).
     Observe { edge: EdgeId, name: Option<String> },
 
@@ -354,7 +354,7 @@ pub enum Edit {
     /// The edges from it and the outputs of it follow.
     RenameInput { name: String, to: String },
     SetInputType { name: String, ty: String },
-    /// The program's own value of a field, of an input the editor adds ([`Edit::Insert`]): what
+    /// The pipeline's own value of a field, of an input the editor adds ([`Edit::Insert`]): what
     /// the editor sets is its own ([`crate::boundary::Change::Field`]).
     SetField { name: String, field: String, value: Option<f64> },
 
@@ -365,11 +365,11 @@ pub enum Edit {
 
     /// The leading comment.
     Describe(String),
-    /// A structure's units, nodes, groups, edges and outputs beside those there, none of a name
+    /// A pipeline's units, nodes, groups, edges and outputs beside those there, none of a name
     /// taken.
-    Insert(Box<BuiltStructure>),
-    /// Source lines (statements calling on a structure, as copied from a program) pasted into
-    /// a program's source ([`splice::Source::paste`]).
+    Insert(Box<BuiltPipeline>),
+    /// Source lines (statements calling on a pipeline, as copied from a pipeline's code) pasted
+    /// into a pipeline's source ([`splice::Source::paste`]).
     Paste(String),
     /// Several in order, as one.
     Several(Vec<Edit>),
@@ -379,7 +379,7 @@ impl Edit {
     /// What it renames: from, to.
     pub(crate) fn renames(&self) -> Option<(Item, Item)> {
         let (item, from, to): (fn(String) -> Item, _, _) = match self {
-            Edit::RenameNode { id, to } => (Item::Node, id, to),
+            Edit::RenameInstance { id, to } => (Item::NodeInstance, id, to),
             Edit::RenameInput { name, to } => (Item::Input, name, to),
             Edit::RenameOutput { name, to } => (Item::Output, name, to),
             _ => return None,
@@ -393,27 +393,27 @@ fn found<'a, T>(list: &'a mut [T], what: &str, name: &str, is: impl Fn(&T) -> bo
     list.iter_mut().find(|t| is(t)).ok_or(format!("no {what} `{name}`"))
 }
 
-fn node<'a>(g: &'a mut BuiltStructure, id: &str) -> Result<&'a mut NodeSpec, String> {
-    found(&mut g.nodes, "node", id, |n| n.id == id)
+fn instance<'a>(g: &'a mut BuiltPipeline, id: &str) -> Result<&'a mut InstanceSpec, String> {
+    found(&mut g.instances, "instance", id, |n| n.id == id)
 }
 
-fn input<'a>(g: &'a mut BuiltStructure, name: &str) -> Result<&'a mut InputSpec, String> {
+fn input<'a>(g: &'a mut BuiltPipeline, name: &str) -> Result<&'a mut InputSpec, String> {
     found(&mut g.inputs, "input node", name, |i| i.name == name)
 }
 
-fn output<'a>(g: &'a mut BuiltStructure, name: &str) -> Result<&'a mut (String, End), String> {
+fn output<'a>(g: &'a mut BuiltPipeline, name: &str) -> Result<&'a mut (String, End), String> {
     found(&mut g.outputs, "output node", name, |o| o.0 == name)
 }
 
-fn unit<'a>(g: &'a mut BuiltStructure, name: &str) -> Result<&'a mut UnitSpec, String> {
+fn unit<'a>(g: &'a mut BuiltPipeline, name: &str) -> Result<&'a mut UnitSpec, String> {
     found(&mut g.topology.units, "unit", name, |u| u.name == name)
 }
 
-fn edge<'a>(g: &'a mut BuiltStructure, id: &EdgeId) -> Result<&'a mut EdgeSpec, String> {
+fn edge<'a>(g: &'a mut BuiltPipeline, id: &EdgeId) -> Result<&'a mut EdgeSpec, String> {
     found(&mut g.edges, "edge", &format!("{} -> {}", id.from, id.to), |e| e.from == id.from && e.to == id.to)
 }
 
-fn gate<'a>(g: &'a mut BuiltStructure, id: &EdgeId, i: usize) -> Result<&'a mut GateSpec, String> {
+fn gate<'a>(g: &'a mut BuiltPipeline, id: &EdgeId, i: usize) -> Result<&'a mut GateSpec, String> {
     let e = edge(g, id)?;
     let n = e.gates.len();
     e.gates.get_mut(i).ok_or(format!("the edge has {n} gates, no gate {i}"))
@@ -430,9 +430,9 @@ fn set(list: &mut Vec<(String, f64)>, name: &str, value: Option<f64>) {
 }
 
 /// `name` is no node's, input node's or group's: an edge tells them apart by name.
-fn free(g: &BuiltStructure, name: &str) -> Result<(), String> {
-    if g.nodes.iter().any(|n| n.id == name) || g.inputs.iter().any(|i| i.name == name) {
-        return Err(format!("`{name}` is the name of a node already"));
+fn free(g: &BuiltPipeline, name: &str) -> Result<(), String> {
+    if g.instances.iter().any(|n| n.id == name) || g.inputs.iter().any(|i| i.name == name) {
+        return Err(format!("`{name}` is the name of a node instance already"));
     }
     unused("a group", name, g.groups.iter().map(|g| &g.name))?;
     Ok(())
@@ -446,21 +446,21 @@ fn unused<'a>(what: &str, name: &str, mut taken: impl Iterator<Item = &'a String
     }
 }
 
-/// Every end at node `id` named `to`.
-fn rename_ends(g: &mut BuiltStructure, id: &str, to: &str) {
+/// Every end at node instance `id` named `to`.
+fn rename_ends(g: &mut BuiltPipeline, id: &str, to: &str) {
     let ends = g.edges.iter_mut().flat_map(|e| [&mut e.from, &mut e.to]).chain(g.outputs.iter_mut().map(|(_, e)| e));
     let ends = ends.chain(g.groups.iter_mut().flat_map(|g| &mut g.members).map(|(_, e)| e));
-    for e in ends.filter(|e| e.node == id) {
-        e.node = to.into();
+    for e in ends.filter(|e| e.instance == id) {
+        e.instance = to.into();
     }
 }
 
-fn drop_edges(g: &mut BuiltStructure, id: &str) {
-    g.edges.retain(|e| e.from.node != id && e.to.node != id);
-    g.groups.iter_mut().for_each(|g| g.members.retain(|(_, from)| from.node != id));
+fn drop_edges(g: &mut BuiltPipeline, id: &str) {
+    g.edges.retain(|e| e.from.instance != id && e.to.instance != id);
+    g.groups.iter_mut().for_each(|g| g.members.retain(|(_, from)| from.instance != id));
 }
 
-/// `content` with `edit` made, its nodes' components those of `lib`, or why it cannot be made.
+/// `content` with `edit` made, its node instances' nodes those of `lib`, or why it cannot be made.
 pub fn apply(content: &Content, edit: &Edit, lib: &Library) -> Result<Content, String> {
     let mut to = content.clone();
     make(&mut to, edit, lib)?;
@@ -470,47 +470,47 @@ pub fn apply(content: &Content, edit: &Edit, lib: &Library) -> Result<Content, S
 fn make(c: &mut Content, edit: &Edit, lib: &Library) -> Result<(), String> {
     let g = &mut c.graph;
     match edit {
-        Edit::SetOwnKnob { knob, .. } => return Err(format!("knob `{knob}` of the program's own changes what it builds: it is set by itself")),
-        Edit::AddNode { id, component } => {
+        Edit::SetOwnKnob { knob, .. } => return Err(format!("knob `{knob}` of the pipeline's own changes what it builds: it is set by itself")),
+        Edit::AddInstance { id, node } => {
             free(g, id)?;
-            g.nodes.push(NodeSpec { id: id.clone(), component: component.clone(), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, choices: vec![], places: Default::default() });
+            g.instances.push(InstanceSpec { id: id.clone(), node: node.clone(), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, choices: vec![], places: Default::default() });
         }
-        Edit::RemoveNode { id } => {
-            node(g, id)?;
-            g.nodes.retain(|n| n.id != *id);
+        Edit::RemoveInstance { id } => {
+            instance(g, id)?;
+            g.instances.retain(|n| n.id != *id);
             drop_edges(g, id);
         }
-        Edit::RenameNode { id, to } => {
-            node(g, id)?;
+        Edit::RenameInstance { id, to } => {
+            instance(g, id)?;
             if id != to {
                 free(g, to)?;
-                node(g, id)?.id = to.clone();
+                instance(g, id)?.id = to.clone();
                 rename_ends(g, id, to);
             }
         }
-        Edit::DuplicateNode { id, to } => {
-            let spec = NodeSpec { id: to.clone(), places: Default::default(), ..node(g, id)?.clone() };
+        Edit::DuplicateInstance { id, to } => {
+            let spec = InstanceSpec { id: to.clone(), places: Default::default(), ..instance(g, id)?.clone() };
             free(g, to)?;
-            let at = g.nodes.iter().position(|n| n.id == *id).expect("found");
-            g.nodes.insert(at + 1, spec);
+            let at = g.instances.iter().position(|n| n.id == *id).expect("found");
+            g.instances.insert(at + 1, spec);
         }
-        Edit::SetComponent { id, component } => node(g, id)?.component = component.clone(),
-        Edit::SetUnit { id, unit } => node(g, id)?.unit = unit.clone(),
-        Edit::SetApi { id, api } => node(g, id)?.api = api.clone(),
-        Edit::SetDevices { id, on } => node(g, id)?.on = on.clone(),
-        Edit::SetKnob { id, knob, value } => set(&mut node(g, id)?.knobs, knob, *value),
+        Edit::SetNode { id, node } => instance(g, id)?.node = node.clone(),
+        Edit::SetUnit { id, unit } => instance(g, id)?.unit = unit.clone(),
+        Edit::SetApi { id, api } => instance(g, id)?.api = api.clone(),
+        Edit::SetDevices { id, on } => instance(g, id)?.on = on.clone(),
+        Edit::SetKnob { id, knob, value } => set(&mut instance(g, id)?.knobs, knob, *value),
         Edit::SetKnobMode { id, knob, mode } => {
-            node(g, id)?;
-            let Some(declared) = mr_core::split::component_of(g, lib, id) else {
+            instance(g, id)?;
+            let Some(declared) = mr_core::split::node_of(g, lib, id) else {
                 // Of no known type, a mode's name has no value: refused as compiling refuses the
-                // node, or, where what it is bound to is at fault, the structure.
-                let all = mr_core::Program::refused(g, lib, Default::default());
+                // node, or, where what it is bound to is at fault, the pipeline.
+                let all = mr_core::CompiledPipeline::refused(g, lib, Default::default());
                 let here: Vec<String> = all.iter().filter(|e| e.at == *id).map(|e| e.reason.clone()).collect();
                 let why = if here.is_empty() { all.iter().map(ToString::to_string).collect() } else { here };
                 return Err(why.join("; "));
             };
             let value = mr_core::model::knob_value(&lib.node_knobs(&declared), knob, mode)?;
-            set(&mut node(g, id)?.knobs, knob, Some(value));
+            set(&mut instance(g, id)?.knobs, knob, Some(value));
         }
 
         Edit::Bind(EdgeId { from, to }) => {
@@ -520,7 +520,7 @@ fn make(c: &mut Content, edit: &Edit, lib: &Library) -> Result<(), String> {
             g.edges.push(EdgeSpec {
                 from: from.clone(),
                 to: to.clone(),
-                timing: structure::Timing::default(),
+                timing: pipeline::Timing::default(),
                 gates: vec![],
                 observe: None,
                 places: Default::default(),
@@ -550,7 +550,7 @@ fn make(c: &mut Content, edit: &Edit, lib: &Library) -> Result<(), String> {
         }
         Edit::SetFusion { edge: id, fuse } => {
             match &mut edge(g, id)?.timing {
-                structure::Timing::InRun { fuse: now, .. } => *now = *fuse,
+                pipeline::Timing::InRun { fuse: now, .. } => *now = *fuse,
                 other if fuse.is_some() => {
                     return Err(format!("the edge is marked `{}`: only an edge in the frame is marked `fuse` or `apart`", other.word()));
                 }
@@ -558,7 +558,7 @@ fn make(c: &mut Content, edit: &Edit, lib: &Library) -> Result<(), String> {
             }
         }
         Edit::SetEdgeKnob { edge: id, knob, value } => match &mut edge(g, id)?.timing {
-            structure::Timing::Asynchronous { knobs } => set(knobs, knob, *value),
+            pipeline::Timing::Asynchronous { knobs } => set(knobs, knob, *value),
             other if value.is_some() => return Err(other.no_knob(knob)),
             _ => {}
         },
@@ -583,7 +583,7 @@ fn make(c: &mut Content, edit: &Edit, lib: &Library) -> Result<(), String> {
             if name != to {
                 unused("a unit", to, g.topology.units.iter().map(|u| &u.name))?;
                 unit(g, name)?.name = to.clone();
-                for n in g.nodes.iter_mut().filter(|n| n.unit.as_ref() == Some(name)) {
+                for n in g.instances.iter_mut().filter(|n| n.unit.as_ref() == Some(name)) {
                     n.unit = Some(to.clone());
                 }
                 let named = g.topology.fallbacks.iter_mut().map(|f| &mut f.unit).chain(&mut g.topology.default);
@@ -642,9 +642,9 @@ fn make(c: &mut Content, edit: &Edit, lib: &Library) -> Result<(), String> {
                 free(g, &i.name)?;
                 g.inputs.push(i.clone());
             }
-            for n in &more.nodes {
+            for n in &more.instances {
                 free(g, &n.id)?;
-                g.nodes.push(n.clone());
+                g.instances.push(n.clone());
             }
             for m in &more.groups {
                 free(g, &m.name)?;
@@ -661,7 +661,7 @@ fn make(c: &mut Content, edit: &Edit, lib: &Library) -> Result<(), String> {
                 g.outputs.push(o.clone());
             }
         }
-        // Source lines: the structure they make is the one their source builds.
+        // Source lines: the pipeline they make is the one their source builds.
         Edit::Paste(_) => {}
         Edit::Several(edits) => {
             for e in edits {
@@ -672,7 +672,7 @@ fn make(c: &mut Content, edit: &Edit, lib: &Library) -> Result<(), String> {
     Ok(())
 }
 
-/// An open program.
+/// An open pipeline.
 #[derive(Default)]
 pub struct Document {
     /// Its file; `None`: not saved yet.
@@ -684,46 +684,46 @@ pub struct Document {
     library: Described,
     undo: Vec<Step>,
     redo: Vec<Step>,
-    /// Counts the structures a program run by its host was built to: a step of the history
-    /// gives back its structure only where it is of the same.
+    /// Counts the pipelines a pipeline's code run by its host was built to: a step of the history
+    /// gives back its pipeline only where it is of the same.
     builds: u64,
     /// Counts the changes: what is made of it is as of one.
     version: u64,
-    /// Of a program run by its host: the source's file, and how it runs until its session
+    /// Of a pipeline run by its host: the source's file, and how it runs until its session
     /// takes it.
     hosted: Option<PathBuf>,
     source: Option<Source>,
-    /// Of a program: the settings it is given: those it was opened with, and the knobs of its own set
-    /// since.
+    /// Of a pipeline: the settings it is given: those it was opened with, and the knobs of its own
+    /// set since.
     settings: Settings,
-    /// Of a program: its source's text.
+    /// Of a pipeline: its source's text.
     code: Option<Code>,
-    /// Of a program run by its host: its structure was edited since it was built.
+    /// Of a pipeline run by its host: its pipeline was edited since it was built.
     shaped: bool,
-    /// What stands around its structure ([`Document::around`]), and the structure shown: its own
+    /// What stands around its pipeline ([`Document::around`]), and the pipeline shown: its own
     /// with that over it.
     around: Around,
-    shown: BuiltStructure,
-    /// Of a shipped program: an edit was asked of it since this was last taken.
+    shown: BuiltPipeline,
+    /// Of a shipped pipeline: an edit was asked of it since this was last taken.
     asks_own: bool,
 }
 
-/// What of `g` a program states, its parts in an order of their own: two programs building the
-/// same structure state the same.
-fn structure(g: &BuiltStructure) -> BuiltStructure {
-    let mut g = BuiltStructure { topology: g.topology.clone(), inputs: g.inputs.clone(), nodes: g.nodes.clone(), groups: g.groups.clone(), edges: g.edges.clone(), outputs: g.outputs.clone(), ..BuiltStructure::default() };
+/// What of `g` a pipeline states, its parts in an order of their own: two pipelines building the
+/// same pipeline state the same.
+fn pipeline(g: &BuiltPipeline) -> BuiltPipeline {
+    let mut g = BuiltPipeline { topology: g.topology.clone(), inputs: g.inputs.clone(), instances: g.instances.clone(), groups: g.groups.clone(), edges: g.edges.clone(), outputs: g.outputs.clone(), ..BuiltPipeline::default() };
     g.topology.units.sort_by_key(|u| u.name.clone());
     g.inputs.sort_by_key(|i| i.name.clone());
-    g.nodes.sort_by_key(|n| n.id.clone());
+    g.instances.sort_by_key(|n| n.id.clone());
     g.groups.sort_by_key(|n| n.name.clone());
     g.edges.sort_by_key(|e| EdgeId::of(e).to_string());
     g.outputs.sort_by_key(|o| o.0.clone());
     g
 }
 
-/// A new program's source: a renderer whose build is empty.
-pub const NEW: &str = "//! A new program.
-use mr_core::structure::{Build, Structure};
+/// A new pipeline's source: a renderer whose build is empty.
+pub const NEW: &str = "//! A new pipeline.
+use mr_core::pipeline::{Build, Pipeline};
 
 /// The renderer.
 #[derive(Default)]
@@ -731,34 +731,34 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
     }
 }
 ";
 
-/// What an edit of a shipped program's document says: the editor makes it in the user's own copy.
-const OF_OWN: &str = "a shipped program is edited as the user's own copy of it";
+/// What an edit of a shipped pipeline's document says: the editor makes it in the user's own copy.
+const OF_OWN: &str = "a shipped pipeline is edited as the user's own copy of it";
 
-/// What an edit added to a program's source: what it made, the splice adding it, and where its
+/// What an edit added to a pipeline's source: what it made, the splice adding it, and where its
 /// call is in that splice's text.
 type Added = (Made, Splice, usize);
 
-/// What a call of a program's source makes: an item, a unit or a knob of the program's own.
+/// What a call of a pipeline's source makes: an item, a unit or a knob of the pipeline's own.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Made {
     Item(Item),
     Unit(String),
-    /// A knob of the program's own.
+    /// A knob of the pipeline's own.
     Knob(String),
 }
 
 impl Made {
     /// It with the node or input `from` named `to` (of an edge, at its ends).
     fn renamed(self, from: &Item, to: &Item) -> Made {
-        let end = |e: &mut End, f: &str, t: &str| if e.node == f { e.node = t.into() };
+        let end = |e: &mut End, f: &str, t: &str| if e.instance == f { e.instance = t.into() };
         match (self, from, to) {
             (Made::Item(i), _, _) if i == *from => Made::Item(to.clone()),
-            (Made::Item(Item::Edge(mut e)), Item::Node(f) | Item::Input(f), Item::Node(t) | Item::Input(t)) => {
+            (Made::Item(Item::Edge(mut e)), Item::NodeInstance(f) | Item::Input(f), Item::NodeInstance(t) | Item::Input(t)) => {
                 end(&mut e.from, f, t);
                 end(&mut e.to, f, t);
                 Made::Item(Item::Edge(e))
@@ -768,7 +768,7 @@ impl Made {
     }
 }
 
-/// A state of a document, to go back to: its structure, of the one built `build`th, its program's
+/// A state of a document, to go back to: its pipeline, of the one built `build`th, its pipeline's
 /// source and what that is given, and what stood around it.
 #[derive(Clone)]
 struct Step {
@@ -779,9 +779,9 @@ struct Step {
     around: Around,
 }
 
-/// A program's source as its document holds it: the text shown, and its file's. Of a program
+/// A pipeline's source as its document holds it: the text shown, and its file's. Of a pipeline
 /// run by its host, the text is the document: typed, saved, drafted and copied as it is; a
-/// shipped program's is shown alone.
+/// shipped pipeline's is shown alone.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Code {
     /// As shown, typed or not.
@@ -791,20 +791,20 @@ pub struct Code {
     /// The file's text once it changed on disk under unsaved text: neither is written over the
     /// other until the user chooses ([`Typing`]).
     pub changed: Option<String>,
-    /// Of a shipped program: shown, not edited; written to a file of the user's, that is opened.
+    /// Of a shipped pipeline: shown, not edited; written to a file of the user's, that is opened.
     pub shipped: bool,
     /// When its file was looked at last, as the file said.
     stamp: Option<SystemTime>,
-    /// The text the structure shown was built from, and the splices made since, in order:
+    /// The text the pipeline shown was built from, and the splices made since, in order:
     /// where a place it recorded is in the text now.
     pub built: String,
     moved: Vec<Splice>,
     /// What an edit added to the text since it was built, and where its call is now (the
-    /// method's name): they are edited as those the structure recorded are.
+    /// method's name): they are edited as those the pipeline recorded are.
     added: Vec<(Made, usize)>,
     /// The text what runs is the same as, its knobs set live and written into it.
     pub(crate) live: Option<String>,
-    /// What the last edit of the structure could not write into the text, at which line.
+    /// What the last edit of the pipeline could not write into the text, at which line.
     pub said: Option<String>,
     /// The line of the text where that is written, to go to.
     pub said_at: Option<u32>,
@@ -838,7 +838,7 @@ impl Code {
         self.text[..at].matches('\n').count() as u32 + 1
     }
 
-    /// Where `place`, recorded by the structure built from it, is in its text now, if its
+    /// Where `place`, recorded by the pipeline built from it, is in its text now, if its
     /// file is `file`; `None`: its text changed there since.
     fn here(&self, place: Place, file: &Path) -> Option<usize> {
         if !in_file(place.file, file) {
@@ -849,7 +849,7 @@ impl Code {
     }
 }
 
-/// A change of a program's source in its document.
+/// A change of a pipeline's source in its document.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Typing {
     /// The text as typed (not saved).
@@ -876,9 +876,10 @@ pub fn line_in(at: &str, file: &Path) -> Option<u32> {
     in_file(path, file).then_some(line)
 }
 
-/// `edit` as the edits it makes in order, none several, a node duplicated written out as a node
-/// added and what is set on it, by `c` as the edits before each leave it (made in it here). Of a
-/// node no edit of those makes anew (its component the program's own, or split), the node and why.
+/// `edit` as the edits it makes in order, none several, a node instance duplicated written out as a
+/// node instance added and what is set on it, by `c` as the edits before each leave it (made in it
+/// here). Of a node instance no edit of those makes anew (its node the pipeline's own, or split),
+/// the node instance and why.
 fn flat(c: &mut Content, edit: &Edit, lib: &Library) -> Result<Vec<Edit>, (String, String)> {
     if let Edit::Several(all) = edit {
         let all = all.iter().map(|e| flat(c, e, lib)).collect::<Result<Vec<_>, _>>()?;
@@ -886,16 +887,16 @@ fn flat(c: &mut Content, edit: &Edit, lib: &Library) -> Result<Vec<Edit>, (Strin
     }
     let parts = match edit {
         Edit::Insert(g) if plain(g) => made_by(g),
-        Edit::DuplicateNode { id, to } => {
-            let spec = node(&mut c.graph, id).map_err(|e| (id.clone(), e))?.clone();
-            if mr_parts::library().component(&spec.component).is_none() {
-                return Err((id.clone(), format!("`{}` is the program's own component: duplicated in the source", spec.component)));
+        Edit::DuplicateInstance { id, to } => {
+            let spec = instance(&mut c.graph, id).map_err(|e| (id.clone(), e))?.clone();
+            if mr_parts::library().node(&spec.node).is_none() {
+                return Err((id.clone(), format!("`{}` is the pipeline's own node: duplicated in the source", spec.node)));
             }
             if spec.by.is_some() || spec.of.is_some() {
-                return Err((id.clone(), "a generic node: duplicated in the source".into()));
+                return Err((id.clone(), "a generic node instance: duplicated in the source".into()));
             }
-            let nodes = vec![NodeSpec { id: to.clone(), ..spec }];
-            made_by(&BuiltStructure { nodes, ..BuiltStructure::default() })
+            let instances = vec![InstanceSpec { id: to.clone(), ..spec }];
+            made_by(&BuiltPipeline { instances, ..BuiltPipeline::default() })
         }
         e => vec![e.clone()],
     };
@@ -903,16 +904,16 @@ fn flat(c: &mut Content, edit: &Edit, lib: &Library) -> Result<Vec<Edit>, (Strin
     Ok(parts)
 }
 
-/// Whether the edits of a structure make all of `g`: no groups, no generic node told how it divides
+/// Whether the edits of a pipeline make all of `g`: no groups, no generic node told how it divides
 /// or what it reads back, and units of devices alone, no fallback of a machine.
-fn plain(g: &BuiltStructure) -> bool {
+fn plain(g: &BuiltPipeline) -> bool {
     let unit = |u: &UnitSpec| u.cores.is_none() && u.driver.is_none() && u.members.is_empty() && u.machine == mr_core::Machine::This;
-    g.groups.is_empty() && g.nodes.iter().all(|n| n.by.is_none() && n.of.is_none()) && g.topology.units.iter().all(unit) && g.topology.fallbacks.is_empty()
+    g.groups.is_empty() && g.instances.iter().all(|n| n.by.is_none() && n.of.is_none()) && g.topology.units.iter().all(unit) && g.topology.fallbacks.is_empty()
 }
 
 /// The edits that make `g` ([`plain`]) beside what is there, in an order each finds
 /// what it names made.
-fn made_by(g: &BuiltStructure) -> Vec<Edit> {
+fn made_by(g: &BuiltPipeline) -> Vec<Edit> {
     let mut all = vec![];
     for u in &g.topology.units {
         all.push(Edit::AddUnit { name: u.name.clone(), devices: u.devices.clone() });
@@ -921,8 +922,8 @@ fn made_by(g: &BuiltStructure) -> Vec<Edit> {
         all.push(Edit::AddInput { name: i.name.clone(), ty: i.ty.clone() });
         all.extend(i.fields.iter().map(|(f, v)| Edit::SetField { name: i.name.clone(), field: f.clone(), value: Some(*v) }));
     }
-    for n in &g.nodes {
-        all.push(Edit::AddNode { id: n.id.clone(), component: n.component.clone() });
+    for n in &g.instances {
+        all.push(Edit::AddInstance { id: n.id.clone(), node: n.node.clone() });
         all.extend(n.knobs.iter().map(|(k, v)| Edit::SetKnob { id: n.id.clone(), knob: k.clone(), value: Some(*v) }));
         all.extend(n.unit.iter().map(|u| Edit::SetUnit { id: n.id.clone(), unit: Some(u.clone()) }));
         all.extend(n.api.iter().map(|a| Edit::SetApi { id: n.id.clone(), api: Some(a.clone()) }));
@@ -947,15 +948,15 @@ fn made_by(g: &BuiltStructure) -> Vec<Edit> {
 }
 
 /// Where the source made what `edit` changes in `g`, if it recorded that.
-fn made_at(g: &BuiltStructure, edit: &Edit) -> Option<mr_core::source::Place> {
-    let node = |id: &str| g.nodes.iter().find(|n| n.id == id).and_then(|n| n.places.made);
+fn made_at(g: &BuiltPipeline, edit: &Edit) -> Option<mr_core::source::Place> {
+    let instance = |id: &str| g.instances.iter().find(|n| n.id == id).and_then(|n| n.places.made);
     let edge = |e: &EdgeId| g.edges.iter().find(|x| EdgeId::of(x) == *e).and_then(|x| x.places.made);
     let input = |name: &str| g.inputs.iter().find(|i| i.name == name).and_then(|i| i.places.made);
     let unit = |name: &str| g.topology.units.iter().find(|u| u.name == name).and_then(|u| u.places.made);
     match edit {
-        Edit::RemoveNode { id } | Edit::RenameNode { id, .. } | Edit::DuplicateNode { id, .. } | Edit::SetComponent { id, .. } => node(id),
-        Edit::SetUnit { id, .. } | Edit::SetApi { id, .. } | Edit::SetDevices { id, .. } => node(id),
-        Edit::SetKnob { id, .. } | Edit::SetKnobMode { id, .. } => node(id),
+        Edit::RemoveInstance { id } | Edit::RenameInstance { id, .. } | Edit::DuplicateInstance { id, .. } | Edit::SetNode { id, .. } => instance(id),
+        Edit::SetUnit { id, .. } | Edit::SetApi { id, .. } | Edit::SetDevices { id, .. } => instance(id),
+        Edit::SetKnob { id, .. } | Edit::SetKnobMode { id, .. } => instance(id),
         Edit::Unbind(e) | Edit::Rebind { edge: e, .. } | Edit::SetTiming { edge: e, .. } | Edit::SetFusion { edge: e, .. } => edge(e),
         Edit::SetEdgeKnob { edge: e, .. } | Edit::AddGate { edge: e } | Edit::RemoveGate { edge: e, .. } => edge(e),
         Edit::SetGateKnob { edge: e, .. } | Edit::Observe { edge: e, .. } => edge(e),
@@ -967,20 +968,20 @@ fn made_at(g: &BuiltStructure, edit: &Edit) -> Option<mr_core::source::Place> {
 }
 
 impl Document {
-    /// Read from a file. A shipped program is read as a copy, edited as the user's own (its source
+    /// Read from a file. A shipped pipeline is read as a copy, edited as the user's own (its source
     /// in a file of theirs, that is opened), and so is a graph kept as source
     /// ([`crate::graphs::kept`]); any other source run by its host is its file, its text saved ([`Code`]).
     pub fn open(path: impl Into<PathBuf>) -> Result<Document, String> {
         Document::open_with(path, &Settings::default())
     }
 
-    /// [`Document::open`], a program's structure given `settings` (the editor's `open PATH
+    /// [`Document::open`], a pipeline given `settings` (the editor's `open PATH
     /// SETTINGS...`: [`opened`]).
     pub fn open_with(path: impl Into<PathBuf>, settings: &Settings) -> Result<Document, String> {
         Document::opened_built(path.into(), settings, true)
     }
 
-    /// A program's source opened not built: its structure empty, nothing runs until its
+    /// A pipeline's source opened not built: its pipeline empty, nothing runs until its
     /// file is written and it built.
     pub fn unbuilt(path: &Path) -> Result<Document, String> {
         Document::opened_built(path.into(), &Settings::default(), false)
@@ -990,32 +991,32 @@ impl Document {
         let said = |e: String| format!("{}: {e}", path.display());
         let (content, source, code) = read_built(&path, settings, build).map_err(said)?;
         let hosted = source.as_ref().map(|s| s.file.clone());
-        // A source run by its host is its file; a shipped program is read as a copy, and so is a
+        // A source run by its host is its file; a shipped pipeline is read as a copy, and so is a
         // graph kept as source.
-        let copy = is_program(&path) && hosted.is_none() || crate::graphs::kept(&path);
+        let copy = is_pipeline(&path) && hosted.is_none() || crate::graphs::kept(&path);
         let (path, from) = if copy { (None, Some(path)) } else { (Some(path), None) };
         let stamp = hosted.as_deref().and_then(stamp);
         let code = code.map(|text| Code { saved: text.clone(), built: text.clone(), text, shipped: hosted.is_none(), stamp, ..Code::default() });
-        let library = source.as_ref().map_or_else(Described::default, |s| Described::of_program(&s.reported));
+        let library = source.as_ref().map_or_else(Described::default, |s| Described::of_pipeline(&s.reported));
         let mut doc = Document { path, from, content, library, hosted, source, settings: settings.clone(), code, ..Document::default() };
         doc.reshow();
         Ok(doc)
     }
 
-    /// The settings its program is given: those it was opened with ([`Document::open_with`]), and the
-    /// knobs of its own set since.
+    /// The settings its pipeline is given: those it was opened with ([`Document::open_with`]), and
+    /// the knobs of its own set since.
     pub fn settings(&self) -> &Settings {
         &self.settings
     }
 
-    /// Of a program, its source's text.
+    /// Of a pipeline, its source's text.
     pub fn code(&self) -> Option<&Code> {
         self.code.as_ref()
     }
 
-    /// Changes its source's text, a step of its history as an edit of its structure is; refused where it
-    /// is a shipped program's (it asks for the user's own copy, [`Document::asks_own`]) or there
-    /// is no change of the file to choose by.
+    /// Changes its source's text, a step of its history as an edit of its pipeline is; refused
+    /// where it is a shipped pipeline's (it asks for the user's own copy, [`Document::asks_own`])
+    /// or there is no change of the file to choose by.
     pub fn type_code(&mut self, typing: &Typing) -> Result<(), String> {
         let before = self.step();
         let Some(code) = self.code.as_mut() else { return Err("it has no source".into()) };
@@ -1073,22 +1074,22 @@ impl Document {
         true
     }
 
-    /// Whether the file of a place, `file`, is its source's: a hosted program's file, or the
-    /// shipped program's own.
+    /// Whether the file of a place, `file`, is its source's: a hosted pipeline's file, or the
+    /// shipped pipeline's own.
     fn of_source(&self, file: &str) -> bool {
         match (self.hosted(), self.shipped()) {
             (Some(own), _) => in_file(file, own),
-            (None, Some(name)) => Path::new(file).ends_with(Path::new("programs").join(format!("{name}.rs"))),
+            (None, Some(name)) => Path::new(file).ends_with(Path::new("pipelines").join(format!("{name}.rs"))),
             (None, None) => false,
         }
     }
 
-    /// Where the call that made `made` was in the source the structure was built from; none of
+    /// Where the call that made `made` was in the source the pipeline was built from; none of
     /// what was added since.
     pub fn place_of(&self, made: &Made) -> Option<Place> {
         let g = self.graph();
         match made {
-            Made::Item(Item::Node(id)) => g.nodes.iter().find(|n| n.id == *id)?.places.made,
+            Made::Item(Item::NodeInstance(id)) => g.instances.iter().find(|n| n.id == *id)?.places.made,
             Made::Item(Item::Input(name)) => g.inputs.iter().find(|i| i.name == *name)?.places.made,
             Made::Item(Item::Edge(id)) => g.edges.iter().find(|e| EdgeId::of(e) == *id)?.places.made,
             Made::Item(Item::Output(name)) => g.places.said(Call::Output, name),
@@ -1103,7 +1104,7 @@ impl Document {
         let code = self.code.as_ref()?;
         let at = match (self.place_of(made), self.hosted()) {
             (Some(place), Some(file)) => code.here(place, file)?,
-            // A shipped program's text is as it was built.
+            // A shipped pipeline's text is as it was built.
             (Some(place), None) => return self.of_source(place.file).then_some(place.line),
             (None, _) => code.added.iter().find(|a| a.0 == *made)?.1,
         };
@@ -1121,27 +1122,27 @@ impl Document {
             return Some(format!("{place}: made in another file: edited there"));
         }
         let g = self.graph();
-        let nodes = g.nodes.iter().map(|n| n.places.made).chain(g.inputs.iter().map(|i| i.places.made));
+        let instances = g.instances.iter().map(|n| n.places.made).chain(g.inputs.iter().map(|i| i.places.made));
         let edges = g.edges.iter().map(|e| e.places.made);
         let outputs = g.outputs.iter().map(|o| g.places.said(Call::Output, &o.0));
         let units = g.topology.units.iter().map(|u| u.places.made);
-        let there = nodes.chain(edges).chain(outputs).chain(units).filter(|p| *p == Some(place)).count();
+        let there = instances.chain(edges).chain(outputs).chain(units).filter(|p| *p == Some(place)).count();
         let name = self.hosted().map_or(place.file.to_string(), |f| f.display().to_string());
-        let counted = g.knobs.0.iter().any(|k| g.nodes.iter().any(|n| n.places.made == Some(place) && k.makes.contains(&n.id)));
+        let counted = g.knobs.0.iter().any(|k| g.instances.iter().any(|n| n.places.made == Some(place) && k.makes.contains(&n.id)));
         let what = if counted { "what each is" } else { "how many and what each is" };
         (there > 1).then(|| format!("{name}:{}: one call there makes several (a loop): {what}, is edited in the source", place.line))
     }
 
-    /// What its source makes, but for its edges: knobs of the program's own, units, inputs, nodes and
-    /// outputs.
+    /// What its source makes, but for its edges: knobs of the pipeline's own, units, inputs, nodes
+    /// and outputs.
     pub fn stands(&self) -> Vec<Made> {
         let g = self.graph();
         let units = g.topology.units.iter().map(|u| Made::Unit(u.name.clone()));
         let inputs = g.inputs.iter().map(|i| Item::Input(i.name.clone()));
-        let nodes = g.nodes.iter().map(|n| Item::Node(n.id.clone()));
+        let instances = g.instances.iter().map(|n| Item::NodeInstance(n.id.clone()));
         let outputs = g.outputs.iter().map(|o| Item::Output(o.0.clone()));
         let knobs = g.knobs.0.iter().map(|k| Made::Knob(k.decl.name.into()));
-        knobs.chain(units).chain(inputs.chain(nodes).chain(outputs).map(Made::Item)).collect()
+        knobs.chain(units).chain(inputs.chain(instances).chain(outputs).map(Made::Item)).collect()
     }
 
     /// What its source makes ([`Document::stands`]), what one call of it made together, in the
@@ -1199,7 +1200,7 @@ impl Document {
         all
     }
 
-    /// The text of the lines of its source that made `items`, as copied (of a shipped program
+    /// The text of the lines of its source that made `items`, as copied (of a shipped pipeline
     /// too); `None`: it has no source.
     pub fn source_lines(&self, items: &[Item]) -> Option<String> {
         let code = self.code.as_ref()?;
@@ -1208,13 +1209,13 @@ impl Document {
         Some(lines.collect::<Vec<_>>().join("\n"))
     }
 
-    /// Of a shipped program, its name.
+    /// Of a shipped pipeline, its name.
     pub fn shipped(&self) -> Option<&'static str> {
         self.code.as_ref().filter(|c| c.shipped)?;
-        mr_parts::program_at(self.from.as_ref()?).ok().flatten().map(|p| p.name)
+        mr_parts::pipeline_at(self.from.as_ref()?).ok().flatten().map(|p| p.name)
     }
 
-    /// Whether an edit was asked of it, a shipped program, since this was last asked: one to be
+    /// Whether an edit was asked of it, a shipped pipeline, since this was last asked: one to be
     /// made in the user's own copy of it.
     pub(crate) fn asks_own(&mut self) -> bool {
         std::mem::take(&mut self.asks_own)
@@ -1226,27 +1227,27 @@ impl Document {
         self.source.as_ref().is_some_and(|s| s.host.is_none())
     }
 
-    /// The file of the source it is the program of, run by its host.
+    /// The file of the source it is the pipeline of, run by its host.
     pub fn hosted(&self) -> Option<&Path> {
         self.hosted.as_deref()
     }
 
-    /// How its program runs, taken once (by its session).
+    /// How its pipeline runs, taken once (by its session).
     pub fn take_source(&mut self) -> Option<Source> {
         self.source.take()
     }
 
-    /// The structure its source builds now and what its program defines, built from the source's
-    /// text (none: the one it was built from before, as where its own knobs are given other
-    /// values), its program shown: its own from now on, saved as it is; a step of the history
-    /// before gives back its source's text alone.
-    /// Where the structure was edited since it was built and the build gives another,
+    /// The pipeline its source builds now and what its pipeline's code defines, built from the
+    /// source's text (none: the one it was built from before, as where its own knobs are given
+    /// other values), its pipeline shown: its own from now on, saved as it is; a step of the
+    /// history before gives back its source's text alone.
+    /// Where the pipeline was edited since it was built and the build gives another,
     /// that is said (once): the build's is shown whatever was.
     pub fn rebuilt(&mut self, Rebuilt { graph, reported, text, .. }: Rebuilt) -> Option<String> {
         let edited = std::mem::take(&mut self.shaped);
-        let other = edited && structure(&graph) != structure(&self.content.graph);
+        let other = edited && pipeline(&graph) != pipeline(&self.content.graph);
         self.content.graph = graph;
-        self.library = Described::of_program(&reported);
+        self.library = Described::of_pipeline(&reported);
         self.reshow();
         self.builds += 1;
         if let Some(code) = self.code.as_mut() {
@@ -1258,7 +1259,7 @@ impl Document {
             code.added = vec![];
         }
         self.version += 1;
-        other.then(|| "the source builds another structure than the edits made: the one it builds is shown".into())
+        other.then(|| "the source builds another pipeline than the edits made: the one it builds is shown".into())
     }
 
     /// This one as a copy of what it was read from: of no file of its own, saving it as that file
@@ -1268,7 +1269,7 @@ impl Document {
         self
     }
 
-    /// Of the program's source `path`, given `settings`, with `text` in place of its own, typed.
+    /// Of the pipeline's source `path`, given `settings`, with `text` in place of its own, typed.
     pub(crate) fn draft(path: &Path, settings: &Settings, text: &str) -> Result<Document, String> {
         let mut doc = Document::open_with(path, settings)?;
         doc.type_code(&Typing::Text(text.into()))?;
@@ -1280,8 +1281,8 @@ impl Document {
         self.text()
     }
 
-    /// What its nodes are looked up in: the library, and what its own program defines, as its
-    /// structure was built.
+    /// What its nodes are looked up in: the library, and what its own pipeline's code defines, as
+    /// its pipeline was built.
     pub fn library(&self) -> &Described {
         &self.library
     }
@@ -1290,15 +1291,15 @@ impl Document {
         &self.content
     }
 
-    /// The structure shown and run: its own, what stands around it over it
+    /// The pipeline shown and run: its own, what stands around it over it
     /// ([`Document::around`]).
-    pub fn graph(&self) -> &BuiltStructure {
+    pub fn graph(&self) -> &BuiltPipeline {
         &self.shown
     }
 
-    /// What stands around its structure: how it is fed and run, and where its outputs go; the
-    /// values of input nodes' fields and the edges observed are shown over what the program says.
-    /// None of it is in the program's source.
+    /// What stands around its pipeline: how it is fed and run, and where its outputs go; the
+    /// values of input nodes' fields and the edges observed are shown over what the pipeline says.
+    /// None of it is in the pipeline's source.
     pub fn around(&self) -> &Around {
         &self.around
     }
@@ -1332,9 +1333,9 @@ impl Document {
         self
     }
 
-    /// This one, just opened, the user's own copy of the shipped program `was`: it stands as that
-    /// does and goes on with its history. The steps are of a structure it did not build, so they
-    /// give back what the program is given and what stood around it, its source as copied.
+    /// This one, just opened, the user's own copy of the shipped pipeline `was`: it stands as that
+    /// does and goes on with its history. The steps are of a pipeline it did not build, so they
+    /// give back what the pipeline's code is given and what stood around it, its source as copied.
     pub(crate) fn going_on_from(mut self, was: &mut Document) -> Document {
         let of = |steps: &mut Vec<Step>| std::mem::take(steps).into_iter().map(|s| Step { build: u64::MAX, ..s }).collect();
         (self.undo, self.redo) = (of(&mut was.undo), of(&mut was.redo));
@@ -1343,13 +1344,13 @@ impl Document {
         self
     }
 
-    /// Makes the structure shown anew of its own and what stands around it.
+    /// Makes the pipeline shown anew of its own and what stands around it.
     fn reshow(&mut self) {
         self.shown = self.content.graph.clone();
         self.around.over(&mut self.shown);
     }
 
-    /// Its program's source's text (empty: it has none).
+    /// Its pipeline's source's text (empty: it has none).
     pub fn text(&self) -> String {
         self.code.as_ref().map_or(String::new(), |c| c.text.clone())
     }
@@ -1359,30 +1360,30 @@ impl Document {
         self.version
     }
 
-    /// Whether it differs from its file (an empty graph never saved does not); of a program
+    /// Whether it differs from its file (an empty graph never saved does not); of a pipeline
     /// run by its host, whether its source's text does.
     pub fn dirty(&self) -> bool {
         self.code.as_ref().is_some_and(|c| self.hosted.is_some() && c.text != c.saved)
     }
 
-    /// How a list of open programs names it: its file's name, or that it has none.
+    /// How a list of open pipelines names it: its file's name, or that it has none.
     pub fn name(&self) -> String {
         let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned());
         match (self.path.as_ref().and_then(stem), self.from.as_ref().and_then(stem)) {
             (Some(stem), _) => stem,
             (None, Some(from)) => format!("{from} (copy)"),
-            (None, None) => "new program".into(),
+            (None, None) => "new pipeline".into(),
         }
     }
 
-    /// Makes `edit`; refused, nothing is changed. Of a program run by its host, it is made in
-    /// its source's text ([`Document::edit_source`]); of a shipped program, one that can be made
+    /// Makes `edit`; refused, nothing is changed. Of a pipeline run by its host, it is made in
+    /// its source's text ([`Document::edit_source`]); of a shipped pipeline, one that can be made
     /// asks for the user's own copy, where it is made ([`Document::asks_own`]).
     pub fn edit(&mut self, edit: &Edit) -> Result<(), String> {
         if let Edit::SetOwnKnob { knob, value } = edit {
             return self.set_own(knob, value.as_deref());
         }
-        // Applied to the structure shown at once, and spliced into its source: refused by
+        // Applied to the pipeline shown at once, and spliced into its source: refused by
         // either, neither changes.
         let to = apply(&self.content, edit, self.library.lib())?;
         if self.code.as_ref().is_some_and(|c| c.shipped) {
@@ -1394,7 +1395,7 @@ impl Document {
         }
         let code = match self.hosted.clone() {
             Some(file) => Some(self.edit_source(&file, edit)?),
-            None if matches!(edit, Edit::Paste(_)) => return Err("source lines are pasted into a program's source; this has none".into()),
+            None if matches!(edit, Edit::Paste(_)) => return Err("source lines are pasted into a pipeline's source; this has none".into()),
             None => self.code.clone(),
         };
         if to != self.content || code != self.code {
@@ -1418,12 +1419,13 @@ impl Document {
         Step { content: self.content.clone(), code: self.code.clone(), build: self.builds, settings: self.settings.clone(), around: self.around.clone() }
     }
 
-    /// Gives its program's own knob `knob` the value `value` says (a number or a mode's name; `None`: its
-    /// default), one step of its history: its session has the program run again. Of a shipped program
-    /// too: its source stays. Refused where the program states no such knob, or outside its range.
+    /// Gives its pipeline's own knob `knob` the value `value` says (a number or a mode's name;
+    /// `None`: its default), one step of its history: its session has the pipeline run again. Of a
+    /// shipped pipeline too: its source stays. Refused where the pipeline states no such knob, or
+    /// outside its range.
     fn set_own(&mut self, knob: &str, value: Option<&str>) -> Result<(), String> {
         let own = &self.content.graph.knobs;
-        let decl = own.named(knob).ok_or_else(|| format!("the program states no knob `{knob}` of its own (there are: {})", own.listed()))?.decl;
+        let decl = own.named(knob).ok_or_else(|| format!("the pipeline states no knob `{knob}` of its own (there are: {})", own.listed()))?.decl;
         let value = value.map(|w| knob_value(&[decl], knob, w).and_then(|v| decl.taken(v))).transpose()?;
         let mut settings = self.settings.clone();
         settings.set_own(knob, value);
@@ -1437,39 +1439,39 @@ impl Document {
         Ok(())
     }
 
-    /// The value its program's own knob declared `decl` is given, built by it yet or not.
+    /// The value its pipeline's own knob declared `decl` is given, built by it yet or not.
     pub fn own_knob(&self, decl: &mr_core::KnobDecl) -> f64 {
         self.settings.own(decl).and_then(Result::ok).unwrap_or(decl.default_value())
     }
 
-    /// `edit` made in its source's text (the structure shown takes it as any does): a
+    /// `edit` made in its source's text (the pipeline shown takes it as any does): a
     /// built node's knob, set live, is written into the literal of the call setting it (a call
     /// added where none does); where it can be set alone (a value computed, a call in a loop) it
     /// is set live alone and [`Code::said`] says at which line. A structural edit (and a knob of
-    /// a node not built yet) is written into the text ([`Document::structure_splices`]), the
-    /// next build's structure shown in place of the one shown. Anything else is refused at its
+    /// a node not built yet) is written into the text ([`Document::pipeline_splices`]), the
+    /// next build's pipeline shown in place of the one shown. Anything else is refused at its
     /// line.
     fn edit_source(&self, file: &Path, edit: &Edit) -> Result<Code, String> {
-        let mut code = self.code.clone().ok_or("a program run by its host without its source")?;
+        let mut code = self.code.clone().ok_or("a pipeline run by its host without its source")?;
         (code.said, code.said_at) = (None, None);
         let mut cut = vec![];
         let mut unwritten = vec![];
         // The content the whole edit leaves.
         let mut after = self.content.clone();
         let mut all = flat(&mut after, edit, self.library.lib()).map_err(|(id, why)| {
-            let made = self.content.graph.nodes.iter().find(|n| n.id == id).and_then(|n| n.places.made);
+            let made = self.content.graph.instances.iter().find(|n| n.id == id).and_then(|n| n.places.made);
             let at = made.and_then(|p| code.here(p, file)).map(|at| format!(":{}", code.text[..at].matches('\n').count() + 1));
             format!("{}{}: {why}", file.display(), at.unwrap_or_default())
         })?;
         // Of what is removed together the nodes go after the rest, the last made first: a node
         // may be made of an earlier one (`another`).
-        let removes = |e: &Edit| matches!(e, Edit::RemoveNode { .. } | Edit::RemoveInput { .. } | Edit::RemoveOutput { .. });
+        let removes = |e: &Edit| matches!(e, Edit::RemoveInstance { .. } | Edit::RemoveInput { .. } | Edit::RemoveOutput { .. });
         let made = |id: &String| {
-            let built = self.content.graph.nodes.iter().find(|n| n.id == *id).and_then(|n| code.here(n.places.made?, file));
-            built.or_else(|| code.added.iter().find(|a| a.0 == Made::Item(Item::Node(id.clone()))).map(|a| a.1))
+            let built = self.content.graph.instances.iter().find(|n| n.id == *id).and_then(|n| code.here(n.places.made?, file));
+            built.or_else(|| code.added.iter().find(|a| a.0 == Made::Item(Item::NodeInstance(id.clone()))).map(|a| a.1))
         };
         for together in all.chunk_by_mut(|a, b| removes(a) && removes(b)) {
-            together.sort_by_key(|e| if let Edit::RemoveNode { id } = e { (true, std::cmp::Reverse(made(id))) } else { (false, std::cmp::Reverse(None)) });
+            together.sort_by_key(|e| if let Edit::RemoveInstance { id } = e { (true, std::cmp::Reverse(made(id))) } else { (false, std::cmp::Reverse(None)) });
         }
         for e in &all {
             let knob = match e {
@@ -1478,9 +1480,9 @@ impl Document {
                 _ => None,
             };
             // A node's knob is set live where the node runs (it is built); else written alone.
-            let built = |id: &String| self.content.graph.nodes.iter().any(|n| n.id == *id && n.places.made.is_some());
+            let built = |id: &String| self.content.graph.instances.iter().any(|n| n.id == *id && n.places.made.is_some());
             let Some((id, knob, value)) = knob.filter(|k| built(k.0)) else {
-                let (splices, new) = self.structure_splices(&code, file, e, &after.graph, &mut cut)?;
+                let (splices, new) = self.pipeline_splices(&code, file, e, &after.graph, &mut cut)?;
                 let (text, made) = splice::made(&code.text, splices);
                 // Where what it adds is in the text made.
                 let new = new.and_then(|(item, by, within)| {
@@ -1513,27 +1515,27 @@ impl Document {
             [] => None,
             // Of several alike, once.
             [(first, knob, why), .., (last, ..)] if unwritten.iter().all(|u| (u.1, &u.2) == (*knob, why)) => {
-                Some(set(format!("{} nodes ({first} to {last})", unwritten.len()), knob, why))
+                Some(set(format!("{} node instances ({first} to {last})", unwritten.len()), knob, why))
             }
-            all => Some(all.iter().map(|(id, knob, why)| set(format!("node {id}"), knob, why)).collect::<Vec<_>>().join("; ")),
+            all => Some(all.iter().map(|(id, knob, why)| set(format!("instance {id}"), knob, why)).collect::<Vec<_>>().join("; ")),
         };
         code.said_at = unwritten.first().and_then(|(id, knob, _)| {
-            let places = &self.content.graph.nodes.iter().find(|n| n.id == **id)?.places;
+            let places = &self.content.graph.instances.iter().find(|n| n.id == **id)?.places;
             Some(code.line_at(code.here(places.said(Call::Knob, knob).or(places.made)?, file)?))
         });
         Ok(code)
     }
 
-    /// The splices writing knob `knob` of node `id` into `code` (`None`: its default), by the
-    /// places its structure recorded: refused, at which line.
+    /// The splices writing knob `knob` of node instance `id` into `code` (`None`: its default), by
+    /// the places its pipeline recorded: refused, at which line.
     fn knob_splices(&self, code: &Code, file: &Path, id: &str, knob: &str, value: Option<&Value>) -> Result<Vec<Splice>, String> {
         let g = self.graph();
-        let node = g.nodes.iter().find(|n| n.id == id).ok_or(format!("no node `{id}`"))?;
-        let made = node.places.made.ok_or("it was made by no recorded call")?;
-        let said = node.places.said(Call::Knob, knob);
-        let shared = |p: Option<Place>| g.nodes.iter().filter(|n| p.is_some() && [n.places.made, n.places.said(Call::Knob, knob)].contains(&p)).count() > 1;
+        let instance = g.instances.iter().find(|n| n.id == id).ok_or(format!("no node instance `{id}`"))?;
+        let made = instance.places.made.ok_or("it was made by no recorded call")?;
+        let said = instance.places.said(Call::Knob, knob);
+        let shared = |p: Option<Place>| g.instances.iter().filter(|n| p.is_some() && [n.places.made, n.places.said(Call::Knob, knob)].contains(&p)).count() > 1;
         if shared(Some(made)) || shared(said) {
-            return Err(format!("line {}: one call there makes several nodes (a loop)", said.unwrap_or(made).line));
+            return Err(format!("line {}: one call there makes several node instances (a loop)", said.unwrap_or(made).line));
         }
         let moved = |p: Place| code.here(p, file).ok_or(format!("line {}: the text changed there since it was built", p.line));
         let source = Text::read(&code.text)?;
@@ -1542,13 +1544,13 @@ impl Document {
     }
 
     /// The splices making the structural edit `edit` in `code`, where the calls concerned are
-    /// plain: each made once (no loop), by a call in `file` the structure recorded or by an
+    /// plain: each made once (no loop), by a call in `file` the pipeline recorded or by an
     /// edit made here since it was built ([`Code::added`]); `cut`: the edges taken out by the
-    /// edit so far. What is added goes at the end of the function building the structure, by the
+    /// edit so far. What is added goes at the end of the function building the pipeline, by the
     /// rule of a paste ([`splice::Source::paste`]). With them what it adds: what it made, the
     /// splice adding it and where its call is in that splice's text. Refused at its line.
-    /// `after`: the structure the whole edit leaves.
-    fn structure_splices(&self, code: &Code, file: &Path, edit: &Edit, after: &BuiltStructure, cut: &mut Vec<EdgeId>) -> Result<(Vec<Splice>, Option<Added>), String> {
+    /// `after`: the pipeline the whole edit leaves.
+    fn pipeline_splices(&self, code: &Code, file: &Path, edit: &Edit, after: &BuiltPipeline, cut: &mut Vec<EdgeId>) -> Result<(Vec<Splice>, Option<Added>), String> {
         use mr_core::source::Places;
         let (g, name) = (&self.content.graph, file.display().to_string());
         let source = Text::read(&code.text).map_err(|e| format!("{name}: {e}"))?;
@@ -1558,7 +1560,7 @@ impl Document {
         let moved = |p: Place| code.here(p, file).ok_or(format!("{name}:{}: the text changed there since it was built: save it to build it", p.line));
         let added = |m: &Made| code.added.iter().find(|a| a.0 == *m).map(|a| a.1);
         let item = |i: Item| Made::Item(i);
-        // Where the call that made it is now: one the structure recorded, or one added since.
+        // Where the call that made it is now: one the pipeline recorded, or one added since.
         let plain = |m: Made, made: Option<Place>| -> Result<usize, String> {
             let Some(made) = made else {
                 return added(&m).ok_or(format!("{name}: made by no call the source recorded: edited in the source"));
@@ -1566,23 +1568,23 @@ impl Document {
             self.by_hand_at(made).map_or_else(|| moved(made), Err)
         };
         let said = |p: Option<&Places>, call: Call, of: &str| p.and_then(|p| p.said(call, of)).map(moved).transpose();
-        let places = |id: &str| g.nodes.iter().find(|n| n.id == id).map(|n| &n.places);
-        let node = |id: &str| plain(item(Item::Node(id.into())), places(id).and_then(|p| p.made));
+        let places = |id: &str| g.instances.iter().find(|n| n.id == id).map(|n| &n.places);
+        let instance = |id: &str| plain(item(Item::NodeInstance(id.into())), places(id).and_then(|p| p.made));
         let inputs = |n: &str| g.inputs.iter().find(|i| i.name == n).map(|i| &i.places);
         let input = |n: &str| plain(item(Item::Input(n.into())), inputs(n).and_then(|p| p.made));
         let output = |n: &str| plain(item(Item::Output(n.into())), g.places.said(Call::Output, n));
         let unit = |n: &str| plain(Made::Unit(n.into()), g.topology.units.iter().find(|u| u.name == n).and_then(|u| u.places.made));
         // What an end is made by: an input's value, or a node's output.
-        let from = |e: &End| match g.inputs.iter().any(|i| i.name == e.node) || added(&item(Item::Input(e.node.clone()))).is_some() {
-            true => Ok((input(&e.node)?, None)),
-            false => Ok::<_, String>((node(&e.node)?, Some(e.port.clone()))),
+        let from = |e: &End| match g.inputs.iter().any(|i| i.name == e.instance) || added(&item(Item::Input(e.instance.clone()))).is_some() {
+            true => Ok((input(&e.instance)?, None)),
+            false => Ok::<_, String>((instance(&e.instance)?, Some(e.port.clone()))),
         };
-        let taken = |n: &str| free(g, n).is_err() || [Item::Node(n.into()), Item::Input(n.into())].into_iter().any(|i| added(&item(i)).is_some());
+        let taken = |n: &str| free(g, n).is_err() || [Item::NodeInstance(n.into()), Item::Input(n.into())].into_iter().any(|i| added(&item(i)).is_some());
         let unused = |n: &str| match taken(n) {
-            true => Err(format!("`{n}` is the name of a node or an input already")),
+            true => Err(format!("`{n}` is the name of a node instance or an input already")),
             false => Ok(()),
         };
-        let bare = |e: &EdgeSpec| e.timing == structure::Timing::default() && e.gates.is_empty() && e.observe.is_none();
+        let bare = |e: &EdgeSpec| e.timing == pipeline::Timing::default() && e.gates.is_empty() && e.observe.is_none();
         // The edges there are now: built and not taken out since, or added since.
         let kept = g.edges.iter().filter(|e| e.places.made.is_none_or(|m| code.here(m, file).is_some()));
         let mut edges: Vec<(EdgeId, Option<Place>)> = kept.map(|e| (EdgeId::of(e), e.places.made)).collect();
@@ -1598,25 +1600,25 @@ impl Document {
             let new = splices.iter().find_map(|s| s.with.find(call).map(|i| (m.clone(), s.clone(), i + 1)));
             Ok((splices, new))
         };
-        // The call at `made` of node `id` is not taken out or changed while it defines the
-        // component of another node: nothing else would define it.
+        // The call at `made` of node instance `id` is not taken out or changed while it defines the
+        // node of another node instance: nothing else would define it.
         let kept_defined = |id: &str, made: usize| -> Result<(), String> {
-            let Some(spec) = g.nodes.iter().find(|n| n.id == id) else { return Ok(()) };
-            let component = &spec.component;
-            let other = after.nodes.iter().find(|n| n.id != id && n.component == *component);
+            let Some(spec) = g.instances.iter().find(|n| n.id == id) else { return Ok(()) };
+            let node = &spec.node;
+            let other = after.instances.iter().find(|n| n.id != id && n.node == *node);
             match other {
-                Some(other) if source.defines(made, component).map_err(at)? => Err(at((source.line(made), format!("`{}` is a node of `{component}`, which is defined there: edited in the source", other.id)))),
+                Some(other) if source.defines(made, node).map_err(at)? => Err(at((source.line(made), format!("`{}` is a node instance of `{node}`, which is defined there: edited in the source", other.id)))),
                 _ => Ok(()),
             }
         };
         match edit {
-            Edit::AddNode { id, component } => {
+            Edit::AddInstance { id, node } => {
                 unused(id)?;
-                // The call defining it, of a component of the program's own.
-                let made = g.nodes.iter().filter(|n| n.component == *component).filter_map(|n| node(&n.id).ok());
-                let defined = made.into_iter().find(|&m| source.defines(m, component).is_ok_and(|d| d));
-                let call = source.placing(component, defined).map_err(at)?.1;
-                making(source.add_node(component, defined, id).map_err(at)?, item(Item::Node(id.clone())), &format!(".{call}"))
+                // The call defining it, of a node of the pipeline's own.
+                let made = g.instances.iter().filter(|n| n.node == *node).filter_map(|n| instance(&n.id).ok());
+                let defined = made.into_iter().find(|&m| source.defines(m, node).is_ok_and(|d| d));
+                let call = source.placing(node, defined).map_err(at)?.1;
+                making(source.add_instance(node, defined, id).map_err(at)?, item(Item::NodeInstance(id.clone())), &format!(".{call}"))
             }
             Edit::AddInput { name: n, ty } => {
                 unused(n)?;
@@ -1637,30 +1639,30 @@ impl Document {
             }
             Edit::SetField { name: n, field, value } => {
                 if inputs(n).is_some_and(|p| p.made.is_some()) {
-                    return Err(format!("`{n}`'s fields are set by the editor beside the program (`input-field`), not in its source"));
+                    return Err(format!("`{n}`'s fields are set by the editor beside the pipeline (`input-field`), not in its source"));
                 }
                 let value = value.map(Value::Number);
                 Ok((source.set(input(n)?, said(inputs(n), Call::Field, field)?, Call::Field, Some(field), value.as_ref()).map_err(at)?, None))
             }
             Edit::SetUnit { id, unit: u } => {
                 let value = u.as_deref().map(unit).transpose()?.map(Value::Bound);
-                Ok((source.set(node(id)?, said(places(id), Call::Within, "")?, Call::Within, None, value.as_ref()).map_err(at)?, None))
+                Ok((source.set(instance(id)?, said(places(id), Call::Within, "")?, Call::Within, None, value.as_ref()).map_err(at)?, None))
             }
             // Of a node added since it was built (one built is set live).
             Edit::SetKnob { id, knob, value } => {
                 let value = value.map(Value::Number);
-                Ok((source.set(node(id)?, None, Call::Knob, Some(knob), value.as_ref()).map_err(at)?, None))
+                Ok((source.set(instance(id)?, None, Call::Knob, Some(knob), value.as_ref()).map_err(at)?, None))
             }
             Edit::SetKnobMode { id, knob, mode } => {
-                Ok((source.set(node(id)?, None, Call::Knob, Some(knob), Some(&Value::Word(mode.clone()))).map_err(at)?, None))
+                Ok((source.set(instance(id)?, None, Call::Knob, Some(knob), Some(&Value::Word(mode.clone()))).map_err(at)?, None))
             }
             Edit::SetApi { id, api } => {
                 let value = api.clone().map(Value::Word);
-                Ok((source.set(node(id)?, said(places(id), Call::Api, "")?, Call::Api, None, value.as_ref()).map_err(at)?, None))
+                Ok((source.set(instance(id)?, said(places(id), Call::Api, "")?, Call::Api, None, value.as_ref()).map_err(at)?, None))
             }
             Edit::SetDevices { id, on } => {
                 let value = (!on.is_empty()).then(|| Value::Words(on.clone()));
-                Ok((source.set(node(id)?, said(places(id), Call::On, "")?, Call::On, None, value.as_ref()).map_err(at)?, None))
+                Ok((source.set(instance(id)?, said(places(id), Call::On, "")?, Call::On, None, value.as_ref()).map_err(at)?, None))
             }
             Edit::SetUnitDevices { name: n, devices } => Ok((source.devices(unit(n)?, devices).map_err(at)?, None)),
             Edit::SetTiming { edge: id, timing } => {
@@ -1670,7 +1672,8 @@ impl Document {
                     let value = (*timing == is).then_some(Value::Nothing);
                     splices.extend(source.set(made, None, call, None, value.as_ref()).map_err(at)?);
                 }
-                // A program's `synchronous` goes with any other timing; in the frame it stays as said.
+                // A pipeline's `synchronous` goes with any other timing; in the frame it stays as
+                // said.
                 if *timing != Timing::InFrame {
                     splices.extend(source.set(made, None, Call::Synchronous, None, None).map_err(at)?);
                 }
@@ -1697,7 +1700,7 @@ impl Document {
             }
             Edit::Observe { edge: id, name: n } => {
                 if g.edges.iter().any(|e| EdgeId::of(e) == *id && e.places.made.is_some()) {
-                    return Err(format!("{id} is observed by the editor beside the program (`observe`), not in its source"));
+                    return Err(format!("{id} is observed by the editor beside the pipeline (`observe`), not in its source"));
                 }
                 let value = n.clone().map(Value::Word);
                 Ok((source.set(edge(id)?, None, Call::Observe, None, value.as_ref()).map_err(at)?, None))
@@ -1724,34 +1727,34 @@ impl Document {
                 Ok((source.output_from(output(n)?, made, out.as_deref()).map_err(at)?, None))
             }
             Edit::Describe(words) => Ok((vec![source.describe(words)], None)),
-            Edit::RemoveNode { id } => {
-                let made = node(id)?;
+            Edit::RemoveInstance { id } => {
+                let made = instance(id)?;
                 kept_defined(id, made)?;
-                let touching: Vec<_> = edges.iter().filter(|e| e.0.from.node == *id || e.0.to.node == *id).cloned().collect();
+                let touching: Vec<_> = edges.iter().filter(|e| e.0.from.instance == *id || e.0.to.instance == *id).cloned().collect();
                 let at_it = touching.iter().map(|e| plain(item(Item::Edge(e.0.clone())), e.1)).collect::<Result<Vec<_>, _>>()?;
                 cut.extend(touching.into_iter().map(|e| e.0));
                 Ok((source.remove(made, &at_it).map_err(at)?, None))
             }
             Edit::RemoveInput { name: n } => {
                 let made = input(n)?;
-                let touching: Vec<_> = edges.iter().filter(|e| e.0.from.node == *n).cloned().collect();
+                let touching: Vec<_> = edges.iter().filter(|e| e.0.from.instance == *n).cloned().collect();
                 let at_it = touching.iter().map(|e| plain(item(Item::Edge(e.0.clone())), e.1)).collect::<Result<Vec<_>, _>>()?;
                 cut.extend(touching.into_iter().map(|e| e.0));
                 Ok((source.remove(made, &at_it).map_err(at)?, None))
             }
-            Edit::SetComponent { id, component } => {
-                let made = node(id)?;
+            Edit::SetNode { id, node } => {
+                let made = instance(id)?;
                 kept_defined(id, made)?;
-                Ok((source.argument(made, component).map_err(at)?, None))
+                Ok((source.argument(made, node).map_err(at)?, None))
             }
             Edit::SetInputType { name: n, ty } => Ok((source.argument(input(n)?, ty).map_err(at)?, None)),
             Edit::RemoveOutput { name: n } => Ok((source.remove(output(n)?, &[]).map_err(at)?, None)),
-            Edit::RenameNode { id, to } => {
+            Edit::RenameInstance { id, to } => {
                 if to == id {
                     return Ok((vec![], None));
                 }
                 unused(to)?;
-                Ok((source.rename(node(id)?, said(places(id), Call::Named, "")?, to).map_err(at)?, None))
+                Ok((source.rename(instance(id)?, said(places(id), Call::Named, "")?, to).map_err(at)?, None))
             }
             Edit::RenameInput { name: n, to } => {
                 if to == n {
@@ -1776,7 +1779,7 @@ impl Document {
                 Ok((vec![splice], None))
             }
             Edit::Bind(id) => {
-                let to = node(&id.to.node)?;
+                let to = instance(&id.to.instance)?;
                 let (made, out) = from(&id.from)?;
                 making(source.bind(to, &id.to.port, made, out.as_deref()).map_err(at)?, item(Item::Edge(id.clone())), &format!(".{}", source.reading(to, &id.to.port).map_err(at)?))
             }
@@ -1791,7 +1794,7 @@ impl Document {
                 let mut new = None;
                 if let Edit::Rebind { to, .. } = edit {
                     // Both of the same text, apart: made as one.
-                    let (bound, added) = self.structure_splices(code, file, &Edit::Bind(to.clone()), after, cut)?;
+                    let (bound, added) = self.pipeline_splices(code, file, &Edit::Bind(to.clone()), after, cut)?;
                     splices.extend(bound);
                     new = added;
                 }
@@ -1815,7 +1818,7 @@ impl Document {
     /// What the output node `name` showed before what it shows now, by the edits that can be taken
     /// back.
     pub fn showed(&self, name: &str) -> Option<&End> {
-        let of = |g: &'_ BuiltStructure| g.outputs.iter().position(|o| o.0 == name);
+        let of = |g: &'_ BuiltPipeline| g.outputs.iter().position(|o| o.0 == name);
         let now = &self.shown.outputs[of(&self.shown)?].1;
         let before = self.undo.iter().rev().filter_map(|s| Some(&s.content.graph.outputs[of(&s.content.graph)?].1));
         before.into_iter().find(|end| *end != now)
@@ -1837,7 +1840,7 @@ impl Document {
         true
     }
 
-    /// Goes to `step`: its structure where it is of the one shown, its source's text (the
+    /// Goes to `step`: its pipeline where it is of the one shown, its source's text (the
     /// file's as it is), what stood around it; the step back to where it was.
     fn went(&mut self, step: Step) -> Step {
         let back = self.step();
@@ -1848,7 +1851,7 @@ impl Document {
         }
         self.reshow();
         if let (Some(code), Some(to)) = (self.code.as_mut(), step.code) {
-            // Of the same structure built, how it moved from the text built is the step's.
+            // Of the same pipeline built, how it moved from the text built is the step's.
             match step.build == self.builds {
                 true => (code.text, code.moved, code.live, code.added) = (to.text, to.moved, to.live, to.added),
                 false => code.retext(to.text),
@@ -1868,7 +1871,7 @@ impl Document {
     }
 
     /// What writing it to `to` (`None`: its file) writes, and where, and whether that file is
-    /// opened once written (a program's source written to another file); refused as saving is.
+    /// opened once written (a pipeline's source written to another file); refused as saving is.
     pub(crate) fn to_write(&self, to: Option<&Path>) -> Result<(PathBuf, String, bool), String> {
         let path = match to {
             Some(to) => {
@@ -1882,9 +1885,9 @@ impl Document {
         let rust = path.extension().is_some_and(|x| x == "rs");
         if let Some(code) = &self.code {
             // By its path, and a graph by the index beside it: a save reads no other file here.
-            let shipped = is_shipped(&path) || mr_parts::program_file(&path).is_some();
+            let shipped = is_shipped(&path) || mr_parts::pipeline_file(&path).is_some();
             if shipped {
-                return Err(format!("{}: a shipped program; a copy never writes it", path.display()));
+                return Err(format!("{}: a shipped pipeline; a copy never writes it", path.display()));
             }
             if crate::graphs::kept(&path) {
                 return Err(format!("{}: a graph kept as source; a copy never writes it", path.display()));
@@ -1895,7 +1898,7 @@ impl Document {
                     return Err(format!("{}: changed on disk under the text typed: take the file's or keep yours first", path.display()));
                 }
                 (true, _) if own => return Ok((path, code.text.clone(), false)),
-                (_, false) => return Err(format!("{}: a program's source is saved as a Rust file (.rs)", path.display())),
+                (_, false) => return Err(format!("{}: a pipeline's source is saved as a Rust file (.rs)", path.display())),
                 (_, true) => return Ok((path, code.text.clone(), true)),
             }
         }
@@ -1924,7 +1927,7 @@ fn stamp(path: &Path) -> Option<SystemTime> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mr_core::{Program, Structure, structure::generic::Read};
+    use mr_core::{CompiledPipeline, Pipeline, pipeline::generic::Read};
 
     mr_core::parts! {
     /// A node there is not.
@@ -1933,16 +1936,16 @@ mod tests {
     }
 }
 
-    /// A mode's name set on a node of no known type, by its component or by the type a `read` is
-    /// told: refused as compiling refuses the node, and nothing is said of the name.
+    /// A mode's name set on a node instance of no known type, by its node or by the type a `read`
+    /// is told: refused as compiling refuses the node instance, and nothing is said of the name.
     #[test]
     fn a_mode_set_on_a_node_of_no_known_type_is_refused_for_the_type_alone() {
-        let s = Structure::default();
+        let s = Pipeline::default();
         s.add(MadeUp::NoSuchPart).named("strange");
         let read = s.add(Read).named("read").of("no such type");
         s.output(read.value).named("o");
         let content = Content { header: String::new(), graph: s.built().unwrap() };
-        let refused = Program::refused(&content.graph, &mr_parts::library(), Default::default());
+        let refused = CompiledPipeline::refused(&content.graph, &mr_parts::library(), Default::default());
         for (id, knob) in [("strange", "way"), ("read", "way")] {
             let Err(why) = apply(&content, &Edit::SetKnobMode { id: id.into(), knob: knob.into(), mode: "stored".into() }, &mr_parts::library()) else { panic!("{id}: taken") };
             let core: Vec<&str> = refused.iter().filter(|e| e.at == id).map(|e| e.reason.as_str()).collect();

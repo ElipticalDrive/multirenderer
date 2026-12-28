@@ -1,11 +1,11 @@
-//! The caller asking for the next values of its outputs: one run of a part of the structure, the
-//! schedule's functions in order, and what it gives. The scheduler runs a producer's part by
-//! asking its program the same way ([`crate::scheduler`]); no part is run otherwise.
+//! The caller asking for the next values of its outputs: one run of a part of the pipeline, the
+//! schedule's functions in order, and what it gives. The scheduler runs a producer's section by
+//! asking its pipeline the same way ([`crate::scheduler`]); no part is run otherwise.
 
 use std::{collections::{HashMap, HashSet}, sync::Arc};
 
-use crate::{Backend, Cells, DynNode, Io, Value, asynchronous, model::{Access, Combine, Domain, Out, Read, Write}, scheduler::{self, Placed}};
-use super::{Program, Slot, Source, bind::written, failure::Failure, native::{give_adapted, io_of}, share::{Format, Shared}};
+use crate::{Backend, Cells, DynInstance, Io, Value, asynchronous, model::{Access, Combine, Domain, Out, Read, Write}, scheduler::{self, Placed}};
+use super::{CompiledPipeline, Slot, Source, bind::written, failure::Failure, native::{give_adapted, io_of}, share::{Format, Shared}};
 
 /// What a share of a split call wrote, in the order of the outputs, and by slot the keys of its
 /// nearest-wins scatters.
@@ -16,8 +16,8 @@ type Left = (Vec<Option<Value>>, Vec<Option<Vec<u32>>>);
 
 /// One output of a run: the output node's name, its type ([`crate::Port::category_name`]), its
 /// value in its stored form and, when its writer wrote it over a grid, that grid's width and
-/// height. The program outside decides how to show or save it. Its words are shared with the
-/// program, which hands the same words out again while their slot is not written.
+/// height. The pipeline outside decides how to show or save it. Its words are shared with the
+/// pipeline, which hands the same words out again while their slot is not written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Output {
     /// The output node's name.
@@ -37,14 +37,15 @@ pub struct Output {
     /// The memory holding it for other processes, when it is asked for so ([`Format::Shared`])
     /// and its device gives it: then not read back, and its `words` are empty.
     pub shared: Option<Shared>,
-    /// Why it is given as its words, where it is asked for otherwise ([`Program::give_as`]).
+    /// Why it is given as its words, where it is asked for otherwise
+    /// ([`CompiledPipeline::give_as`]).
     pub instead: Option<String>,
 }
 
 /// An output where it lives: the device's buffer holding it in its type's stored form (its
 /// first `words` words, `stored.words` per element, element after element as the grid's rows
 /// run), for a reader sharing that device to bind. The handle keeps the buffer alive; what it
-/// holds is the run's value until the program runs again (its next run, or a change that
+/// holds is the run's value until the pipeline runs again (its next run, or a change that
 /// runs its functions), which may write the same buffer.
 #[derive(Clone)]
 pub struct Lives {
@@ -56,7 +57,7 @@ pub struct Lives {
     pub words: usize,
     /// Its type's stored form.
     pub stored: crate::Stored,
-    /// The engine of the program holding it.
+    /// The engine of the pipeline holding it.
     pub(super) engine: usize,
 }
 
@@ -78,20 +79,21 @@ impl Eq for Lives {}
 /// Why an output living on the host is given as its words.
 pub(super) const ON_HOST: &str = "its value is on the host, in no memory of a device";
 
-/// One output of a run as [`Program::next_stored`] gives it: its name, its words (shared as
-/// [`Output::words`] are) and its type's stored form.
+/// One output of a run as [`CompiledPipeline::next_stored`] gives it: its name, its words (shared
+/// as [`Output::words`] are) and its type's stored form.
 pub type StoredOutput = (String, Arc<[u32]>, crate::Stored);
 
-impl Program {
+impl CompiledPipeline {
     /// The next value of every output asked for ([`Output`]; all unless
-    /// [`Program::want_outputs`] names fewer; one the running program does not compute yet is
-    /// not given, [`Program::asking`]), made by one run of the caller's part on the thread
-    /// asking, or why it failed. It waits for no other part: an asynchronous edge gives it the
-    /// value that is there, and so does an output another part makes (outputs made apart,
-    /// [`crate::asynchronous`]): the last value it finished (the empty value before the first).
+    /// [`CompiledPipeline::want_outputs`] names fewer; one the running compiled pipeline does not
+    /// compute yet is not given, [`CompiledPipeline::asking`]), made by one run of the caller's
+    /// section on the thread asking, or why it failed. It waits for no other part: an asynchronous
+    /// edge gives it the value that is there, and so does an output another part makes (outputs
+    /// made apart, [`crate::asynchronous`]): the last value it finished (the empty value before the
+    /// first).
     pub fn next_values(&mut self) -> Result<Vec<Output>, Failure> {
         let mut values = self.next_stated()?;
-        // Open functions leaving a far machine's part of a program: the state they are made over.
+        // Open functions leaving a far machine's part of a pipeline: the state they are made over.
         for (name, gift) in self.hands.clone() {
             let asynchronous::Gift::Open(ids, read, empties) = gift else { continue };
             let words = self.closure_words(&ids, &read, &empties)?.into();
@@ -100,7 +102,7 @@ impl Program {
         Ok(values)
     }
 
-    /// [`Program::next_values`] of the outputs the structure states.
+    /// [`CompiledPipeline::next_values`] of the outputs the pipeline states.
     fn next_stated(&mut self) -> Result<Vec<Output>, Failure> {
         self.next_as(|p, name, slot| {
             let (mut lives, mut shared, mut instead) = (None, None, None);
@@ -125,9 +127,9 @@ impl Program {
         })
     }
 
-    /// The next value of every output asked for ([`Program::next_values`]) as its words (also of
-    /// those asked for in another format) and its type's stored form (words of one element,
-    /// measure).
+    /// The next value of every output asked for ([`CompiledPipeline::next_values`]) as its words
+    /// (also of those asked for in another format) and its type's stored form (words of one
+    /// element, measure).
     pub fn next_stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
         self.next_as(|p, name, slot| {
             let stored = p.plan.ports[slot].stored.expect("checked: an output is stored");
@@ -141,9 +143,9 @@ impl Program {
     ///
     /// A far machine naming a fallback lost before it or in it is run without from then on
     /// ([`super::diverted`]), and the run gone on with ([`super::gone_on`]).
-    fn next_as<T>(&mut self, mut of: impl FnMut(&mut Program, String, usize) -> T) -> Result<Vec<T>, Failure> {
+    fn next_as<T>(&mut self, mut of: impl FnMut(&mut CompiledPipeline, String, usize) -> T) -> Result<Vec<T>, Failure> {
         if matches!(self.source, Source::Part) {
-            // Left, where a machine is lost, by the program holding the run.
+            // Left, where a machine is lost, by the pipeline holding the run.
             return self.run_as(&mut of);
         }
         self.before_fed();
@@ -168,14 +170,15 @@ impl Program {
         }
     }
 
-    /// The next run is about to be fed: whatever program waits to take over from this one and is
-    /// ready (without a far machine lost, of a structure handed, of other outputs asked for, of a
-    /// switch), and whatever knob waited for its code, does so now, once a run, and none does from here to that run, which so runs what it
-    /// is fed. The one place this is looked at, passed by whatever a run's inputs pass: what is to
-    /// be given anew is asked ([`Program::restarted`]), a value is set ([`Program::set_input`]), or
-    /// the run begins, fed nothing. A far machine lost that the run itself asks is run without at
-    /// once all the same ([`super::diverted`]), as is what the caller itself changes meanwhile
-    /// (a knob, an edge observed).
+    /// The next run is about to be fed: whatever compiled pipeline waits to take over from this one
+    /// and is ready (without a far machine lost, of a pipeline handed, of other outputs asked for,
+    /// of a switch), and whatever knob waited for its code, does so now, once a run, and none does
+    /// from here to that run, which so runs what it is fed. The one place this is looked at, passed
+    /// by whatever a run's inputs pass: what is to be given anew is asked
+    /// ([`CompiledPipeline::restarted`]), a value is set ([`CompiledPipeline::set_input`]), or the
+    /// run begins, fed nothing. A far machine lost that the run itself asks is run without at once
+    /// all the same ([`super::diverted`]), as is what the caller itself changes meanwhile (a knob,
+    /// an edge observed).
     pub(super) fn before_fed(&mut self) {
         if matches!(self.source, Source::Part) || std::mem::replace(&mut self.caller.fed, true) {
             return;
@@ -184,7 +187,7 @@ impl Program {
         self.follow_waiting();
     }
 
-    /// Whatever program is ready to take over from this one does: of the structure handed, then one
+    /// Whatever pipeline is ready to take over from this one does: of the pipeline handed, then one
     /// computing the outputs asked for, then the one a switch waits for; and the knobs whose code
     /// is built are set.
     fn follow_waiting(&mut self) {
@@ -192,14 +195,14 @@ impl Program {
         self.follow_knobs(false);
         self.follow_asked(false);
         if self.switch.is_some() && self.diverting.is_none() {
-            // Made between two runs; one refused is said there (`Program::switching`) and the
-            // program runs on.
+            // Made between two runs; one refused is said there (`CompiledPipeline::switching`) and
+            // the pipeline runs on.
             let _ = self.switch_waiting();
         }
     }
 
-    /// [`Program::next_as`], once.
-    fn run_as<T>(&mut self, of: &mut impl FnMut(&mut Program, String, usize) -> T) -> Result<Vec<T>, Failure> {
+    /// [`CompiledPipeline::next_as`], once.
+    fn run_as<T>(&mut self, of: &mut impl FnMut(&mut CompiledPipeline, String, usize) -> T) -> Result<Vec<T>, Failure> {
         self.producers_turn();
         if let Some((gives, _)) = &self.gives {
             let there = gives.taken_there();
@@ -209,12 +212,12 @@ impl Program {
             self.parts.clear();
             self.began = None;
             let holds = self.takes_nothing;
-            self.part("feed the producers", Program::feed_producers);
-            self.part("read what is kept on disk", Program::read_kept);
+            self.part("feed the producers", CompiledPipeline::feed_producers);
+            self.part("read what is kept on disk", CompiledPipeline::read_kept);
             let out = self.contained(|p| {
                 p.hear(holds);
                 p.run();
-                p.part("give to the producers", Program::give);
+                p.part("give to the producers", CompiledPipeline::give);
                 if !matches!(p.source, Source::Part) {
                     p.news = Default::default();
                 }
@@ -224,7 +227,7 @@ impl Program {
                 let out = p.part("read the outputs back", |p| outputs.into_iter().map(|(name, slot)| of(p, name, slot)).collect());
                 p.changes_received();
                 p.label_outputs();
-                p.part("keep on disk", Program::keep);
+                p.part("keep on disk", CompiledPipeline::keep);
                 p.made_to_its_end();
                 out
             })?;
@@ -250,7 +253,8 @@ impl Program {
     }
 
     /// Where slot `slot` lives, given other sections as `name`, if that is where they all read it
-    /// ([`Program::hands_there`]): whole there, and none of their changes, which are joined as words.
+    /// ([`CompiledPipeline::hands_there`]): whole there, and none of their changes, which are
+    /// joined as words.
     fn taken_there(&mut self, name: &str, slot: usize) -> Option<Lives> {
         let on = self.there.get(name)?;
         let whole = self.plan.writer.get(&slot).is_some_and(|w| self.exec[w.0].len() == 1);
@@ -266,9 +270,9 @@ impl Program {
         asynchronous::Crossing::There(asynchronous::There { backend, buffer, count: lives.words / lives.stored.words.max(1) })
     }
 
-    /// The words `lives` holds, an output of this program handed out where it lives: read back
-    /// to the host now (counted in [`Program::downloaded`]), for a reader not sharing its device;
-    /// or why the program failed.
+    /// The words `lives` holds, an output of this pipeline handed out where it lives: read back
+    /// to the host now (counted in [`CompiledPipeline::downloaded`]), for a reader not sharing its
+    /// device; or why the pipeline failed.
     pub fn read_lives(&mut self, lives: &Lives) -> Result<Vec<u32>, Failure> {
         self.contained(|p| p.download(lives.engine, &lives.buffer, lives.words))
     }
@@ -305,9 +309,9 @@ impl Program {
     }
 
     /// Runs `run`, part `name` of the run outside its functions: with
-    /// `Options::time_functions` on, its wall time is added to the part's ([`Program::parts`]).
-    /// Off, `run` alone.
-    pub(crate) fn part<T>(&mut self, name: &'static str, run: impl FnOnce(&mut Program) -> T) -> T {
+    /// `Options::time_functions` on, its wall time is added to the part's
+    /// ([`CompiledPipeline::parts`]). Off, `run` alone.
+    pub(crate) fn part<T>(&mut self, name: &'static str, run: impl FnOnce(&mut CompiledPipeline) -> T) -> T {
         if !self.options.time_functions {
             return run(self);
         }
@@ -334,7 +338,8 @@ impl Program {
     }
 
     /// With `Options::time_functions` on, the wall time of the last shot asking for values: its
-    /// functions' measured times and its parts ([`Program::parts`]) are inside it. Off, none.
+    /// functions' measured times and its parts ([`CompiledPipeline::parts`]) are inside it. Off,
+    /// none.
     pub fn shot_time(&self) -> Option<std::time::Duration> {
         self.shot
     }
@@ -349,10 +354,11 @@ impl Program {
         self.shot = self.timing().then_some(took);
     }
 
-    /// After a run: what its nodes said back over their edges stands, at the end each is said to,
-    /// in place of what they said before ([`crate::asking::Standing::said`]); where the request
-    /// there becomes another by it, a source outside the structure is asked and another section
-    /// roused. One saying nothing new (nothing arrived for it) goes on wanting what it said.
+    /// After a run: what its node instances said back over their edges stands, at the end each is
+    /// said to, in place of what they said before ([`crate::asking::Standing::said`]); where the
+    /// request there becomes another by it, a source outside the pipeline is asked and another
+    /// section roused. One saying nothing new (nothing arrived for it) goes on wanting what it
+    /// said.
     fn say_back(&mut self) {
         for (end, says) in std::mem::take(&mut self.back) {
             let said: Vec<(String, Arc<[u32]>)> = says.iter().map(|(by, slot)| (by.clone(), self.output_words(*slot))).filter(|s| !s.1.is_empty()).collect();
@@ -368,8 +374,9 @@ impl Program {
         }
     }
 
-    /// A run begins: each node of it that hears what is asked of it hears the request standing,
-    /// where it has not yet. A run made of what it holds is none for a request become another.
+    /// A run begins: each node instance of it that hears what is asked of it hears the request
+    /// standing, where it has not yet. A run made of what it holds is none for a request become
+    /// another.
     fn hear(&mut self, holds: bool) {
         for k in 0..self.hears.len() {
             if self.stands_on(&self.hears[k]) {
@@ -386,16 +393,17 @@ impl Program {
         }
     }
 
-    /// What is said by the nodes `made`, begun anew, is in force no more: what the ones before
-    /// said is not theirs.
+    /// What is said by the node instances `made`, begun anew, is in force no more: what the ones
+    /// before said is not theirs.
     pub(crate) fn forget_said(&mut self, made: &HashSet<String>) {
         self.scheduler.asked.forget(made);
     }
 
-    /// The section running function `function` of node `node` starts no run until what this gives
-    /// is dropped; none where that is of the section the caller asks, or of no node.
-    pub fn pause(&self, node: &str, function: &str) -> Option<crate::Paused> {
-        let at = self.producers.iter().find(|p| p.runs(node, function))?;
+    /// The section running function `function` of node instance `instance` starts no run until what
+    /// this gives is dropped; none where that is of the section the caller asks, or of no node
+    /// instance.
+    pub fn pause(&self, instance: &str, function: &str) -> Option<crate::Paused> {
+        let at = self.producers.iter().find(|p| p.runs(instance, function))?;
         Some(crate::Paused::new(std::slice::from_ref(at)))
     }
 
@@ -432,20 +440,20 @@ impl Program {
         self.gives = Some((gives, given));
     }
 
-    /// Per source node of an asynchronous edge, or node making an output in a part of its own, the
-    /// most values a part reading it never took because a newer value replaced them as they
-    /// waited (its part ran for another reader or as the caller asked), or because they were
-    /// made before a switch what would read them started over with ([`super::since`]).
+    /// Per source node instance of an asynchronous edge, or node instance making an output in a
+    /// part of its own, the most values a part reading it never took because a newer value replaced
+    /// them as they waited (its part ran for another reader or as the caller asked), or because
+    /// they were made before a switch what would read them started over with ([`super::since`]).
     /// Reported by the edge as drawn:
-    /// under its source node, whatever gates stand on it.
+    /// under its source node instance, whatever gates stand on it.
     pub fn replaced(&self) -> Vec<(String, u64)> {
         let mut all = self.gives.as_ref().map_or(vec![], |(g, _)| g.replaced());
         all.extend(self.producers.iter().flat_map(|p| p.replaced()));
         per_source(all, u64::max).into_iter().filter(|&(_, k)| k > 0).collect()
     }
 
-    /// Tells every producer this program reads that it runs; a producer that failed
-    /// fails the program with its failure. The run and a producer reading producers alike.
+    /// Tells every producer this pipeline reads that it runs; a producer that failed
+    /// fails the pipeline with its failure. The run and a producer reading producers alike.
     fn feed_producers(&mut self) {
         if self.failed.is_some() {
             return;
@@ -470,7 +478,7 @@ impl Program {
             self.labels.next(vec![]);
             return;
         }
-        let at = |id: &String| self.plan.nodes.iter().position(|n| n.id == *id).expect("an arriving node");
+        let at = |id: &String| self.plan.instances.iter().position(|n| n.id == *id).expect("an arriving node instance");
         let but: Vec<_> = taken.iter().filter(|t| !t.1.but.is_empty()).map(|(id, m)| (at(id), self.none_here(&m.but))).collect();
         self.arrived_but.extend(but);
         let (taken, mut labels): (Vec<_>, Vec<_>) = taken.into_iter().map(|(id, m)| ((id.clone(), m.since), (id, m.labels))).unzip();
@@ -497,9 +505,9 @@ impl Program {
         self.takes_nothing = true;
     }
 
-    /// Tells every producer this program reads that it runs, taking nothing: a program waiting for
-    /// something new lets them start before its first run. A producer that failed fails
-    /// the program with its failure, which its next run gives.
+    /// Tells every producer this pipeline reads that it runs, taking nothing: a pipeline waiting
+    /// for something new lets them start before its first run. A producer that failed fails
+    /// the pipeline with its failure, which its next run gives.
     pub(crate) fn start_producers(&mut self) {
         if self.failed.is_none() {
             self.failed = self.feeds.iter().find_map(asynchronous::Feed::start);
@@ -511,16 +519,16 @@ impl Program {
         std::mem::take(&mut self.news)
     }
 
-    /// Whether something new waits for this program in a queue of any producer it reads.
+    /// Whether something new waits for this pipeline in a queue of any producer it reads.
     pub(crate) fn has_news(&self) -> bool {
         self.feeds.iter().any(asynchronous::Feed::has_news)
     }
 
-    /// Per source node of an asynchronous edge, how many of its values have arrived in runs
-    /// so far (each in one run; a run in which none arrived holds the empty value). Reported
-    /// by the edge as drawn: under its source node, the values its reader took, whatever gates
-    /// stand on it (their part taking a value is no arrival). Of several parts reading one, the
-    /// least; a part nobody reads takes none and is not counted while another is read.
+    /// Per source node instance of an asynchronous edge, how many of its values have arrived in
+    /// runs so far (each in one run; a run in which none arrived holds the empty value). Reported
+    /// by the edge as drawn: under its source node instance, the values its reader took, whatever
+    /// gates stand on it (their part taking a value is no arrival). Of several parts reading one,
+    /// the least; a part nobody reads takes none and is not counted while another is read.
     pub fn arrived(&self) -> Vec<(String, u64)> {
         let mut all: Vec<(String, asynchronous::Taken)> = self.producers.iter().flat_map(|p| p.arrived()).collect();
         all.extend(self.gives.iter().flat_map(|(g, _)| g.arrived()));
@@ -533,10 +541,10 @@ impl Program {
         self.producers.iter().filter(|p| p.is_task()).count()
     }
 
-    /// What ran on the cores of each of its units so far: its nodes', each call where the program
-    /// placed its node. What the caller's thread ran itself (the caller's part, but for nodes
-    /// placed on other cores than the default unit's) is on none. Producers may be running: what
-    /// they do meanwhile may be counted or not.
+    /// What ran on the cores of each of its units so far: its node instances', each call where the
+    /// pipeline placed its node instance. What the caller's thread ran itself (the caller's
+    /// section, but for node instances placed on other cores than the default unit's) is on none.
+    /// Producers may be running: what they do meanwhile may be counted or not.
     pub fn ran_on(&self) -> Vec<crate::RanOn> {
         self.scheduler.ran_on()
     }
@@ -548,14 +556,14 @@ impl Program {
         (owned > there).then_some((owned, there))
     }
 
-    /// What the relays of its gates did so far, its producers' and those of the programs it
+    /// What the relays of its gates did so far, its producers' and those of the pipelines it
     /// was compiled from included: shared, so read while it runs.
     pub fn traffic(&self) -> std::sync::Arc<crate::gate::Traffic> {
         self.counted.traffic.clone()
     }
 
-    /// The count of calls through open values' dynamic forms that its nodes' values make: shared,
-    /// kept by a program compiled from it.
+    /// The count of calls through open values' dynamic code that its node instances' values make:
+    /// shared, kept by a pipeline compiled from it.
     pub fn open_calls(&self) -> std::sync::Arc<crate::OpenCalls> {
         self.counted.open_calls.clone()
     }
@@ -569,18 +577,19 @@ impl Program {
     /// Whether every producer it owns runs nothing until something changes for it (the caller
     /// asks for values or sets something): each waits, seen at one moment, and none roused
     /// another. What the producers did so far is then all they do. So with its sources
-    /// ([`Program::source`]): each answered what is wanted of it and says it is settled, and
-    /// nothing one gave waits for a run to take it.
+    /// ([`CompiledPipeline::source`]): each answered what is wanted of it and says it is settled,
+    /// and nothing one gave waits for a run to take it.
     pub fn settled(&self) -> bool {
         self.producers_turn();
         !self.caller.answered && self.rests()
     }
 
-    /// Waits until it is settled ([`Program::settled`]), its producers started where no run did
-    /// yet: a run taken then shows, whatever the pace of its sections, what was given it before they
-    /// first ran. What its sources give meanwhile is set at their input nodes as it arrives, for the
-    /// sections as for that run; what a section made before that waits before what it makes of it,
-    /// so whoever takes one picture to trust asks whether it is made of all ([`Program::settled_as`]).
+    /// Waits until it is settled ([`CompiledPipeline::settled`]), its producers started where no
+    /// run did yet: a run taken then shows, whatever the pace of its sections, what was given it
+    /// before they first ran. What its sources give meanwhile is set at their input nodes as it
+    /// arrives, for the sections as for that run; what a section made before that waits before what
+    /// it makes of it, so whoever takes one picture to trust asks whether it is made of all
+    /// ([`CompiledPipeline::settled_as`]).
     pub fn settle(&mut self) {
         // All the sources give as they are asked now is there before a section first runs: one that
         // ran on less has no room for a value more until a run takes that one. Deterministic, a
@@ -615,12 +624,13 @@ impl Program {
 
     /// Whether the values its last run gave are made of everything given it so far, wherever that
     /// entered: what its caller set and its sources gave, and what they give for what is wanted of
-    /// them since. Taken settled ([`Program::settle`]) they need not be: what a section made before
-    /// a source answered it waits before what it makes of the answer, and each run moves one value
-    /// on. Told by the numbers of the values taken ([`crate::asynchronous`]), so also of a section
-    /// that always makes a next value, of which something ever waits; no before a section is done.
+    /// them since. Taken settled ([`CompiledPipeline::settle`]) they need not be: what a section
+    /// made before a source answered it waits before what it makes of the answer, and each run
+    /// moves one value on. Told by the numbers of the values taken ([`crate::asynchronous`]), so
+    /// also of a section that always makes a next value, of which something ever waits; no before a
+    /// section is done.
     ///
-    /// What a late edge carries is the value of the run before, as the structure says, and is not
+    /// What a late edge carries is the value of the run before, as the pipeline says, and is not
     /// asked for its own.
     pub fn holds_all(&self) -> bool {
         self.producers_turn();
@@ -635,13 +645,13 @@ impl Program {
             && self.switching().is_none_or(|s| s.waiting.is_none())
     }
 
-    /// Runs settled ([`Program::settle`]), `run` each, until what one gave is made of everything given
-    /// so far ([`Program::holds_all`]): that. What makes one picture to be trusted makes it so. An
-    /// output of a type of changes ([`crate::Port::changes`]) holds those of every run it took,
-    /// joined, none lost; `words`: the name and the words of what a run gives. A program whose
-    /// every picture asks its sources for something else never comes to that, nor does one whose
-    /// source goes on giving: after `most` it fails, and says so.
-    pub fn settled_as<T>(&mut self, most: std::time::Duration, mut run: impl FnMut(&mut Program) -> Result<Vec<T>, Failure>, words: fn(&mut T) -> (&str, &mut Arc<[u32]>)) -> Result<Vec<T>, Failure> {
+    /// Runs settled ([`CompiledPipeline::settle`]), `run` each, until what one gave is made of
+    /// everything given so far ([`CompiledPipeline::holds_all`]): that. What makes one picture to
+    /// be trusted makes it so. An output of a type of changes ([`crate::Port::changes`]) holds
+    /// those of every run it took, joined, none lost; `words`: the name and the words of what a run
+    /// gives. A pipeline whose every picture asks its sources for something else never comes to
+    /// that, nor does one whose source goes on giving: after `most` it fails, and says so.
+    pub fn settled_as<T>(&mut self, most: std::time::Duration, mut run: impl FnMut(&mut CompiledPipeline) -> Result<Vec<T>, Failure>, words: fn(&mut T) -> (&str, &mut Arc<[u32]>)) -> Result<Vec<T>, Failure> {
         let began = std::time::Instant::now();
         let mut before: HashMap<String, Vec<Arc<[u32]>>> = HashMap::new();
         loop {
@@ -657,7 +667,7 @@ impl Program {
             let all = self.holds_all();
             if !all && began.elapsed() > most {
                 let why = format!("in {} s no run was made of everything given: what is given or asked for goes on changing", most.as_secs_f32());
-                return Err(Failure::new("the program", why));
+                return Err(Failure::new("the pipeline", why));
             }
             for (name, words) in out.iter_mut().map(words) {
                 let Some(join) = self.outputs.iter().find(|o| o.0 == name).and_then(|o| self.plan.ports[o.1].changes) else { continue };
@@ -673,14 +683,15 @@ impl Program {
         }
     }
 
-    /// [`Program::next_values`] settled so ([`Program::settled_as`]), within [`Program::MOST`].
+    /// [`CompiledPipeline::next_values`] settled so ([`CompiledPipeline::settled_as`]), within
+    /// [`CompiledPipeline::MOST`].
     pub fn settled_values(&mut self) -> Result<Vec<Output>, Failure> {
-        self.settled_as(Program::MOST, Program::next_values, |o| (&o.name, &mut o.words))
+        self.settled_as(CompiledPipeline::MOST, CompiledPipeline::next_values, |o| (&o.name, &mut o.words))
     }
 
-    /// [`Program::next_stored`] settled so, within [`Program::MOST`].
+    /// [`CompiledPipeline::next_stored`] settled so, within [`CompiledPipeline::MOST`].
     pub fn settled_stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
-        self.settled_as(Program::MOST, Program::next_stored, |o| (&o.0, &mut o.1))
+        self.settled_as(CompiledPipeline::MOST, CompiledPipeline::next_stored, |o| (&o.0, &mut o.1))
     }
 
     /// How long whoever has no reason for another time waits for a picture made of everything given.
@@ -715,7 +726,7 @@ impl Program {
         self.follow_requests();
         self.outputs_read = 0;
         self.words_copied = 0;
-        self.batches_run = 0;
+        self.runs_of_calls = 0;
         self.times.clear();
         self.part("carry values over", |p| {
             p.carry_late();
@@ -726,7 +737,7 @@ impl Program {
             p.give_what_stands();
         });
         let len = self.schedule.len();
-        let in_rounds = |p: &Program, i: usize| p.rounds.iter().position(|r| r.body.contains(&p.schedule[i]));
+        let in_rounds = |p: &CompiledPipeline, i: usize| p.rounds.iter().position(|r| r.body.contains(&p.schedule[i]));
         let mut i = 0;
         while i < len {
             let start = i;
@@ -753,9 +764,9 @@ impl Program {
         }
     }
 
-    /// Runs the functions of `span` of the schedule once, in order: those of a node some of what it
-    /// reads is none for ([`Program::leaves_out`]), or taking it by turns ([`super::turns`]), apart
-    /// from the rest.
+    /// Runs the functions of `span` of the schedule once, in order: those of a node instance some
+    /// of what it reads is none for ([`CompiledPipeline::leaves_out`]), or taking it by turns
+    /// ([`super::turns`]), apart from the rest.
     pub(super) fn run_span(&mut self, span: std::ops::Range<usize>) {
         let mut start = span.start;
         for i in span.clone() {
@@ -773,7 +784,7 @@ impl Program {
         self.run_calls(start..span.end);
     }
 
-    /// [`Program::run_span`] of functions reading what their slots hold.
+    /// [`CompiledPipeline::run_span`] of functions reading what their slots hold.
     fn run_calls(&mut self, span: std::ops::Range<usize>) {
         let mut i = span.start;
         while i < span.end {
@@ -782,13 +793,13 @@ impl Program {
             if self.stands_now((n, f)) {
                 continue;
             }
-            if let Some(e) = self.batch_engine(n, f) {
+            if let Some(e) = self.engine_of_run(n, f) {
                 // An open function no native caller reads does nothing here (it is compiled
-                // into its callers), so it does not end the batch.
+                // into its callers), so it does not end the run of calls.
                 let mut calls = vec![(n, f)];
                 while i < span.end {
                     let (m, g) = self.schedule[i];
-                    if self.batch_engine(m, g) == Some(e) && self.runs_beside(&calls, m) && !self.fitted_by(&calls, m, g) {
+                    if self.engine_of_run(m, g) == Some(e) && self.runs_beside(&calls, m) && !self.fitted_by(&calls, m, g) {
                         calls.push((m, g));
                     } else if !self.compiled_in(m, g) {
                         break;
@@ -803,15 +814,15 @@ impl Program {
                     self.fit_late(m, g);
                 }
                 self.running = calls.clone();
-                self.placed(self.lead(&calls), calls.len(), |p| p.batch(e, &calls, None));
+                self.placed(self.lead(&calls), calls.len(), |p| p.run_of_calls(e, &calls, None));
                 if self.options.time_functions {
-                    // Run on a device: the host's wait for a batch is no function's time.
+                    // Run on a device: the host's wait for a run of calls is no function's time.
                     calls.iter().for_each(|&c| self.add_time(c, None));
                 }
-            } else if self.plan.nodes[n].decl.functions[f].domain == Domain::Open {
+            } else if self.plan.instances[n].decl.functions[f].domain == Domain::Open {
                 self.open_call(n, f);
             } else if let [e] = self.exec[n][..]
-                && !(0..self.plan.nodes[n].bound.len()).any(|i| self.of_split_type(n, i) || self.given_pieces(n, i).is_some())
+                && !(0..self.plan.instances[n].bound.len()).any(|i| self.of_split_type(n, i) || self.given_pieces(n, i).is_some())
             {
                 if !self.runs_now(n, f) {
                     continue;
@@ -822,9 +833,10 @@ impl Program {
                 self.placed(n, 1, |p| p.timed((n, f), native, |p| match p.over_gates.iter().position(|c| c.gate == n) {
                     Some(k) => p.cross_closure(k, f, e),
                     None => {
-                        // What it gave last is let go first: a node keeping it may patch it in place.
-                        written(&p.plan.nodes[n], f).into_iter().for_each(|s| p.last[s].native = None);
-                        match p.far_open.iter().position(|o| o.node == n) {
+                        // What it gave last is let go first: a node instance keeping it may patch
+                        // it in place.
+                        written(&p.plan.instances[n], f).into_iter().for_each(|s| p.last[s].native = None);
+                        match p.far_open.iter().position(|o| o.instance == n) {
                             Some(k) => p.cross_far(k, f, e),
                             None => p.run_on(n, f, e, None),
                         }
@@ -835,7 +847,7 @@ impl Program {
                 self.fit_late(n, f);
                 self.running = vec![(n, f)];
                 let native = self.exec[n].iter().all(|&e| self.engines[e].facts.native);
-                let run = |p: &mut Program| p.timed((n, f), native, |p| p.split_call(n, f));
+                let run = |p: &mut CompiledPipeline| p.timed((n, f), native, |p| p.split_call(n, f));
                 // On a work group, each member's share runs on its own cores.
                 if self.members[n].is_empty() { self.placed(n, 1, run) } else { run(self) }
             }
@@ -843,21 +855,21 @@ impl Program {
         }
     }
 
-    /// Runs `run`, `calls` calls of node `n` (and of those beside it), on a core of its unit; of
-    /// a node of the system's own, where the part runs.
-    fn placed(&mut self, n: usize, calls: usize, run: impl FnOnce(&mut Program)) {
+    /// Runs `run`, `calls` calls of node instance `n` (and of those beside it), on a core of its
+    /// unit; of a node instance of the system's own, where the part runs.
+    fn placed(&mut self, n: usize, calls: usize, run: impl FnOnce(&mut CompiledPipeline)) {
         match self.places[n].clone() {
             Some(place) => place.run(calls, || run(self)),
             None => run(self),
         }
     }
 
-    /// The node of `calls` that says where they run: the first the program placed.
+    /// The node instance of `calls` that says where they run: the first the pipeline placed.
     fn lead(&self, calls: &[(usize, usize)]) -> usize {
         calls.iter().find(|c| self.places[c.0].is_some()).unwrap_or(&calls[0]).0
     }
 
-    /// Whether the calls of node `m` run where `calls` do.
+    /// Whether the calls of node instance `m` run where `calls` do.
     fn runs_beside(&self, calls: &[(usize, usize)], m: usize) -> bool {
         match (&self.places[self.lead(calls)], &self.places[m]) {
             (Some(a), Some(b)) => a.beside(b),
@@ -865,16 +877,17 @@ impl Program {
         }
     }
 
-    /// Whether function `f` of node `n` is an open function only compiled into its callers.
+    /// Whether function `f` of node instance `n` is an open function only compiled into its
+    /// callers.
     fn compiled_in(&self, n: usize, f: usize) -> bool {
-        self.plan.nodes[n].decl.functions[f].domain == Domain::Open
+        self.plan.instances[n].decl.functions[f].domain == Domain::Open
             && !self.native_open.contains_key(&(n, f))
     }
 
-    /// The engine function `f` of node `n` runs on as part of a batch: one engine holding words
-    /// (not split, not an open function).
-    fn batch_engine(&self, n: usize, f: usize) -> Option<usize> {
-        if self.plan.nodes[n].decl.functions[f].domain == Domain::Open {
+    /// The engine function `f` of node instance `n` runs on as part of a run of calls: one engine
+    /// holding words (not split, not an open function).
+    fn engine_of_run(&self, n: usize, f: usize) -> Option<usize> {
+        if self.plan.instances[n].decl.functions[f].domain == Domain::Open {
             return None;
         }
         match self.exec[n][..] {
@@ -883,12 +896,12 @@ impl Program {
         }
     }
 
-    /// Makes the value of open function `f` of node `n` for its native callers, if one reads it
-    /// at run time: holding its type's empty value (or made for what arrived, none having
+    /// Makes the value of open function `f` of node instance `n` for its native callers, if one
+    /// reads it at run time: holding its type's empty value (or made for what arrived, none having
     /// arrived), it is not called.
     pub(super) fn open_call(&mut self, n: usize, f: usize) {
         let empty = self.arrived_root.get(&n).is_some_and(|r| self.empty_now.contains(r))
-            || self.plan.nodes[n].slots.iter().any(|s| self.empty_now.contains(s));
+            || self.plan.instances[n].slots.iter().any(|s| self.empty_now.contains(s));
         if let Some(&caller) = self.native_open.get(&(n, f)).filter(|_| !empty)
             && self.runs_now(n, f)
         {
@@ -902,7 +915,7 @@ impl Program {
     /// time on this thread is added to the function's when `measured` (it runs in the process's
     /// own code; threads it starts are inside that time, not summed), else the function is
     /// said not measured. Off, `run` alone.
-    fn timed(&mut self, call: (usize, usize), measured: bool, run: impl FnOnce(&mut Program)) {
+    fn timed(&mut self, call: (usize, usize), measured: bool, run: impl FnOnce(&mut CompiledPipeline)) {
         if !self.options.time_functions {
             return run(self);
         }
@@ -919,11 +932,11 @@ impl Program {
         }
     }
 
-    /// Runs function `f` of node `n` (not an open function) on engine `e`, over `cells` of its
-    /// grid if it is a function over a grid (none: all of it).
+    /// Runs function `f` of node instance `n` (not an open function) on engine `e`, over `cells` of
+    /// its grid if it is a function over a grid (none: all of it).
     pub(super) fn run_on(&mut self, n: usize, f: usize, e: usize, cells: Option<&Cells>) {
         if !self.engines[e].facts.native {
-            return self.batch(e, &[(n, f)], cells);
+            return self.run_of_calls(e, &[(n, f)], cells);
         }
         if self.built.contains_key(&(n, f, e)) {
             self.group_call(n, f, e);
@@ -934,12 +947,13 @@ impl Program {
         self.mark_extents(n, f);
     }
 
-    /// The values function `f` of node `n` reads stored brought to the host as Rust values.
+    /// The values function `f` of node instance `n` reads stored brought to the host as Rust
+    /// values.
     fn bring_read(&mut self, n: usize, f: usize) {
-        for r in self.plan.nodes[n].decl.functions[f].reads.clone() {
+        for r in self.plan.instances[n].decl.functions[f].reads.clone() {
             if let Read::Input { input, how } = r
                 && how != Access::Calls
-                && let Some(slot) = self.plan.nodes[n].bound[input]
+                && let Some(slot) = self.plan.instances[n].bound[input]
                 && self.given_pieces(n, input).is_none()
             {
                 self.bring_native(slot);
@@ -947,16 +961,16 @@ impl Program {
         }
     }
 
-    /// Runs function `f` of node `n` split across its engines, one per device it names or per
-    /// member of its work group: each runs its share, as the type written divides
+    /// Runs function `f` of node instance `n` split across its engines, one per device it names or
+    /// per member of its work group: each runs its share, as the type written divides
     /// ([`crate::Splitting`]), and the shares are joined into the whole value as each output's
     /// type joins them; a grid each share scatters into whole, by the scatter's combine
-    /// ([`Program::joined_by_combine`]). The members of a work group run theirs at once, each on
-    /// its own cores, where all are native.
+    /// ([`CompiledPipeline::joined_by_combine`]). The members of a work group run theirs at once,
+    /// each on its own cores, where all are native.
     fn split_call(&mut self, n: usize, f: usize) {
         let (engines, members) = (self.exec[n].clone(), self.members[n].clone());
-        let outs = written(&self.plan.nodes[n], f);
-        let decl = &self.plan.nodes[n].decl;
+        let outs = written(&self.plan.instances[n], f);
+        let decl = &self.plan.instances[n].decl;
         let items = match decl.functions[f].domain {
             Domain::Items { input } => Some(input),
             _ => None,
@@ -973,7 +987,7 @@ impl Program {
             _ if given.is_some() => None,
             (Some(input), _) => Some(self.splitting(n, input).clone()),
             (None, _) if self.divided_by(n, f).is_some() => self.divided_by(n, f).cloned(),
-            (None, Some(port)) => Some(self.joined_by(self.plan.nodes[n].slots[port]).expect("checked: what is split says how")),
+            (None, Some(port)) => Some(self.joined_by(self.plan.instances[n].slots[port]).expect("checked: what is split says how")),
             (None, None) if decl.functions[f].writes.is_empty() => return,
             (None, None) => None,
         };
@@ -1027,14 +1041,14 @@ impl Program {
         self.mark_extents(n, f);
     }
 
-    /// The slots function `f` of node `n` scatters into, each with its combine.
+    /// The slots function `f` of node instance `n` scatters into, each with its combine.
     pub(super) fn scatters(&self, n: usize, f: usize) -> Vec<(usize, Combine)> {
-        let node = &self.plan.nodes[n];
+        let instance = &self.plan.instances[n];
         let into = |w: &Write| match *w {
-            Write::Output { port, how: Out::Scatter(c, _) } => Some((node.slots[port], c)),
+            Write::Output { port, how: Out::Scatter(c, _) } => Some((instance.slots[port], c)),
             _ => None,
         };
-        node.decl.functions[f].writes.iter().filter_map(into).collect()
+        instance.decl.functions[f].writes.iter().filter_map(into).collect()
     }
 
     /// The value of `slot` whose pieces, each with the cells it holds, are `pieces`.
@@ -1043,50 +1057,50 @@ impl Program {
         self.joined_by(slot).expect("checked: what is split says how").join(pieces, reuse)
     }
 
-    /// The split whose join joins the pieces of `slot`: the one its joining part joins by (the
-    /// bundle's, or a program's in its place), else that of the type written.
+    /// The split whose join joins the pieces of `slot`: the one its joining section joins by (the
+    /// bundle's, or a pipeline's in its place), else that of the type written.
     fn joined_by(&self, slot: usize) -> Option<crate::Splitting> {
-        let reader = (0..self.plan.nodes.len()).filter(|&m| self.plan.nodes[m].bound.contains(&Some(slot)));
+        let reader = (0..self.plan.instances.len()).filter(|&m| self.plan.instances[m].bound.contains(&Some(slot)));
         let carried = reader.filter_map(|m| self.dynamic[m].joins()).next();
         carried.or(self.plan.ports[slot].splitting()).cloned()
     }
 
-    /// Whether nothing but joining parts of this run reads `slot`: they join its pieces.
+    /// Whether nothing but joining sections of this run reads `slot`: they join its pieces.
     fn joined_by_a_part(&self, slot: usize) -> bool {
-        let mut readers = (0..self.plan.nodes.len()).filter(|&m| self.plan.nodes[m].bound.contains(&Some(slot))).peekable();
+        let mut readers = (0..self.plan.instances.len()).filter(|&m| self.plan.instances[m].bound.contains(&Some(slot))).peekable();
         readers.peek().is_some()
             && readers.all(|m| self.dynamic[m].hands_on())
             && !self.outputs.iter().any(|o| o.1 == slot)
             && !self.plan.late.values().chain(self.plan.copies.values()).any(|&s| s == slot)
     }
 
-    /// The pieces on input `input` of node `n`, one per member of its work group, each with the
-    /// cells it holds, where they are those the members of a group of the same members wrote:
-    /// member k reads piece k.
+    /// The pieces on input `input` of node instance `n`, one per member of its work group, each
+    /// with the cells it holds, where they are those the members of a group of the same members
+    /// wrote: member k reads piece k.
     fn given_pieces(&self, n: usize, input: usize) -> Option<&[(Cells, Value)]> {
-        let pieces = self.pieces.get(&self.plan.nodes[n].bound[input]?)?;
+        let pieces = self.pieces.get(&self.plan.instances[n].bound[input]?)?;
         (!self.members[n].is_empty() && pieces.len() == self.members[n].len()).then_some(&pieces[..])
     }
 
-    /// How the value on input `input` of node `n` splits: as what is bound says (the pieces of a
-    /// split, by the way it divides), else as the type taken does.
+    /// How the value on input `input` of node instance `n` splits: as what is bound says (the
+    /// pieces of a split, by the way it divides), else as the type taken does.
     fn splitting(&self, n: usize, input: usize) -> &crate::Splitting {
-        let bound = self.plan.nodes[n].bound[input].and_then(|s| self.plan.ports[s].splitting());
-        let taken = self.plan.nodes[n].decl.inputs[input].splitting();
+        let bound = self.plan.instances[n].bound[input].and_then(|s| self.plan.ports[s].splitting());
+        let taken = self.plan.instances[n].decl.inputs[input].splitting();
         bound.or(taken).expect("checked: what is read in pieces says how")
     }
 
-    /// The split whose pieces function `f` of node `n` reads at its own index, the edge between
-    /// them of whatever timing and gates; of several, all divide by one algorithm
+    /// The split whose pieces function `f` of node instance `n` reads at its own index, the edge
+    /// between them of whatever timing and gates; of several, all divide by one algorithm
     /// ([`crate::split`]). None: it reads none's.
     fn divided_by(&self, n: usize, f: usize) -> Option<&crate::Splitting> {
-        let node = &self.plan.nodes[n];
-        node.decl.functions[f].reads.iter().find_map(|r| {
+        let instance = &self.plan.instances[n];
+        instance.decl.functions[f].reads.iter().find_map(|r| {
             let Read::Input { input, how: Access::AtOwn } = *r else { return None };
-            let mut slot = node.bound[input]?;
+            let mut slot = instance.bound[input]?;
             loop {
                 let &(w, _) = self.plan.writer.get(&slot)?;
-                let (writer, gives) = (&self.plan.nodes[w], &self.dynamic[w]);
+                let (writer, gives) = (&self.plan.instances[w], &self.dynamic[w]);
                 match gives.splits() {
                     None if self.hands_on.contains(&w) && gives.joins().is_none() => slot = writer.bound[0]?,
                     split => return split,
@@ -1095,27 +1109,27 @@ impl Program {
         })
     }
 
-    /// Whether input `input` of node `n` is given a bundle of a split type of its own: then each
-    /// member is given its own piece.
+    /// Whether input `input` of node instance `n` is given a bundle of a split type of its own:
+    /// then each member is given its own piece.
     fn of_split_type(&self, n: usize, input: usize) -> bool {
-        let Some(slot) = self.plan.nodes[n].bound[input] else { return false };
+        let Some(slot) = self.plan.instances[n].bound[input] else { return false };
         let port = &self.plan.ports[slot];
         port.splitting().is_some_and(|s| s.piece_type() == Some(port.ty))
     }
 
-    /// The Rust value on input `input` of node `n`.
+    /// The Rust value on input `input` of node instance `n`.
     fn read_by(&self, n: usize, input: usize) -> Option<&Value> {
-        self.slots[self.plan.nodes[n].bound[input]?].native.as_ref()
+        self.slots[self.plan.instances[n].bound[input]?].native.as_ref()
     }
 
-    /// Function `f` of node `n`, on a work group whose members all run native code: each member's
-    /// call over its share of `shares`, all at once, each with an object of its own on a core of
-    /// its own (`members`); deterministic, one after the other. Per member, what it wrote.
+    /// Function `f` of node instance `n`, on a work group whose members all run native code: each
+    /// member's call over its share of `shares`, all at once, each with an object of its own on a
+    /// core of its own (`members`); deterministic, one after the other. Per member, what it wrote.
     fn at_once(&mut self, n: usize, f: usize, shares: &[Cells], members: &[Placed]) -> Vec<Share> {
         self.bring_read(n, f);
         let extent = self.known_extent(n, f);
         let fitted = self.fitted(n, f, extent);
-        let decl = &self.plan.nodes[n].decl.functions[f];
+        let decl = &self.plan.instances[n].decl.functions[f];
         // Over items, what is read at a call's own index is given as the member's piece of it;
         // a bundle of a split type of its own, however it is read.
         let own = decl.reads.iter().filter_map(|r| match *r {
@@ -1130,8 +1144,8 @@ impl Program {
             own.iter().filter_map(|&i| Some((i, self.splitting(n, i).piece(self.read_by(n, i)?, share)))).collect()
         };
         let cut: Vec<Vec<(usize, Value)>> = shares.iter().map(cut).collect();
-        let node = &self.plan.nodes[n];
-        let mut mates = self.mates.remove(&n).unwrap_or_else(|| members.iter().map(|_| (node.decl.new)(&node.knobs)).collect());
+        let instance = &self.plan.instances[n];
+        let mut mates = self.mates.remove(&n).unwrap_or_else(|| members.iter().map(|_| (instance.decl.new)(&instance.knobs)).collect());
         let function = self.own_fn.get(&(n, f)).copied().unwrap_or(f);
         // The shares hold together each item of the set once.
         let items = shares.iter().map(Cells::len).sum::<usize>() as u32;
@@ -1143,7 +1157,7 @@ impl Program {
             let mut io = io_of(&self.plan, &self.slots, (n, f), (extent, cells), given, (&self.counted.open_calls, &self.feeds, &self.numbers));
             io.share = matches!(decl.domain, Domain::Items { .. }).then(|| (shares[k].clone(), items));
             io.keys_wanted = wanted.clone();
-            for (i, slot) in node.bound.iter().enumerate() {
+            for (i, slot) in instance.bound.iter().enumerate() {
                 let piece = slot.and_then(|s| self.pieces.get(&s)).filter(|p| p.len() == members.len());
                 if let Some(piece) = piece.map(|p| &p[k].1) {
                     io.inputs[i] = Some(piece);
@@ -1155,17 +1169,17 @@ impl Program {
         let adapted: Vec<Vec<(usize, Value)>> = ios.iter().map(|io| self.adapted((n, f), io)).collect();
         let mut calls = vec![];
         for (k, ((mate, member), mut io)) in mates.iter_mut().zip(members).zip(ios).enumerate() {
-            give_adapted(&mut io, node, &adapted[k]);
+            give_adapted(&mut io, instance, &adapted[k]);
             calls.push((member.share().clone(), (member, &**self.engines[self.exec[n][k]].backend(), mate, io)));
         }
-        let run = |(member, backend, mate, mut io): (&Placed, &dyn Backend, &mut Box<dyn DynNode>, Io)| {
+        let run = |(member, backend, mate, mut io): (&Placed, &dyn Backend, &mut Box<dyn DynInstance>, Io)| {
             member.run(1, || backend.call(mate.as_mut(), function, &mut io));
             (io.outputs, io.keys)
         };
         let gave: Vec<Left> = scheduler::at_once(calls, usize::MAX, run);
         self.mates.insert(n, mates);
         let own = |(k, (gave, keys)): (usize, Left)| {
-            let read = |p: usize| !self.plan.nodes[n].decl.functions[f].leaves_unread(p);
+            let read = |p: usize| !self.plan.instances[n].decl.functions[f].leaves_unread(p);
             let gave = gave.into_iter().enumerate().filter(|g| read(g.0)).filter_map(|(p, v)| Some(self.checked_output((n, f), self.exec[n][k], p, v?)));
             (gave.collect(), self.handed(n, &wanted, keys))
         };
@@ -1173,8 +1187,8 @@ impl Program {
     }
 }
 
-/// Counts per source node as drawn, those of one node given by several producers (a gated
-/// edge's source and its gates) joined by `join`, sorted.
+/// Counts per source node instance as drawn, those of one node instance given by several producers
+/// (a gated edge's source and its gates) joined by `join`, sorted.
 fn per_source<T: Copy>(all: Vec<(String, T)>, join: impl Fn(T, T) -> T) -> Vec<(String, T)> {
     let mut per: Vec<(String, T)> = vec![];
     for (n, k) in all {

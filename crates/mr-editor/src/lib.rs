@@ -1,5 +1,5 @@
-//! The editor: programs built, run, flown and looked into in a window. The program's source is the
-//! document; several may be open, each running in a renderer of its own.
+//! The editor: pipelines built, run, flown and looked into in a window. The pipeline's source is
+//! the document; several may be open, each running in a renderer of its own.
 //!
 //! The document ([`doc`]) and the session running it ([`session`]) know no UI. The UI ([`ui`])
 //! draws them and pushes commands ([`command`]); the editor ([`editor`]) makes them once a
@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Every glyph or text drawn as a mark beside a program's lines, written once: a literal for
+/// Every glyph or text drawn as a mark beside a pipeline's lines, written once: a literal for
 /// `concat!` (the rows of [`explain::MARKS`]) and the constants of [`explain`] drawn from.
 macro_rules! glyph {
     (warning) => { "⚠" };
@@ -94,7 +94,7 @@ pub fn starting_size(monitor: egui::Vec2) -> egui::Vec2 {
 }
 
 impl App {
-    /// With the programs at `paths` open, nothing kept; their renderers started by `launch`
+    /// With the pipelines at `paths` open, nothing kept; their renderers started by `launch`
     /// ([`session::Launch::default`]: in worker processes).
     pub fn new(paths: &[String], script: Option<Script>, launch: session::Launch) -> App {
         let mut editor = Editor::launched(launch);
@@ -106,7 +106,7 @@ impl App {
         App { editor, ui: ui::Ui::default(), script, store: None, close_at: None, closing: Default::default(), turns: Turns::default(), sized_from_screen: false }
     }
 
-    /// As it was left, with the programs at `paths` open in place of those that were, if any are
+    /// As it was left, with the pipelines at `paths` open in place of those that were, if any are
     /// named; kept in `dir` from then on; their renderers started by `launch`.
     pub fn kept(paths: &[String], script: Option<Script>, dir: PathBuf, launch: session::Launch) -> App {
         let mut app = App::new(&[], script, launch);
@@ -225,7 +225,7 @@ fn scripted() -> Result<Option<Script>, String> {
     Ok(Some(Script::new(script::parse(&text).map_err(said)?)))
 }
 
-/// Opens the editor with the programs at `paths`; returns when it is closed.
+/// Opens the editor with the pipelines at `paths`; returns when it is closed.
 pub fn run(paths: &[String]) -> Result<(), String> {
     let script = scripted()?;
     let seconds = std::env::var(SECONDS).ok().map(|s| s.parse::<f64>().ok().filter(|s| s.is_finite() && *s >= 0.0).ok_or(format!("bad {SECONDS}={s}")));

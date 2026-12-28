@@ -1,18 +1,18 @@
-//! The code of the library's parts, as the build derives it (`mr_core::far::Code`): a digest of
+//! The code of the library parts, as the build derives it (`mr_core::far::Code`): a digest of
 //! each part's files and of each part shared, and per part the parts it runs.
 //!
-//! A part is a directory of a kind of part (`components/NAME`, `edges/NAME`, ...), a component's
-//! directory wherever it lies below one (a directory whose `mod.rs` has `pub fn component()`,
-//! named by its path, as `edges/NAME/generators/GENERATOR`; the component is named by its last
-//! directory), a node lying in its node type's directory (`nodes/TYPE/NAME`, `nodes/TYPE/PLACE/NAME`:
-//! its JSON and the code beside it, which the type's part is without; it runs its type's), a module of
+//! A part is a directory of a kind of part (`edges/NAME`, `apis/NAME`, ..), a node type
+//! (`nodes/TYPE`: its contract and what its nodes share), a node lying in its type's directory
+//! (`nodes/TYPE/NAME`, `nodes/TYPE/PLACE/NAME`: its JSON and the code beside it, which the type's
+//! part is without; it runs its type's), a module of
 //! the crate's own (`src/NAME`: its file and its directory), the crate's root (`src/lib.rs`), a
-//! renderer of `programs/` (`programs/NAME.rs`), the core (`mr-core`, its `src/`), and a renderer
+//! renderer of `pipelines/` (`pipelines/NAME.rs`), the core (`mr-core`, its `src/`), and a renderer
 //! built through a host from a source elsewhere (`source/NAME.rs`: its file and the directory
 //! of its stem beside it, where it has one; [`source_part`]). Its digest
 //! is of its files' names (relative, joined by `/`) and bytes, a text's line ends `\r\n` read as
 //! `\n`: so two checkouts of the same source agree, on Linux and on Windows, wherever they lie.
-//! Tests (a file named `linked.rs` or ending in `tests.rs`) are no part of what runs.
+//! Tests (a file named `linked.rs` or ending in `tests.rs`, a directory `tests/`) are no part of
+//! what runs.
 //!
 //! What a part runs: itself, the core, and each part a text of it names, and so on: after each
 //! `crate::` (or `mr_parts::`, as code it makes for elsewhere names the crate), the path, a group
@@ -32,11 +32,11 @@ pub const CORE: &str = "mr-core";
 pub const ROOT: &str = "src/lib.rs";
 
 /// The parts found: each one's digest (32 hexadecimal digits) and the parts its texts name; and
-/// per component, by name, its part.
+/// per node, by name, its part.
 #[derive(Default)]
 pub struct Parts {
     pub found: BTreeMap<String, (String, Vec<String>)>,
-    pub components: BTreeMap<String, String>,
+    pub nodes: BTreeMap<String, String>,
 }
 
 /// Files, each a name relative to its base and its bytes as compared.
@@ -81,7 +81,7 @@ fn files(dir: &Path, base: &Path, out: &mut Files) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let (path, name) = (e.path(), e.file_name().to_string_lossy().to_string());
-        if name.starts_with('.') || test(&name) {
+        if name.starts_with('.') || test(&name) || name == "tests" && path.is_dir() {
             continue;
         }
         if path.is_dir() {
@@ -175,25 +175,13 @@ pub fn beside(json: &Path) -> Option<PathBuf> {
     [json.with_extension("rs"), json.with_extension("").join("mod.rs")].into_iter().find(|p| p.is_file())
 }
 
-/// Every directory below `dir` whose `mod.rs` states a component ([`Parts::of`]), into `out`.
-fn components(dir: &Path, out: &mut Vec<PathBuf>) {
-    for name in names(dir, Path::is_dir) {
-        let sub = dir.join(name);
-        let text = fs::read_to_string(sub.join("mod.rs")).unwrap_or_default();
-        if text.contains("pub fn component()") {
-            out.push(sub.clone());
-        }
-        components(&sub, out);
-    }
-}
-
 /// The part of the renderer source `source`: `source/` and its file's name.
 pub fn source_part(source: &Path) -> String {
     format!("source/{}", source.file_name().map_or("".into(), |n| n.to_string_lossy()))
 }
 
 impl Parts {
-    /// The parts of the crate at `root` (its directories of `kinds`, `src/` and `programs/`),
+    /// The parts of the crate at `root` (its directories of `kinds`, `src/` and `pipelines/`),
     /// the core at `core`, and the renderer sources `sources` ([`source_part`]).
     pub fn of(root: &Path, kinds: &[&str], core: &Path, sources: &[&Path]) -> Parts {
         let mut made: Vec<(String, Files)> = vec![];
@@ -206,7 +194,6 @@ impl Parts {
             all.sort();
             made.push((name, all));
         };
-        let mut stated = vec![];
         // Of each part lying in another's directory with a JSON, its path and that one's.
         let mut laid: Vec<(String, String)> = vec![];
         let mut owned = BTreeMap::new();
@@ -219,23 +206,12 @@ impl Parts {
                     let part = relative(&own, root);
                     one(part.clone(), std::slice::from_ref(&own), &[json.clone(), own.with_extension("rs")], root);
                     let text = beside(&json).and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
-                    if text.contains("pub fn component()") {
+                    if text.contains("pub fn node()") {
                         owned.insert(own.file_name().map_or(String::new(), |n| n.to_string_lossy().into()), part.clone());
                     }
                     laid.push((part, format!("{kind}/{name}")));
                 }
             }
-            components(&root.join(kind), &mut stated);
-        }
-        stated.retain(|dir| !laid.iter().any(|(part, _)| *part == relative(dir, root)));
-        for dir in stated {
-            let part = relative(&dir, root);
-            // One of a kind (`KIND/NAME`) is a part already.
-            if part.matches('/').count() > 1 {
-                one(part.clone(), std::slice::from_ref(&dir), &[], root);
-            }
-            let name = dir.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
-            owned.insert(name, part);
         }
         let src = root.join("src");
         for file in names(&src, |p| p.extension().is_some_and(|x| x == "rs")) {
@@ -246,8 +222,8 @@ impl Parts {
             one(format!("src/{module}"), &[src.join(module)], &[src.join(&file)], root);
         }
         one(ROOT.into(), &[], &[src.join("lib.rs")], root);
-        for file in names(&root.join("programs"), |p| p.extension().is_some_and(|x| x == "rs")) {
-            one(format!("programs/{file}"), &[], &[root.join("programs").join(&file)], root);
+        for file in names(&root.join("pipelines"), |p| p.extension().is_some_and(|x| x == "rs")) {
+            one(format!("pipelines/{file}"), &[], &[root.join("pipelines").join(&file)], root);
         }
         one(CORE.into(), &[core.into()], &[], core);
         for &source in sources {
@@ -262,7 +238,7 @@ impl Parts {
             }
         }
         let known: Vec<String> = made.iter().map(|(n, _)| n.clone()).collect();
-        let mut parts = Parts { components: owned, ..Parts::default() };
+        let mut parts = Parts { nodes: owned, ..Parts::default() };
         for (name, files) in made {
             let mut uses = vec![];
             for (_, bytes) in &files {
@@ -313,28 +289,28 @@ pub fn names(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<String> {
 }
 
 /// The code `parts` derives, as Rust: `code()` giving the library's (`mr_core::far::Code`: each
-/// part's digest, each component's parts run, the core run by every program, the library built
-/// with `features`), and `PROGRAMS_RUN`, per renderer of `programs/` by name, the parts the
-/// components it defines run.
+/// part's digest, each node's parts run, the core run by every pipeline, the library built
+/// with `features`), and `PIPELINES_RUN`, per renderer of `pipelines/` by name, the parts the
+/// nodes it defines run.
 pub fn written(parts: &Parts, features: &[String]) -> String {
     let mut digests = String::new();
     let mut runs = String::new();
-    let mut programs = String::new();
+    let mut pipelines = String::new();
     for (name, (digest, _)) in &parts.found {
         digests.push_str(&format!("        ({name:?}, {digest:?}),\n"));
-        if let Some(program) = name.strip_prefix("programs/").and_then(|p| p.strip_suffix(".rs")) {
-            programs.push_str(&format!("    ({program:?}, &{:?}),\n", parts.runs(name)));
+        if let Some(pipeline) = name.strip_prefix("pipelines/").and_then(|p| p.strip_suffix(".rs")) {
+            pipelines.push_str(&format!("    ({pipeline:?}, &{:?}),\n", parts.runs(name)));
         }
     }
-    for (component, part) in &parts.components {
-        runs.push_str(&format!("        ({component:?}, &{:?}),\n", parts.runs(part)));
+    for (node, part) in &parts.nodes {
+        runs.push_str(&format!("        ({node:?}, &{:?}),\n", parts.runs(part)));
     }
     format!(
         "/// What the code of the library's parts is, as the build derived it.\n\
          pub fn code() -> mr_core::far::Code {{\n    mr_core::far::Code::of(\n        &[\n{digests}        ],\n        \
          &[\n{runs}        ],\n        &[{CORE:?}],\n        &{features:?},\n    )\n}}\n\n\
-         /// Per renderer of `programs/`, by name, the parts the components it defines run.\n\
-         const PROGRAMS_RUN: &[(&str, &[&str])] = &[\n{programs}];\n"
+         /// Per renderer of `pipelines/`, by name, the parts the nodes it defines run.\n\
+         const PIPELINES_RUN: &[(&str, &[&str])] = &[\n{pipelines}];\n"
     )
 }
 
@@ -358,7 +334,7 @@ pub fn written_sources(parts: &Parts, paths: &[&Path]) -> String {
         arms.push_str(&format!("        {k} => mr_parts::host::Own {{ {own} }},\n"));
     }
     format!(
-        "/// What the components the renderer at `of` defines run, as the build derived it.\n\
+        "/// What the nodes the renderer at `of` defines run, as the build derived it.\n\
          fn own(of: usize) -> mr_parts::host::Own {{\n    match of {{\n{arms}        \
          _ => unreachable!(\"no renderer is at {{of}}\"),\n    }}\n}}\n"
     )
@@ -370,12 +346,12 @@ mod tests {
 
     #[test]
     fn line_ends_and_where_a_checkout_lies_change_no_digest() {
-        let unix = vec![("components/a/mod.rs".to_string(), compared(b"fn a() {}\nfn b() {}\n".to_vec()))];
-        let windows = vec![("components/a/mod.rs".to_string(), compared(b"fn a() {}\r\nfn b() {}\r\n".to_vec()))];
+        let unix = vec![("nodes/a/mod.rs".to_string(), compared(b"fn a() {}\nfn b() {}\n".to_vec()))];
+        let windows = vec![("nodes/a/mod.rs".to_string(), compared(b"fn a() {}\r\nfn b() {}\r\n".to_vec()))];
         assert_eq!(digest(&unix), digest(&windows));
-        let other = vec![("components/a/mod.rs".to_string(), compared(b"fn a() {}\nfn c() {}\n".to_vec()))];
+        let other = vec![("nodes/a/mod.rs".to_string(), compared(b"fn a() {}\nfn c() {}\n".to_vec()))];
         assert_ne!(digest(&unix), digest(&other));
-        let moved = vec![("components/b/mod.rs".to_string(), unix[0].1.clone())];
+        let moved = vec![("nodes/b/mod.rs".to_string(), unix[0].1.clone())];
         assert_ne!(digest(&unix), digest(&moved), "a file's name is part of what it is");
         let base = Path::new("/a/checkout");
         assert_eq!(relative(&base.join("edges").join("image").join("mod.rs"), base), "edges/image/mod.rs");
@@ -400,7 +376,7 @@ mod tests {
     #[test]
     fn a_path_names_the_longest_part_it_leads_to() {
         let known = ["edges/e", "edges/e/generators/g", "src/grid", ROOT].map(String::from);
-        let part = |text: &str| part_named(&named(text)[0], &["edges", "components"], &known);
+        let part = |text: &str| part_named(&named(text)[0], &["edges", "nodes"], &known);
         assert_eq!(part("crate::edges::e::generators::g::technique()"), "edges/e/generators/g");
         assert_eq!(part("crate::edges::e::generators::h::technique()"), "edges/e");
         assert_eq!(part("crate::edges::e::Pose"), "edges/e");
@@ -415,12 +391,12 @@ mod tests {
         let mut put = |name: &str, uses: &[&str]| {
             parts.found.insert(name.into(), ("0".into(), uses.iter().map(|u| u.to_string()).collect()));
         };
-        put("components/a", &["src/m", CORE]);
+        put("nodes/a", &["src/m", CORE]);
         put("src/m", &["edges/e", CORE]);
         put("edges/e", &[CORE]);
-        put("components/b", &[CORE]);
+        put("nodes/b", &[CORE]);
         put(CORE, &[]);
-        assert_eq!(parts.runs("components/a"), ["components/a", "edges/e", CORE, "src/m"]);
-        assert_eq!(parts.runs("components/b"), ["components/b", CORE]);
+        assert_eq!(parts.runs("nodes/a"), ["nodes/a", "edges/e", CORE, "src/m"]);
+        assert_eq!(parts.runs("nodes/b"), ["nodes/b", CORE]);
     }
 }

@@ -1,7 +1,7 @@
 //! Where the panes are: in the centre, in one of three docks around it (the right one of two
 //! groups of tabs, one above the other), or in windows of their own. Every pane is in exactly
-//! one place. The values taken out of the View are panes among them while their programs are open:
-//! where each is, is kept with its program ([`crate::boundary::Around::panes`]), not here.
+//! one place. The values taken out of the View are panes among them while their pipelines are open:
+//! where each is, is kept with its pipeline ([`crate::boundary::Around::panes`]), not here.
 use std::collections::HashSet;
 
 use crate::ui::panes::{PANES, Pane};

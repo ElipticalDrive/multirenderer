@@ -97,7 +97,7 @@ const SETTINGS: &[KnobDecl] = &[
     setting::seed(0.0, "which edits"),
 ];
 
-/// The row of textured blocks as a world the program feeds input nodes with.
+/// The row of textured blocks as a world the pipeline feeds input nodes with.
 pub fn world() -> crate::World {
     crate::edges::the_world::world::<Shape>(
         "A row of size blocks along x, materials 1 to 3 in turn: one picture on every side, different pictures per side, none; then `edits` cells a value. Colours, pictures, a sky and side lights.",

@@ -1,23 +1,23 @@
-//! Open functions compiled into native callers: in every structure of the library whose dynamic
+//! Open functions compiled into native callers: in every pipeline of the library whose dynamic
 //! form calls open functions through their values (per pixel, per step, per item), the built
 //! form calls none so, every caller built with its providers in place, whatever its domain,
-//! and both give the same images. And every native component offering or calling open
+//! and both give the same images. And every native node offering or calling open
 //! functions states the element function a build needs. With planted parts: open functions that
 //! may be missing are compiled in where given, and where not (left unbound, or their feature off)
-//! their caller, generic over them, is built too. What a node calls and gives over its edges is what
-//! their types declare, else it is refused before anything is built, as is one whose functions that
-//! others call write.
+//! their caller, generic over them, is built too. What a node instance calls and gives over its
+//! edges is what their types declare, else it is refused before anything is built, as is one whose
+//! functions that others call write.
 use mr_testing::shipped_and;
 
 use mr_core::{
-    Access, Called, Component, Domain, EdgeFn, Feature, FnDecl, BuiltStructure, Options, OutputRole, Passed, Port,
-    Program, Read,
+    Access, Called, Node, Domain, EdgeFn, Feature, FnDecl, BuiltPipeline, Options, OutputRole, Passed, Port,
+    CompiledPipeline, Read,
 };
 use mr_parts::image::Image;
 use mr_parts::planted::{self, once};
 use mr_core::feed::Generated;
 use mr_testing::{built, edge_mut, end, fed_by, link};
-use mr_core::structure::Part as _;
+use mr_core::pipeline::Part as _;
 use mr_parts::parts::{ChangesVolume, LightShares, LitShading, QueryHits, ViewCamera, VolumeQuery};
 
 mr_core::roles! { in { p, q, transmission, view } out { table, out } }
@@ -26,20 +26,20 @@ mr_core::parts! { Planted { Table = "table", Maybe = "maybe" } }
 
 const SCREEN: [u32; 2] = [64, 40];
 
-/// The images of the third frame of `g` (each taken settled, the world in it), and the calls made
-/// through dynamic forms in it; `None` where its devices cannot be opened here.
+/// The images of the third run of `g` (each taken settled, the world in it), and the calls made
+/// through dynamic code in it; `None` where its devices cannot be opened here.
 fn counted(g: &Generated, options: Options) -> Option<(Vec<(String, Image)>, u64)> {
-    let mut p = match Program::compile_fed(g, &mr_parts::library(), options) {
+    let mut p = match CompiledPipeline::compile_fed(g, &mr_parts::library(), options) {
         Err(e) if mr_testing::unopened(&e) => return None,
         made => made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}")),
     };
     mr_parts::set_size(&mut p, SCREEN).unwrap();
-    p.frame_settled().unwrap();
-    p.frame_settled().unwrap();
-    p.program.settle();
-    let open = p.program.open_calls();
+    p.run_settled().unwrap();
+    p.run_settled().unwrap();
+    p.compiled.settle();
+    let open = p.compiled.open_calls();
     open.counting(true);
-    let out = p.frame().unwrap();
+    let out = p.run_once().unwrap();
     let calls = open.calls();
     open.counting(false);
     Some((mr_parts::images(&out, Some(SCREEN)), calls))
@@ -49,7 +49,7 @@ fn counted(g: &Generated, options: Options) -> Option<(Vec<(String, Image)>, u64
 fn native_callers_make_no_indirect_call_of_open_functions_compiled_in() {
     let _keep = mr_core::Keep::new();
     let mut seen = 0;
-    // Beside the shipped programs, the native callers of open functions a setting chooses.
+    // Beside the shipped pipelines, the native callers of open functions a setting chooses.
     for (name, g) in shipped_and(&["spine walk=brute_walk", "spine view.extent=1"]) {
         let g = Generated::new(g);
         let Some((dynamic, through)) = counted(&g, Options { fuse: false, ..Options::default() }) else {
@@ -63,11 +63,11 @@ fn native_callers_make_no_indirect_call_of_open_functions_compiled_in() {
         seen += 1;
         let built = Options::default();
         let (compiled, left) = counted(&g, built).expect("opened above");
-        eprintln!("{name}: {through} calls through dynamic forms unfused, {left} built");
-        assert_eq!(left, 0, "{name}: calls through dynamic forms in the built form");
-        assert!(dynamic == compiled, "{name}: the built form gives the dynamic form's image");
+        eprintln!("{name}: {through} calls through dynamic code unfused, {left} built");
+        assert_eq!(left, 0, "{name}: calls through dynamic code in the built code");
+        assert!(dynamic == compiled, "{name}: the built code gives the dynamic code's image");
     }
-    assert!(seen > 0, "some structure calls open functions natively");
+    assert!(seen > 0, "some pipeline calls open functions natively");
 }
 
 /// The names each choice of `code` (`MODULE::{a, b}` between `$` lines, a name maybe a path
@@ -81,16 +81,16 @@ fn named(code: &str) -> Vec<Vec<String>> {
 }
 
 #[test]
-fn every_native_component_with_open_functions_states_its_element_functions() {
+fn every_native_node_with_open_functions_states_its_element_functions() {
     let lib = mr_parts::library();
-    // The native APIs that build code together, each component's code for them naming its
+    // The native APIs that build code together, each node's code for them naming its
     // element functions (`MODULE::{a, b}`).
     let builds = |a: &&(&str, mr_core::ApiDecl)| a.1.facts.native && a.1.facts.fuses;
     let native: Vec<&str> = lib.apis().iter().filter(builds).map(|(n, _)| *n).collect();
     assert!(!native.is_empty(), "a native API builds code together");
     let mut lacking = vec![];
     let mut checked = 0;
-    for (name, make) in lib.components() {
+    for (name, make) in lib.nodes() {
         let c = make();
         for f in &c.functions {
             let calls = f.reads.iter().any(|r| matches!(r, Read::Input { how: Access::Calls, .. }));
@@ -107,14 +107,14 @@ fn every_native_component_with_open_functions_states_its_element_functions() {
             }
         }
     }
-    assert!(checked > 0, "no native component offers or calls open functions");
+    assert!(checked > 0, "no native node offers or calls open functions");
     assert!(lacking.is_empty(), "with open functions, no element function: {lacking:?}");
 }
 
 /// The spine seeing through what lets light through, its shading asking what lies behind of its
 /// query `query` (`walk` the primary rays' own; `plain` another, holding no part the hits do), its
 /// shadow rays cast through it, by the lights of its input `light` ([`lit`]).
-fn shadowed(query: &str) -> BuiltStructure {
+fn shadowed(query: &str) -> BuiltPipeline {
     built(|s| {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1).field("transparency", 1);
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
@@ -147,7 +147,7 @@ fn shadowed(query: &str) -> BuiltStructure {
 }
 
 /// `g`, of [`shadowed`], its light a direction light.
-fn lit(g: &BuiltStructure) -> Generated {
+fn lit(g: &BuiltPipeline) -> Generated {
     fed_by(&mr_parts::library(), g, &[("light", "random_direction_light", &[])])
 }
 
@@ -159,11 +159,11 @@ fn a_caller_of_a_query_holding_fewer_parts_than_its_hits_is_built() {
     for query in ["plain", "walk"] {
         let g = lit(&shadowed(query));
         let (dynamic, through) = counted(&g, Options { fuse: false, ..Options::default() }).expect("on the CPU");
-        assert!(through > 0, "{query}: the shading calls its query through its dynamic form");
+        assert!(through > 0, "{query}: the shading calls its query through its dynamic code");
         let built = Options::default();
         let (compiled, left) = counted(&g, built).expect("opened above");
-        assert_eq!(left, 0, "{query}: calls through dynamic forms in the built form");
-        assert!(dynamic == compiled, "{query}: the built form gives the dynamic form's image");
+        assert_eq!(left, 0, "{query}: calls through dynamic code in the built code");
+        assert!(dynamic == compiled, "{query}: the built code gives the dynamic code's image");
     }
 }
 
@@ -173,13 +173,13 @@ fn a_caller_of_a_query_holding_fewer_parts_than_its_hits_is_built() {
 #[test]
 fn an_open_read_called_at_run_time_by_a_fusing_caller_says_why() {
     let mut g = shadowed("walk");
-    g.nodes.push(mr_testing::node_of("join", "nearest_of"));
+    g.instances.push(mr_testing::instance_of("join", "nearest_of"));
     let into = edge_mut(&mut g, "walk.query", "prim.query");
     (into.from, into.observe) = (end("join.query"), Some("joined".into()));
     let at = g.edges.iter().position(|e| e.from == end("join.query")).unwrap();
     let joined = [link("walk.query", "join.query.0"), link("plain.query", "join.query.1")];
     g.edges.splice(at..at, joined);
-    let p = Program::compile_fed(&lit(&g), &mr_parts::library(), Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = CompiledPipeline::compile_fed(&lit(&g), &mr_parts::library(), Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let called: Vec<_> = p.edges().iter().filter(|e| matches!(e.how, mr_core::EdgeHow::Called(_))).collect();
     let joined = called.iter().find(|e| e.edge == "walk.query -> join.query.0").expect("the join's call of the walk at run time");
     assert!(joined.to_string().contains("made at run time"), "{joined}");
@@ -190,7 +190,7 @@ fn an_open_read_called_at_run_time_by_a_fusing_caller_says_why() {
 
 /// A planted caller of a table and of a second one, which may be left unbound and exists only
 /// with a planted feature: bound, left unbound, and bound with its feature off, it is built, the
-/// tables given compiled in, and gives what the dynamic form gives.
+/// tables given compiled in, and gives what the dynamic code gives.
 #[test]
 fn a_caller_of_open_functions_that_may_be_missing_is_built_with_and_without_them() {
     const SHINE: Feature = Feature { name: "shine", doc: "planted", concerns: &[] };
@@ -198,13 +198,14 @@ fn a_caller_of_open_functions_that_may_be_missing_is_built_with_and_without_them
     let mut lib = mr_parts::library();
     let apis = planted::apis(&lib);
     let table = move |name| Port::of::<once::Value>(name).code(apis.0, once::OPEN);
-    let gives = move || Component {
+    let gives = move || Node {
         outputs: vec![table("table")],
         functions: vec![FnDecl { writes: vec![Out::table.write(mr_core::Out::Callable)], apis: vec![apis.0], ..FnDecl::new("table", Domain::Open) }],
         code: vec![(apis.0, once::GIVE)],
-        ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(once::Giver)))
+        doc: "A planted part.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(once::Giver)))
     };
-    let maybe = move || Component {
+    let maybe = move || Node {
         inputs: vec![table("p"), table("q").only_with(SHINE).optional(), planted::sight::sight("view", apis.0, apis.1).reads("shine")],
         outputs: vec![planted::list("out", apis)],
         functions: vec![FnDecl {
@@ -214,9 +215,10 @@ fn a_caller_of_open_functions_that_may_be_missing_is_built_with_and_without_them
             ..FnDecl::new("maybe", Domain::Once)
         }],
         code: vec![(apis.0, once::MAYBE)],
-        ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(once::Maybe)))
+        doc: "A planted part.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(once::Maybe)))
     };
-    lib.components_mut().extend([(Planted::Table.name(), mr_core::component_maker(gives)), (Planted::Maybe.name(), mr_core::component_maker(maybe))]);
+    lib.nodes_mut().extend([(Planted::Table.name(), mr_core::node_maker(gives)), (Planted::Maybe.name(), mr_core::node_maker(maybe))]);
     for (bound, shine, want) in [(true, 1, 38 + 52), (false, 1, 38 + 1), (true, 0, 38 + 1)] {
         let g = built(|s| {
             let view = s.input("Vec<Sight<0>>").named("v").field("shine", shine);
@@ -231,7 +233,7 @@ fn a_caller_of_open_functions_that_may_be_missing_is_built_with_and_without_them
         });
         for fuse in [false, true] {
             let options = Options { fuse, ..Options::default() };
-            let mut p = Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+            let mut p = CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
             let open = p.open_calls();
             open.counting(true);
             let out = p.next_values().unwrap();
@@ -239,14 +241,14 @@ fn a_caller_of_open_functions_that_may_be_missing_is_built_with_and_without_them
             open.counting(false);
             let what = format!("bound {bound}, shine {shine}, fuse {fuse}");
             assert_eq!(out[0].words[..], [want], "{what}");
-            assert_eq!(calls == 0, fuse, "{what}: {calls} calls through dynamic forms");
+            assert_eq!(calls == 0, fuse, "{what}: {calls} calls through dynamic code");
         }
     }
 }
 
-/// Component `name` of the library, `from` in its text code replaced by `to`, and changed by `with`.
-fn changed(lib: &mr_core::Library, name: &str, from: &str, to: &str, with: impl FnOnce(&mut Component)) -> Component {
-    let mut c = lib.component(name).expect("of the library");
+/// Node `name` of the library, `from` in its text code replaced by `to`, and changed by `with`.
+fn changed(lib: &mr_core::Library, name: &str, from: &str, to: &str, with: impl FnOnce(&mut Node)) -> Node {
+    let mut c = lib.node(name).expect("of the library");
     let text = planted::apis(lib).1;
     let code = c.code.iter_mut().find(|(api, _)| *api == text).expect("it has code as text");
     assert!(code.1.contains(from), "{name}: no `{from}`");
@@ -263,12 +265,12 @@ fn changed(lib: &mr_core::Library, name: &str, from: &str, to: &str, with: impl 
 fn a_node_calling_or_giving_what_no_edge_type_declares_is_refused_by_name() {
     let lib = mr_parts::library();
     let (shade, open) = (LitShading::LitShade.name(), mr_parts::parts::SkyOpennesses::AmbientOcclusion.name());
-    let same = |_: &mut Component| {};
-    let plain = |c: &mut Component| {
+    let same = |_: &mut Node| {};
+    let plain = |c: &mut Node| {
         const CAST: &[EdgeFn] = &[EdgeFn { form: Called::Plain, ..EdgeFn::closure("cast", &[], Passed::Element) }];
         c.inputs.iter_mut().find(|p| p.name == "query").expect("it asks a query").functions = CAST;
     };
-    let through = |c: &mut Component| {
+    let through = |c: &mut Node| {
         plain(c);
         let code = c.code.iter_mut().find(|(api, _)| *api == planted::apis(&lib).1).expect("it has code as text");
         code.1 = String::leak(format!("{}\nfn $self.seen(ray: Ray, a: f32, b: f32) -> $type.query {{ return $query.cast(ray, a, b); }}\n", code.1));
@@ -296,9 +298,9 @@ fn a_node_calling_or_giving_what_no_edge_type_declares_is_refused_by_name() {
     // And a node a pipeline brings, as the pipeline is compiled.
     let mut own = lib.clone();
     let c = cases[0].0.clone();
-    own.components_mut().iter_mut().find(|(name, _)| *name == shade).expect("of the library").1 = mr_core::component_maker(move || c.clone());
-    let (_, g) = shipped_and(&[]).into_iter().find(|(_, g)| g.nodes.iter().any(|n| n.component == shade)).expect("one shades so");
-    let refused = Program::compile_with(&g, &own, Options::default()).err().expect("refused");
+    own.nodes_mut().iter_mut().find(|(name, _)| *name == shade).expect("of the library").1 = mr_core::node_maker(move || c.clone());
+    let (_, g) = shipped_and(&[]).into_iter().find(|(_, g)| g.instances.iter().any(|n| n.node == shade)).expect("one shades so");
+    let refused = CompiledPipeline::compile_with(&g, &own, Options::default()).err().expect("refused");
     assert!(refused.iter().any(|e| e.to_string().contains(cases[0].1)), "{refused:?}");
 }
 
@@ -312,10 +314,10 @@ fn a_node_whose_function_others_call_writes_is_refused_by_name() {
     use mr_parts::parts::{ChangesQuery, ChangesVolume};
     let lib = mr_parts::library();
     let (bricks, grid, boxes) = (ChangesVolume::BrickMap.name(), ChangesVolume::DenseGrid.name(), ChangesQuery::HardwareCellQuery.name());
-    let same = |_: &mut Component| {};
+    let same = |_: &mut Node| {};
     let and = |more: &'static str| {
         let text = planted::apis(&lib).1;
-        move |c: &mut Component| {
+        move |c: &mut Node| {
             let code = c.code.iter_mut().find(|(api, _)| *api == text).expect("it has code as text");
             code.1 = String::leak(format!("{}\n{more}\n", code.1));
         }
@@ -364,8 +366,8 @@ fn a_node_whose_function_others_call_writes_is_refused_by_name() {
     // And a node a pipeline brings, as the pipeline is compiled.
     let mut own = lib.clone();
     let c = changed(&lib, grid, given, &called("$self.cells[0] = 1u;"), same);
-    own.components_mut().iter_mut().find(|(name, _)| *name == grid).expect("of the library").1 = mr_core::component_maker(move || c.clone());
-    let (_, g) = shipped_and(&[]).into_iter().find(|(_, g)| g.nodes.iter().any(|n| n.component == grid)).expect("one stores so");
-    let refused = Program::compile_with(&g, &own, Options::default()).err().expect("refused");
+    own.nodes_mut().iter_mut().find(|(name, _)| *name == grid).expect("of the library").1 = mr_core::node_maker(move || c.clone());
+    let (_, g) = shipped_and(&[]).into_iter().find(|(_, g)| g.instances.iter().any(|n| n.node == grid)).expect("one stores so");
+    let refused = CompiledPipeline::compile_with(&g, &own, Options::default()).err().expect("refused");
     assert!(refused.iter().any(|e| e.to_string().contains("writes `$self.cells` inside `$self.volume.material`")), "{refused:?}");
 }

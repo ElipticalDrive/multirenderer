@@ -1,5 +1,5 @@
 # The spine after edits that do not compile: an edge of two types and an input bound to
-# nothing, then a unit there is not and a component the library lacks too.
+# nothing, then a unit there is not and a node the library lacks too.
 open spine walk.place=gpu prim.place=gpu shade.place=gpu
 wait compiled
 wait 1 s
@@ -9,7 +9,7 @@ wait compiled
 wait 10
 shot target/editor/d-does-not-compile.png
 unit shade nowhere
-component store some_component
+node store some_node
 wait compiled
 wait 10
 shot target/editor/d-does-not-compile-more.png

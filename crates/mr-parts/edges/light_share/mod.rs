@@ -130,7 +130,7 @@ pub fn per_colour<L: Shares + ?Sized>(share: &L, coloured: bool, p: [f32; 3], wh
     [one; 3]
 }
 
-/// Its dynamic form: each call counted.
+/// Its dynamic code: each call counted.
 impl<T: Shares> Shares for Indirect<T> {
     fn share<const N: usize>(&self, p: [f32; 3], which: usize, px: [u32; 2]) -> [f32; N] {
         self.tick();
@@ -138,14 +138,14 @@ impl<T: Shares> Shares for Indirect<T> {
     }
 }
 
-/// The share carried, as its dynamic form (scalar code calling it at run time).
+/// The share carried, as its dynamic code (scalar code calling it at run time).
 #[inline]
 pub fn open(v: &Value) -> &(dyn Native + 'static) {
     &**v
 }
 
 /// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
-/// its dynamic form.
+/// its dynamic code.
 #[inline]
 pub fn put<T: Shares + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole, v: T) {
     io.write::<Value>(port, Arc::new(Indirect(v, io.open_calls().clone())));
@@ -226,6 +226,10 @@ impl Element for Sample {
     });
 }
 
+pub fn edge_type() -> crate::EdgeType {
+    crate::EdgeType::of(port).grid_of::<Sample>()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,15 +245,4 @@ mod tests {
             assert_eq!(numbers::<1>([s; 3]), [s]);
         }
     }
-}
-
-pub fn edge_type() -> crate::EdgeType {
-    crate::EdgeType::of(port).grid_of::<Sample>()
-}
-
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/light_share.rs"));
 }

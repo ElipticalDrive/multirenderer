@@ -7,8 +7,8 @@
 
 ### D24 The system moves no work by itself
 
-- The system runs what the program states and never moves work from one device to another by itself.
-  It may show a suggestion with the gain expected of it. A program is free to hold code that does
+- The system runs what the pipeline states and never moves work from one device to another by itself.
+  It may show a suggestion with the gain expected of it. A pipeline is free to hold code that does
   move work (owner, 2026-12-26).
 
 ### D21 Units
@@ -16,7 +16,7 @@
 - Its items are units of two kinds, CPUs and GPUs. A CPU unit is one CPU, or a group of CPUs
   standing in its place (a work group, in [Splitting and
   serialization](splitting-and-serialization.md)) (owner,
-  2026-12-21). **◇** How many cores a unit owns is the program's choice. Units may together own more
+  2026-12-21). **◇** How many cores a unit owns is the pipeline's choice. Units may together own more
   cores than the machine has: it is allowed, and said where it happens. It probably means more
   processes than cores, balanced by the operating system (owner, 2026-12-23).
 - In the topology's eyes a whole GPU is one unit, which describes inside it how its work is divided:
@@ -33,8 +33,8 @@
 
 - **◇** Units on one machine share its memory; units on different machines are linked by the
   network, an edge between them a gate with a real far end. The purposes a machine serves (server,
-  client, a farm) are no concepts of the system: they are programs and where their parts are placed.
-- A machine may name a fallback, a unit of the machine the program runs on: where the machine does
+  client, a farm) are no concepts of the system: they are pipelines and where their parts are placed.
+- A machine may name a fallback, a unit of the machine the pipeline runs on: where the machine does
   not answer, at compile or in the middle of a run, what stood on it runs there instead, with a
   warning naming both. It is allowed only where every node there has code for the fallback, and
   refused by the node's name otherwise. What the lost machine held is gone: its sections start
@@ -42,11 +42,11 @@
   its state. How long a silent machine is waited for is a setting with no limit by default (owner,
   2026-12-25).
 - **◇** Whether every node has code for the fallback is judged at every compile, the machine
-  answering or not. A program diverted stays so until it is restarted.
-- **◇** The two ends of an edge between machines compare what each runs: the structure's cut (each
-  unit, node and edge), and per component it uses its declared ports and functions and the digest of
-  each part of code it runs. A component a program defines counts as a shipped one does where its
-  code is known (its program built from source through the host); one whose code is not known stands
+  answering or not. A pipeline diverted stays so until it is restarted.
+- **◇** The two ends of an edge between machines compare what each runs: the pipeline's cut (each
+  unit, node instance and edge), and per node it uses its declared ports and functions and the digest of
+  each part of code it runs. A node a pipeline defines counts as a shipped one does where its
+  code is known (its pipeline built from source through the host); one whose code is not known stands
   on no far machine. A difference is named by the part that differs, both values said, never found
   by a wrong value.
 
@@ -59,16 +59,16 @@ Not decided.
 ### D1 Devices are generic
 
 - Devices are generic. CPUs and GPUs are merely different devices: apart from which APIs each
-  supports, the structure treats them all the same, even where that makes unwise things possible.
+  supports, the pipeline treats them all the same, even where that makes unwise things possible.
   The architecture is implemented the exact same way on every device, with no separate architecture
   for CPUs, and every rule (scheduling, state, growth, emission, crossings, fusion) is stated over
   devices and APIs, never for one kind of device.
 
-### D2 No component opens a device
+### D2 No node opens a device
 
-- No component holds an opinion about hardware or opens a device; the host maps device slots to
+- No node holds an opinion about hardware or opens a device; the host maps device slots to
   hardware.
-- **◇** A structure names device slots only, each GPU of a machine a slot of its own; the run says
+- **◇** A pipeline names device slots only, each GPU of a machine a slot of its own; the run says
   which hardware each slot is. A slot the run does not give is refused by name: no other device
   stands in for it.
 
@@ -79,9 +79,9 @@ Not decided.
 
 ### D4–D6 APIs
 
-- A component has an implementation for each API it supports; an API is supported by some devices
+- A node has an implementation for each API it supports; an API is supported by some devices
   and not others.
-- **◇** An API is a part of the library, like a component or an edge type: it states its facts
+- **◇** An API is a part of the library, like a node or an edge type: it states its facts
   (whether values are its own language's values or words in the device's buffers; whether its code
   can be compiled together), the device slots it reaches on the host, and how to open a back end on
   one. The core names no API and no device; adding an API touches only its own files. Value types of
@@ -99,17 +99,17 @@ Not decided.
   devices. Nodes carry no device outside their unit: inside it a node chooses its API (how it
   interfaces with that unit's hardware) and, when the unit has several devices, which of them it
   runs on.
-- **◇** A structure says which unit drives which nodes, the compiler places control accordingly, and
+- **◇** A pipeline says which unit drives which nodes, the compiler places control accordingly, and
   no node knows which unit drives it.
-- Rules may say which features of the structure a kind of unit offers; a GPU unit, for one, may
+- Rules may say which features of the pipeline a kind of unit offers; a GPU unit, for one, may
   simply refuse something ("you can't do that here"). **◇** What a unit offers follows from the APIs
   its devices support, not from naming a kind of device.
 
 ### D10 A closure runs where its caller runs
 
-- **◇** A closure runs where its caller runs, whatever unit its node is in ([C4]): its component
+- **◇** A closure runs where its caller runs, whatever unit its node instance is in ([C4]): its node
   needs code for the caller's API, and the state it reads reaches the caller's device in a form the
-  component itself gives (its layout stays private).
+  node itself gives (its layout stays private).
 
 ### D11 Runs of calls
 

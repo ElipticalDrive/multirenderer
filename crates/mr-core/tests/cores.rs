@@ -5,7 +5,7 @@
 //! is held; calls nested three deep, from many threads, start no more threads than the pool has
 //! cores. Each test
 //! takes its tokens from a directory of its own, so other processes do not disturb it.
-use mr_core::check::each_at_once_in;
+use mr_core::scoring::each_at_once_in;
 use mr_core::cores::Pool;
 use mr_seeded::Scratch;
 use std::sync::Arc;

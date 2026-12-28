@@ -1,25 +1,25 @@
-//! The structure a worker's program built, as the worker reports it: its data as a
-//! [`Structure`](crate::Structure) builds it, with the places of its calls. An internal report
-//! between the two ends of a connection, no form for writing pipelines. The components the program
+//! The pipeline a worker's compiled pipeline built, as the worker reports it: its data as a
+//! [`Pipeline`](crate::Pipeline) builds it, with the places of its calls. An internal report
+//! between the two ends of a connection, no form for writing pipelines. The nodes the pipeline
 //! defines come with it as their declarations ([`Declared`]), their code staying there.
 use std::io;
 
 use super::{count, list, option, optional, strings_in, strings_out};
 use crate::{
-    Choice, Component, BuiltStructure, KnobDecl, Library, Machine, Mode, Need, Port, Spacing, UnitSpec,
-    structure::{End, EdgeSpec, GateSpec, GroupSpec, InputSpec, NodeSpec, ProgramKnob, Timing},
+    Choice, Node, BuiltPipeline, KnobDecl, Library, Machine, Mode, Need, Port, Spacing, UnitSpec,
+    pipeline::{End, EdgeSpec, GateSpec, GroupSpec, InputSpec, InstanceSpec, PipelineKnob, Timing},
     source::{Call, Place, Places},
     wire::{In, Out},
 };
 
-/// `structure` reported, or why it cannot be: it holds what only the system sets, which no
-/// structure builds, each named, as it would be lost.
-pub(super) fn built_out(m: Out, structure: &BuiltStructure) -> Result<Out, String> {
+/// `pipeline` reported, or why it cannot be: it holds what only the system sets, which no
+/// pipeline builds, each named, as it would be lost.
+pub(super) fn built_out(m: Out, pipeline: &BuiltPipeline) -> Result<Out, String> {
     // Every field named: one added is either reported below or the system's.
-    let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, halves, held, asked, given, opened, stated, back, gated, refused, checked, unoffered, knobs, places } = structure;
+    let BuiltPipeline { topology, inputs, instances, groups, edges, outputs, without, halves, held, asked, given, opened, stated, back, gated, refused, checked, unoffered, knobs, places } = pipeline;
     let set = [
-        (!without.is_empty(), "the features its nodes are made without"),
-        (!halves.is_empty(), "the functions it holds of nodes whose others run apart"),
+        (!without.is_empty(), "the features its node instances are made without"),
+        (!halves.is_empty(), "the functions it holds of node instances whose others run apart"),
         (!held.is_empty(), "the parts its values hold"),
         (!asked.is_empty(), "the parts asked of its outputs"),
         (given.is_some(), "the parts its inputs are given"),
@@ -35,7 +35,7 @@ pub(super) fn built_out(m: Out, structure: &BuiltStructure) -> Result<Out, Strin
     ];
     let lost: Vec<&str> = set.iter().filter(|s| s.0).map(|s| s.1).collect();
     if !lost.is_empty() {
-        return Err(format!("the structure holds what only the system sets, which would be lost: {}", lost.join(", ")));
+        return Err(format!("the pipeline holds what only the system sets, which would be lost: {}", lost.join(", ")));
     }
     let m = count(m, &topology.units, |m, u| {
         let UnitSpec { name, machine, devices, cores, driver, members, places } = u;
@@ -46,8 +46,8 @@ pub(super) fn built_out(m: Out, structure: &BuiltStructure) -> Result<Out, Strin
     let m = option(m, &topology.default, |m, d| m.str(d));
     let m = count(m, &topology.fallbacks, |m, f| places_out(m.str(&f.machine).str(&f.unit), &f.places));
     let m = count(m, inputs, |m, i| places_out(numbers_out(m.str(&i.name).str(&i.ty), &i.fields), &i.places));
-    let m = count(m, nodes, |m, n| {
-        let m = numbers_out(m.str(&n.id).str(&n.component), &n.knobs);
+    let m = count(m, instances, |m, n| {
+        let m = numbers_out(m.str(&n.id).str(&n.node), &n.knobs);
         let m = option(option(m, &n.unit, |m, u| m.str(u)), &n.api, |m, a| m.str(a));
         let m = option(option(strings_out(m, &n.on), &n.by, |m, b| m.str(b)), &n.of, |m, t| m.str(t));
         places_out(strings_out(m, &n.choices), &n.places)
@@ -66,9 +66,9 @@ pub(super) fn built_out(m: Out, structure: &BuiltStructure) -> Result<Out, Strin
     Ok(places_out(m, places))
 }
 
-/// A structure reported ([`built_out`]).
-pub(super) fn built_in(m: &mut In) -> io::Result<BuiltStructure> {
-    let mut g = BuiltStructure::default();
+/// A pipeline reported ([`built_out`]).
+pub(super) fn built_in(m: &mut In) -> io::Result<BuiltPipeline> {
+    let mut g = BuiltPipeline::default();
     g.topology.units = list(m, |m| {
         let (name, machine) = (m.str()?, optional(m, |m| m.str())?.map_or(Machine::This, Machine::Far));
         let (devices, cores) = (strings_in(m)?, optional(m, |m| m.u64())?);
@@ -82,12 +82,12 @@ pub(super) fn built_in(m: &mut In) -> io::Result<BuiltStructure> {
         let (name, ty, fields) = (m.str()?, m.str()?, numbers_in(m)?);
         Ok(InputSpec { name, ty, fields, knobs: vec![], places: places_in(m)? })
     })?;
-    g.nodes = list(m, |m| {
-        let (id, component, knobs) = (m.str()?, m.str()?, numbers_in(m)?);
+    g.instances = list(m, |m| {
+        let (id, node, knobs) = (m.str()?, m.str()?, numbers_in(m)?);
         let (unit, api) = (optional(m, |m| m.str())?, optional(m, |m| m.str())?);
         let (on, by, of) = (strings_in(m)?, optional(m, |m| m.str())?, optional(m, |m| m.str())?);
         let choices = strings_in(m)?;
-        Ok(NodeSpec { id, component, knobs, unit, api, on, by, of, choices, places: places_in(m)? })
+        Ok(InstanceSpec { id, node, knobs, unit, api, on, by, of, choices, places: places_in(m)? })
     })?;
     g.groups = list(m, |m| {
         let (name, ty) = (m.str()?, m.str()?);
@@ -101,21 +101,21 @@ pub(super) fn built_in(m: &mut In) -> io::Result<BuiltStructure> {
         Ok(EdgeSpec { from, to, timing, gates, observe, places: places_in(m)? })
     })?;
     g.outputs = list(m, |m| Ok((m.str()?, end_in(m)?)))?;
-    g.knobs.0 = list(m, |m| Ok(ProgramKnob { decl: knob_in(m)?, value: m.f64()?, makes: strings_in(m)?, places: places_in(m)? }))?;
+    g.knobs.0 = list(m, |m| Ok(PipelineKnob { decl: knob_in(m)?, value: m.f64()?, makes: strings_in(m)?, places: places_in(m)? }))?;
     g.places = places_in(m)?;
     Ok(g)
 }
 
-/// A component a worker's program defines, as the worker reports its declaration: what a caller
-/// needs of it to show, feed and check the structure (its ports, knobs and metadata), not its
+/// A node a worker's pipeline defines, as the worker reports its declaration: what a caller
+/// needs of it to show, feed and check the pipeline (its ports, knobs and metadata), not its
 /// code, which runs in the worker only.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Declared {
-    /// Its name in the program.
+    /// Its name in the pipeline.
     pub name: &'static str,
-    /// What it is and does ([`Component::doc`]).
+    /// What it is and does ([`Node::doc`]).
     pub doc: &'static str,
-    /// The library's name of its node type ([`Component::is`](field@Component::is)), a type's
+    /// The library's name of its node type ([`Node::is`](field@Node::is)), a type's
     /// identity being one process's own; none where it states none the library declares.
     pub node_type: Option<&'static str>,
     /// Its inputs, in order.
@@ -124,17 +124,17 @@ pub struct Declared {
     pub outputs: Vec<DeclaredPort>,
     /// Its knobs, in order.
     pub knobs: Vec<KnobDecl>,
-    /// What it is within its node type ([`Component::meta`]).
+    /// What it is within its node type ([`Node::meta`]).
     pub meta: &'static [(&'static str, &'static str)],
-    /// The reference it names ([`Component::tested`]).
+    /// The reference it names ([`Node::tested`]).
     pub tested: Option<&'static str>,
 }
 
-/// A port of a [`Declared`] component: what is its own; what is its type's (how its values are
+/// A port of a [`Declared`] node: what is its own; what is its type's (how its values are
 /// stored, split, and coded) is the caller's library's port of the type of that name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeclaredPort {
-    /// Its name on its component.
+    /// Its name on its node.
     pub name: &'static str,
     /// The name of the Rust type it carries ([`Port::ty_name`]).
     pub ty: &'static str,
@@ -144,7 +144,7 @@ pub struct DeclaredPort {
     pub starts_as: Option<&'static str>,
     /// The output it is given back as that was kept on disk ([`Port::kept_as`](field@Port::kept_as)).
     pub kept_as: Option<&'static str>,
-    /// The output of its own node it reads ([`Port::reads_own`](field@Port::reads_own)).
+    /// The output of its own node instance it reads ([`Port::reads_own`](field@Port::reads_own)).
     pub reads_own: Option<&'static str>,
     /// Whether it is a list ([`Port::list`](field@Port::list)).
     pub list: bool,
@@ -154,13 +154,13 @@ pub struct DeclaredPort {
     pub gives: Vec<&'static str>,
 }
 
-/// A type no port of a caller's library carries: a port of a declared component carrying such a
+/// A type no port of a caller's library carries: a port of a declared node carrying such a
 /// type matches no port but one of the same name of type.
 struct Unknown;
 
 impl Declared {
-    /// The declaration of the component `c` of `lib` named `name`.
-    pub fn of(name: &str, c: &Component, lib: &Library) -> Declared {
+    /// The declaration of the node `c` of `lib` named `name`.
+    pub fn of(name: &str, c: &Node, lib: &Library) -> Declared {
         let port = |p: &Port| DeclaredPort {
             name: p.name,
             ty: p.ty_name,
@@ -184,10 +184,10 @@ impl Declared {
         }
     }
 
-    /// The component as `lib` can hold it: its ports those of `lib` of the same types (named
-    /// and needed as declared), its nodes refused, for its code runs in the worker only. What it
-    /// reads of a type's parts and says back over its edges its own process has held it to.
-    pub fn component(&self, lib: &Library) -> Component {
+    /// The node as `lib` can hold it: its ports those of `lib` of the same types (named
+    /// and needed as declared), its node instances refused, for its code runs in the worker only.
+    /// What it reads of a type's parts and says back over its edges its own process has held it to.
+    pub fn node(&self, lib: &Library) -> Node {
         let made = lib.made();
         let port = |d: &DeclaredPort| {
             let of = port_of(lib, d.name, d.ty);
@@ -195,22 +195,23 @@ impl Declared {
             Port { need, starts_as, kept_as, reads_own, list, carries: d.carries.clone(), gives: d.gives.clone(), back: crate::SaidBack::Nothing, ..of }
         };
         let name = self.name;
-        Component {
+        Node {
             is: made.types.iter().find(|(n, _)| Some(*n) == self.node_type).and_then(|(_, t)| t.is),
             inputs: self.inputs.iter().map(port).collect(),
             outputs: self.outputs.iter().map(port).collect(),
             knobs: self.knobs.clone(),
             meta: self.meta,
             tested: self.tested,
-            ..Component::new(self.doc, crate::node_maker(move |_| panic!("component `{name}` runs in its program's worker only")))
+            doc: self.doc,
+            ..Node::new(crate::instance_maker(move |_| panic!("node `{name}` runs in its pipeline's worker only")))
         }
     }
 
-    /// `lib` with `declared` added as [`Declared::component`]s.
+    /// `lib` with `declared` added as [`Declared::node`]s.
     pub fn added(mut lib: Library, declared: &[Declared]) -> Library {
-        let made: Vec<(&'static str, Component)> = declared.iter().map(|d| (d.name, d.component(&lib))).collect();
-        let makers = made.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone())));
-        lib.components_mut().extend(makers);
+        let made: Vec<(&'static str, Node)> = declared.iter().map(|d| (d.name, d.node(&lib))).collect();
+        let makers = made.into_iter().map(|(n, c)| (n, crate::node_maker(move || c.clone())));
+        lib.nodes_mut().extend(makers);
         lib
     }
 }
@@ -221,11 +222,11 @@ fn port_of(lib: &Library, name: &'static str, ty: &'static str) -> Port {
     of.unwrap_or_else(|| Port { ty_name: ty, ..Port::of::<Unknown>(name) })
 }
 
-/// What a choice a program gives nodes of its own ([`crate::choice`]) declares of itself, enough for
-/// another process to show and set it; its code runs in the program's worker only.
+/// What a choice a pipeline gives node instances of its own ([`crate::choice`]) declares of itself,
+/// enough for another process to show and set it; its code runs in the pipeline's worker only.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeclaredChoice {
-    /// The name the structure has for it.
+    /// The name the pipeline has for it.
     pub name: &'static str,
     /// The knob it is a mode of.
     pub knob: &'static str,
@@ -235,7 +236,7 @@ pub struct DeclaredChoice {
     pub knobs: &'static [KnobDecl],
     /// The inputs it reads ([`Choice::reading`]), each its name and that of the Rust type it carries.
     pub inputs: Vec<(&'static str, &'static str)>,
-    /// Whether it is what the node does by itself ([`Choice::idle`]).
+    /// Whether it is what the node instance does by itself ([`Choice::idle`]).
     pub idle: bool,
 }
 
@@ -312,7 +313,7 @@ fn knob_out(m: Out, k: &KnobDecl) -> Out {
 /// The declaration of a knob reported ([`knob_out`]).
 fn knob_in(m: &mut In) -> io::Result<KnobDecl> {
     let (name, default, doc) = (m.name()?, optional(m, In::f64)?, m.name()?);
-    // Kept once each, though a program run again reports them again.
+    // Kept once each, though a pipeline run again reports them again.
     static KEPT: std::sync::Mutex<Vec<&'static [Mode]>> = std::sync::Mutex::new(vec![]);
     let modes = list(m, |m| Ok(Mode { value: m.f64()?, name: m.name()? }))?;
     let mut kept = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -378,11 +379,11 @@ fn numbers_in(m: &mut In) -> io::Result<Vec<(String, f64)>> {
 }
 
 fn end_out(m: Out, e: &End) -> Out {
-    m.str(&e.node).str(&e.port)
+    m.str(&e.instance).str(&e.port)
 }
 
 fn end_in(m: &mut In) -> io::Result<End> {
-    Ok(End { node: m.str()?, port: m.str()? })
+    Ok(End { instance: m.str()?, port: m.str()? })
 }
 
 fn place_out(m: Out, p: &Place) -> Out {
@@ -415,16 +416,16 @@ mod tests {
     use std::any::TypeId;
 
     use super::*;
-    use crate::{NodeType, Structure};
+    use crate::{NodeType, Pipeline};
 
     crate::parts! { Planted { SomeCamera = "some_camera" } }
 
-    /// A structure stating units, one of another machine and its fallback, a group of units, the default unit, an input node, a node of
-    /// every call, a group, an edge of every mark and gate, and an output comes back equal,
-    /// with the place of every call.
+    /// A pipeline stating units, one of another machine and its fallback, a group of units, the
+    /// default unit, an input node, a node instance of every call, a group, an edge of every mark
+    /// and gate, and an output comes back equal, with the place of every call.
     #[test]
-    fn a_structure_comes_back_with_its_places() {
-        let s = Structure::default();
+    fn a_pipeline_comes_back_with_its_places() {
+        let s = Pipeline::default();
         let k = s.unit(&["dev"]).named("k").cores(2);
         let both = s.unit(&["dev", "dev1"]);
         s.unit(&["dev"]).named("away").on_machine("elsewhere");
@@ -439,28 +440,28 @@ mod tests {
         cam.read("before", view).late();
         cam.read("again", view).iterated();
         cam.read("beside", view).apart();
-        cam.read("more", g).fuse().gate(crate::structure::Gate::default().knob("latency", 3));
+        cam.read("more", g).fuse().gate(crate::pipeline::Gate::default().knob("latency", 3));
         s.output(cam.out("out")).named("shown");
-        let structure = s.built().unwrap();
-        let sent = built_out(Out::new(), &structure).unwrap();
+        let pipeline = s.built().unwrap();
+        let sent = built_out(Out::new(), &pipeline).unwrap();
         let mut bytes = vec![];
         sent.send(&mut bytes).unwrap();
         let back = built_in(&mut In::receive(&mut bytes.as_slice()).unwrap()).unwrap();
-        assert_eq!(back, structure);
-        let all_places = |g: &BuiltStructure| {
+        assert_eq!(back, pipeline);
+        let all_places = |g: &BuiltPipeline| {
             let mut p: Vec<&Places> = g.topology.units.iter().map(|u| &u.places).collect();
-            p.extend(g.inputs.iter().map(|i| &i.places).chain(g.nodes.iter().map(|n| &n.places)));
+            p.extend(g.inputs.iter().map(|i| &i.places).chain(g.instances.iter().map(|n| &n.places)));
             p.extend(g.groups.iter().map(|x| &x.places).chain(g.edges.iter().map(|e| &e.places)));
             p.extend(g.edges.iter().flat_map(|e| &e.gates).map(|x| &x.places));
             p.push(&g.places);
             p.extend(g.topology.fallbacks.iter().map(|f| &f.places));
             p.into_iter().map(|p| (p.made, p.calls().map(|(c, o, at)| (c, o.to_string(), at)).collect::<Vec<_>>())).collect::<Vec<_>>()
         };
-        assert_eq!(all_places(&back), all_places(&structure));
-        assert!(structure.nodes.iter().all(|n| n.places.made.is_some_and(|m| m.file.ends_with("report.rs"))));
+        assert_eq!(all_places(&back), all_places(&pipeline));
+        assert!(pipeline.instances.iter().all(|n| n.places.made.is_some_and(|m| m.file.ends_with("report.rs"))));
     }
 
-    /// A component's declaration comes back equal, and as a component of another library its
+    /// A node's declaration comes back equal, and as a node of another library its
     /// ports are named, needed and typed as declared, and it is of the node type of that name
     /// there, whatever its identity.
     #[test]
@@ -477,7 +478,7 @@ mod tests {
             only_with: Some("a feature"),
         };
         let types = |make: crate::MakeNodeType| Library::new(vec![], vec![("numbers", make)], vec![]);
-        let c = Component {
+        let c = Node {
             is: Some(TypeId::of::<u32>()),
             inputs: vec![
                 Port { need: Need::OneOf("either"), starts_as: Some("c"), kept_as: Some("b"), ..Port::of::<u32>("a") },
@@ -488,7 +489,8 @@ mod tests {
             knobs: vec![knob, KnobDecl { name: "unstated", default: None, ..knob }, KnobDecl { name: "zero", default: Some(0.0), ..knob }],
             meta: &[("made", "by hand")],
             tested: Some("exact"),
-            ..Component::new("Gives b.", crate::node_maker(|_| unimplemented!()))
+            doc: "Gives b.",
+            ..Node::new(crate::instance_maker(|_| unimplemented!()))
         };
         let declared = Declared::of("mine", &c, &types(|| NodeType { is: Some(TypeId::of::<u32>()), ..Default::default() }));
         let mut bytes = vec![];
@@ -496,8 +498,8 @@ mod tests {
         let back = declared_in(&mut In::receive(&mut bytes.as_slice()).unwrap()).unwrap();
         assert_eq!(back, declared);
         let lib = Declared::added(types(|| NodeType { is: Some(TypeId::of::<f32>()), ..Default::default() }), &[back]);
-        let held = lib.component("mine").unwrap();
-        let ports = |c: &Component| c.inputs.iter().chain(&c.outputs).map(|p| (p.name, p.ty_name, p.need, p.starts_as, p.kept_as, p.reads_own, p.carries.clone())).collect::<Vec<_>>();
+        let held = lib.node("mine").unwrap();
+        let ports = |c: &Node| c.inputs.iter().chain(&c.outputs).map(|p| (p.name, p.ty_name, p.need, p.starts_as, p.kept_as, p.reads_own, p.carries.clone())).collect::<Vec<_>>();
         assert_eq!(ports(&held), ports(&c));
         assert_eq!((declared.node_type, held.is), (Some("numbers"), Some(TypeId::of::<f32>())));
         assert_eq!((held.doc, held.knobs, held.meta, held.tested), (c.doc, c.knobs, c.meta, c.tested));

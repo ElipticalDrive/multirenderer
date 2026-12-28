@@ -21,7 +21,7 @@ use super::world_state::{self, Entry, Hints, Mark, State};
 use mr_core::{KnobDecl, Knobs, Port, Spacing};
 
 /// The knob `piece`'s default: the largest power of two at which every storage, wherever its state
-/// is, gave a piece full of cells within a frame of a 60th of a second; at twice it the slowest took
+/// is, gave a piece full of cells within a run of a 60th of a second; at twice it the slowest took
 /// two.
 const PIECE: f64 = 16.0;
 

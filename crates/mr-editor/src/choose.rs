@@ -1,12 +1,12 @@
-//! What a picker lists and what picking an entry makes: components, stored types, outputs,
-//! units, APIs, devices, programs. Entries that cannot fit come last, with why; they may
+//! What a picker lists and what picking an entry makes: nodes, stored types, outputs,
+//! units, APIs, devices, pipelines. Entries that cannot fit come last, with why; they may
 //! be picked all the same, the compile saying what is wrong.
 use std::{
     collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
 };
 
-use mr_core::{BuiltStructure, UnitSpec, structure::{End, NodeSpec, Timing}};
+use mr_core::{BuiltPipeline, UnitSpec, pipeline::{End, InstanceSpec, Timing}};
 
 use mr_parts::sink::Sink;
 
@@ -23,10 +23,10 @@ use crate::{
 /// A choice to be made.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
-    /// The component of a new node, bound to an end.
-    Node { bound: Option<Loose> },
-    /// Another component of a node.
-    Component { id: String },
+    /// The node of a new node instance, bound to an end.
+    NodeInstance { bound: Option<Loose> },
+    /// Another node of a node instance.
+    Node { id: String },
     /// The type of a new input node; of one there.
     Input,
     InputType { name: String },
@@ -40,11 +40,11 @@ pub enum Choice {
     UnitDevices { name: String },
     /// The first device of a new unit.
     NewUnit { name: String },
-    /// A program to open; `beside`: another time even if it is open.
+    /// A pipeline to open; `beside`: another time even if it is open.
     File { beside: bool },
-    /// A program to open as a copy (no file of its own).
+    /// A pipeline to open as a copy (no file of its own).
     Copy,
-    /// What feeds an input node of the shown program: it feeds every other it can too.
+    /// What feeds an input node of the shown pipeline: it feeds every other it can too.
     Feeds { input: String },
     /// Where an output goes.
     Goes { output: String },
@@ -76,20 +76,20 @@ pub struct Entry {
     /// Whether the end of its text says most (a path's does): where the text is cut, its
     /// beginning gives way.
     pub tail: bool,
-    /// A program's facts: each facet with a value it has.
+    /// A pipeline's facts: each facet with a value it has.
     pub facts: Vec<(String, String)>,
-    /// A program's leading comment; a world's doc and settings.
+    /// A pipeline's leading comment; a world's doc and settings.
     pub description: String,
-    /// A program's kind at each of [`RANKS`], as [`kinds`] derives it.
+    /// A pipeline's kind at each of [`RANKS`], as [`kinds`] derives it.
     pub kinds: Vec<String>,
     /// A world's picture.
     pub picture: Option<crate::describe::Picture>,
-    /// A program's number of nodes, and when it last changed: what the list is sorted by.
-    pub nodes: Option<usize>,
+    /// A pipeline's number of nodes, and when it last changed: what the list is sorted by.
+    pub instances: Option<usize>,
     pub changed: Option<std::time::SystemTime>,
 }
 
-/// What the list of programs can be ordered by.
+/// What the list of pipelines can be ordered by.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum By {
     #[default]
@@ -105,12 +105,12 @@ impl By {
         match self {
             By::Name => "name",
             By::Changed => "changed",
-            By::Nodes => "nodes",
+            By::Nodes => "node-instances",
         }
     }
 }
 
-/// How the list of programs is ordered: by what, ascending or descending.
+/// How the list of pipelines is ordered: by what, ascending or descending.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sort {
     pub by: By,
@@ -140,7 +140,7 @@ pub fn sorted(groups: &[Group], sort: Sort) -> Vec<Group> {
                 let by = match sort.by {
                     By::Name => return if sort.down { name.reverse() } else { name },
                     By::Changed => (a.changed.is_some(), b.changed.is_some(), a.changed.cmp(&b.changed)),
-                    By::Nodes => (a.nodes.is_some(), b.nodes.is_some(), a.nodes.cmp(&b.nodes)),
+                    By::Nodes => (a.instances.is_some(), b.instances.is_some(), a.instances.cmp(&b.instances)),
                 };
                 match (by.0, by.1) {
                     (false, false) => name,
@@ -164,7 +164,7 @@ pub struct Card {
 }
 
 impl Card {
-    /// The card of `e`, if it is a program read or a world.
+    /// The card of `e`, if it is a pipeline read or a world.
     pub fn of(e: &Entry) -> Option<Card> {
         if e.facts.is_empty() && e.picture.is_none() && e.description.is_empty() {
             return None;
@@ -221,25 +221,25 @@ pub struct Group {
 /// What choices are made among.
 pub struct Offer<'a> {
     pub library: &'a Described,
-    pub graph: &'a BuiltStructure,
+    pub graph: &'a BuiltPipeline,
     pub recent: &'a [PathBuf],
     pub around: &'a Around,
-    /// What the structure's views ask for as its worlds use it; `None`: no world is known.
+    /// What the pipeline's views ask for as its worlds use it; `None`: no world is known.
     pub asked: Option<&'a mr_parts::Asked>,
     /// What is typed in the picker (a file may be named by its path).
     pub typed: &'a str,
-    /// What was read of the programs listed.
+    /// What was read of the pipelines listed.
     pub heads: &'a Heads,
-    /// The open programs.
+    /// The open pipelines.
     pub open: &'a [crate::editor::Open],
-    /// The document the structure is of, for what it was before.
+    /// The document the pipeline is of, for what it was before.
     pub doc: Option<&'a Document>,
 }
 
-/// What was read of each program, or why it does not read.
+/// What was read of each pipeline, or why it does not read.
 pub type Heads = HashMap<PathBuf, Result<Head, String>>;
 
-/// What a program says of itself: its leading comment, and what it is made of.
+/// What a pipeline says of itself: its leading comment, and what it is made of.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Head {
     /// When the file last changed, if the system says.
@@ -248,20 +248,20 @@ pub struct Head {
     pub of: Of,
 }
 
-/// Where what a program is made of is known from.
+/// Where what a pipeline is made of is known from.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Of {
-    /// The structure it builds.
-    Structure(Box<BuiltStructure>),
+    /// The pipeline it builds.
+    Pipeline(Box<BuiltPipeline>),
     /// The index of the graphs kept as source ([`crate::graphs`]), nothing built.
     Index(MadeOf),
 }
 
 impl Head {
-    /// What the program is made of.
+    /// What the pipeline is made of.
     pub fn made(&self, library: &Described) -> MadeOf {
         match &self.of {
-            Of::Structure(graph) => MadeOf::of(library, graph),
+            Of::Pipeline(graph) => MadeOf::of(library, graph),
             Of::Index(made) => made.clone(),
         }
     }
@@ -280,7 +280,7 @@ pub const COPY: &str = "copy of ";
 
 /// The shipped renderers, by name.
 fn shipped() -> Vec<PathBuf> {
-    mr_parts::programs().iter().map(|p| p.name.into()).collect()
+    mr_parts::pipelines().iter().map(|p| p.name.into()).collect()
 }
 
 /// A file's modification time and size.
@@ -299,7 +299,7 @@ pub(crate) fn stamp(path: &Path) -> Option<Stamp> {
     Some(index.map_or(own, |i| (own.0.max(i.0), own.1 + i.1)))
 }
 
-/// What the program at `path` says of itself, or why it does not read; reads the file. A source
+/// What the pipeline at `path` says of itself, or why it does not read; reads the file. A source
 /// is built for it, but for one of the graphs kept with their index.
 pub fn head(path: &Path) -> Result<Head, String> {
     let set = graphs::set();
@@ -308,20 +308,20 @@ pub fn head(path: &Path) -> Result<Head, String> {
     }
     let read = Content::read(path);
     let changed = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    read.map(|c| Head { changed, description: c.description(), of: Of::Structure(Box::new(c.graph)) })
+    read.map(|c| Head { changed, description: c.description(), of: Of::Pipeline(Box::new(c.graph)) })
 }
 
-/// What a program is made of, as the library knows its parts: the node types of its nodes, their
-/// components, the types of its inputs, its units' devices and the APIs it states, each
+/// What a pipeline is made of, as the library knows its parts: the node types of its node
+/// instances, their nodes, the types of its inputs, its units' devices and the APIs it states, each
 /// sorted, once.
-pub fn facts(library: &Described, graph: &BuiltStructure) -> String {
+pub fn facts(library: &Described, graph: &BuiltPipeline) -> String {
     MadeOf::of(library, graph).said()
 }
 
-/// What a program is made of, by facet (as `facts` says it): each facet's values, sorted, once;
+/// What a pipeline is made of, by facet (as `facts` says it): each facet's values, sorted, once;
 /// facets of no value left out.
-pub fn facets_of(library: &Described, graph: &BuiltStructure) -> Vec<(&'static str, Vec<String>)> {
-    let of = |n: &NodeSpec| library.component(&n.component).and_then(|a| a.node_type).map(|t| t.0.to_string());
+pub fn facets_of(library: &Described, graph: &BuiltPipeline) -> Vec<(&'static str, Vec<String>)> {
+    let of = |n: &InstanceSpec| library.node(&n.node).and_then(|a| a.node_type).map(|t| t.0.to_string());
     let mut said = vec![];
     let mut say = |what: &'static str, mut names: Vec<String>| {
         names.sort();
@@ -330,15 +330,15 @@ pub fn facets_of(library: &Described, graph: &BuiltStructure) -> Vec<(&'static s
             said.push((what, names));
         }
     };
-    say("node types", graph.nodes.iter().filter_map(of).collect());
-    say("components", graph.nodes.iter().map(|n| n.component.clone()).collect());
+    say("node types", graph.instances.iter().filter_map(of).collect());
+    say("nodes", graph.instances.iter().map(|n| n.node.clone()).collect());
     say("inputs", graph.inputs.iter().map(|i| i.ty.clone()).collect());
-    say("devices", graph.topology.units.iter().flat_map(|u| u.devices.iter().cloned()).chain(graph.nodes.iter().flat_map(|n| n.on.iter().cloned())).collect());
-    say("APIs", graph.nodes.iter().filter_map(|n| n.api.clone()).collect());
+    say("devices", graph.topology.units.iter().flat_map(|u| u.devices.iter().cloned()).chain(graph.instances.iter().flat_map(|n| n.on.iter().cloned())).collect());
+    say("APIs", graph.instances.iter().filter_map(|n| n.api.clone()).collect());
     said
 }
 
-/// A program, once read: its leading comment, else what it is made of, first; then what it is
+/// A pipeline, once read: its leading comment, else what it is made of, first; then what it is
 /// made of (nothing shown before).
 pub(crate) fn file(path: &Path, heads: &Heads, library: &Described) -> Entry {
     let key = path.to_string_lossy().into_owned();
@@ -355,7 +355,7 @@ pub(crate) fn file(path: &Path, heads: &Heads, library: &Described) -> Entry {
                 facts: facts.collect(),
                 description: head.description.clone(),
                 kinds: made.kinds,
-                nodes: Some(made.nodes),
+                instances: Some(made.instances),
                 changed: head.changed,
                 ..unread
             }
@@ -365,25 +365,26 @@ pub(crate) fn file(path: &Path, heads: &Heads, library: &Described) -> Entry {
     }
 }
 
-/// The ranks programs are classed by, the most telling first: how the image comes about
-/// (the node type of what feeds the first node every input reaches, from where two inputs
-/// meet), what stands between the inputs that reach it only through that and it (their nodes
-/// fed by them alone, by component), where those run (devices, APIs), and the variant (a
-/// reference among them, nodes after the image's, edges asynchronous, late, iterated or gated).
+/// The ranks pipelines are classed by, the most telling first: how the image comes about
+/// (the node type of what feeds the first node instance every input reaches, from where two inputs
+/// meet), what stands between the inputs that reach it only through that and it (their node
+/// instances fed by them alone, by node), where those run (devices, APIs), and the variant (a
+/// reference among them, node instances after the image's, edges asynchronous, late, iterated or
+/// gated).
 pub const RANKS: [&str; 4] = ["image by", "storage", "runs on", "variant"];
 
-/// A program's kind at each of [`RANKS`], derived from its structure and what its components
+/// A pipeline's kind at each of [`RANKS`], derived from its pipeline and what its nodes
 /// declare.
-pub fn kinds(library: &Described, graph: &BuiltStructure) -> Vec<String> {
+pub fn kinds(library: &Described, graph: &BuiltPipeline) -> Vec<String> {
     let graph = &graph.ungrouped();
     let now: Vec<_> = graph.edges.iter().filter(|e| !matches!(e.timing, Timing::Late | Timing::Iterated)).collect();
-    fn reached_from<'g>(now: &[&'g mr_core::structure::EdgeSpec], from: &'g str) -> BTreeSet<&'g str> {
+    fn reached_from<'g>(now: &[&'g mr_core::pipeline::EdgeSpec], from: &'g str) -> BTreeSet<&'g str> {
         let mut seen: BTreeSet<&str> = [from].into();
         loop {
             let n = seen.len();
             for e in now {
-                if seen.contains(e.from.node.as_str()) {
-                    seen.insert(&e.to.node);
+                if seen.contains(e.from.instance.as_str()) {
+                    seen.insert(&e.to.instance);
                 }
             }
             if seen.len() == n {
@@ -394,12 +395,12 @@ pub fn kinds(library: &Described, graph: &BuiltStructure) -> Vec<String> {
     let reached: Vec<(&str, BTreeSet<&str>)> = graph.inputs.iter().map(|i| (i.name.as_str(), reached_from(&now, &i.name))).collect();
     let fed = |id: &str| reached.iter().filter(|r| r.1.contains(id)).map(|r| r.0).collect::<BTreeSet<_>>();
     // The nodes the outputs show, in an order where each comes after what feeds it now.
-    let mut needed: BTreeSet<&str> = graph.outputs.iter().map(|o| o.1.node.as_str()).collect();
+    let mut needed: BTreeSet<&str> = graph.outputs.iter().map(|o| o.1.instance.as_str()).collect();
     loop {
         let n = needed.len();
         for e in &now {
-            if needed.contains(e.to.node.as_str()) {
-                needed.insert(&e.from.node);
+            if needed.contains(e.to.instance.as_str()) {
+                needed.insert(&e.from.instance);
             }
         }
         if needed.len() == n {
@@ -407,24 +408,24 @@ pub fn kinds(library: &Described, graph: &BuiltStructure) -> Vec<String> {
         }
     }
     let mut order: Vec<&str> = vec![];
-    let nodes: Vec<&str> = graph.nodes.iter().map(|n| n.id.as_str()).filter(|n| needed.contains(n)).collect();
-    while order.len() < nodes.len() {
-        let ready = nodes.iter().find(|n| !order.contains(n) && now.iter().all(|e| e.to.node != **n || !nodes.contains(&e.from.node.as_str()) || order.contains(&e.from.node.as_str())));
+    let instances: Vec<&str> = graph.instances.iter().map(|n| n.id.as_str()).filter(|n| needed.contains(n)).collect();
+    while order.len() < instances.len() {
+        let ready = instances.iter().find(|n| !order.contains(n) && now.iter().all(|e| e.to.instance != **n || !instances.contains(&e.from.instance.as_str()) || order.contains(&e.from.instance.as_str())));
         match ready {
             Some(n) => order.push(n),
             None => {
-                let rest: Vec<&str> = nodes.iter().copied().filter(|n| !order.contains(n)).collect();
+                let rest: Vec<&str> = instances.iter().copied().filter(|n| !order.contains(n)).collect();
                 order.extend(rest);
             }
         }
     }
-    let used: BTreeSet<&str> = graph.outputs.iter().flat_map(|o| fed(&o.1.node)).collect();
+    let used: BTreeSet<&str> = graph.outputs.iter().flat_map(|o| fed(&o.1.instance)).collect();
     let Some(&meet) = order.iter().find(|n| fed(n).is_superset(&used)).or(order.last()) else { return vec![] };
-    let feeds = |a: &str, b: &str| now.iter().any(|e| e.from.node == a && e.to.node == b);
+    let feeds = |a: &str, b: &str| now.iter().any(|e| e.from.instance == a && e.to.instance == b);
     let seen = order.iter().copied().find(|n| feeds(n, meet) && fed(n).len() >= 2).unwrap_or(meet);
-    let spec = |id: &str| graph.nodes.iter().find(|n| n.id == id);
-    let about = |id: &str| spec(id).and_then(|n| library.component(&n.component));
-    let image = about(seen).and_then(|a| a.node_type).map_or_else(|| spec(seen).map_or(String::new(), |n| n.component.clone()), |t| t.0.to_string());
+    let spec = |id: &str| graph.instances.iter().find(|n| n.id == id);
+    let about = |id: &str| spec(id).and_then(|n| library.node(&n.node));
+    let image = about(seen).and_then(|a| a.node_type).map_or_else(|| spec(seen).map_or(String::new(), |n| n.node.clone()), |t| t.0.to_string());
     let mut through: BTreeSet<&str> = fed(seen).into_iter().filter(|i| !feeds(i, meet)).collect();
     if through.is_empty() {
         through = fed(seen);
@@ -437,7 +438,7 @@ pub fn kinds(library: &Described, graph: &BuiltStructure) -> Vec<String> {
     };
     let chains = graph.inputs.iter().filter(|i| through.contains(i.name.as_str())).map(|i| {
         let alone = order.iter().filter(|n| fed(n) == [i.name.as_str()].into());
-        once(alone.filter_map(|n| spec(n)).map(|n| n.component.clone()).collect()).join(" → ")
+        once(alone.filter_map(|n| spec(n)).map(|n| n.node.clone()).collect()).join(" → ")
     });
     let storage = words(chains.filter(|c| !c.is_empty()).collect(), "none");
     let behind: Vec<&str> = order.iter().copied().filter(|n| fed(n).iter().any(|i| through.contains(i))).collect();
@@ -527,11 +528,11 @@ fn port<'a>(list: &'a [PortAbout], ty: Option<&String>) -> Option<&'a PortAbout>
     list.iter().find(|p| ty.is_none() || p.ty.as_ref() == ty)
 }
 
-/// Every component by node type, with why one does not fit, or else why the library refuses
+/// Every node by node type, with why one does not fit, or else why the library refuses
 /// its description.
-pub fn components(library: &Described, now: Option<&str>, no: &dyn Fn(&About) -> Option<String>) -> Vec<Group> {
+pub fn nodes(library: &Described, now: Option<&str>, no: &dyn Fn(&About) -> Option<String>) -> Vec<Group> {
     let mut out: Vec<Group> = vec![];
-    for (name, about) in library.components() {
+    for (name, about) in library.nodes() {
         let (ty, doc) = about.node_type.unwrap_or(("no node type declared", ""));
         let marks = about.reference.then(|| "reference".to_string()).into_iter().collect();
         let entry = Entry { key: name.into(), text: name.into(), doc: about.doc.into(), marks, now: now == Some(name), no: no(about).or_else(|| about.refused.clone()), ..Entry::default() };
@@ -547,7 +548,7 @@ pub fn components(library: &Described, now: Option<&str>, no: &dyn Fn(&About) ->
 /// Before the key of what is shown as well as what an output shows.
 const ALSO: &str = "also ";
 
-/// Every output of the program, by node; of the output `of`, first what it showed before, each but
+/// Every output of the pipeline, by node; of the output `of`, first what it showed before, each but
 /// the one it shows to be shown instead or as well.
 fn outputs(o: &Offer, of: Option<&str>) -> Vec<Group> {
     let now = of.and_then(|name| o.graph.outputs.iter().find(|p| p.0 == name)).map(|p| &p.1);
@@ -557,15 +558,15 @@ fn outputs(o: &Offer, of: Option<&str>) -> Vec<Group> {
         let also = (of.is_some() && no.is_none() && now != Some(&end)).then(|| format!("{ALSO}{end}"));
         Entry { key: end.to_string(), text: name.into(), doc: ty.into(), now: now == Some(&end), no, also, ..Entry::default() }
     };
-    for n in &o.graph.nodes {
-        let about = o.library.node(o.graph, n);
-        let end = |p: &PortAbout| End { node: n.id.clone(), port: p.name.clone() };
+    for n in &o.graph.instances {
+        let about = o.library.instance(o.graph, n);
+        let end = |p: &PortAbout| End { instance: n.id.clone(), port: p.name.clone() };
         let entries = about.outputs.iter().map(|p| entry(end(p), &format!("{}.{}", n.id, p.name), p.ty.as_deref().unwrap_or("")));
-        out.push(Group { name: format!("{} ({})", n.id, n.component), doc: about.component.map_or("", |c| c.doc).into(), entries: entries.collect() });
+        out.push(Group { name: format!("{} ({})", n.id, n.node), doc: about.node.map_or("", |c| c.doc).into(), entries: entries.collect() });
     }
-    let end = |name: &String| End { node: name.clone(), port: mr_core::structure::INPUT_PORT.into() };
+    let end = |name: &String| End { instance: name.clone(), port: mr_core::pipeline::INPUT_PORT.into() };
     let inputs = o.graph.inputs.iter().map(|i| entry(end(&i.name), &i.name, &i.ty)).collect();
-    out.push(Group { name: "inputs".into(), doc: "the values given to the program".into(), entries: inputs });
+    out.push(Group { name: "inputs".into(), doc: "the values given to the pipeline".into(), entries: inputs });
     if let Some(before) = of.and_then(|name| o.doc?.showed(name)) {
         let entries: Vec<Entry> = out.iter().flat_map(|g| &g.entries).filter(|e| e.key == before.to_string()).cloned().collect();
         out.insert(0, Group { name: "shown before".into(), doc: "what it showed until it was last changed".into(), entries });
@@ -573,7 +574,7 @@ fn outputs(o: &Offer, of: Option<&str>) -> Vec<Group> {
     out
 }
 
-/// The programs listed: the one typed (if not listed otherwise), those opened last, those
+/// The pipelines listed: the one typed (if not listed otherwise), those opened last, those
 /// shipped (`copies`: every one, else those not opened last).
 fn paths(o: &Offer, copies: bool) -> (Option<PathBuf>, Vec<PathBuf>) {
     let typed = Path::new(o.typed.trim());
@@ -583,12 +584,12 @@ fn paths(o: &Offer, copies: bool) -> (Option<PathBuf>, Vec<PathBuf>) {
     (typed, shipped.into_iter().filter(|p| copies || !o.recent.iter().any(|r| same_file(r, p))).collect())
 }
 
-/// Whether a choice is of programs: its picker is a window of its own.
+/// Whether a choice is of pipelines: its picker is a window of its own.
 pub(crate) fn of_files(choice: &Choice) -> bool {
     matches!(choice, Choice::File { .. } | Choice::Copy)
 }
 
-/// The programs a choice lists, whose leading comments it shows.
+/// The pipelines a choice lists, whose leading comments it shows.
 pub fn listed(o: &Offer, choice: &Choice) -> Vec<PathBuf> {
     let copies = match choice {
         Choice::File { .. } => true,
@@ -602,8 +603,8 @@ pub fn listed(o: &Offer, choice: &Choice) -> Vec<PathBuf> {
     all
 }
 
-/// The programs: the one typed, those opened last, those shipped, the graphs kept as source.
-/// `copies`: the shipped ones, the basic programs, and the graphs are opened as copies (their
+/// The pipelines: the one typed, those opened last, those shipped, the graphs kept as source.
+/// `copies`: the shipped ones, the basic pipelines, and the graphs are opened as copies (their
 /// keys say so), every one of them listed.
 fn files(o: &Offer, copies: bool) -> Vec<Group> {
     let mut out = vec![];
@@ -616,15 +617,15 @@ fn files(o: &Offer, copies: bool) -> Vec<Group> {
         e if copies => Entry { key: format!("{COPY}{}", e.key), ..e },
         e => e,
     };
-    let doc = "the renderers shipped, Rust programs, each opened as a copy of the structure it builds: the first edit makes your own, a `.rs` file";
+    let doc = "the renderers shipped, Rust programs, each opened as a copy of the pipeline it builds: the first edit makes your own, a `.rs` file";
     out.push(Group { name: "shipped".into(), doc: doc.into(), entries: rest.iter().map(entry).collect() });
     let doc = "the graphs kept as source (`graphs/`), each opened as a copy, and built only then";
     out.push(Group { name: "graphs".into(), doc: doc.into(), entries: graphs::set().graphs().iter().map(entry).collect() });
     out
 }
 
-fn node<'a>(graph: &'a BuiltStructure, id: &str) -> Option<&'a NodeSpec> {
-    graph.nodes.iter().find(|n| n.id == id)
+fn instance<'a>(graph: &'a BuiltPipeline, id: &str) -> Option<&'a InstanceSpec> {
+    graph.instances.iter().find(|n| n.id == id)
 }
 
 fn one(name: &str, doc: &str, entries: Vec<Entry>) -> Vec<Group> {
@@ -636,7 +637,7 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
     let plain = |key: &str, text: String, doc: String| Entry { key: key.into(), text, doc, ..Entry::default() };
     let all = match choice {
         Choice::Palette { line, args } => crate::palette::groups(o, line, *args),
-        Choice::Node { bound } => {
+        Choice::NodeInstance { bound } => {
             let no = |about: &About| {
                 let (list, end, output, what) = match bound.as_ref()? {
                     Loose::From(end) => (&about.inputs, end, true, "takes"),
@@ -648,16 +649,16 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
                     None => Some(format!("no port of it {what} {}", ty.unwrap_or("anything".into()))),
                 }
             };
-            components(o.library, None, &no)
+            nodes(o.library, None, &no)
         }
-        Choice::Component { id } => {
-            let now = node(o.graph, id).map(|n| n.component.as_str());
-            let of = now.and_then(|n| o.library.component(n)).and_then(|a| a.node_type).map(|t| t.0);
+        Choice::Node { id } => {
+            let now = instance(o.graph, id).map(|n| n.node.as_str());
+            let of = now.and_then(|n| o.library.node(n)).and_then(|a| a.node_type).map(|t| t.0);
             let no = |about: &About| match (of, about.node_type.map(|t| t.0)) {
-                (Some(a), Some(b)) if a != b => Some(format!("of node type {b}; the node is of type {a}")),
+                (Some(a), Some(b)) if a != b => Some(format!("of node type {b}; the node instance is of type {a}")),
                 _ => None,
             };
-            components(o.library, now, &no)
+            nodes(o.library, now, &no)
         }
         Choice::Input | Choice::InputType { .. } => {
             let now = match choice {
@@ -673,13 +674,13 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
         Choice::Output => outputs(o, None),
         Choice::OutputFrom { name } => outputs(o, Some(name)),
         Choice::Unit { id } => {
-            let Some(n) = node(o.graph, id) else { return vec![] };
-            let about = o.library.of_node(o.graph, n);
+            let Some(n) = instance(o.graph, id) else { return vec![] };
+            let about = o.library.of_instance(o.graph, n);
             let no = |unit: Option<&str>| {
                 let devices = o.library.devices_of(o.graph, unit);
                 let has = |a: &About| devices.iter().any(|d| d.apis.iter().any(|api| a.apis.contains(api)));
                 let of = devices.iter().map(|d| format!("{}: {}", d.name, d.apis.join(", "))).collect::<Vec<_>>().join("; ");
-                about.as_ref().filter(|a| !has(a)).map(|_| format!("`{}` has code in none of its devices' APIs ({of})", n.component))
+                about.as_ref().filter(|a| !has(a)).map(|_| format!("`{}` has code in none of its devices' APIs ({of})", n.node))
             };
             let host = o.library.host().map_or("", |d| d.name);
             let default = Entry { now: n.unit.is_none(), no: no(None), ..plain(NONE, "the default unit".into(), format!("lives on the host's device, {host}")) };
@@ -687,27 +688,27 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
             one("units", "a domain of separate control, on one or more devices", std::iter::once(default).chain(named).collect())
         }
         Choice::Api { id } => {
-            let Some(n) = node(o.graph, id) else { return vec![] };
-            let about = o.library.of_node(o.graph, n);
+            let Some(n) = instance(o.graph, id) else { return vec![] };
+            let about = o.library.of_instance(o.graph, n);
             let devices = o.library.devices_of(o.graph, n.unit.as_deref());
             let no = |api: &&str| match () {
-                _ if about.as_ref().is_some_and(|a| !a.apis.contains(api)) => Some(format!("`{}` has no code in it", n.component)),
+                _ if about.as_ref().is_some_and(|a| !a.apis.contains(api)) => Some(format!("`{}` has no code in it", n.node)),
                 _ if !devices.iter().any(|d| d.apis.contains(api)) => Some("no device of its unit supports it".into()),
                 _ => None,
             };
             let default = Entry { now: n.api.is_none(), ..plain(NONE, "not stated".into(), "the one that fits, where one does".into()) };
             let reached = |api: &&str| o.library.devices.iter().filter(|d| d.apis.contains(api)).map(|d| d.name).collect::<Vec<_>>().join(", ");
             let named = o.library.apis.iter().map(|a| Entry { now: n.api.as_deref() == Some(a), no: no(a), ..plain(a, a.to_string(), format!("reaches {}", reached(a))) });
-            one("APIs", "what a node's code is in", std::iter::once(default).chain(named).collect())
+            one("APIs", "what a node instance's code is in", std::iter::once(default).chain(named).collect())
         }
         Choice::Devices { id } => {
-            let Some(n) = node(o.graph, id) else { return vec![] };
+            let Some(n) = instance(o.graph, id) else { return vec![] };
             let devices = o.library.devices_of(o.graph, n.unit.as_deref());
-            let about = o.library.of_node(o.graph, n);
+            let about = o.library.of_instance(o.graph, n);
             let entry = |d: &crate::describe::Device| {
                 let no = match () {
                     _ if !devices.iter().any(|e| e.name == d.name) => Some("not a device of its unit".into()),
-                    _ if about.as_ref().is_some_and(|a| !d.apis.iter().any(|api| a.apis.contains(api))) => Some(format!("`{}` has code in none of its APIs", n.component)),
+                    _ if about.as_ref().is_some_and(|a| !d.apis.iter().any(|api| a.apis.contains(api))) => Some(format!("`{}` has code in none of its APIs", n.node)),
                     _ => None,
                 };
                 Entry { now: n.on.iter().any(|e| e == d.name), no, ..plain(d.name, d.name.into(), format!("APIs: {}", d.apis.join(", "))) }
@@ -729,7 +730,7 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
             one("devices", "the device slots the library's APIs reach here", known.chain(missing).collect())
         }
         Choice::File { .. } => {
-            let mut out = one("", "", vec![plain(NEW, NEW.into(), "a new program, its build empty".into())]);
+            let mut out = one("", "", vec![plain(NEW, NEW.into(), "a new pipeline, its build empty".into())]);
             out.extend(files(o, true));
             out
         }
@@ -739,7 +740,7 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
             let entry = |(w, inputs): &(&crate::describe::WorldAbout, Vec<String>)| world(w, inputs, now.is_some_and(|n| n.name == w.name));
             let feeders = boundary::feeders(o.graph, o.library);
             let these = feeders.iter().filter(|(_, inputs)| inputs.contains(input));
-            one("worlds", "each feeds every input of the program it can", these.map(entry).collect())
+            one("worlds", "each feeds every input of the pipeline it can", these.map(entry).collect())
         }
         Choice::Goes { output } => {
             let Some((_, end)) = o.graph.outputs.iter().find(|p| p.0 == *output) else { return vec![] };
@@ -890,16 +891,16 @@ pub fn pick(o: &Offer, choice: &Choice, key: &str) -> Result<Picked, String> {
     let also = key.strip_prefix(ALSO);
     let end = || {
         let key = also.unwrap_or(key);
-        let (node, port) = key.split_once('.').unwrap_or((key, mr_core::structure::INPUT_PORT));
-        End { node: node.into(), port: port.into() }
+        let (instance, port) = key.split_once('.').unwrap_or((key, mr_core::pipeline::INPUT_PORT));
+        End { instance: instance.into(), port: port.into() }
     };
     let commands = match choice {
-        Choice::Node { bound } => {
+        Choice::NodeInstance { bound } => {
             let id = gesture::new_id(o.graph, key);
-            let about = o.library.component(key);
-            let mut edits = vec![Edit::AddNode { id: id.clone(), component: key.into() }];
+            let about = o.library.node(key);
+            let mut edits = vec![Edit::AddInstance { id: id.clone(), node: key.into() }];
             let ty = |end: &End, output| o.library.carried(o.graph, end, output);
-            let new = |p: &PortAbout| End { node: id.clone(), port: p.name.clone() };
+            let new = |p: &PortAbout| End { instance: id.clone(), port: p.name.clone() };
             match bound {
                 Some(Loose::From(from)) => {
                     let p = about.and_then(|a| port(&a.inputs, ty(from, true).as_ref()));
@@ -911,9 +912,9 @@ pub fn pick(o: &Offer, choice: &Choice, key: &str) -> Result<Picked, String> {
                 }
                 None => {}
             }
-            added(Item::Node(id), Edit::Several(edits))
+            added(Item::NodeInstance(id), Edit::Several(edits))
         }
-        Choice::Component { id } => vec![edit(Edit::SetComponent { id: id.clone(), component: key.into() })],
+        Choice::Node { id } => vec![edit(Edit::SetNode { id: id.clone(), node: key.into() })],
         Choice::Input => {
             let name = gesture::new_input(o.graph, key);
             added(Item::Input(name.clone()), Edit::AddInput { name, ty: key.into() })
@@ -928,7 +929,7 @@ pub fn pick(o: &Offer, choice: &Choice, key: &str) -> Result<Picked, String> {
         Choice::Unit { id } => vec![edit(Edit::SetUnit { id: id.clone(), unit: name })],
         Choice::Api { id } => vec![edit(Edit::SetApi { id: id.clone(), api: name })],
         Choice::Devices { id } => {
-            let on = node(o.graph, id).map_or(&[][..], |n| &n.on);
+            let on = instance(o.graph, id).map_or(&[][..], |n| &n.on);
             let on = name.map_or(vec![], |d| toggled(on, &d));
             vec![edit(Edit::SetDevices { id: id.clone(), on })]
         }

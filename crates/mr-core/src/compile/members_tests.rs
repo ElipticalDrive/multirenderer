@@ -1,9 +1,9 @@
 //! A type of members ([`crate::Parts::members`]), declared here alone: `pair`, its parts `a`
-//! and `b` each a value of its own (one word), read by nodes reading one part each.
+//! and `b` each a value of its own (one word), read by node instances reading one part each.
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
-use crate::structure::Structure;
+use crate::pipeline::Pipeline;
 use crate::{Category, Parts, TypePart, input::InputElement};
 
 crate::parts! {
@@ -14,7 +14,7 @@ crate::parts! {
     }
 }
 
-/// The whole pair, as a node's code never sees it: its members are what is given.
+/// The whole pair, as a node instance's code never sees it: its members are what is given.
 struct Pair;
 struct A(u32);
 struct B(u32);
@@ -69,7 +69,7 @@ fn pair(name: &'static str) -> Port {
 
 /// Reads the member `part` of its pair, and adds 100.
 struct ReadOne(Option<usize>);
-impl DynNode for ReadOne {
+impl DynInstance for ReadOne {
     fn call(&mut self, _: usize, io: &mut Io) {
         let m = self.0.expect("its member held");
         let v = io.value(m).expect("its member given");
@@ -78,8 +78,8 @@ impl DynNode for ReadOne {
     }
 }
 
-fn read(part: &'static str) -> Component {
-    Component {
+fn read(part: &'static str) -> Node {
+    Node {
         inputs: vec![pair("p").reads(part)],
         outputs: vec![num("out")],
         functions: vec![FnDecl {
@@ -88,19 +88,20 @@ fn read(part: &'static str) -> Component {
             apis: vec!["native"],
             ..FnDecl::new("f", crate::Domain::Once)
         }],
-        ..Component::new("", match part {
-            "a" => crate::node_maker(|k| Box::new(ReadOne(k.member_in(0, "a")))),
-            _ => crate::node_maker(|k| Box::new(ReadOne(k.member_in(0, "b")))),
+        doc: "",
+        ..Node::new(match part {
+            "a" => crate::instance_maker(|k| Box::new(ReadOne(k.member_in(0, "a")))),
+            _ => crate::instance_maker(|k| Box::new(ReadOne(k.member_in(0, "b")))),
         })
     }
 }
 
-/// The members a `give` node was made to give, as bits (a: 1, b: 2).
+/// The members a `give` node instance was made to give, as bits (a: 1, b: 2).
 static GIVEN: AtomicU32 = AtomicU32::new(0);
 
 /// Gives a pair, a 3 and b 5, each member only where held.
 struct Give(Option<usize>, Option<usize>);
-impl DynNode for Give {
+impl DynInstance for Give {
     fn call(&mut self, _: usize, io: &mut Io) {
         if let Some(a) = self.0 {
             io.put(a, A(3));
@@ -111,15 +112,16 @@ impl DynNode for Give {
     }
 }
 
-fn give(given: &'static AtomicU32) -> Component {
-    Component {
+fn give(given: &'static AtomicU32) -> Node {
+    Node {
         outputs: vec![pair("out").gives("a").gives("b")],
         functions: vec![FnDecl {
             writes: vec![Write::Output { port: 0, how: Out::One }],
             apis: vec!["native"],
             ..FnDecl::new("f", crate::Domain::Once)
         }],
-        ..Component::new("", crate::node_maker(|k| {
+        doc: "",
+        ..Node::new(crate::instance_maker(|k| {
             let (a, b) = (k.member_out(0, "a"), k.member_out(0, "b"));
             given.store(u32::from(a.is_some()) | u32::from(b.is_some()) << 1, Ordering::SeqCst);
             Box::new(Give(a, b))
@@ -130,24 +132,24 @@ fn give(given: &'static AtomicU32) -> Component {
 fn lib() -> Library {
     Library::new(
         vec![
-            ("read_a", crate::component_maker(|| read("a"))),
-            ("read_b", crate::component_maker(|| read("b"))),
-            ("give", crate::component_maker(|| give(&GIVEN))),
+            ("read_a", crate::node_maker(|| read("a"))),
+            ("read_b", crate::node_maker(|| read("b"))),
+            ("give", crate::node_maker(|| give(&GIVEN))),
         ],
         vec![],
         apis(),
     )
 }
 
-fn shown(p: &mut Program, id: &str) -> u32 {
+fn shown(p: &mut CompiledPipeline, id: &str) -> u32 {
     p.next_values().unwrap();
-    let n = p.plan.nodes.iter().position(|n| n.id == id).unwrap();
-    *p.slots[p.plan.nodes[n].slots[0]].native.as_ref().unwrap().downcast_ref().unwrap()
+    let n = p.plan.instances.iter().position(|n| n.id == id).unwrap();
+    *p.slots[p.plan.instances[n].slots[0]].native.as_ref().unwrap().downcast_ref().unwrap()
 }
 
 /// The first value of output `name` that is not its empty value (0), asking until it came: an
 /// output made apart arrives at its own pace (60 s bound a hang).
-fn came(p: &mut Program, name: &str) -> u32 {
+fn came(p: &mut CompiledPipeline, name: &str) -> u32 {
     let start = std::time::Instant::now();
     loop {
         let out = p.next_values().unwrap();
@@ -161,17 +163,17 @@ fn came(p: &mut Program, name: &str) -> u32 {
 
 #[test]
 fn a_node_reading_one_member_is_given_it_alone_and_a_member_nothing_reads_is_not_fed() {
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let p = s.input("pair").named("p");
         let r = s.add(Planted::ReadA).named("r");
         r.read("p", p);
         s.output(r.out("out")).named("shown");
     };
-    let mut p = Program::compile(&built(text), &lib()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&built(text), &lib()).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(p.inputs(), [("p.a".to_string(), "pair a".to_string())]);
     p.set_input("p.a", &InputElement::of("pair a", &[]), vec![7]).unwrap();
     assert_eq!(shown(&mut p, "r"), 107);
-    let both = |s: &Structure| {
+    let both = |s: &Pipeline| {
         let p = s.input("pair").named("p");
         let r = s.add(Planted::ReadA).named("r");
         let s_2 = s.add(Planted::ReadB).named("s");
@@ -180,7 +182,7 @@ fn a_node_reading_one_member_is_given_it_alone_and_a_member_nothing_reads_is_not
         s.output(r.out("out")).named("shown");
         s.output(s_2.out("out")).named("also");
     };
-    let mut p = Program::compile(&built(both), &lib()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&built(both), &lib()).unwrap_or_else(|e| panic!("{e:?}"));
     let names: Vec<String> = p.inputs().into_iter().map(|(n, _)| n).collect();
     assert_eq!(names, ["p.a", "p.b"]);
     p.set_input("p.b", &InputElement::of("pair b", &[]), vec![9]).unwrap();
@@ -190,24 +192,24 @@ fn a_node_reading_one_member_is_given_it_alone_and_a_member_nothing_reads_is_not
 
 #[test]
 fn a_node_giving_members_makes_only_those_read_and_its_reader_gets_its_own() {
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let g = s.add(Planted::Give).named("g");
         let r = s.add(Planted::ReadB).named("r");
         r.read("p", g.out("out"));
         s.output(r.out("out")).named("shown");
     };
-    let mut p = Program::compile(&built(text), &lib()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&built(text), &lib()).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(GIVEN.load(Ordering::SeqCst), 2, "only b is held, so only b is given");
     assert_eq!(shown(&mut p, "r"), 105);
 }
 
-/// What a node giving a pair was told of its outputs, as bits: 1 its port of members read, 2 its
-/// member `a`, 4 its member `b`.
+/// What a node instance giving a pair was told of its outputs, as bits: 1 its port of members read,
+/// 2 its member `a`, 4 its member `b`.
 static TOLD: AtomicU32 = AtomicU32::new(0);
 
 /// [`Give`], asking which of its outputs are read.
 struct Told(Give);
-impl DynNode for Told {
+impl DynInstance for Told {
     fn call(&mut self, f: usize, io: &mut Io) {
         let (a, b) = (self.0.0.expect("held"), self.0.1.expect("held"));
         let bits = [0, a, b].iter().enumerate().map(|(k, &p)| u32::from(io.wants(p)) << k).sum();
@@ -216,56 +218,56 @@ impl DynNode for Told {
     }
 }
 
-/// A member whose one reader nothing reads in turn: held, as its reader stands in the structure,
-/// and kept nowhere, the node giving it told so; the member read is given.
+/// A member whose one reader nothing reads in turn: held, as its reader stands in the pipeline,
+/// and kept nowhere, the node instance giving it told so; the member read is given.
 #[test]
 fn a_member_whose_reader_does_not_run_is_kept_nowhere() {
     static HELD: AtomicU32 = AtomicU32::new(0);
     let mut lib = lib();
-    lib.components_mut().push(("told", crate::component_maker(|| Component {
-        new: crate::node_maker(|k| Box::new(Told(Give(k.member_out(0, "a"), k.member_out(0, "b"))))),
+    lib.nodes_mut().push(("told", crate::node_maker(|| Node {
+        new: crate::instance_maker(|k| Box::new(Told(Give(k.member_out(0, "a"), k.member_out(0, "b"))))),
         ..give(&HELD)
     })));
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         let g = s.add(Planted::Told).named("g");
         let (r, idle) = (s.add(Planted::ReadB).named("r"), s.add(Planted::ReadA).named("idle"));
         r.read("p", g.out("out"));
         idle.read("p", g.out("out"));
         s.output(r.out("out")).named("shown");
     });
-    let mut p = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&pipeline, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(shown(&mut p, "r"), 105);
     assert_eq!(TOLD.load(Ordering::SeqCst), 1 | 4, "the pair read for its member b");
-    let g = p.plan.nodes.iter().find(|n| n.id == "g").unwrap();
+    let g = p.plan.instances.iter().find(|n| n.id == "g").unwrap();
     let kept: Vec<bool> = [0, 1].map(|k| p.slots[g.slots[g.knobs.members_out[k].2]].native.is_some()).to_vec();
     assert_eq!(kept, [false, true], "a kept nowhere, b kept");
 }
 
-/// A node giving a type of members is not run again while nothing it reads changed, nor is its
-/// reader: the port of members itself holds no value in any run, so none is waited for there. What
-/// the reader gives is given in every run.
+/// A node instance giving a type of members is not run again while nothing it reads changed, nor is
+/// its reader: the port of members itself holds no value in any run, so none is waited for there.
+/// What the reader gives is given in every run.
 #[test]
 fn a_node_giving_a_member_is_not_run_again_unchanged() {
     static HELD: AtomicU32 = AtomicU32::new(0);
     let mut lib = lib();
-    lib.components_mut().push(("still", crate::component_maker(|| give(&HELD))));
-    let structure = built(|s| {
+    lib.nodes_mut().push(("still", crate::node_maker(|| give(&HELD))));
+    let pipeline = built(|s| {
         let (g, r) = (s.add(Planted::Still).named("g"), s.add(Planted::ReadB).named("r"));
         r.read("p", g.out("out"));
         s.output(r.out("out")).named("shown");
     });
-    let mut p = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&pipeline, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     let mut run = || (p.next_values().unwrap()[0].words.to_vec(), p.ran());
     assert_eq!(run(), (vec![105], vec!["g.f".to_string(), "r.f".to_string()]));
     assert_eq!(run(), (vec![105], vec![]), "given again, not worked out again");
 }
 
-/// The members the `give` node of [`carrying`] was made to give (as [`GIVEN`]).
+/// The members the `give` node instance of [`carrying`] was made to give (as [`GIVEN`]).
 static OBSERVED: AtomicU32 = AtomicU32::new(0);
 
 /// Hands its pair on, member by member, each where held: the members its reader reads.
 struct Pass(Vec<(usize, usize)>);
-impl DynNode for Pass {
+impl DynInstance for Pass {
     fn call(&mut self, _: usize, io: &mut Io) {
         for &(i, o) in &self.0 {
             let v = io.value(i).expect("its member given");
@@ -278,8 +280,8 @@ impl DynNode for Pass {
     }
 }
 
-fn pass() -> Component {
-    Component {
+fn pass() -> Node {
+    Node {
         inputs: vec![pair("p")],
         outputs: vec![pair("out").carries(crate::PortRole::of("p"))],
         functions: vec![FnDecl {
@@ -288,7 +290,8 @@ fn pass() -> Component {
             apis: vec!["native"],
             ..FnDecl::new("f", crate::Domain::Once)
         }],
-        ..Component::new("", crate::node_maker(|k| {
+        doc: "",
+        ..Node::new(crate::instance_maker(|k| {
             let held = ["a", "b"].iter().filter_map(|m| Some((k.member_in(0, m)?, k.member_out(0, m)?)));
             Box::new(Pass(held.collect()))
         }))
@@ -298,10 +301,10 @@ fn pass() -> Component {
 fn carrying() -> Library {
     Library::new(
         vec![
-            ("read_a", crate::component_maker(|| read("a"))),
-            ("read_b", crate::component_maker(|| read("b"))),
-            ("give", crate::component_maker(|| give(&OBSERVED))),
-            ("pass", crate::component_maker(pass)),
+            ("read_a", crate::node_maker(|| read("a"))),
+            ("read_b", crate::node_maker(|| read("b"))),
+            ("give", crate::node_maker(|| give(&OBSERVED))),
+            ("pass", crate::node_maker(pass)),
         ],
         vec![],
         apis(),
@@ -310,7 +313,7 @@ fn carrying() -> Library {
 
 #[test]
 fn a_node_carrying_a_type_of_members_hands_on_the_members_its_readers_read_alone() {
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let p = s.input("pair").named("p");
         let c = s.add(Planted::Pass).named("c");
         let r = s.add(Planted::ReadB).named("r");
@@ -318,7 +321,7 @@ fn a_node_carrying_a_type_of_members_hands_on_the_members_its_readers_read_alone
         r.read("p", c.out("out"));
         s.output(r.out("out")).named("shown");
     };
-    let mut p = Program::compile(&built(text), &carrying()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&built(text), &carrying()).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(p.inputs(), [("p.b".to_string(), "pair b".to_string())], "only b is read through the carrier");
     p.set_input("p.b", &InputElement::of("pair b", &[]), vec![4]).unwrap();
     assert_eq!(shown(&mut p, "r"), 104);
@@ -326,13 +329,13 @@ fn a_node_carrying_a_type_of_members_hands_on_the_members_its_readers_read_alone
 
 #[test]
 fn an_observed_edge_of_a_type_of_members_is_observed_as_each_member_under_its_own_name() {
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let g = s.add(Planted::Give).named("g");
         let r = s.add(Planted::ReadB).named("r");
         r.read("p", g.out("out")).observe("seen");
         s.output(r.out("out")).named("shown");
     };
-    let mut p = Program::compile(&built(text), &carrying()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&built(text), &carrying()).unwrap_or_else(|e| panic!("{e:?}"));
     let mut names: Vec<String> = p.observed().into_iter().map(|o| o.0).collect();
     names.sort();
     assert_eq!(names, ["seen.a", "seen.b"], "an observed edge holds every part, each member observed");
@@ -448,7 +451,7 @@ const NEST_KNOBS: &[crate::InputKnob] = &[
 /// Reads one value (`U`, `V`, `Plain` as their word, `PlainExtra` as ten times the word and
 /// its extra), and adds 100.
 struct ReadNested(Option<usize>);
-impl DynNode for ReadNested {
+impl DynInstance for ReadNested {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = io.value(self.0.expect("its member held")).expect("its member given");
         let w = (v.downcast_ref::<U>().map(Word::get))
@@ -461,8 +464,8 @@ impl DynNode for ReadNested {
 
 /// Reads the part `path` of its nest (`inner.u`, `plain` or `plain.extra`); its code finds the
 /// member read by `at`.
-fn read_nested(path: &'static str, at: fn(&crate::Knobs) -> Option<usize>) -> Component {
-    Component {
+fn read_nested(path: &'static str, at: fn(&crate::Knobs) -> Option<usize>) -> Node {
+    Node {
         inputs: vec![nest("n").reads(path)],
         outputs: vec![num("out")],
         functions: vec![FnDecl {
@@ -471,16 +474,17 @@ fn read_nested(path: &'static str, at: fn(&crate::Knobs) -> Option<usize>) -> Co
             apis: vec!["native"],
             ..FnDecl::new("f", crate::Domain::Once)
         }],
-        ..Component::new("", crate::node_maker(move |k| Box::new(ReadNested(at(k)))))
+        doc: "",
+        ..Node::new(crate::instance_maker(move |k| Box::new(ReadNested(at(k)))))
     }
 }
 
-/// What the `give_nest` node was made to give, as bits: u 1, v 2, plain 4, its extra 8.
+/// What the `give_nest` node instance was made to give, as bits: u 1, v 2, plain 4, its extra 8.
 static NESTED: AtomicU32 = AtomicU32::new(0);
 
 /// Gives a nest (u 3, v 5, plain 6 with extra 7), each member and part only where held.
 struct GiveNest(Option<usize>, Option<usize>, Option<(usize, bool)>);
-impl DynNode for GiveNest {
+impl DynInstance for GiveNest {
     fn call(&mut self, _: usize, io: &mut Io) {
         if let Some(u) = self.0 {
             io.put(u, U(3));
@@ -496,15 +500,16 @@ impl DynNode for GiveNest {
     }
 }
 
-fn give_nest() -> Component {
-    Component {
+fn give_nest() -> Node {
+    Node {
         outputs: vec![nest("out").gives("inner.u").gives("inner.v").gives("plain").gives("plain.extra")],
         functions: vec![FnDecl {
             writes: vec![Write::Output { port: 0, how: Out::One }],
             apis: vec!["native"],
             ..FnDecl::new("f", crate::Domain::Once)
         }],
-        ..Component::new("", crate::node_maker(|k| {
+        doc: "",
+        ..Node::new(crate::instance_maker(|k| {
             let inner = k.member_out(0, "inner");
             let (u, v) = (inner.and_then(|i| k.member_out(i, "u")), inner.and_then(|i| k.member_out(i, "v")));
             let plain = k.member_out(0, "plain").map(|p| (p, k.output_holds(p, "extra")));
@@ -518,41 +523,41 @@ fn give_nest() -> Component {
 fn nested() -> Library {
     Library::new(
         vec![
-            ("read_u", crate::component_maker(|| read_nested("inner.u", |k| k.member_in(k.member_in(0, "inner")?, "u")))),
-            ("read_plain", crate::component_maker(|| read_nested("plain", |k| k.member_in(0, "plain")))),
-            ("read_extra", crate::component_maker(|| read_nested("plain.extra", |k| k.member_in(0, "plain")))),
-            ("give_nest", crate::component_maker(give_nest)),
+            ("read_u", crate::node_maker(|| read_nested("inner.u", |k| k.member_in(k.member_in(0, "inner")?, "u")))),
+            ("read_plain", crate::node_maker(|| read_nested("plain", |k| k.member_in(0, "plain")))),
+            ("read_extra", crate::node_maker(|| read_nested("plain.extra", |k| k.member_in(0, "plain")))),
+            ("give_nest", crate::node_maker(give_nest)),
         ],
         vec![],
         apis(),
     )
 }
 
-/// A node reading `read` of what `give_nest` gives: what the giver was made to give, what the
-/// reader shows, and the edges of the program (as [`Program::made_from`]).
+/// A node instance reading `read` of what `give_nest` gives: what the giver was made to give, what
+/// the reader shows, and the edges of the pipeline (as [`CompiledPipeline::made_from`]).
 fn given_and_shown(read: Planted) -> (u32, u32, Vec<String>) {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let g = s.add(Planted::GiveNest).named("g");
         let r = s.add(read).named("r");
         r.read("n", g.out("out"));
         s.output(r.out("out")).named("shown");
     };
-    let mut p = Program::compile(&built(text), &nested()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&built(text), &nested()).unwrap_or_else(|e| panic!("{e:?}"));
     let given = NESTED.load(Ordering::SeqCst);
     (given, shown(&mut p, "r"), p.made_from())
 }
 
 #[test]
 fn a_member_that_is_a_type_of_members_stands_as_its_own_members_held_in_turn() {
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let n = s.input("nest").named("n");
         let r = s.add(Planted::ReadU).named("r");
         r.read("n", n);
         s.output(r.out("out")).named("shown");
     };
-    let mut p = Program::compile(&built(text), &nested()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&built(text), &nested()).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(p.inputs(), [("n.inner.u".to_string(), "nest inner u".to_string())], "only the member of the member read is fed");
     p.set_input("n.inner.u", &InputElement::of("nest inner u", &[]), vec![7]).unwrap();
     assert_eq!(shown(&mut p, "r"), 107);
@@ -563,13 +568,13 @@ fn a_member_with_a_part_on_demand_holds_it_only_where_it_is_read() {
     let edge = || vec!["g.out -> r.n".to_string()];
     assert_eq!(given_and_shown(Planted::ReadPlain), (4, 106, edge()), "plain alone, without its extra");
     assert_eq!(given_and_shown(Planted::ReadExtra), (4 | 8, 167, edge()), "plain with its extra");
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let n = s.input("nest").named("n");
         let r = s.add(Planted::ReadExtra).named("r");
         r.read("n", n);
         s.output(r.out("out")).named("shown");
     };
-    let mut p = Program::compile(&built(text), &nested()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&built(text), &nested()).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(p.inputs(), [("n.plain".to_string(), "nest plain".to_string())]);
     p.set_input("n.plain", &InputElement::of("nest plain", &["extra"]), vec![2, 3]).unwrap();
     assert_eq!(shown(&mut p, "r"), 123);
@@ -583,9 +588,9 @@ fn a_part_of_a_member_nobody_reads_is_neither_given_nor_fed() {
 
 #[test]
 fn knobs_a_type_of_members_states_act_on_the_member_they_name_seeing_every_knob_of_the_node() {
-    let set = |p: &mut Program| p.set_input("n.inner.u", &InputElement::of("nest inner u", &[]), vec![7]).unwrap();
+    let set = |p: &mut CompiledPipeline| p.set_input("n.inner.u", &InputElement::of("nest inner u", &[]), vec![7]).unwrap();
     let shown_with = |fields: &[(&str, i32)]| {
-        let text = |s: &Structure| {
+        let text = |s: &Pipeline| {
             let mut n = s.input("nest").named("n");
             for &(name, value) in fields {
                 n = n.field(name, value);
@@ -594,7 +599,7 @@ fn knobs_a_type_of_members_states_act_on_the_member_they_name_seeing_every_knob_
             r.read("n", n);
             s.output(r.out("out")).named("shown");
         };
-        let mut p = Program::compile(&built(text), &nested()).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = CompiledPipeline::compile(&built(text), &nested()).unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(p.inputs(), [("n.inner.u".to_string(), "nest inner u".to_string())]);
         let given = shown(&mut p, "r");
         set(&mut p);
@@ -604,13 +609,13 @@ fn knobs_a_type_of_members_states_act_on_the_member_they_name_seeing_every_knob_
     assert_eq!(shown_with(&[("also", 2)]), (120, 120), "`set` runs at its default, `also` being off its own");
     assert_eq!(shown_with(&[("set", 3), ("also", 2)]), (123, 123));
     // A knob reaches no member but the one it names.
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let n = s.input("nest").named("n").field("set", 3);
         let r = s.add(Planted::ReadPlain).named("r");
         r.read("n", n);
         s.output(r.out("out")).named("shown");
     };
-    let mut p = Program::compile(&built(text), &nested()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&built(text), &nested()).unwrap_or_else(|e| panic!("{e:?}"));
     p.set_input("n.plain", &InputElement::of("nest plain", &[]), vec![6]).unwrap();
     assert_eq!(shown(&mut p, "r"), 106);
 }
@@ -619,17 +624,17 @@ fn knobs_a_type_of_members_states_act_on_the_member_they_name_seeing_every_knob_
 const ROW: crate::Shape = crate::Shape::new("row", |w| [w.first().copied().unwrap_or(0), 1]);
 
 /// Its set of sevens, one per index of the grid its call knows, written as `how`.
-fn row(how: Out) -> Component {
+fn row(how: Out) -> Node {
     struct Row;
-    impl DynNode for Row {
+    impl DynInstance for Row {
         fn call(&mut self, _: usize, io: &mut Io) {
             io.put::<Set>(0, vec![7; io.extent[0] as usize]);
         }
     }
-    let mut c = Component { inputs: vec![num("beside"), pair("p").reads("a")], outputs: vec![set_port("out")], ..read("a") };
+    let mut c = Node { inputs: vec![num("beside"), pair("p").reads("a")], outputs: vec![set_port("out")], ..read("a") };
     c.functions[0].reads = vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtAny }];
     c.functions[0].writes = vec![Write::Output { port: 0, how }];
-    Component { new: crate::node_maker(|_| Box::new(Row)), ..c }
+    Node { new: crate::instance_maker(|_| Box::new(Row)), ..c }
 }
 
 /// The size of a grid written whole or scattered into, stated from an input of a type of members,
@@ -640,10 +645,10 @@ fn a_grid_written_is_sized_by_the_one_member_read() {
     let size = crate::Extent { input: 1, shape: &ROW };
     for how in [Out::Whole(size), Out::Scatter(crate::Combine::Unique, size)] {
         let mut lib = lib();
-        lib.components_mut().push(("row", crate::component_maker(move || row(how))));
-        lib.components_mut().push(("source", crate::component_maker(|| component(false, num("out")))));
-        lib.components_mut().push(("length", crate::component_maker(length)));
-        let structure = built(|s| {
+        lib.nodes_mut().push(("row", crate::node_maker(move || row(how))));
+        lib.nodes_mut().push(("source", crate::node_maker(|| node(false, num("out")))));
+        lib.nodes_mut().push(("length", crate::node_maker(length)));
+        let pipeline = built(|s| {
             let p = s.input("pair").named("p");
             let row = s.add(Planted::Row).named("row");
             row.read("beside", s.add(Planted::Source).named("beside").out("out"));
@@ -655,7 +660,7 @@ fn a_grid_written_is_sized_by_the_one_member_read() {
             s.output(now.out("out")).named("now");
             s.output(before.out("out")).named("before");
         });
-        let mut p = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = CompiledPipeline::compile(&pipeline, &lib).unwrap_or_else(|e| panic!("{e:?}"));
         for (wide, lengths) in [(3, [3, 3]), (5, [5, 5]), (5, [5, 5])] {
             p.set_input("p.a", &InputElement::of("pair a", &[]), vec![wide]).unwrap();
             let out = p.next_values().unwrap();

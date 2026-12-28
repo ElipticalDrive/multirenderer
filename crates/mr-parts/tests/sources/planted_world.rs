@@ -2,8 +2,8 @@
 //! alone.
 use std::sync::Arc;
 
-use mr_core::structure::Part as _;
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, Library, OutputRole};
+use mr_core::pipeline::Part as _;
+use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, Library, OutputRole};
 use mr_parts::World;
 use mr_parts::edges::the_world::{self, lighting::{lights::{self, Light}, sky::{Lighting, Lights}}, materials::Coloured};
 
@@ -15,7 +15,7 @@ mr_core::parts! { pub Planted { Lamp = "lamp" } }
 /// tests' world.
 struct Lamp;
 
-impl DynNode for Lamp {
+impl DynInstance for Lamp {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut all = io.read::<lights::Value>(In::lights).to_vec();
         all.push(Light::point([16.0, 22.0, 16.0], [1.0, 0.5, 0.25], 200.0));
@@ -23,11 +23,11 @@ impl DynNode for Lamp {
     }
 }
 
-/// The library with the node `lamp`: it reads the lights of a world and gives lights, a value of
-/// the lights' own edge type.
+/// The library with the node instance `lamp`: it reads the lights of a world and gives lights, a
+/// value of the lights' own edge type.
 pub fn with_lamp() -> Library {
     let mut lib = mr_parts::library();
-    let lamp = Component {
+    let lamp = Node {
         inputs: vec![the_world::port(In::lights).reads("lighting.lights")],
         outputs: vec![lights::port(Out::more)],
         functions: vec![FnDecl {
@@ -36,9 +36,10 @@ pub fn with_lamp() -> Library {
             apis: lib.native_apis(),
             ..FnDecl::new("f", Domain::Once)
         }],
-        ..Component::new("The lights of a world and one more.", mr_core::node_maker(|_| Box::new(Lamp)))
+        doc: "The lights of a world and one more.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Lamp)))
     };
-    lib.components_mut().push((Planted::Lamp.name(), mr_core::component_maker(move || lamp.clone())));
+    lib.nodes_mut().push((Planted::Lamp.name(), mr_core::node_maker(move || lamp.clone())));
     lib
 }
 

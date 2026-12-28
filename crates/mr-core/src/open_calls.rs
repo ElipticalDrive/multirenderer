@@ -1,9 +1,9 @@
-//! Calls through the dynamic form of open values, counted per program.
+//! Calls through the dynamic code of open values, counted per pipeline.
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-/// The calls made through dynamic forms of open values, while counting is on. A program owns
-/// one ([`crate::Program::open_calls`]) and hands it to every call of its nodes
-/// ([`crate::Io::open_calls`]): the values a node makes count in the program that holds them,
+/// The calls made through dynamic code of open values, while counting is on. A pipeline owns
+/// one ([`crate::CompiledPipeline::open_calls`]) and hands it to every call of its nodes
+/// ([`crate::Io::open_calls`]): the values a node makes count in the pipeline that holds them,
 /// so no other program's calls are counted.
 #[derive(Debug, Default)]
 pub struct OpenCalls {
@@ -26,7 +26,7 @@ impl OpenCalls {
         self.on.store(on, Ordering::Relaxed);
     }
 
-    /// Calls counted since [`OpenCalls::counting`] last ran (by every thread of the program).
+    /// Calls counted since [`OpenCalls::counting`] last ran (by every thread of the pipeline).
     pub fn calls(&self) -> u64 {
         self.calls.load(Ordering::Relaxed)
     }

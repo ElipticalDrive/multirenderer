@@ -2,7 +2,7 @@
 //! pictures on a material's sides.
 
 /// The side of a cell a surface of orientation `n` looks most towards: 0 to 5 for +x, -x, +y,
-/// -y, +z, -z (the axis of its largest component, of equal ones the first, by its sign); all
+/// -y, +z, -z (the axis of its largest coordinate, of equal ones the first, by its sign); all
 /// zero (a ray starting inside a cell) as facing up (+y).
 #[inline]
 pub fn side(n: [f32; 3]) -> usize {

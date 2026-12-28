@@ -1,46 +1,47 @@
-//! A unit on a far machine: the same program's worker process serving it over loopback (this
-//! test binary run again, its address taken by the system), the edge from its node to the
-//! reader here a gate with a real far end, and one from a node here to a node there. The values it
-//! gives are the one-machine program's, exactly, whichever way they cross (late, through a gate,
-//! from the program's own input, from one far machine to another, shown by an output, with parts,
-//! as members, as a group, a colour above full white); what would have the far machine run twice
-//! in a run is refused, said so; a type with no stored form between machines is refused before anything runs, naming
-//! the edge and both machines; a wrong key is refused; the far process killed is reported, named.
-//! Started again, it is connected to anew by what is compiled from then on, and no running program
-//! goes on with it, its state gone. A machine that never answers holds up what names it alone.
-//! A type with parts crosses holding what its readers here read: the far side gives exactly that.
-//! A switch and an edit here leave the far side's nodes running, their state kept, also where it
-//! joins sections with nodes there, each holding other values not taken yet; an edit of
-//! what runs there is refused, naming the machine and what differs, compiled anew or handed to
-//! the program running, which runs on. A work group whose units
-//! are on the far machine runs there, its split and join with it. A far side whose components
-//! run other code (as a build of an older source would) is refused before the first value,
-//! naming the part of code that differs; other code of a component it does not run refuses
+//! A unit on a far machine: the same pipeline's worker process serving it over loopback (this
+//! test binary run again, its address taken by the system), the edge from its node instance to the
+//! reader here a gate with a real far end, and one from a node instance here to a node instance
+//! there. The values it gives are the one-machine pipeline's, exactly, whichever way they cross
+//! (late, through a gate, from the pipeline's own input, from one far machine to another, shown by
+//! an output, with parts, as members, as a group, a colour above full white); what would have the
+//! far machine run twice in a run is refused, said so; a type with no stored form between machines
+//! is refused before anything runs, naming the edge and both machines; a wrong key is refused; the
+//! far process killed is reported, named. Started again, it is connected to anew by what is
+//! compiled from then on, and no running pipeline goes on with it, its state gone. A machine that
+//! never answers holds up what names it alone. A type with parts crosses holding what its readers
+//! here read: the far side gives exactly that. A switch and an edit here leave the far side's node
+//! instances running, their state kept, also where it joins sections with node instances there,
+//! each holding other values not taken yet; an edit of what runs there is refused, naming the
+//! machine and what differs, compiled anew or handed to the pipeline running, which runs on. A work
+//! group whose units are on the far machine runs there, its split and join with it. A far side
+//! whose nodes run other code (as a build of an older source would) is refused before the first
+//! value, naming the part of code that differs; other code of a node it does not run refuses
 //! nothing. An edge of a type of members leaving the far machine crosses member by member, each
 //! named alike at both ends. A far side built from a renderer's source through its host states
-//! what the components the source defines run as the build derived it, and the features its
+//! what the nodes the source defines run as the build derived it, and the features its
 //! library was built with: one built of a changed source is refused naming the source's part, a
-//! caller whose library has other features is refused naming them. A component whose code is
+//! caller whose library has other features is refused naming them. A node whose code is
 //! not known (made in the process) is refused from standing there, here and there alike; a far
-//! side given other settings (another component, a knob) is refused naming that node, both
-//! values said. The planted components here have their code stated as a build would derive it
+//! side given other settings (another node, a knob) is refused naming that node instance, both
+//! values said. The planted nodes here have their code stated as a build would derive it
 //! of this file. Open functions cross as the state they are made over, either way and between two
 //! far machines, in a part read at its own pace too; over an edge with a mark they are refused.
-//! Nodes there that only asynchronous edges join are sections, each run apart: a slow one holds
-//! up no other, and an asynchronous edge between two of them hands over as here. A grid read late
-//! that changed size since is emptied whichever of its ends is on a far machine; one fitted to a
-//! size made there, its writer stating none, is refused. An edge between two nodes there is
-//! observed as here, a node there starts over, and a knob set there outlives a switch. (What an
-//! input node holds, as the editor asks it, is held beside a work group to what the compiled
-//! program holds.)
-//! A machine naming a fallback here is run without where it does not answer, as the program is
+//! Node instances there that only asynchronous edges join are sections, each run apart: a slow one
+//! holds up no other, and an asynchronous edge between two of them hands over as here. A grid read
+//! late that changed size since is emptied whichever of its ends is on a far machine; one fitted to
+//! a size made there, its writer stating none, is refused. An edge between two node instances there
+//! is observed as here, a node instance there starts over, and a knob set there outlives a switch.
+//! (What an input node holds, as the editor asks it, is held beside a work group to what the
+//! compiled pipeline holds.)
+//! A machine naming a fallback here is run without where it does not answer, as the pipeline is
 //! compiled (said nothing by, for as long as is set) or lost between two runs or in one, by what a
-//! run needs or what is read at its own pace: its nodes start fresh here, everything else goes on, the
-//! caller sees no failure, and the machine is tried again by a restart alone. A node there with no
-//! code for the fallback is refused though the machine answers.
+//! run needs or what is read at its own pace: its node instances start fresh here, everything else
+//! goes on, the caller sees no failure, and the machine is tried again by a restart alone. A node
+//! instance there with no code for the fallback is refused though the machine answers.
 //! What the receivers of an edge say back to its source, and it forward, crosses as the edge's own
-//! values do, either way and between two nodes there, and only where another than before; a machine
-//! lost, one back again and a node there starting over leave nothing said before in force.
+//! values do, either way and between two node instances there, and only where another than before;
+//! a machine lost, one back again and a node instance there starting over leave nothing said before
+//! in force.
 use std::{
     env,
     io::{BufRead, BufReader},
@@ -50,10 +51,10 @@ use std::{
     sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
 };
 
-use mr_core::structure::{Part as _, Structure, generic};
+use mr_core::pipeline::{Part as _, Pipeline, generic};
 use mr_core::{
-    Category, Component, Domain, DynNode, FnDecl, InputRole, Io, Isolated as _, Library, Options,
-    OutputRole, Parts, Port, PortRole, Program, Read, Access, Stored, TypePart, Write, Why,
+    Category, Node, Domain, DynInstance, FnDecl, InputRole, Io, Isolated as _, Library, Options,
+    OutputRole, Parts, Port, PortRole, CompiledPipeline, Read, Access, Stored, TypePart, Write, Why,
 };
 use mr_core::far::{self, Key};
 use mr_parts::planted::bare;
@@ -81,7 +82,7 @@ mr_core::parts! {
         Dueted = "dueted", HalfA = "half_a", HalfB = "half_b", Tight = "tight", Loose = "loose",
         Unmade = "unmade", Dull = "dull", Glinting = "glinting", Bright = "bright", Half = "half",
         CounterShows = "counter_shows", Cells = "cells", Sevens = "sevens", Rowed = "rowed",
-        Framed = "framed", Passed = "passed", Glows = "glows", PlusEnding = "plus_ending",
+        FedRuns = "in_run", Passed = "passed", Glows = "glows", PlusEnding = "plus_ending",
         StillA = "still_a", StillB = "still_b", Spread = "spread", SpeaksKept = "speaks_kept",
         Speaks = "speaks", AnswersShone = "answers_shone", Answers = "answers",
         AsksBeside = "asks_beside", BothSteps = "both_steps", Halves = "halves",
@@ -94,11 +95,11 @@ mr_core::parts! {
 #[path = "sources/far_own.rs"]
 mod far_own;
 
-/// What a far side started by this test serves: the machine its program names.
+/// What a far side started by this test serves: the machine its pipeline names.
 const CHILD: &str = "MR_FAR_CHILD";
 /// The environment variable holding the far side's key.
 const KEY: &str = "MR_FAR_KEY";
-/// The components the far side's program is built of: its source and its reader.
+/// The nodes the far side's pipeline is built of: its source and its reader.
 const BUILT: &str = "MR_FAR_BUILT";
 /// The part of code the far side's build is to differ in, as an older source's would.
 const OLDER: &str = "MR_FAR_OLDER";
@@ -123,7 +124,7 @@ fn numbers(name: &'static str) -> Port {
 #[derive(Default)]
 struct Counter(u32);
 
-impl DynNode for Counter {
+impl DynInstance for Counter {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
         io.write_value(Out::numbers, Box::new(Arc::new(vec![self.0, 2 * self.0, 7]) as Numbers));
@@ -135,7 +136,7 @@ impl DynNode for Counter {
 #[derive(Default)]
 struct CounterShows(Counter);
 
-impl DynNode for CounterShows {
+impl DynInstance for CounterShows {
     fn call(&mut self, f: usize, io: &mut Io) {
         match f {
             0 => self.0.call(f, io),
@@ -150,7 +151,7 @@ impl DynNode for CounterShows {
 /// [`Counter`], the far side it runs on ended as it is to give its third number.
 struct Ending(Counter);
 
-impl DynNode for Ending {
+impl DynInstance for Ending {
     fn call(&mut self, f: usize, io: &mut Io) {
         ends_at(self.0.0 + 1);
         self.0.call(f, io);
@@ -160,7 +161,7 @@ impl DynNode for Ending {
 /// [`Counter`], which panics on a far side as it is to give its third number.
 struct Failing(Counter);
 
-impl DynNode for Failing {
+impl DynInstance for Failing {
     fn call(&mut self, f: usize, io: &mut Io) {
         assert!(self.0.0 < 2 || env::var(CHILD).is_err(), "planted: no third number");
         self.0.call(f, io);
@@ -209,7 +210,7 @@ fn pairs(name: &'static str) -> Port {
 /// Gives the counter's numbers as pairs, each doubled beside it where `twice` is held.
 struct Pairs(u32, bool);
 
-impl DynNode for Pairs {
+impl DynInstance for Pairs {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
         let n = vec![self.0, 2 * self.0, 7];
@@ -224,7 +225,7 @@ impl DynNode for Pairs {
 /// The pairs' numbers plus 1000, and where it reads `twice`, the doubled ones after them.
 struct PlusPairs(bool);
 
-impl DynNode for PlusPairs {
+impl DynInstance for PlusPairs {
     fn call(&mut self, _: usize, io: &mut Io) {
         let given = io.read_value(In::pairs).expect("connected");
         let more: Vec<u32> = if self.0 {
@@ -242,7 +243,7 @@ const SHINE: mr_core::Feature = mr_core::Feature { name: "shine", doc: "planted"
 /// Each number plus 1000, and the first of `glow` where made with `shine`.
 struct Shining(bool);
 
-impl DynNode for Shining {
+impl DynInstance for Shining {
     fn call(&mut self, _: usize, io: &mut Io) {
         let glow = if self.0 { io.read_value(In::glow).expect("connected").downcast_ref::<Numbers>().expect("numbers")[0] } else { 0 };
         let given = io.read_value(In::numbers).expect("connected").downcast_ref::<Numbers>().expect("numbers");
@@ -251,7 +252,7 @@ impl DynNode for Shining {
 }
 
 /// A kind of information, and a feature concerning it: asked of what is of a type carrying it.
-const LIGHT: mr_core::Kind = mr_core::Kind { name: "light", doc: "planted" };
+const LIGHT: mr_core::InformationKind = mr_core::InformationKind { name: "light", doc: "planted" };
 const GLINT: mr_core::Feature = mr_core::Feature { name: "glint", doc: "planted", concerns: &[LIGHT] };
 
 /// Numbers of a type carrying [`LIGHT`].
@@ -266,7 +267,7 @@ fn lit(name: &'static str) -> Port {
 /// Each number and the `precision` its view brings, as lit numbers.
 struct Dull(u32);
 
-impl DynNode for Dull {
+impl DynInstance for Dull {
     fn call(&mut self, _: usize, io: &mut Io) {
         let given = io.read_value(In::numbers).expect("connected").downcast_ref::<Numbers>().expect("numbers");
         io.write_value(Out::lit, Box::new(Lit(given.iter().map(|n| n + self.0).collect())));
@@ -276,7 +277,7 @@ impl DynNode for Dull {
 /// Each lit number plus 1000, and the first of `glints` where made with `glint`.
 struct Glinting(bool);
 
-impl DynNode for Glinting {
+impl DynInstance for Glinting {
     fn call(&mut self, _: usize, io: &mut Io) {
         let glint = if self.0 { io.read_value(In::glints).expect("connected").downcast_ref::<Numbers>().expect("numbers")[0] } else { 0 };
         let given = &io.read_value(In::lit).expect("connected").downcast_ref::<Lit>().expect("lit").0;
@@ -322,7 +323,7 @@ fn duo(name: &'static str) -> Port {
 #[derive(Default)]
 struct Dueted(u32, Option<PortRole>, Option<PortRole>);
 
-impl DynNode for Dueted {
+impl DynInstance for Dueted {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
         let a = vec![self.0, 2 * self.0, 7];
@@ -338,7 +339,7 @@ impl DynNode for Dueted {
 /// Per number of its duo's `a`, it plus its `b` plus 1000.
 struct Duet(Option<PortRole>, Option<PortRole>);
 
-impl DynNode for Duet {
+impl DynInstance for Duet {
     fn call(&mut self, _: usize, io: &mut Io) {
         let given = |at: Option<PortRole>| io.read_value(at.expect("held")).expect("given");
         let a = given(self.0).downcast_ref::<Member<0>>().expect("its a").0.clone();
@@ -350,7 +351,7 @@ impl DynNode for Duet {
 /// Gives member `K` of a duo: the run's number, twice it, seven, each times `K + 1`.
 struct Half<const K: usize>(u32);
 
-impl<const K: usize> DynNode for Half<K> {
+impl<const K: usize> DynInstance for Half<K> {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
         let times = K as u32 + 1;
@@ -361,7 +362,7 @@ impl<const K: usize> DynNode for Half<K> {
 /// The numbers `now`, then those before, which start as them.
 struct Since;
 
-impl DynNode for Since {
+impl DynInstance for Since {
     fn call(&mut self, _: usize, io: &mut Io) {
         let given = |input| io.read_value(input).expect("connected").downcast_ref::<Numbers>().expect("numbers").to_vec();
         io.write_value(Out::more, Box::new(Arc::new([given(In::now), given(In::before)].concat()) as Numbers));
@@ -371,7 +372,7 @@ impl DynNode for Since {
 /// The words of what it reads.
 struct Seen(Stored);
 
-impl DynNode for Seen {
+impl DynInstance for Seen {
     fn call(&mut self, _: usize, io: &mut Io) {
         let words = (self.0.upload)(io.read_value(In::camera).expect("connected"));
         io.write_value(Out::more, Box::new(Arc::new(words) as Numbers));
@@ -381,7 +382,7 @@ impl DynNode for Seen {
 /// The sum of the numbers it reads.
 struct SummedAll;
 
-impl DynNode for SummedAll {
+impl DynInstance for SummedAll {
     fn call(&mut self, _: usize, io: &mut Io) {
         let all = io.read::<Numbers>(In::numbers).iter().sum();
         io.write_value(Out::more, Box::new(Arc::new(vec![all]) as Numbers));
@@ -391,7 +392,7 @@ impl DynNode for SummedAll {
 /// Per number, the sum of those it read since it started, each times its knob `scale`.
 struct Summed(u32, Vec<u32>);
 
-impl DynNode for Summed {
+impl DynInstance for Summed {
     fn call(&mut self, _: usize, io: &mut Io) {
         let given = io.read_value(In::numbers).expect("connected").downcast_ref::<Numbers>().expect("numbers");
         self.1.resize(given.len(), 0);
@@ -407,7 +408,7 @@ impl DynNode for Summed {
 /// How many steps it took since it started.
 struct Piles(u32);
 
-impl DynNode for Piles {
+impl DynInstance for Piles {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += io.read::<Steps>(In::steps).0.len() as u32;
         io.write_value(Out::more, Box::new(Arc::new(vec![self.0]) as Numbers));
@@ -422,7 +423,7 @@ impl DynNode for Piles {
 /// count of its own it reads.
 struct Tells(u32);
 
-impl DynNode for Tells {
+impl DynInstance for Tells {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 1 {
             let seen = io.read::<Numbers>(In::seen).clone();
@@ -441,7 +442,7 @@ impl DynNode for Tells {
 /// waits for numbers.
 struct BothSteps;
 
-impl DynNode for BothSteps {
+impl DynInstance for BothSteps {
     fn call(&mut self, f: usize, io: &mut Io) {
         let all = [&io.read::<Steps>(In::before).0[..], &io.read::<Steps>(In::steps).0].concat();
         if f == 0 { io.write(Out::steps, Steps(all)) } else { io.write(Out::passed, Steps(all)) }
@@ -451,7 +452,7 @@ impl DynNode for BothSteps {
 /// Gives half of each number it takes, but of the last ones none, and how many it took so far.
 struct Halves(u32);
 
-impl DynNode for Halves {
+impl DynInstance for Halves {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 1 {
             return io.write_value(Out::more, Box::new(Arc::new(vec![self.0]) as Numbers));
@@ -471,7 +472,7 @@ impl DynNode for Halves {
 /// them as its knob `past` says.
 struct SummedEnding(Summed, u32);
 
-impl DynNode for SummedEnding {
+impl DynInstance for SummedEnding {
     fn call(&mut self, f: usize, io: &mut Io) {
         self.1 += 1;
         ends_at(self.1);
@@ -499,7 +500,7 @@ impl Parting {
     }
 }
 
-impl DynNode for Parting {
+impl DynInstance for Parting {
     fn call(&mut self, f: usize, io: &mut Io) {
         RAN.store(true, Ordering::Relaxed);
         self.0.call(f, io);
@@ -521,7 +522,7 @@ impl PairsParting {
     }
 }
 
-impl DynNode for PairsParting {
+impl DynInstance for PairsParting {
     fn call(&mut self, f: usize, io: &mut Io) {
         RAN.store(true, Ordering::Relaxed);
         self.0.call(f, io);
@@ -534,7 +535,7 @@ struct Plus;
 /// Seven, the far side it runs on ended as it is to give it.
 struct SevenEnding;
 
-impl DynNode for SevenEnding {
+impl DynInstance for SevenEnding {
     fn call(&mut self, _: usize, io: &mut Io) {
         ends_at(3);
         io.write_value(Out::numbers, Box::new(Arc::new(vec![7u32]) as Numbers));
@@ -547,14 +548,14 @@ struct PlusEnding;
 /// The far side [`PlusEnding`] is to end.
 static TO_END: Mutex<Option<FarSide>> = Mutex::new(None);
 
-impl DynNode for PlusEnding {
+impl DynInstance for PlusEnding {
     fn call(&mut self, f: usize, io: &mut Io) {
         drop(TO_END.lock().unwrap().take());
         Plus.call(f, io);
     }
 }
 
-impl DynNode for Plus {
+impl DynInstance for Plus {
     fn call(&mut self, _: usize, io: &mut Io) {
         let given = io.read_value(In::numbers).expect("connected").downcast_ref::<Numbers>().expect("numbers");
         io.write_value(Out::more, Box::new(Arc::new(given.iter().map(|n| n + 1000).collect::<Vec<u32>>()) as Numbers));
@@ -574,7 +575,7 @@ fn opened(name: &'static str) -> Port {
 /// The count of its runs as its state, in words; its open functions add it.
 struct Opens(u32);
 
-impl DynNode for Opens {
+impl DynInstance for Opens {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
             self.0 += 1;
@@ -600,7 +601,7 @@ impl DynNode for Opens {
 /// Open functions adding a number it reads to what those it takes give.
 struct OpensOver;
 
-impl DynNode for OpensOver {
+impl DynInstance for OpensOver {
     fn call(&mut self, _: usize, io: &mut Io) {
         let (over, more) = (io.read::<Opened>(In::r#in).clone(), io.read::<Numbers>(In::numbers)[0]);
         io.write::<Opened>(Out::out, Arc::new(move |x: u32| over(x) + more));
@@ -610,7 +611,7 @@ impl DynNode for OpensOver {
 /// Open functions adding a number it reads.
 struct OpensNumber;
 
-impl DynNode for OpensNumber {
+impl DynInstance for OpensNumber {
     fn call(&mut self, _: usize, io: &mut Io) {
         let more = io.read::<Numbers>(In::numbers)[0];
         io.write::<Opened>(Out::out, Arc::new(move |x: u32| x + more));
@@ -621,7 +622,7 @@ impl DynNode for OpensNumber {
 /// waits for numbers.
 struct AsksTwice;
 
-impl DynNode for AsksTwice {
+impl DynInstance for AsksTwice {
     fn call(&mut self, f: usize, io: &mut Io) {
         let given = Arc::new(vec![io.read::<Opened>(In::r#in)(7)]) as Numbers;
         io.write_value(if f == 0 { Out::out } else { Out::shown }, Box::new(given));
@@ -631,7 +632,7 @@ impl DynNode for AsksTwice {
 /// With `shine`, what the open functions it then takes give for 7; else none.
 struct AsksShining(bool);
 
-impl DynNode for AsksShining {
+impl DynInstance for AsksShining {
     fn call(&mut self, _: usize, io: &mut Io) {
         let given = if self.0 { vec![io.read::<Opened>(In::r#in)(7)] } else { vec![] };
         io.write_value(Out::out, Box::new(Arc::new(given) as Numbers));
@@ -647,7 +648,7 @@ static HOLDS: Mutex<()> = Mutex::new(());
 /// The numbers it reads, letting go what [`HELD`] holds.
 struct LetsGo;
 
-impl DynNode for LetsGo {
+impl DynInstance for LetsGo {
     fn call(&mut self, _: usize, io: &mut Io) {
         *HELD.0.lock().unwrap() = false;
         HELD.1.notify_all();
@@ -657,21 +658,22 @@ impl DynNode for LetsGo {
 }
 
 /// No input; output `out` of open functions adding the count of its runs.
-fn opens_node() -> Component {
-    Component {
+fn opens_instance() -> Node {
+    Node {
         outputs: vec![opened("out")],
         functions: vec![
             FnDecl { reads: vec![Read::State], writes: vec![Write::State], apis: vec!["scalar"], pure: false, ..FnDecl::new("tick", Domain::Once) },
             FnDecl { reads: vec![Read::State], writes: vec![Out::out.write(mr_core::Out::Callable)], apis: vec!["scalar"], ..FnDecl::new("f", Domain::Open) },
         ],
-        ..Component::new("Counts its runs; its open functions add the count.", mr_core::node_maker(|_| Box::new(Opens(0))))
+        doc: "Counts its runs; its open functions add the count.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Opens(0))))
     }
 }
 
 /// Gives what the open functions it takes give for 7.
 struct Asks;
 
-impl DynNode for Asks {
+impl DynInstance for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = io.read::<Opened>(In::r#in)(7);
         io.write_value(Out::out, Box::new(Arc::new(vec![v]) as Numbers));
@@ -679,8 +681,8 @@ impl DynNode for Asks {
 }
 
 /// Input `in` taking open functions, output `out` what they give for 7.
-fn asks_node() -> Component {
-    Component {
+fn asks_instance() -> Node {
+    Node {
         inputs: vec![opened("in")],
         outputs: vec![numbers("out")],
         functions: vec![FnDecl {
@@ -690,7 +692,8 @@ fn asks_node() -> Component {
             pure: false,
             ..FnDecl::new("run", Domain::Once)
         }],
-        ..Component::new("Asks the open functions it takes.", mr_core::node_maker(|_| Box::new(Asks)))
+        doc: "Asks the open functions it takes.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Asks)))
     }
 }
 
@@ -703,7 +706,7 @@ const WIDTH: mr_core::KnobShape = mr_core::KnobShape::new("width", |k| [k.get("w
 /// Sevens, as many as the grid it writes whole has places.
 struct Sevens;
 
-impl DynNode for Sevens {
+impl DynInstance for Sevens {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write_value(Out::more, Box::new(Arc::new(vec![7u32; io.extent[0] as usize]) as Numbers));
     }
@@ -712,7 +715,7 @@ impl DynNode for Sevens {
 /// As many numbers as the first of those it reads, each a hundred times that and its place.
 struct Row;
 
-impl DynNode for Row {
+impl DynInstance for Row {
     fn call(&mut self, _: usize, io: &mut Io) {
         let n = io.read::<Numbers>(In::size)[0];
         io.write_value(Out::more, Box::new(Arc::new((0..n).map(|k| 100 * n + k).collect::<Vec<u32>>()) as Numbers));
@@ -722,7 +725,7 @@ impl DynNode for Row {
 /// Each number of its grid plus 1000.
 struct Cells;
 
-impl DynNode for Cells {
+impl DynInstance for Cells {
     fn call(&mut self, _: usize, io: &mut Io) {
         let given = io.read::<Numbers>(In::numbers);
         io.write_value(Out::more, Box::new(Arc::new(io.indices().map(|k| given[k as usize] + 1000).collect::<Vec<u32>>()) as Numbers));
@@ -732,7 +735,7 @@ impl DynNode for Cells {
 /// A number more each run, each taking a second.
 struct Slow(u32);
 
-impl DynNode for Slow {
+impl DynInstance for Slow {
     fn call(&mut self, _: usize, io: &mut Io) {
         std::thread::sleep(std::time::Duration::from_secs(1));
         self.0 += 1;
@@ -744,197 +747,213 @@ fn library() -> Library {
     let mut lib = bare::library();
     let f = |reads, pure| FnDecl { reads, writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], pure, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) };
     let input = || vec![Read::Input { input: 0, how: Access::AtAny }];
-    let counter = Component {
+    let counter = Node {
         outputs: vec![numbers("numbers")],
         functions: vec![f(vec![], false)],
-        ..Component::new("Other numbers each run.", mr_core::node_maker(|_| Box::new(Counter::default())))
+        doc: "Other numbers each run.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Counter::default())))
     };
-    let counter_shows = Component {
+    let counter_shows = Node {
         inputs: vec![numbers("seen").reads_own(Out::numbers)],
         outputs: vec![numbers("numbers"), numbers("shown")],
         functions: vec![f(vec![], false), FnDecl { writes: vec![Out::shown.write(mr_core::Out::One)], ..f(input(), true) }],
-        ..Component::new("Other numbers each run, and those it reads of its own.", mr_core::node_maker(|_| Box::new(CounterShows::default())))
+        doc: "Other numbers each run, and those it reads of its own.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(CounterShows::default())))
     };
     let functions = &counter_shows.functions;
     assert_eq!(functions[1].name, "f");
-    let counter_shows = Component { functions: vec![functions[0].clone(), FnDecl { name: "show", ..functions[1].clone() }], ..counter_shows.clone() };
-    let plus = Component {
+    let counter_shows = Node { functions: vec![functions[0].clone(), FnDecl { name: "show", ..functions[1].clone() }], ..counter_shows.clone() };
+    let plus = Node {
         inputs: vec![numbers("numbers")],
         outputs: vec![numbers("more")],
         functions: vec![f(input(), true)],
-        ..Component::new("Each number plus 1000.", mr_core::node_maker(|_| Box::new(Plus)))
+        doc: "Each number plus 1000.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Plus)))
     };
-    let going = Component { inputs: vec![numbers("numbers").goes_on(SMALL, "it as it is")], ..plus.clone() };
-    let slow = Component {
+    let going = Node { inputs: vec![numbers("numbers").goes_on(SMALL, "it as it is")], ..plus.clone() };
+    let slow = Node {
         outputs: vec![numbers("numbers")],
         functions: vec![f(vec![], false)],
-        ..Component::new("A number more each run, a second a run.", mr_core::node_maker(|_| Box::new(Slow(0))))
+        doc: "A number more each run, a second a run.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Slow(0))))
     };
-    let ending = Component { new: mr_core::node_maker(|_| Box::new(Ending(Counter::default()))), ..counter.clone() };
-    let failing = Component {
+    let ending = Node { new: mr_core::instance_maker(|_| Box::new(Ending(Counter::default()))), ..counter.clone() };
+    let failing = Node {
         knobs: vec![mr_core::KnobDecl { name: "made", default: Some(1.0), doc: "0: a panic on a far side", ..Default::default() }],
-        new: mr_core::node_maker(|k| {
+        new: mr_core::instance_maker(|k| {
             assert!(k.get("made") > 0.0 || env::var(CHILD).is_err(), "planted: not made");
             Box::new(Failing(Counter::default()))
         }),
         ..counter.clone()
     };
-    let seven_ending = Component { functions: vec![f(vec![], true)], new: mr_core::node_maker(|_| Box::new(SevenEnding)), ..counter.clone() };
-    let elsewhere = Component { new: mr_core::node_maker(|_| Box::new(elsewhere())), ..counter.clone() };
+    let seven_ending = Node { functions: vec![f(vec![], true)], new: mr_core::instance_maker(|_| Box::new(SevenEnding)), ..counter.clone() };
+    let elsewhere = Node { new: mr_core::instance_maker(|_| Box::new(elsewhere())), ..counter.clone() };
     // A type with no stored form.
-    let loose = Component { outputs: vec![Port::of::<Vec<f32>>("loose")], ..counter.clone() };
-    let tight = Component { inputs: vec![Port::of::<Vec<f32>>("loose")], ..plus.clone() };
+    let loose = Node { outputs: vec![Port::of::<Vec<f32>>("loose")], ..counter.clone() };
+    let tight = Node { inputs: vec![Port::of::<Vec<f32>>("loose")], ..plus.clone() };
     // The counter said pure: skipped where what did not change is.
-    let still = Component { functions: vec![f(vec![], true)], ..counter.clone() };
-    let paired = Component {
+    let still = Node { functions: vec![f(vec![], true)], ..counter.clone() };
+    let paired = Node {
         outputs: vec![pairs("pairs").gives("twice")],
-        ..Component::new("Pairs, other each run.", mr_core::node_maker(|k| Box::new(Pairs(0, k.gives(Out::pairs, "twice")))))
+        doc: "Pairs, other each run.",
+        ..Node::new(mr_core::instance_maker(|k| Box::new(Pairs(0, k.gives(Out::pairs, "twice")))))
     };
-    let paired_parting = Component {
+    let paired_parting = Node {
         functions: counter.functions.clone(),
-        new: mr_core::node_maker(|k| Box::new(PairsParting::new(k.gives(Out::pairs, "twice")))),
+        new: mr_core::instance_maker(|k| Box::new(PairsParting::new(k.gives(Out::pairs, "twice")))),
         ..paired.clone()
     };
-    let narrow = Component {
+    let narrow = Node {
         inputs: vec![pairs("pairs")],
-        ..Component::new("The pairs' numbers plus 1000.", mr_core::node_maker(|_| Box::new(PlusPairs(false))))
+        doc: "The pairs' numbers plus 1000.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(PlusPairs(false))))
     };
-    let held = Component {
+    let held = Node {
         inputs: vec![pairs("pairs")],
         outputs: plus.outputs.clone(),
         functions: plus.functions.clone(),
-        ..Component::new("The pairs' numbers plus 1000, then doubled where held.", mr_core::node_maker(|k| Box::new(PlusPairs(k.holds(In::pairs, "twice")))))
+        doc: "The pairs' numbers plus 1000, then doubled where held.",
+        ..Node::new(mr_core::instance_maker(|k| Box::new(PlusPairs(k.holds(In::pairs, "twice")))))
     };
-    let wide = Component {
+    let wide = Node {
         inputs: vec![pairs("pairs").reads("twice")],
-        ..Component::new("The pairs' numbers plus 1000, then doubled.", mr_core::node_maker(|_| Box::new(PlusPairs(true))))
+        doc: "The pairs' numbers plus 1000, then doubled.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(PlusPairs(true))))
     };
-    let (paired, narrow, wide) = (Component { functions: counter.functions.clone(), ..paired }, Component { outputs: plus.outputs.clone(), functions: plus.functions.clone(), ..narrow }, Component { outputs: plus.outputs.clone(), functions: plus.functions.clone(), ..wide });
+    let (paired, narrow, wide) = (Node { functions: counter.functions.clone(), ..paired }, Node { outputs: plus.outputs.clone(), functions: plus.functions.clone(), ..narrow }, Node { outputs: plus.outputs.clone(), functions: plus.functions.clone(), ..wide });
     let view = mr_parts::planted::sight::sight("view", apis().0, apis().1);
-    let dull = Component {
+    let dull = Node {
         inputs: vec![numbers("numbers"), view.clone()],
         outputs: vec![lit("lit")],
         functions: vec![f(input(), true)],
-        ..Component::new("Each number and its view's precision.", mr_core::node_maker(|k| Box::new(Dull(k.recompiled("precision").unwrap_or(0.0) as u32))))
+        doc: "Each number and its view's precision.",
+        ..Node::new(mr_core::instance_maker(|k| Box::new(Dull(k.recompiled("precision").unwrap_or(0.0) as u32))))
     };
-    let glinting = Component {
+    let glinting = Node {
         inputs: vec![lit("lit"), numbers("glints").only_with(GLINT), view.clone().reads(GLINT.name)],
         outputs: vec![lit("more")],
         functions: vec![f(vec![In::lit.read(Access::AtAny), In::glints.read(Access::AtAny)], true)],
-        ..Component::new("Each number plus 1000, and with glint its glints.", mr_core::node_maker(|k| Box::new(Glinting(k.with(GLINT.name)))))
+        doc: "Each number plus 1000, and with glint its glints.",
+        ..Node::new(mr_core::instance_maker(|k| Box::new(Glinting(k.with(GLINT.name)))))
     };
-    let shining = Component {
+    let shining = Node {
         inputs: vec![numbers("numbers"), numbers("glow").only_with(SHINE), view.reads(SHINE.name)],
         outputs: plus.outputs.clone(),
         functions: vec![f(vec![In::numbers.read(Access::AtAny), In::glow.read(Access::AtAny)], true)],
-        ..Component::new("Each number plus 1000, and with shine its glow.", mr_core::node_maker(|k| Box::new(Shining(k.with(SHINE.name)))))
+        doc: "Each number plus 1000, and with shine its glow.",
+        ..Node::new(mr_core::instance_maker(|k| Box::new(Shining(k.with(SHINE.name)))))
     };
     // Plus over the items of a piece, on a work group.
     let items = FnDecl { domain: Domain::Items { input: 0 }, ..f(vec![Read::Input { input: 0, how: Access::AtOwn }], true) };
-    let piecewise = Component { functions: vec![items], ..plus.clone() };
-    // Each number plus 1000, reading the frame's number of camera data (and nothing of it).
+    let piecewise = Node { functions: vec![items], ..plus.clone() };
+    // Each number plus 1000, reading the view's number of camera data (and nothing of it).
     let camera = mr_core::input::stored_type(&lib, "camera data").expect("camera data");
-    let frame = mr_parts::frame_numbers().into_iter().find(|f| f.ty == camera.ty).expect("its frame's number").part;
-    let framed = Component {
-        inputs: vec![numbers("numbers"), Port { name: "camera", ..camera }.reads(frame)],
+    let one_run = mr_parts::view_numbers().into_iter().find(|f| f.ty == camera.ty).expect("its view's number").part;
+    let in_run = Node {
+        inputs: vec![numbers("numbers"), Port { name: "camera", ..camera }.reads(one_run)],
         functions: vec![f(vec![In::numbers.read(Access::AtAny), Read::Input { input: 1, how: Access::AtAny }], true)],
         ..plus.clone()
     };
-    let passing = Component { inputs: vec![numbers("numbers")], ..plus.clone() };
-    let half_a = Component {
+    let passing = Node { inputs: vec![numbers("numbers")], ..plus.clone() };
+    let half_a = Node {
         outputs: vec![Port { name: "half", ..duo_variant(1) }],
-        new: mr_core::node_maker(|_| Box::new(Half::<0>(0))),
+        new: mr_core::instance_maker(|_| Box::new(Half::<0>(0))),
         ..counter.clone()
     };
-    let half_b = Component {
+    let half_b = Node {
         outputs: vec![Port { name: "half", ..duo_variant(2) }],
-        new: mr_core::node_maker(|_| Box::new(Half::<1>(0))),
+        new: mr_core::instance_maker(|_| Box::new(Half::<1>(0))),
         ..counter.clone()
     };
-    let since = Component {
+    let since = Node {
         inputs: vec![numbers("now"), numbers("before").starts_as(In::now)],
         functions: vec![f(vec![In::now.read(Access::AtAny), In::before.read(Access::AtAny)], true)],
-        new: mr_core::node_maker(|_| Box::new(Since)),
+        new: mr_core::instance_maker(|_| Box::new(Since)),
         ..plus.clone()
     };
     // The words of the camera data it reads.
     let camera = mr_core::input::stored_type(&lib, "camera data").expect("camera data");
     let stored = camera.stored.expect("a stored form");
-    let seen = Component {
+    let seen = Node {
         inputs: vec![Port { name: "camera", ..camera }],
-        new: mr_core::node_maker(move |_| Box::new(Seen(stored))),
+        new: mr_core::instance_maker(move |_| Box::new(Seen(stored))),
         ..plus.clone()
     };
     let sums = vec![Read::Input { input: 0, how: Access::AtAny }, Read::State];
-    let summed = Component {
+    let summed = Node {
         functions: vec![FnDecl { writes: vec![Write::State, Write::Output { port: 0, how: mr_core::Out::One }], apis: vec!["scalar", apis().1], ..f(sums, false) }],
         // Never run here: it gives its nodes the knobs of a node on a device.
         code: vec![(apis().1, "fn $self.f() {}")],
         knobs: vec![mr_core::KnobDecl { name: "scale", default: Some(1.0), ..Default::default() }],
-        new: mr_core::node_maker(|k| Box::new(Summed(k.get("scale") as u32, vec![]))),
+        new: mr_core::instance_maker(|k| Box::new(Summed(k.get("scale") as u32, vec![]))),
         ..plus.clone()
     };
-    let summed_ending = Component { new: mr_core::node_maker(|k| Box::new(SummedEnding(Summed(k.get("scale") as u32, vec![]), k.get("past") as u32))), ..summed.clone() };
-    let summed_ending = Component { knobs: [&summed.knobs[..], &[mr_core::KnobDecl { name: "past", ..Default::default() }]].concat(), ..summed_ending };
-    let parting = Component { new: mr_core::node_maker(|k| Box::new(Parting::new(k.get("scale") as u32))), ..summed.clone() };
-    let plus_ending = Component { new: mr_core::node_maker(|_| Box::new(PlusEnding)), ..plus.clone() };
+    let summed_ending = Node { new: mr_core::instance_maker(|k| Box::new(SummedEnding(Summed(k.get("scale") as u32, vec![]), k.get("past") as u32))), ..summed.clone() };
+    let summed_ending = Node { knobs: [&summed.knobs[..], &[mr_core::KnobDecl { name: "past", ..Default::default() }]].concat(), ..summed_ending };
+    let parting = Node { new: mr_core::instance_maker(|k| Box::new(Parting::new(k.get("scale") as u32))), ..summed.clone() };
+    let plus_ending = Node { new: mr_core::instance_maker(|_| Box::new(PlusEnding)), ..plus.clone() };
     // Pure ones: there only where something reads them.
-    let pure = |c: &Component| Component { functions: c.functions.iter().map(|f| FnDecl { pure: true, ..f.clone() }).collect(), ..c.clone() };
+    let pure = |c: &Node| Node { functions: c.functions.iter().map(|f| FnDecl { pure: true, ..f.clone() }).collect(), ..c.clone() };
     let (sums, still_a, still_b, unmade) = (pure(&summed), pure(&half_a), pure(&half_b), pure(&failing));
-    let dueted = Component {
+    let dueted = Node {
         outputs: vec![duo("duo").gives("a").gives("b")],
-        ..Component::new("A duo, other each run.", mr_core::node_maker(|k| Box::new(Dueted(0, k.member_written(Out::duo, "a"), k.member_written(Out::duo, "b")))))
+        doc: "A duo, other each run.",
+        ..Node::new(mr_core::instance_maker(|k| Box::new(Dueted(0, k.member_written(Out::duo, "a"), k.member_written(Out::duo, "b")))))
     };
-    let dueted = Component { functions: counter.functions.clone(), ..dueted };
-    let duet = Component {
+    let dueted = Node { functions: counter.functions.clone(), ..dueted };
+    let duet = Node {
         inputs: vec![duo("duo").reads("a").reads("b")],
         outputs: plus.outputs.clone(),
         functions: plus.functions.clone(),
-        ..Component::new("Its duo's members added, plus 1000.", mr_core::node_maker(|k| Box::new(Duet(k.member_read(In::duo, "a"), k.member_read(In::duo, "b")))))
+        doc: "Its duo's members added, plus 1000.",
+        ..Node::new(mr_core::instance_maker(|k| Box::new(Duet(k.member_read(In::duo, "a"), k.member_read(In::duo, "b")))))
     };
     // A row as wide as `size` says: its writer states the grid, or states none; and read at each
     // place of the grid `size` states.
     let across = mr_core::GridSize::Extent { input: 0, shape: &ROW };
-    let rowed = Component {
+    let rowed = Node {
         inputs: vec![numbers("size")],
         functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: mr_core::Out::Whole(across) }], ..f(input(), true) }],
-        ..Component::new("A row as wide as its size.", mr_core::node_maker(|_| Box::new(Row)))
+        doc: "A row as wide as its size.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Row)))
     };
-    let rowed = Component { outputs: plus.outputs.clone(), ..rowed };
-    let sevens = Component {
+    let rowed = Node { outputs: plus.outputs.clone(), ..rowed };
+    let sevens = Node {
         inputs: vec![],
         functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: mr_core::Out::Whole(mr_core::GridSize::Knobs(&WIDTH)) }], ..f(vec![], true) }],
         knobs: vec![mr_core::KnobDecl { name: "width", default: Some(1.0), ..Default::default() }],
-        new: mr_core::node_maker(|_| Box::new(Sevens)),
+        new: mr_core::instance_maker(|_| Box::new(Sevens)),
         ..rowed.clone()
     };
-    let spread = Component { functions: vec![f(input(), true)], ..rowed.clone() };
-    let cells = Component {
+    let spread = Node { functions: vec![f(input(), true)], ..rowed.clone() };
+    let cells = Node {
         inputs: vec![numbers("size"), numbers("numbers")],
         functions: vec![FnDecl { domain: Domain::Grid(across), ..f(vec![In::numbers.read(Access::AtOwn)], true) }],
-        new: mr_core::node_maker(|_| Box::new(Cells)),
+        new: mr_core::instance_maker(|_| Box::new(Cells)),
         ..plus.clone()
     };
-    let stepper = Component {
+    let stepper = Node {
         outputs: vec![steps("steps")],
-        ..Component::new("One step a run.", mr_core::node_maker(|_| Box::new(Stepper(0))))
+        doc: "One step a run.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Stepper(0))))
     };
-    let stepper = Component { functions: counter.functions.clone(), ..stepper };
-    let piles_beside = Component {
+    let stepper = Node { functions: counter.functions.clone(), ..stepper };
+    let piles_beside = Node {
         inputs: vec![steps("steps"), numbers("numbers")],
         functions: vec![FnDecl { reads: vec![In::steps.read(Access::AtAny), In::numbers.read(Access::AtAny), Read::State], ..sums.functions[0].clone() }],
-        new: mr_core::node_maker(|_| Box::new(Piles(0))),
+        new: mr_core::instance_maker(|_| Box::new(Piles(0))),
         ..sums.clone()
     };
     let taking = f(vec![In::steps.read(Access::AtAny), In::told.read(Access::AtAny), Read::State], false);
     let show = FnDecl { name: "show", writes: vec![Out::shown.write(mr_core::Out::One)], ..f(vec![In::seen.read(Access::AtAny)], true) };
-    let tells = Component {
+    let tells = Node {
         inputs: vec![steps("steps"), steps("told"), numbers("seen").reads_own(Out::numbers)],
         outputs: vec![numbers("numbers"), numbers("shown")],
         functions: vec![FnDecl { writes: vec![Out::numbers.write(mr_core::Out::One), Write::State], ..taking }, show],
-        ..Component::new("Counts steps, and shows the count.", mr_core::node_maker(|_| Box::new(Tells(0))))
+        doc: "Counts steps, and shows the count.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Tells(0))))
     };
-    let both_steps = Component {
+    let both_steps = Node {
         inputs: vec![steps("steps"), steps("before"), numbers("numbers")],
         outputs: vec![steps("steps"), steps("passed")],
         functions: vec![
@@ -945,35 +964,36 @@ fn library() -> Library {
                 ..f(vec![In::steps.read(Access::AtAny), In::before.read(Access::AtAny), In::numbers.read(Access::AtAny)], true)
             },
         ],
-        new: mr_core::node_maker(|_| Box::new(BothSteps)),
+        new: mr_core::instance_maker(|_| Box::new(BothSteps)),
         ..stepper.clone()
     };
-    let mixed_steps = Component {
+    let mixed_steps = Node {
         inputs: both_steps.inputs[..2].to_vec(),
         outputs: both_steps.outputs[..1].to_vec(),
         functions: both_steps.functions[..1].to_vec(),
         ..both_steps.clone()
     };
-    let summed_all = Component { new: mr_core::node_maker(|_| Box::new(SummedAll)), ..plus.clone() };
+    let summed_all = Node { new: mr_core::instance_maker(|_| Box::new(SummedAll)), ..plus.clone() };
     let halving = FnDecl {
         reads: vec![In::before.read(Access::AtOwn), Read::State],
         writes: vec![Out::numbers.write(mr_core::Out::Work), Write::State],
         ..FnDecl { domain: Domain::Items { input: 1 }, ..f(vec![], false) }
     };
     let total = FnDecl { name: "total", reads: vec![Read::State], writes: vec![Out::more.write(mr_core::Out::One)], ..f(vec![], true) };
-    let halves = Component {
+    let halves = Node {
         inputs: vec![numbers("numbers"), numbers("before").starts_as(In::numbers)],
         outputs: vec![numbers("numbers"), numbers("more")],
         functions: vec![halving, total],
-        ..Component::new("Halves numbers until none is left.", mr_core::node_maker(|_| Box::new(Halves(0))))
+        doc: "Halves numbers until none is left.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Halves(0))))
     };
-    let asks_beside = asks_node();
-    let asks_beside = Component { inputs: vec![asks_beside.inputs[0].clone(), numbers("numbers")], ..asks_beside };
-    let asks_beside = Component {
+    let asks_beside = asks_instance();
+    let asks_beside = Node { inputs: vec![asks_beside.inputs[0].clone(), numbers("numbers")], ..asks_beside };
+    let asks_beside = Node {
         functions: vec![FnDecl { reads: vec![In::r#in.read(Access::Calls), In::numbers.read(Access::AtAny)], ..asks_beside.functions[0].clone() }],
         ..asks_beside
     };
-    let opens_over = Component {
+    let opens_over = Node {
         inputs: vec![opened("in"), numbers("numbers")],
         outputs: vec![opened("out")],
         functions: vec![FnDecl {
@@ -982,27 +1002,28 @@ fn library() -> Library {
             apis: vec!["scalar"],
             ..FnDecl::new("f", Domain::Open)
         }],
-        ..Component::new("Its open functions add a number to what those it takes give.", mr_core::node_maker(|_| Box::new(OpensOver)))
+        doc: "Its open functions add a number to what those it takes give.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(OpensOver)))
     };
-    let opens_number = Component {
+    let opens_number = Node {
         inputs: vec![numbers("numbers")],
         functions: vec![FnDecl { reads: vec![In::numbers.read(Access::AtAny)], apis: vec!["scalar", apis().1], ..opens_over.functions[0].clone() }],
         code: vec![(apis().1, "fn $self.out.f(x: u32) -> u32 { return x + $any.numbers(0u); }\n")],
-        new: mr_core::node_maker(|_| Box::new(OpensNumber)),
+        new: mr_core::instance_maker(|_| Box::new(OpensNumber)),
         ..opens_over.clone()
     };
-    let asks_twice = Component {
+    let asks_twice = Node {
         outputs: vec![numbers("out"), numbers("shown")],
         functions: vec![
             FnDecl { reads: vec![In::r#in.read(Access::Calls)], ..asks_beside.functions[0].clone() },
             FnDecl { name: "again", writes: vec![Out::shown.write(mr_core::Out::One)], ..asks_beside.functions[0].clone() },
         ],
-        new: mr_core::node_maker(|_| Box::new(AsksTwice)),
+        new: mr_core::instance_maker(|_| Box::new(AsksTwice)),
         ..asks_beside.clone()
     };
-    let asks_shining = Component {
+    let asks_shining = Node {
         inputs: vec![opened("in").only_with(SHINE), numbers("numbers"), mr_parts::planted::sight::sight("view", apis().0, apis().1).reads(SHINE.name)],
-        new: mr_core::node_maker(|k| {
+        new: mr_core::instance_maker(|k| {
             let shines = k.with(SHINE.name);
             let wait = std::time::Duration::from_secs(60);
             drop(HELD.1.wait_timeout_while(HELD.0.lock().unwrap(), wait, |held| *held && shines).unwrap());
@@ -1012,80 +1033,80 @@ fn library() -> Library {
         code: vec![(apis().1, "$with shine\nfn $self.run() -> u32 { return $in.f(7u); }\n$else\nfn $self.run() -> u32 { return 0u; }\n$end\n")],
         ..asks_beside.clone()
     };
-    let lets_go = Component { new: mr_core::node_maker(|_| Box::new(LetsGo)), ..plus.clone() };
-    let piles = Component {
+    let lets_go = Node { new: mr_core::instance_maker(|_| Box::new(LetsGo)), ..plus.clone() };
+    let piles = Node {
         inputs: vec![steps("steps")],
-        new: mr_core::node_maker(|_| Box::new(Piles(0))),
+        new: mr_core::instance_maker(|_| Box::new(Piles(0))),
         ..sums.clone()
     };
-    lib.components_mut().extend([
-        (Planted::OpensOver.name(), mr_core::component_maker(move || opens_over.clone())),
-        (Planted::OpensNumber.name(), mr_core::component_maker(move || opens_number.clone())),
-        (Planted::AsksTwice.name(), mr_core::component_maker(move || asks_twice.clone())),
-        (Planted::AsksShining.name(), mr_core::component_maker(move || asks_shining.clone())),
-        (Planted::LetsGo.name(), mr_core::component_maker(move || lets_go.clone())),
-        (Planted::Piles.name(), mr_core::component_maker(move || piles.clone())),
-        (Planted::PilesBeside.name(), mr_core::component_maker(move || piles_beside.clone())),
-        (Planted::Tells.name(), mr_core::component_maker(move || tells.clone())),
-        (Planted::MixedSteps.name(), mr_core::component_maker(move || mixed_steps.clone())),
-        (Planted::BothSteps.name(), mr_core::component_maker(move || both_steps.clone())),
-        (Planted::SummedAll.name(), mr_core::component_maker(move || summed_all.clone())),
-        (Planted::Halves.name(), mr_core::component_maker(move || halves.clone())),
-        (Planted::AsksBeside.name(), mr_core::component_maker(move || asks_beside.clone())),
-        (Planted::Sums.name(), mr_core::component_maker(move || sums.clone())),
-        (Planted::StillA.name(), mr_core::component_maker(move || still_a.clone())),
-        (Planted::StillB.name(), mr_core::component_maker(move || still_b.clone())),
-        (Planted::Unmade.name(), mr_core::component_maker(move || unmade.clone())),
-        (Planted::Sevens.name(), mr_core::component_maker(move || sevens.clone())),
-        (Planted::Rowed.name(), mr_core::component_maker(move || rowed.clone())),
-        (Planted::Spread.name(), mr_core::component_maker(move || spread.clone())),
-        (Planted::Cells.name(), mr_core::component_maker(move || cells.clone())),
-        (Planted::Dueted.name(), mr_core::component_maker(move || dueted.clone())),
-        (Planted::Passing.name(), mr_core::component_maker(move || passing.clone())),
-        (Planted::Summed.name(), mr_core::component_maker(move || summed.clone())),
-        (Planted::SummedEnding.name(), mr_core::component_maker(move || summed_ending.clone())),
-        (Planted::Parting.name(), mr_core::component_maker(move || parting.clone())),
-        (Planted::PlusEnding.name(), mr_core::component_maker(move || plus_ending.clone())),
-        (Planted::Duet.name(), mr_core::component_maker(move || duet.clone())),
-        (Planted::HalfA.name(), mr_core::component_maker(move || half_a.clone())),
-        (Planted::HalfB.name(), mr_core::component_maker(move || half_b.clone())),
-        (Planted::Since.name(), mr_core::component_maker(move || since.clone())),
-        (Planted::Dull.name(), mr_core::component_maker(move || dull.clone())),
-        (Planted::Glinting.name(), mr_core::component_maker(move || glinting.clone())),
-        (Planted::Seen.name(), mr_core::component_maker(move || seen.clone())),
-        (Planted::Framed.name(), mr_core::component_maker(move || framed.clone())),
-        (Planted::Piecewise.name(), mr_core::component_maker(move || piecewise.clone())),
-        (Planted::Shining.name(), mr_core::component_maker(move || shining.clone())),
-        (Planted::Paired.name(), mr_core::component_maker(move || paired.clone())),
-        (Planted::PairedParting.name(), mr_core::component_maker(move || paired_parting.clone())),
-        (Planted::Stepper.name(), mr_core::component_maker(move || stepper.clone())),
-        (Planted::Held.name(), mr_core::component_maker(move || held.clone())),
-        ("narrow", mr_core::component_maker(move || narrow.clone())),
-        (Planted::Wide.name(), mr_core::component_maker(move || wide.clone())),
-        (Planted::Counter.name(), mr_core::component_maker(move || counter.clone())),
-        (Planted::CounterShows.name(), mr_core::component_maker(move || counter_shows.clone())),
-        ("seven_ending", mr_core::component_maker(move || seven_ending.clone())),
-        ("still", mr_core::component_maker(move || still.clone())),
-        (Planted::Ending.name(), mr_core::component_maker(move || ending.clone())),
-        ("failing", mr_core::component_maker(move || failing.clone())),
-        (Planted::Plus.name(), mr_core::component_maker(move || plus.clone())),
-        (Planted::Going.name(), mr_core::component_maker(move || going.clone())),
-        (Planted::Loose.name(), mr_core::component_maker(move || loose.clone())),
-        (Planted::Tight.name(), mr_core::component_maker(move || tight.clone())),
-        (Planted::FarView.name(), mr_core::component_maker(far_view)),
-        (Planted::Slow.name(), mr_core::component_maker(move || slow.clone())),
-        (Planted::Opens.name(), mr_core::component_maker(opens_node)),
-        (Planted::Asks.name(), mr_core::component_maker(asks_node)),
-        (Planted::RaysKept.name(), mr_core::component_maker(rays_kept)),
-        (Planted::RaysEnding.name(), mr_core::component_maker(rays_ending)),
-        ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
+    lib.nodes_mut().extend([
+        (Planted::OpensOver.name(), mr_core::node_maker(move || opens_over.clone())),
+        (Planted::OpensNumber.name(), mr_core::node_maker(move || opens_number.clone())),
+        (Planted::AsksTwice.name(), mr_core::node_maker(move || asks_twice.clone())),
+        (Planted::AsksShining.name(), mr_core::node_maker(move || asks_shining.clone())),
+        (Planted::LetsGo.name(), mr_core::node_maker(move || lets_go.clone())),
+        (Planted::Piles.name(), mr_core::node_maker(move || piles.clone())),
+        (Planted::PilesBeside.name(), mr_core::node_maker(move || piles_beside.clone())),
+        (Planted::Tells.name(), mr_core::node_maker(move || tells.clone())),
+        (Planted::MixedSteps.name(), mr_core::node_maker(move || mixed_steps.clone())),
+        (Planted::BothSteps.name(), mr_core::node_maker(move || both_steps.clone())),
+        (Planted::SummedAll.name(), mr_core::node_maker(move || summed_all.clone())),
+        (Planted::Halves.name(), mr_core::node_maker(move || halves.clone())),
+        (Planted::AsksBeside.name(), mr_core::node_maker(move || asks_beside.clone())),
+        (Planted::Sums.name(), mr_core::node_maker(move || sums.clone())),
+        (Planted::StillA.name(), mr_core::node_maker(move || still_a.clone())),
+        (Planted::StillB.name(), mr_core::node_maker(move || still_b.clone())),
+        (Planted::Unmade.name(), mr_core::node_maker(move || unmade.clone())),
+        (Planted::Sevens.name(), mr_core::node_maker(move || sevens.clone())),
+        (Planted::Rowed.name(), mr_core::node_maker(move || rowed.clone())),
+        (Planted::Spread.name(), mr_core::node_maker(move || spread.clone())),
+        (Planted::Cells.name(), mr_core::node_maker(move || cells.clone())),
+        (Planted::Dueted.name(), mr_core::node_maker(move || dueted.clone())),
+        (Planted::Passing.name(), mr_core::node_maker(move || passing.clone())),
+        (Planted::Summed.name(), mr_core::node_maker(move || summed.clone())),
+        (Planted::SummedEnding.name(), mr_core::node_maker(move || summed_ending.clone())),
+        (Planted::Parting.name(), mr_core::node_maker(move || parting.clone())),
+        (Planted::PlusEnding.name(), mr_core::node_maker(move || plus_ending.clone())),
+        (Planted::Duet.name(), mr_core::node_maker(move || duet.clone())),
+        (Planted::HalfA.name(), mr_core::node_maker(move || half_a.clone())),
+        (Planted::HalfB.name(), mr_core::node_maker(move || half_b.clone())),
+        (Planted::Since.name(), mr_core::node_maker(move || since.clone())),
+        (Planted::Dull.name(), mr_core::node_maker(move || dull.clone())),
+        (Planted::Glinting.name(), mr_core::node_maker(move || glinting.clone())),
+        (Planted::Seen.name(), mr_core::node_maker(move || seen.clone())),
+        (Planted::FedRuns.name(), mr_core::node_maker(move || in_run.clone())),
+        (Planted::Piecewise.name(), mr_core::node_maker(move || piecewise.clone())),
+        (Planted::Shining.name(), mr_core::node_maker(move || shining.clone())),
+        (Planted::Paired.name(), mr_core::node_maker(move || paired.clone())),
+        (Planted::PairedParting.name(), mr_core::node_maker(move || paired_parting.clone())),
+        (Planted::Stepper.name(), mr_core::node_maker(move || stepper.clone())),
+        (Planted::Held.name(), mr_core::node_maker(move || held.clone())),
+        ("narrow", mr_core::node_maker(move || narrow.clone())),
+        (Planted::Wide.name(), mr_core::node_maker(move || wide.clone())),
+        (Planted::Counter.name(), mr_core::node_maker(move || counter.clone())),
+        (Planted::CounterShows.name(), mr_core::node_maker(move || counter_shows.clone())),
+        ("seven_ending", mr_core::node_maker(move || seven_ending.clone())),
+        ("still", mr_core::node_maker(move || still.clone())),
+        (Planted::Ending.name(), mr_core::node_maker(move || ending.clone())),
+        ("failing", mr_core::node_maker(move || failing.clone())),
+        (Planted::Plus.name(), mr_core::node_maker(move || plus.clone())),
+        (Planted::Going.name(), mr_core::node_maker(move || going.clone())),
+        (Planted::Loose.name(), mr_core::node_maker(move || loose.clone())),
+        (Planted::Tight.name(), mr_core::node_maker(move || tight.clone())),
+        (Planted::FarView.name(), mr_core::node_maker(far_view)),
+        (Planted::Slow.name(), mr_core::node_maker(move || slow.clone())),
+        (Planted::Opens.name(), mr_core::node_maker(opens_instance)),
+        (Planted::Asks.name(), mr_core::node_maker(asks_instance)),
+        (Planted::RaysKept.name(), mr_core::node_maker(rays_kept)),
+        (Planted::RaysEnding.name(), mr_core::node_maker(rays_ending)),
+        ("elsewhere", mr_core::node_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["opens_over", "opens_number", "asks_twice", "asks_shining", "lets_go", "piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "going", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["opens_over", "opens_number", "asks_twice", "asks_shining", "lets_go", "piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "in_run", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "going", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
-/// `lib` with the code of its components `names`, planted in this file, as a build would derive
-/// it of the file: each its own part, the file's and the core: a component whose code is not
+/// `lib` with the code of its nodes `names`, planted in this file, as a build would derive
+/// it of the file: each its own part, the file's and the core: a node whose code is not
 /// known stands on no far machine.
 fn derived(mut lib: Library, names: &[&str]) -> Library {
     let code = lib.code_mut();
@@ -1101,7 +1122,7 @@ fn derived(mut lib: Library, names: &[&str]) -> Library {
 /// Gives the rays it reads, through their stored form.
 struct RaysKept(Stored);
 
-impl DynNode for RaysKept {
+impl DynInstance for RaysKept {
     fn call(&mut self, _: usize, io: &mut Io) {
         let words = (self.0.upload)(io.read_value(In::rays).expect("rays"));
         io.write_value(Out::rays, (self.0.download)(&words, None, self.0.held));
@@ -1111,7 +1132,7 @@ impl DynNode for RaysKept {
 /// [`RaysKept`], the far side it runs on ended as it is to give its third.
 struct RaysEnding(RaysKept, u32);
 
-impl DynNode for RaysEnding {
+impl DynInstance for RaysEnding {
     fn call(&mut self, f: usize, io: &mut Io) {
         self.1 += 1;
         ends_at(self.1);
@@ -1119,32 +1140,33 @@ impl DynNode for RaysEnding {
     }
 }
 
-fn rays_ending() -> Component {
+fn rays_ending() -> Node {
     let stored = rays().stored.expect("a stored form");
-    Component { new: mr_core::node_maker(move |_| Box::new(RaysEnding(RaysKept(stored), 0))), ..rays_kept() }
+    Node { new: mr_core::instance_maker(move |_| Box::new(RaysEnding(RaysKept(stored), 0))), ..rays_kept() }
 }
 
 /// The port of the rays the library's camera probe gives.
 fn rays() -> Port {
-    let probe = mr_parts::library().component("ray_probe").expect("the camera probe");
+    let probe = mr_parts::library().node("ray_probe").expect("the camera probe");
     Port { name: "rays", ..probe.outputs[0].clone() }
 }
 
-fn rays_kept() -> Component {
+fn rays_kept() -> Node {
     let stored = rays().stored.expect("a stored form");
     let reads = vec![Read::Input { input: 0, how: Access::AtAny }];
-    Component {
+    Node {
         inputs: vec![rays()],
         outputs: vec![rays()],
         functions: vec![FnDecl { reads, writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
-        ..Component::new("The rays it reads.", mr_core::node_maker(move |_| Box::new(RaysKept(stored))))
+        doc: "The rays it reads.",
+        ..Node::new(mr_core::instance_maker(move |_| Box::new(RaysKept(stored))))
     }
 }
 
 /// A view made on machine `machine` (`None`: this one), the camera of the library's `cam` over
 /// it and its rays probed there, read here; `settings` given.
-fn rays_program(machine: Option<&str>, settings: &[&str]) -> mr_core::structure::Assembled {
-    let s = Structure::default();
+fn rays_pipeline(machine: Option<&str>, settings: &[&str]) -> mr_core::pipeline::Assembled {
+    let s = Pipeline::default();
     let mut there = s.unit(&["cpu"]).named("there");
     if let Some(m) = machine {
         there = there.on_machine(m);
@@ -1159,20 +1181,20 @@ fn rays_program(machine: Option<&str>, settings: &[&str]) -> mr_core::structure:
     kept.read(In::rays, probe.rays);
     s.output(kept.out(Out::rays)).named("o");
     let mut a = s.assembled(library()).unwrap_or_else(|e| panic!("{e}"));
-    let settings = mr_core::structure::Settings::parse(settings.iter().copied()).unwrap();
+    let settings = mr_core::pipeline::Settings::parse(settings.iter().copied()).unwrap();
     mr_parts::set(&mut a, &settings).unwrap_or_else(|e| panic!("{e}"));
     a
 }
 
-/// The component of [`library`] a case names, which another process is told as text.
-fn listed(name: &str) -> mr_core::structure::Listed {
+/// The node of [`library`] a case names, which another process is told as text.
+fn listed(name: &str) -> mr_core::pipeline::Listed {
     library().listing(name).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The counter on a unit of machine `machine` (`None`: this one), read by `plus` here, whose
-/// numbers are the output; `source` and `reader` the components.
-fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::structure::Assembled {
-    let s = Structure::default();
+/// numbers are the output; `source` and `reader` the nodes.
+fn compiled(machine: Option<&str>, source: &str, reader: &str) -> mr_core::pipeline::Assembled {
+    let s = Pipeline::default();
     let mut there = s.unit(&["cpu"]).named("there");
     if let Some(m) = machine {
         there = there.on_machine(m);
@@ -1187,16 +1209,17 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
     let more = s.add(listed(reader)).named("more");
     more.read(taken, counted.out(given));
     s.output(more.out(Out::more)).named("o");
-    // What a program requests of the system is asked by a view, read by nothing.
+    // What a pipeline requests of the system is asked by a view, read by nothing.
     s.input("Vec<Sight<0>>").named("asks");
     s.assembled(library()).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// A program by name with a node on machine `machine`, which names a unit here its fallback
-/// (`None`: all of it here); one output. `counter`, `ending` and `elsewhere`: that component there,
-/// what it gives plus 1000, then summed here, then a counter here and the numbers that gave the run
-/// before. `slow`: a counter here, then that there read at its own pace; `both`: that counter there
-/// too. `still`, `seven_ending`: that component there, always the same, read at its own pace.
+/// A pipeline by name with a node instance on machine `machine`, which names a unit here its
+/// fallback (`None`: all of it here); one output. `counter`, `ending` and `elsewhere`: that node
+/// there, what it gives plus 1000, then summed here, then a counter here and the numbers that gave
+/// the run before. `slow`: a counter here, then that there read at its own pace; `both`: that
+/// counter there too. `still`, `seven_ending`: that node there, always the same, read at its own
+/// pace.
 /// `mixed`: a counter here and one there, joined, read at its own pace; `mixed_led`: the one here
 /// plus 1000, and beside them sums there that only a feature turned off reads. `input`: the words
 /// of an input given there, read at its own pace. `two`: a counter there, summed on a second
@@ -1204,35 +1227,36 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 /// `two_ended`: ended here in a run it answered. `parting`: a counter here, summed there, the
 /// machine ended as that sum is made again; `parting_paced`: read at its own pace; `parting_pairs`:
 /// pairs made there, the machine ended as they are made again. `beside`: `ending` there, and what
-/// only nodes here make, which run before it: a counter's numbers, those of the run before, their
-/// sums, what open functions over a count give, and, after the numbers of the one there, what they
-/// gave the run before; `beside_paced`: read at its own pace. `apart`: a counter here, `ending`
-/// there, and the sums of that counter's numbers, which another section takes. `steps`: how many
-/// steps were taken over an asynchronous edge, summed there, the machine ended as it is to give its
-/// third sums, and the sums of a counter's numbers, made before it is asked, beside those of
-/// numbers taken over an asynchronous edge after it. `answered`: on a second machine, which names
-/// no fallback, the sums of a counter there, how many steps entering it, and how many made there, a
-/// node took; how many of those entering one took that reads late what the first machine gives, and
-/// how many of the first's, late, alone and brought together here with those entering; those sums
-/// summed again on the first, ended as it is to give its third; and how many steps, made there and
-/// entering, a function there that runs apart took; `answering`: the same, the first machine going
-/// on. `turned`: how many steps of the input `k`, those of the run before again beside them, each
-/// of two nodes took, summed there, and how many a function of their source passes on that waits
-/// for a second machine; `gated_late`: what open functions calling a count's late give past a gate,
-/// called before that machine is asked and, waiting for a second one, after it, and past a gate
-/// that waits for the second; `shone_late`: what open functions give now and, with `shine`, late:
-/// over a count, past a gate that let them through, of a number, calling a count's late, past a
-/// gate that waits for a second machine, and calling a count's of another section; `rounds`: how
-/// many items a cycle run in rounds took, summed there; `gated`: what open functions over a count
-/// give past a gate, summed there, and, once that is, past others, over a late edge too: that
-/// machine ended as it is to give its third sums in each. `first_late` and a device: what open
-/// functions of a number give now, summed there, that machine ended in its first run, and, with
+/// only node instances here make, which run before it: a counter's numbers, those of the run
+/// before, their sums, what open functions over a count give, and, after the numbers of the one
+/// there, what they gave the run before; `beside_paced`: read at its own pace. `apart`: a counter
+/// here, `ending` there, and the sums of that counter's numbers, which another section takes.
+/// `steps`: how many steps were taken over an asynchronous edge, summed there, the machine ended as
+/// it is to give its third sums, and the sums of a counter's numbers, made before it is asked,
+/// beside those of numbers taken over an asynchronous edge after it. `answered`: on a second
+/// machine, which names no fallback, the sums of a counter there, how many steps entering it, and
+/// how many made there, a node instance took; how many of those entering one took that reads late
+/// what the first machine gives, and how many of the first's, late, alone and brought together here
+/// with those entering; those sums summed again on the first, ended as it is to give its third; and
+/// how many steps, made there and entering, a function there that runs apart took; `answering`: the
+/// same, the first machine going on. `turned`: how many steps of the input `k`, those of the run
+/// before again beside them, each of two node instances took, summed there, and how many a function
+/// of their source passes on that waits for a second machine; `gated_late`: what open functions
+/// calling a count's late give past a gate, called before that machine is asked and, waiting for a
+/// second one, after it, and past a gate that waits for the second; `shone_late`: what open
+/// functions give now and, with `shine`, late: over a count, past a gate that let them through, of
+/// a number, calling a count's late, past a gate that waits for a second machine, and calling a
+/// count's of another section; `rounds`: how many items a cycle run in rounds took, summed there;
+/// `gated`: what open functions over a count give past a gate, summed there, and, once that is,
+/// past others, over a late edge too: that machine ended as it is to give its third sums in each.
+/// `first_late` and a device: what open functions of a number give now, summed there, that machine
+/// ended in its first run, and, with
 /// `shine`, what they give late to a caller on that device. `sections`: a counter here and its sums,
 /// with `ending` there and open functions past a gate called after it, and another counter and its
 /// sums, one section with `shine`, else two; then what each of the two gives. `fed`: the numbers of
 /// an input summed there. `rays`: a camera's rays made on a device here, passed on there.
-fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
-    let s = Structure::default();
+fn resting(case: &str, machine: Option<&str>) -> mr_core::pipeline::Assembled {
+    let s = Pipeline::default();
     let mut there = s.unit(&["cpu"]).named("there");
     let spare = s.unit(&["cpu"]).named("spare");
     if let Some(m) = machine {
@@ -1245,13 +1269,13 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
         let beyond = s.unit(&["cpu"]).named("beyond");
         machine.map_or(beyond, |m| beyond.on_machine(&format!("{}-b", m.trim_end_matches("-b"))))
     };
-    let paced = |out: mr_core::structure::Output| {
+    let paced = |out: mr_core::pipeline::Output| {
         let lazy = s.add(Planted::Passing).named("lazy");
         lazy.read(In::numbers, out).asynchronous();
         lazy.out(Out::more)
     };
     // The numbers of the one, then those of the other.
-    let joined = |name: &str, one: mr_core::structure::Output, other: mr_core::structure::Output| {
+    let joined = |name: &str, one: mr_core::pipeline::Output, other: mr_core::pipeline::Output| {
         let both = s.add(Planted::Since).named(name);
         both.read(In::now, one);
         both.read(In::before, other);
@@ -1260,8 +1284,8 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
     let shown = match case {
         "counter" | "ending" | "elsewhere" => {
             let counted = s.add(listed(case)).named("counted").within(there).out(Out::numbers);
-            let read = |component: Planted| {
-                let read = s.add(component).named(component.name());
+            let read = |node: Planted| {
+                let read = s.add(node).named(node.name());
                 read.read(In::numbers, counted.clone());
                 read.out(Out::more)
             };
@@ -1361,7 +1385,7 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             if let Some(m) = machine {
                 other = other.on_machine(&format!("{}-b", m.trim_end_matches("-b")));
             }
-            let on_other = |component: Planted, name: &str| s.add(component).named(name).within(other);
+            let on_other = |node: Planted, name: &str| s.add(node).named(name).within(other);
             let kept = on_other(Planted::Summed, "kept");
             kept.read(In::numbers, on_other(Planted::Counter, "counted").out(Out::numbers));
             let entering = s.add(Planted::Stepper).named("stepper").out(Out::steps);
@@ -1391,7 +1415,7 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             let tells = on_other(Planted::Tells, "tells");
             tells.read(In::steps, made).asynchronous();
             tells.read(In::told, entering.clone());
-            let one = |name: &str, a: mr_core::structure::Output, b: mr_core::structure::Output| {
+            let one = |name: &str, a: mr_core::pipeline::Output, b: mr_core::pipeline::Output| {
                 let both = on_other(Planted::Since, name);
                 both.read(In::now, a);
                 both.read(In::before, b);
@@ -1437,7 +1461,7 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
         }
         "gated" => {
             let opens = s.add(Planted::Opens).named("opens");
-            let gate = || mr_core::structure::Gate::default().knob("latency", 1.0);
+            let gate = || mr_core::pipeline::Gate::default().knob("latency", 1.0);
             let now = s.add(Planted::Asks).named("now");
             now.read(In::r#in, opens.out(Out::out)).gate(gate());
             let asked = s.add(Planted::SummedEnding).named("asked").within(there);
@@ -1456,9 +1480,9 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             joined("all", own, asked.out(Out::more))
         }
         "gated_late" => {
-            let gate = || mr_core::structure::Gate::default().knob("latency", 1.0);
+            let gate = || mr_core::pipeline::Gate::default().knob("latency", 1.0);
             let opens = s.add(Planted::Opens).named("opens");
-            let over = |name: &str, number: mr_core::structure::Output| {
+            let over = |name: &str, number: mr_core::pipeline::Output| {
                 let over = s.add(Planted::OpensOver).named(name);
                 over.read(In::r#in, opens.out(Out::out)).late();
                 over.read(In::numbers, number);
@@ -1490,7 +1514,7 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             let opens = s.add(Planted::Opens).named("opens").out(Out::out);
             let view = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
             // What is called now, and with `shine` late too.
-            let called = |name: &str, functions: mr_core::structure::Output| {
+            let called = |name: &str, functions: mr_core::pipeline::Output| {
                 let now = s.add(Planted::Asks).named(&format!("now_{name}"));
                 now.read(In::r#in, functions.clone());
                 let late = s.add(Planted::AsksShining).named(&format!("late_{name}"));
@@ -1499,12 +1523,12 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
                 late.read(In::view, view);
                 (now.out(Out::out), late.out(Out::out))
             };
-            let over = |name: &str, number: &mr_core::structure::Output| {
+            let over = |name: &str, number: &mr_core::pipeline::Output| {
                 let over = s.add(Planted::OpensOver).named(name);
                 over.read(In::numbers, number.clone());
                 over
             };
-            let gate = || mr_core::structure::Gate::default().knob("latency", 1.0);
+            let gate = || mr_core::pipeline::Gate::default().knob("latency", 1.0);
             let number = s.add(Planted::OpensNumber).named("number");
             number.read(In::numbers, count.clone());
             let (late, gated, arrives) = (over("over_late", &count), over("over_gated", &count), over("over_arrives", &count));
@@ -1554,7 +1578,7 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             joined("all", joined("both", now.out(Out::out), late.out(Out::out)), asked.out(Out::more))
         }
         "sections" => {
-            let section = |name: &str, more: Option<mr_core::structure::Output>| {
+            let section = |name: &str, more: Option<mr_core::pipeline::Output>| {
                 let own = s.add(Planted::Counter).named(&format!("own_{name}")).out(Out::numbers);
                 let kept = s.add(Planted::Summed).named(&format!("kept_{name}"));
                 kept.read(In::numbers, own.clone());
@@ -1565,7 +1589,7 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             let counted = s.add(Planted::Ending).named("counted").within(there).out(Out::numbers);
             // Called once the machine is asked.
             let asks = s.add(Planted::AsksBeside).named("asks");
-            asks.read(In::r#in, opens.out(Out::out)).gate(mr_core::structure::Gate::default().knob("latency", 1.0));
+            asks.read(In::r#in, opens.out(Out::out)).gate(mr_core::pipeline::Gate::default().knob("latency", 1.0));
             asks.read(In::numbers, counted);
             let one = section("one", Some(asks.out(Out::out)));
             let two = section("two", None);
@@ -1573,7 +1597,7 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             joins.read(In::numbers, one.clone());
             joins.read(In::glow, two.clone());
             joins.read(In::view, s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1));
-            let beside = |name: &str, out: mr_core::structure::Output| {
+            let beside = |name: &str, out: mr_core::pipeline::Output| {
                 let beside = s.add(Planted::Passing).named(name);
                 beside.read(In::numbers, out).asynchronous();
                 beside.out(Out::more)
@@ -1605,16 +1629,16 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             kept.read(In::rays, passed.out(Out::rays));
             kept.out(Out::rays)
         }
-        _ => panic!("no program `{case}`"),
+        _ => panic!("no pipeline `{case}`"),
     };
     s.output(shown).named("o");
     s.assembled(library()).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// The counter on a unit of machine `machine`, as node `far`, read here with the glow of another
-/// counter where the view `v` requests `shine` (off, and switchable).
-fn switched(machine: &str, far: &str) -> mr_core::structure::Assembled {
-    let s = Structure::default();
+/// The counter on a unit of machine `machine`, as node instance `far`, read here with the glow of
+/// another counter where the view `v` requests `shine` (off, and switchable).
+fn switched(machine: &str, far: &str) -> mr_core::pipeline::Assembled {
+    let s = Pipeline::default();
     let there = s.unit(&["cpu"]).named("there").on_machine(machine);
     let counted = s.add(Planted::Counter).named(far).within(there);
     let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
@@ -1628,8 +1652,8 @@ fn switched(machine: &str, far: &str) -> mr_core::structure::Assembled {
 
 /// The counter, `split`, plus over the pieces on a work group of two units, `join`, all on
 /// machine `machine` (`None`: this one), read by `plus` here.
-fn grouped(machine: Option<&str>) -> mr_core::structure::Assembled {
-    let s = Structure::default();
+fn grouped(machine: Option<&str>) -> mr_core::pipeline::Assembled {
+    let s = Pipeline::default();
     let unit = |name: &str| {
         let u = s.unit(&["cpu"]).named(name);
         machine.map_or(u, |m| u.on_machine(m))
@@ -1649,10 +1673,10 @@ fn grouped(machine: Option<&str>) -> mr_core::structure::Assembled {
     s.assembled(library()).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// A program by name, some of its nodes on machines `far-CASE-a` and `far-CASE-b` where `far`,
+/// A pipeline by name, some of its nodes on machines `far-CASE-a` and `far-CASE-b` where `far`,
 /// else all on units here.
-fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
-    let s = Structure::default();
+fn crossing(case: &str, far: bool) -> mr_core::pipeline::Assembled {
+    let s = Pipeline::default();
     let unit = |name: &str| {
         let u = s.unit(&["cpu"]).named(name);
         if far { u.on_machine(&format!("far-{case}-{name}")) } else { u }
@@ -1661,14 +1685,14 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
     let counted = || s.add(Planted::Counter).named("counted").out(Out::numbers);
     let plus = |name: &str| s.add(Planted::Plus).named(name);
     // What `there` gives, read here, by a node of a name.
-    let read_here_as = |name: &str, out: mr_core::structure::Output| {
+    let read_here_as = |name: &str, out: mr_core::pipeline::Output| {
         let more = plus(name);
         more.read(In::numbers, out);
         s.output(more.out(Out::more)).named("o");
     };
-    let read_here = |out: mr_core::structure::Output| read_here_as("more", out);
+    let read_here = |out: mr_core::pipeline::Output| read_here_as("more", out);
     // `out`, then the numbers of a counter there.
-    let beside = |out: mr_core::structure::Output| {
+    let beside = |out: mr_core::pipeline::Output| {
         let both = s.add(Planted::Since).named("both");
         both.read(In::now, out);
         both.read(In::before, s.add(Planted::Counter).named("beside").within(a).out(Out::numbers));
@@ -1680,7 +1704,7 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
             let edge = there.read(In::numbers, counted());
             match case {
                 "late" => _ = edge.late(),
-                "gated" => _ = edge.gate(mr_core::structure::Gate::default().knob("latency", 1.0)),
+                "gated" => _ = edge.gate(mr_core::pipeline::Gate::default().knob("latency", 1.0)),
                 _ => {}
             }
             read_here(there.out(Out::more));
@@ -1739,7 +1763,7 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
             there.read(In::before, counted()).late();
             read_here(there.out(Out::more));
         }
-        // One machine's value read by two nodes of another, each an output of the program.
+        // One machine's value read by two nodes of another, each an output of the pipeline.
         "between" => {
             let counted = s.add(Planted::Counter).named("counted").within(a).out(Out::numbers);
             let b = unit("b");
@@ -1856,11 +1880,11 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
             let (source, k) = (plus("source"), s.input("Steps").named("k"));
             source.read(In::numbers, counted());
             let sums = |name: &str, there: bool| {
-                let node = |component: Planted, what: &str| {
-                    let n = s.add(component).named(&format!("{what}_{name}"));
+                let instance = |node: Planted, what: &str| {
+                    let n = s.add(node).named(&format!("{what}_{name}"));
                     if there { n.within(a) } else { n }
                 };
-                let (takes, kept, piled, both) = (node(Planted::Passing, "takes"), node(Planted::Summed, "kept"), node(Planted::Piles, "piled"), node(Planted::Since, "both"));
+                let (takes, kept, piled, both) = (instance(Planted::Passing, "takes"), instance(Planted::Summed, "kept"), instance(Planted::Piles, "piled"), instance(Planted::Since, "both"));
                 takes.read(In::numbers, source.out(Out::more)).asynchronous();
                 kept.read(In::numbers, takes.out(Out::more));
                 piled.read(In::steps, k).asynchronous();
@@ -2036,7 +2060,7 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
             }
             read_here(back.out(Out::more));
         }
-        _ => panic!("no program `{case}`"),
+        _ => panic!("no pipeline `{case}`"),
     }
     s.assembled(library()).unwrap_or_else(|e| panic!("{e}"))
 }
@@ -2045,7 +2069,7 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
 /// own, gives in each of `runs` runs what it gives with all of them here: every output's words,
 /// per run, `set` done to both before each; and names every
 /// input to be given again that that names.
-fn alike(case: &str, machines: &[&str], runs: u32, mut set: impl FnMut(u32, &mut Program)) -> Vec<Vec<(String, Vec<u32>)>> {
+fn alike(case: &str, machines: &[&str], runs: u32, mut set: impl FnMut(u32, &mut CompiledPipeline)) -> Vec<Vec<(String, Vec<u32>)>> {
     let mut one = waited(&crossing(case, false)).unwrap();
     let sides: Vec<FarSide> = machines.iter().map(|m| {
         let machine = format!("far-{case}-{m}");
@@ -2054,7 +2078,7 @@ fn alike(case: &str, machines: &[&str], runs: u32, mut set: impl FnMut(u32, &mut
         side
     }).collect();
     let mut two = waited(&crossing(case, true)).unwrap_or_else(|e| panic!("{case}: {e}"));
-    let next = |p: &mut Program| -> Vec<(String, Vec<u32>)> {
+    let next = |p: &mut CompiledPipeline| -> Vec<(String, Vec<u32>)> {
         let given = p.next_stored().unwrap_or_else(|f| panic!("{case}: {f}"));
         given.into_iter().map(|(name, words, _)| (name, words.to_vec())).collect()
     };
@@ -2074,13 +2098,13 @@ fn alike(case: &str, machines: &[&str], runs: u32, mut set: impl FnMut(u32, &mut
 
 /// [`compile`], every build waited for, so that what is handed takes over at once, and what is
 /// read at its own pace run after each run, so that two alike give alike.
-fn waited(a: &mr_core::structure::Assembled) -> Result<Program, String> {
+fn waited(a: &mr_core::pipeline::Assembled) -> Result<CompiledPipeline, String> {
     let options = Options { deterministic: true, ..Options::default() };
-    Program::compile_with(&a.structure, &a.library, options).map_err(|e| format!("{e:?}"))
+    CompiledPipeline::compile_with(&a.pipeline, &a.library, options).map_err(|e| format!("{e:?}"))
 }
 
-fn compile(a: &mr_core::structure::Assembled) -> Result<Program, String> {
-    Program::compile_with(&a.structure, &a.library, Options::default()).map_err(|e| format!("{e:?}"))
+fn compile(a: &mr_core::pipeline::Assembled) -> Result<CompiledPipeline, String> {
+    CompiledPipeline::compile_with(&a.pipeline, &a.library, Options::default()).map_err(|e| format!("{e:?}"))
 }
 
 /// Serves as the far machine named by [`CHILD`], when this test binary is run again as one.
@@ -2090,7 +2114,7 @@ fn child() {
     let key = Key::from_env(KEY).unwrap();
     let built = env::var(BUILT).unwrap_or_else(|_| "counter plus".into());
     let older = env::var(OLDER).ok();
-    // Held run by run to a program all here: what the far side itself runs apart (functions of one
+    // Held run by run to a pipeline all here: what the far side itself runs apart (functions of one
     // node) keeps the same schedule.
     let compile = if built.starts_with("crossing ") || built.starts_with("resting answer") { waited } else { compile };
     let build = move || {
@@ -2100,11 +2124,11 @@ fn child() {
             Some(("resting", case)) => resting(case, Some(&machine)),
             Some((code @ ("a" | "older"), "way")) => known(mr_core::way::<Raised>(), if code == "a" { "known" } else { code }),
             Some(("other", "way")) => known(mr_core::way::<Unraised>(), "known"),
-            Some((source, reader)) => program(Some(&machine), source, reader),
+            Some((source, reader)) => compiled(Some(&machine), source, reader),
             None if built == "grouped" => grouped(Some(&machine)),
             None if built.starts_with("rays") => {
                 let settings: Vec<&str> = built.split(',').skip(1).collect();
-                rays_program(Some(&machine), &settings)
+                rays_pipeline(Some(&machine), &settings)
             }
             None => switched(&machine, "counted"),
         };
@@ -2130,7 +2154,7 @@ fn start(machine: &str, key: &str) -> FarSide {
     start_built(machine, key, "counter plus")
 }
 
-/// A far side serving a program of the components `built` names (a source, a space, a reader;
+/// A far side serving a pipeline of the nodes `built` names (a source, a space, a reader;
 /// one word: [`switched`]).
 fn start_built(machine: &str, key: &str, built: &str) -> FarSide {
     start_older(machine, key, built, None)
@@ -2164,17 +2188,17 @@ fn key(text: &str) -> Key {
     key
 }
 
-fn values(p: &mut Program) -> Result<Vec<u32>, String> {
+fn values(p: &mut CompiledPipeline) -> Result<Vec<u32>, String> {
     Ok(p.next_stored().map_err(|f| f.to_string())?.remove(0).1.to_vec())
 }
 
 #[test]
 fn a_node_on_a_far_machine_gives_what_it_gives_here_and_its_death_is_reported() {
-    let here = program(None, "counter", "plus");
+    let here = compiled(None, "counter", "plus");
     let mut one = compile(&here).unwrap();
     let side = start("far-values", "the key of far-values");
     far::reach("far-values", side.1, key("the key of far-values"));
-    let mut two = compile(&program(Some("far-values"), "counter", "plus")).unwrap();
+    let mut two = compile(&compiled(Some("far-values"), "counter", "plus")).unwrap();
     let shown = two.edges().iter().find(|e| e.edge == "counted.numbers -> more.numbers").expect("shown").clone();
     assert_eq!(shown.gates, ["far end on machine `far-values`"], "{shown:?}");
     for run in 1..=3 {
@@ -2207,9 +2231,9 @@ fn a_far_node_reads_a_late_value_and_one_through_a_gate() {
     assert_eq!(given[2].iter().map(|g| &g.1[..]).collect::<Vec<_>>(), [&[1003, 1006, 1007][..], &[1002, 1004, 1007]]);
 }
 
-/// The program's own input node read there, set between runs: each run's value is the one set.
+/// The pipeline's own input node read there, set between runs: each run's value is the one set.
 #[test]
-fn a_far_node_reads_the_programs_own_input_as_it_is_set() {
+fn a_far_node_reads_the_pipelines_own_input_as_it_is_set() {
     let given = alike("input", &["a"], 3, |run, p| {
         if run != 2 {
             p.set_input_field("cam", "x", f64::from(run)).unwrap();
@@ -2243,7 +2267,7 @@ fn a_group_and_a_late_value_starting_as_another_enter_a_far_machine() {
 /// That `case` is refused once, nothing connected: of kind `why` at `at`, naming each of `named`.
 fn assert_refused(case: &str, why: Why, at: &str, named: &[&str]) {
     let a = crossing(case, true);
-    let e = Program::refused(&a.structure, &a.library, Options::default());
+    let e = CompiledPipeline::refused(&a.pipeline, &a.library, Options::default());
     assert!(e == [(why, at)] && named.iter().all(|n| e[0].reason.contains(n)), "{case}: {why:?} at {at}, naming {named:?}: {e:?}");
 }
 
@@ -2345,8 +2369,8 @@ fn a_far_node_is_made_with_what_a_view_here_requests() {
     assert_eq!(first, [2001, 2002 + 2, 2003 + 3], "with the glow from the second run on");
 }
 
-/// The feature `shine` on from the second run on, its program ready.
-fn shone(run: u32, p: &mut Program) {
+/// The feature `shine` on from the second run on, its pipeline ready.
+fn shone(run: u32, p: &mut CompiledPipeline) {
     p.finish_preparing().unwrap();
     if run == 2 {
         p.set_knob("v", "shine", 1.0).unwrap();
@@ -2399,13 +2423,13 @@ fn a_switch_joins_sections_holding_other_values_across_the_machines() {
                 }
                 // What `source` gives is made otherwise: 1000 more.
                 12 => {
-                    let mut g = s.structure.clone();
-                    g.nodes.push(mr_testing::node_of("more", "plus"));
-                    g.edges.iter_mut().filter(|e| e.to.node == "source").for_each(|e| e.from = mr_testing::end("more.more"));
+                    let mut g = s.pipeline.clone();
+                    g.instances.push(mr_testing::instance_of("more", "plus"));
+                    g.edges.iter_mut().filter(|e| e.to.instance == "source").for_each(|e| e.from = mr_testing::end("more.more"));
                     g.edges.push(mr_testing::link("counted.numbers", "more.numbers"));
-                    p.take_structure(&g);
+                    p.take_pipeline(&g);
                     p.finish_builds();
-                    p.took_structure().expect("compiled").unwrap();
+                    p.took_pipeline().expect("compiled").unwrap();
                 }
                 20 => p.set_input("k", &element, vec![1; 3]).unwrap(),
                 21 => {
@@ -2438,7 +2462,7 @@ fn a_switch_joins_sections_holding_other_values_across_the_machines() {
 
 /// A knob of a node there is set as one of a node here, shown by the next run, the node's state
 /// made anew and the others' kept, the inputs filling it named; one it has not, or of no node, is
-/// refused as here, the program going on.
+/// refused as here, the pipeline going on.
 #[test]
 fn a_knob_of_a_far_node_is_set_there_and_a_wrong_one_refused_by_the_far_side() {
     for case in ["knob", "knob_through"] {
@@ -2471,7 +2495,7 @@ fn a_knob_of_a_far_node_read_at_its_own_pace_is_set_there() {
     far::reach("far-knob_paced-a", side.1, key("k"));
     let mut p = compile(&crossing("knob_paced", true)).unwrap();
     let start = std::time::Instant::now();
-    let until = |p: &mut Program, seen: &dyn Fn(&[u32]) -> bool| loop {
+    let until = |p: &mut CompiledPipeline, seen: &dyn Fn(&[u32]) -> bool| loop {
         assert!(start.elapsed() < std::time::Duration::from_secs(30), "never shown");
         let v = values(p).unwrap();
         if v.first().is_some_and(|_| seen(&v)) {
@@ -2534,7 +2558,7 @@ static LED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[test]
 fn what_a_feature_turned_off_leaves_unread_is_not_on_a_far_machine() {
     let _alone = LED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let program = |case: &str| {
+    let compiled = |case: &str| {
         let machine = format!("far-{case}-a");
         let side = start_built(&machine, "k", &format!("crossing {case}"));
         far::reach(&machine, side.1, key("k"));
@@ -2546,11 +2570,11 @@ fn what_a_feature_turned_off_leaves_unread_is_not_on_a_far_machine() {
         (given, calls, edges)
     };
     for case in ["led", "led_paced"] {
-        assert_eq!(program(case), program(&format!("{case}_never")), "{case}");
+        assert_eq!(compiled(case), compiled(&format!("{case}_never")), "{case}");
     }
-    assert_eq!(program("led_grouped"), program("led_never"));
+    assert_eq!(compiled("led_grouped"), compiled("led_never"));
     // The node not made there would fail the far side.
-    assert_eq!(program("led_unmade"), program("led_never"));
+    assert_eq!(compiled("led_unmade"), compiled("led_never"));
     // Its machine asked nothing, none need be there.
     let mut p = waited(&crossing("led_apart", true)).unwrap_or_else(|e| panic!("{e}"));
     assert!(!p.calls().iter().any(|c| c.starts_with("far run") || c.starts_with("fed.")), "{:?}", p.calls());
@@ -2593,7 +2617,7 @@ fn a_far_node_read_at_its_own_pace_holds_up_no_run_of_the_rest() {
     far::reach("far-paced-a", side.1, key("k"));
     let mut p = compile(&crossing("paced", true)).unwrap();
     let start = std::time::Instant::now();
-    let shown = |p: &mut Program, name: &str| {
+    let shown = |p: &mut CompiledPipeline, name: &str| {
         let given = p.next_stored().unwrap_or_else(|f| panic!("{f}"));
         given.into_iter().find(|g| g.0 == name).expect("an output").1.to_vec()
     };
@@ -2602,7 +2626,7 @@ fn a_far_node_read_at_its_own_pace_holds_up_no_run_of_the_rest() {
         assert!(start.elapsed() < std::time::Duration::from_secs(30), "never shown");
     }
     let took = start.elapsed();
-    assert!(took < std::time::Duration::from_secs(2), "four runs of the quick node took {took:?}: they waited for the slow one");
+    assert!(took < std::time::Duration::from_secs(2), "four runs of the quick node instance took {took:?}: they waited for the slow one");
     // The slow one's numbers arrive, at its pace.
     while shown(&mut p, "late").is_empty() {
         assert!(start.elapsed() < std::time::Duration::from_secs(30), "never shown");
@@ -2643,10 +2667,10 @@ fn a_far_machine_running_twice_in_a_run_is_refused_and_by_a_late_edge_it_runs_on
 fn a_type_with_parts_crosses_holding_what_is_read_here() {
     for reader in ["narrow", "wide"] {
         let machine = format!("far-{reader}");
-        let mut one = compile(&program(None, "paired", reader)).unwrap();
+        let mut one = compile(&compiled(None, "paired", reader)).unwrap();
         let side = start_built(&machine, "k", &format!("paired {reader}"));
         far::reach(&machine, side.1, key("k"));
-        let mut two = compile(&program(Some(&machine), "paired", reader)).unwrap();
+        let mut two = compile(&compiled(Some(&machine), "paired", reader)).unwrap();
         for run in 1..=2 {
             let (a, b) = (values(&mut one).unwrap(), values(&mut two));
             assert_eq!(Ok(a), b, "{reader}, run {run}");
@@ -2658,7 +2682,7 @@ fn a_type_with_parts_crosses_holding_what_is_read_here() {
 fn a_wrong_key_is_refused() {
     let side = start("far-key", "the right key");
     far::reach("far-key", side.1, key("a wrong key"));
-    let refused = compile(&program(Some("far-key"), "counter", "plus")).err().expect("refused");
+    let refused = compile(&compiled(Some("far-key"), "counter", "plus")).err().expect("refused");
     assert!(refused.contains("refused the connection: the key shown is not the one it was started with"), "{refused}");
 }
 
@@ -2666,8 +2690,8 @@ fn a_wrong_key_is_refused() {
 fn a_type_with_no_stored_form_between_machines_is_refused_before_anything_runs() {
     assert_refused("loose", Why::TypeMismatch, "counted.loose -> there.loose", &["from this machine to machine `far-loose-a`"]);
     // No far side is started, nor reached: refused before anything connects.
-    let a = program(Some("far-loose"), "loose", "tight");
-    let e = Program::refused(&a.structure, &a.library, Options::default());
+    let a = compiled(Some("far-loose"), "loose", "tight");
+    let e = CompiledPipeline::refused(&a.pipeline, &a.library, Options::default());
     let named = "from machine `far-loose` to this machine";
     assert!(e.iter().any(|e| *e == (Why::TypeMismatch, "counted.loose -> more.loose") && e.reason.contains(named)), "{e:?}");
 }
@@ -2687,11 +2711,11 @@ fn a_work_group_on_a_far_machine_runs_there() {
     }
 }
 
-/// What an input node holds, as the editor asks it, is what the compiled program holds, also
+/// What an input node holds, as the editor asks it, is what the compiled pipeline holds, also
 /// where a work group's split and join are among its parts.
 #[test]
-fn an_input_holds_what_the_compiled_program_holds_beside_a_work_group() {
-    let s = Structure::default();
+fn an_input_holds_what_the_compiled_pipeline_holds_beside_a_work_group() {
+    let s = Pipeline::default();
     let all = s.work_group(&[s.unit(&["cpu"]).cores(1).named("a"), s.unit(&["cpu"]).cores(1).named("b")]).named("all");
     let cut = s.add(generic::Split).named("cut");
     cut.whole(s.add(Planted::Counter).named("counted").out(Out::numbers));
@@ -2699,7 +2723,7 @@ fn an_input_holds_what_the_compiled_program_holds_beside_a_work_group() {
     pieces.read(In::numbers, cut.pieces);
     let joined = s.add(generic::Join).named("joined");
     joined.pieces(pieces.out(Out::more));
-    let more = s.add(Planted::Framed).named("more");
+    let more = s.add(Planted::FedRuns).named("more");
     more.read(In::numbers, joined.whole);
     more.read(In::camera, s.input("camera data").named("cam"));
     s.output(more.out(Out::more)).named("o");
@@ -2707,16 +2731,16 @@ fn an_input_holds_what_the_compiled_program_holds_beside_a_work_group() {
     let p = compile(&a).unwrap();
     let held = p.input_element("cam").unwrap();
     assert!(!held.parts.is_empty(), "the camera holds no part: the test shows nothing");
-    assert_eq!(&mr_parts::input_held(&a.structure, &a.library, "cam").unwrap().0, held);
+    assert_eq!(&mr_parts::input_held(&a.pipeline, &a.library, "cam").unwrap().0, held);
 }
 
 /// The numbers' count this run: the far counter's (the second number less the first).
 /// A far side that ended and runs again is connected to anew by whatever is compiled from then on,
-/// also while a program still holds the connection lost; not running, the compile is refused,
+/// also while a pipeline still holds the connection lost; not running, the compile is refused,
 /// naming the machine.
 #[test]
-fn a_connection_lost_is_handed_to_no_program_compiled_after() {
-    let there = program(Some("far-again"), "counter", "plus");
+fn a_connection_lost_is_handed_to_no_pipeline_compiled_after() {
+    let there = compiled(Some("far-again"), "counter", "plus");
     let serve = || {
         let side = start("far-again", "k");
         far::reach("far-again", side.1, key("k"));
@@ -2741,12 +2765,12 @@ fn a_connection_lost_is_handed_to_no_program_compiled_after() {
     drop(side);
 }
 
-/// A connection whose program over there failed, the machine answering still, is handed to no
-/// program compiled from then on, also while another program holds it: each runs one of its own,
+/// A connection whose pipeline over there failed, the machine answering still, is handed to no
+/// pipeline compiled from then on, also while another pipeline holds it: each runs one of its own,
 /// begun afresh. The one that held it fails by the same failure, no machine lost.
 #[test]
-fn a_far_program_that_failed_is_handed_to_no_program_compiled_after() {
-    let there = program(Some("far-failed"), "failing", "plus");
+fn a_far_pipeline_that_failed_is_handed_to_no_pipeline_compiled_after() {
+    let there = compiled(Some("far-failed"), "failing", "plus");
     let side = start_built("far-failed", "k", "failing plus");
     far::reach("far-failed", side.1, key("k"));
     let (mut one, mut two) = (compile(&there).unwrap(), compile(&there).unwrap());
@@ -2757,7 +2781,7 @@ fn a_far_program_that_failed_is_handed_to_no_program_compiled_after() {
     drop(one);
     let mut one = compile(&there).unwrap();
     assert_eq!(values(&mut one).unwrap()[0], 1001);
-    let failed = values(&mut two).expect_err("its far program failed");
+    let failed = values(&mut two).expect_err("its far pipeline failed");
     assert!(failed.contains("planted: no third number"), "{failed}");
     // Those compiled since share the one begun since; a knob failing it is a failure too, one
     // refused is none.
@@ -2774,10 +2798,10 @@ fn a_far_program_that_failed_is_handed_to_no_program_compiled_after() {
     assert_eq!(values(&mut compile(&there).unwrap()).unwrap()[0], 1001);
 }
 
-/// A structure handed to a program whose far side ended and runs again is refused, naming the
-/// machine: the state there is lost, which is that program's failure, found by its next run.
+/// A pipeline handed to a pipeline's code whose far side ended and runs again is refused, naming
+/// the machine: the state there is lost, which is that pipeline's failure, found by its next run.
 #[test]
-fn a_structure_handed_goes_on_with_no_far_side_begun_again() {
+fn a_pipeline_handed_goes_on_with_no_far_side_begun_again() {
     let serve = || {
         let side = start_built("far-begun", "k", "switched");
         far::reach("far-begun", side.1, key("k"));
@@ -2789,30 +2813,30 @@ fn a_structure_handed_goes_on_with_no_far_side_begun_again() {
     assert_eq!((count(&mut p), count(&mut p)), (1, 2));
     drop(side);
     let _side = serve();
-    let mut g = there.structure.clone();
+    let mut g = there.pipeline.clone();
     g.inputs.iter_mut().find(|i| i.name == "v").expect("the view").fields.retain(|(k, _)| k != "switchable.shine");
-    p.take_structure(&g);
+    p.take_pipeline(&g);
     p.finish_builds();
-    let refused = p.took_structure().expect("compiled").expect_err("the count there is lost");
+    let refused = p.took_pipeline().expect("compiled").expect_err("the count there is lost");
     assert!(refused.contains("machine `far-begun` at "), "{refused}");
     let lost = values(&mut p).expect_err("its far side is gone");
     assert!(lost.contains("machine `far-begun` at ") && lost.contains("the connection failed"), "{lost}");
 }
 
-/// A machine that takes the connection and says nothing holds up the program naming it alone:
+/// A machine that takes the connection and says nothing holds up the pipeline naming it alone:
 /// one naming another machine compiles and runs meanwhile.
 #[test]
-fn a_silent_machine_holds_up_no_program_that_does_not_name_it() {
+fn a_silent_machine_holds_up_no_pipeline_that_does_not_name_it() {
     let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     far::reach("far-silent", silent.local_addr().unwrap(), key("k"));
     let side = start("far-beside", "k");
     far::reach("far-beside", side.1, key("k"));
-    let held = std::thread::spawn(|| compile(&program(Some("far-silent"), "counter", "plus")).err());
+    let held = std::thread::spawn(|| compile(&compiled(Some("far-silent"), "counter", "plus")).err());
     // Connected to, it is being waited for.
     let (connected, _) = silent.accept().unwrap();
     let (tell, told) = std::sync::mpsc::channel();
     let beside = std::thread::spawn(move || {
-        let _ = tell.send(values(&mut compile(&program(Some("far-beside"), "counter", "plus")).unwrap()));
+        let _ = tell.send(values(&mut compile(&compiled(Some("far-beside"), "counter", "plus")).unwrap()));
     });
     let ran = told.recv_timeout(std::time::Duration::from_secs(30));
     let waits = !held.is_finished();
@@ -2831,32 +2855,32 @@ fn a_silent_machine_holds_up_no_program_that_does_not_name_it() {
 fn a_listener_that_never_answers_is_lost_after_the_wait_set() {
     let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     far::reach("far-waited", silent.local_addr().unwrap(), key("k"));
-    let a = program(Some("far-waited"), "counter", "plus");
+    let a = compiled(Some("far-waited"), "counter", "plus");
     let options = Options { machine_wait: 1, ..Options::default() };
     let start = std::time::Instant::now();
-    let refused = Program::compile_with(&a.structure, &a.library, options).err().expect("it never answers");
+    let refused = CompiledPipeline::compile_with(&a.pipeline, &a.library, options).err().expect("it never answers");
     let took = start.elapsed();
     assert!(refused[0].why == Why::Failed && refused[0].reason.contains("machine `far-waited` at ") && refused[0].reason.ends_with("did not answer within 1 s"), "{refused:?}");
     assert!((1..20).contains(&took.as_secs()), "{took:?}");
     // Naming a fallback, what was to run there runs on that.
     let a = falling_back("far-waited", "cpu");
-    let mut p = Program::compile_with(&a.structure, &a.library, options).unwrap();
+    let mut p = CompiledPipeline::compile_with(&a.pipeline, &a.library, options).unwrap();
     assert_eq!(values(&mut p).unwrap(), [1001, 1002, 1007]);
     assert!(p.diverted()[0].contains("(did not answer within 1 s)"), "{:?}", p.diverted());
 }
 
-/// A machine that does not answer as the program is compiled is run without where it names a
+/// A machine that does not answer as the pipeline is compiled is run without where it names a
 /// fallback: what was to run there runs on that, with a warning naming both, and gives what the
-/// program with it written here gives. With none, it is refused.
+/// pipeline with it written here gives. With none, it is refused.
 #[test]
 fn a_machine_silent_at_compile_runs_on_its_fallback_with_a_warning() {
     // Port 1, which only the system may serve and nothing does: one opened and closed here would be
     // free for the far side of another test to take.
     let closed: std::net::SocketAddr = "127.0.0.1:1".parse().unwrap();
     far::reach("far-closed", closed, key("k"));
-    let refused = compile(&program(Some("far-closed"), "counter", "plus")).err().expect("nothing serves the machine");
+    let refused = compile(&compiled(Some("far-closed"), "counter", "plus")).err().expect("nothing serves the machine");
     assert!(refused.contains("machine `far-closed` at "), "{refused}");
-    let mut one = compile(&program(None, "counter", "plus")).unwrap();
+    let mut one = compile(&compiled(None, "counter", "plus")).unwrap();
     let mut two = compile(&falling_back("far-closed", "cpu")).unwrap();
     for run in 1..=3 {
         assert_eq!(values(&mut one).unwrap(), values(&mut two).unwrap(), "run {run}");
@@ -2870,11 +2894,11 @@ fn a_machine_silent_at_compile_runs_on_its_fallback_with_a_warning() {
     assert_eq!(one.diverted(), Vec::<String>::new());
 }
 
-/// [`program`] on far machine `machine`, its fallback a unit here living on `device`.
-fn falling_back(machine: &str, device: &str) -> mr_core::structure::Assembled {
-    let mut a = program(Some(machine), "counter", "plus");
-    a.structure.topology.units.push(mr_core::UnitSpec::on("spare", &[device]));
-    a.structure.topology.fallbacks.push(mr_core::Fallback { machine: machine.into(), unit: "spare".into(), ..Default::default() });
+/// [`compiled`] on far machine `machine`, its fallback a unit here living on `device`.
+fn falling_back(machine: &str, device: &str) -> mr_core::pipeline::Assembled {
+    let mut a = compiled(Some(machine), "counter", "plus");
+    a.pipeline.topology.units.push(mr_core::UnitSpec::on("spare", &[device]));
+    a.pipeline.topology.fallbacks.push(mr_core::Fallback { machine: machine.into(), unit: "spare".into(), ..Default::default() });
     a
 }
 
@@ -2884,11 +2908,11 @@ fn falling_back(machine: &str, device: &str) -> mr_core::structure::Assembled {
 fn a_node_with_no_code_for_the_fallback_is_refused_while_the_machine_answers() {
     let side = start("far-codeless", "k");
     let a = falling_back("far-codeless", "gpu");
-    if Program::refused(&a.structure, &a.library, Options::default()).iter().any(|e| e.why == Why::Unreachable) {
+    if CompiledPipeline::refused(&a.pipeline, &a.library, Options::default()).iter().any(|e| e.why == Why::Unreachable) {
         return eprintln!("SKIPPED: no device opens here for the fallback");
     }
-    let refused = |a: &mr_core::structure::Assembled| {
-        Program::refused(&a.structure, &a.library, Options::default())
+    let refused = |a: &mr_core::pipeline::Assembled| {
+        CompiledPipeline::refused(&a.pipeline, &a.library, Options::default())
     };
     let unanswered = refused(&a);
     assert_eq!(unanswered, [(Why::Unfit, "counted.f")]);
@@ -2896,10 +2920,10 @@ fn a_node_with_no_code_for_the_fallback_is_refused_while_the_machine_answers() {
     far::reach("far-codeless", side.1, key("k"));
     assert_eq!(refused(&a), unanswered);
     assert!(compile(&a).err().expect("refused").contains("on its fallback unit `spare`"));
-    // What is wrong of the program anyway is said once.
+    // What is wrong of the pipeline anyway is said once.
     let mut wrong = falling_back("far-codeless", "cpu");
     assert!(refused(&wrong).is_empty(), "{:?}", refused(&wrong));
-    wrong.structure.edges.clear();
+    wrong.pipeline.edges.clear();
     assert_eq!(refused(&wrong), [(Why::MissingInput, "more")]);
     drop(side);
 }
@@ -2912,7 +2936,7 @@ fn rested(case: &str, machine: &str) -> FarSide {
 }
 
 /// What a run gives; nothing yet, where what is read at its own pace has not arrived.
-fn shown(p: &mut Program) -> Vec<u32> {
+fn shown(p: &mut CompiledPipeline) -> Vec<u32> {
     values(p).unwrap_or_else(|f| panic!("{f}"))
 }
 
@@ -2970,7 +2994,7 @@ fn a_run_left_as_its_machine_is_lost_leaves_nothing_twice_and_nothing_out() {
         let mut here = waited(&resting(case, None)).unwrap();
         let mut far = waited(&resting(case, Some(&machine))).unwrap();
         // Each once: read at its own pace, a value may be held for a run.
-        let given = |p: &mut Program| {
+        let given = |p: &mut CompiledPipeline| {
             let mut all: Vec<Vec<u32>> = (0..8).map(|_| shown(p)).filter(|v| v.len() > 3).collect();
             all.iter_mut().for_each(|v| _ = v.drain(there.clone()));
             all.dedup();
@@ -3025,7 +3049,7 @@ fn rounds_and_open_functions_past_gates_go_on_with_a_run_left() {
         let _side = rested(case, &machine);
         let mut here = waited(&resting(case, None)).unwrap();
         let mut far = waited(&resting(case, Some(&machine))).unwrap();
-        let given = |p: &mut Program| (0..8).map(|_| shown(p)[..own].to_vec()).collect::<Vec<_>>();
+        let given = |p: &mut CompiledPipeline| (0..8).map(|_| shown(p)[..own].to_vec()).collect::<Vec<_>>();
         let (one, two) = (given(&mut here), given(&mut far));
         assert_eq!((here.diverted().len(), far.diverted().len()), (0, 1), "{case}");
         assert!(one.windows(2).all(|w| w[0] != w[1]), "{case}: {one:?}");
@@ -3044,7 +3068,7 @@ fn changes_taken_by_turns_go_on_with_a_run_left() {
         let _sides = [rested("turned", &machine), rested("turned", &format!("{machine}-b"))];
         let mut here = waited(&resting("turned", None)).unwrap();
         let mut far = waited(&resting("turned", Some(&machine))).unwrap();
-        let given = |p: &mut Program| {
+        let given = |p: &mut CompiledPipeline| {
             let run = |n: u32| {
                 if n == over {
                     p.start_over("one").unwrap();
@@ -3137,7 +3161,7 @@ fn a_late_edge_brought_into_a_first_run_left_holds_nothing_yet() {
     for on in ["cpu", "gpu"] {
         let (case, machine) = (format!("first_late {on}"), format!("far-first-late-{on}"));
         let a = resting(&case, None);
-        if Program::refused(&a.structure, &a.library, Options::default()).iter().any(|e| e.why == Why::Unreachable) {
+        if CompiledPipeline::refused(&a.pipeline, &a.library, Options::default()).iter().any(|e| e.why == Why::Unreachable) {
             eprintln!("SKIPPED: {on}");
             continue;
         }
@@ -3220,13 +3244,13 @@ fn sections_joined_or_parted_go_on_with_a_run_left() {
     assert!(waited.iter().all(|n| *n > 0), "no run left waited as it was switched: {waited:?}");
 }
 
-/// A program running without its machine stays so, through an edge observed and a structure handed,
-/// though the machine can be reached again; restarted, it runs on the machine.
+/// A pipeline's code running without its machine stays so, through an edge observed and a pipeline
+/// handed, though the machine can be reached again; restarted, it runs on the machine.
 #[test]
-fn a_diverted_program_stays_so_until_restarted() {
+fn a_diverted_pipeline_stays_so_until_restarted() {
     let side = rested("counter", "far-stays");
     let given = || resting("counter", Some("far-stays"));
-    let mut r = mr_core::Renderer::start("stays", move || waited(&given()));
+    let mut r = mr_core::RendererThread::start("stays", move || waited(&given()));
     assert_eq!(r.ask(|p| shown(p)[0]).wait(), Ok(1001));
     drop(side);
     let asked = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -3236,9 +3260,9 @@ fn a_diverted_program_stays_so_until_restarted() {
         assert_eq!((shown(p)[0], p.diverted().len()), (1001, 1));
         p.observe(0, Some("seen")).unwrap();
         assert_eq!((shown(p)[0], p.diverted().len()), (1002, 1));
-        p.take_structure(&given().structure);
+        p.take_pipeline(&given().pipeline);
         p.finish_builds();
-        p.took_structure().expect("compiled").unwrap();
+        p.took_pipeline().expect("compiled").unwrap();
         assert_eq!((shown(p)[0], p.diverted().len()), (1003, 1));
     });
     stayed.wait().unwrap();
@@ -3250,14 +3274,14 @@ fn a_diverted_program_stays_so_until_restarted() {
 }
 
 /// A section read at its own pace, its machine lost: what is to run without it is compiled
-/// beside the program, whose runs go on meanwhile, each its own counter's next number.
+/// beside the pipeline, whose runs go on meanwhile, each its own counter's next number.
 #[test]
 fn a_far_section_read_at_its_own_pace_is_diverted_and_holds_up_no_run() {
     let side = rested("slow", "far-slow");
     let mut p = compile(&resting("slow", Some("far-slow"))).unwrap();
     let start = std::time::Instant::now();
     let (mut own, mut longest) = (0, std::time::Duration::ZERO);
-    let mut run = |p: &mut Program| {
+    let mut run = |p: &mut CompiledPipeline| {
         assert!(start.elapsed() < std::time::Duration::from_secs(60), "never shown");
         let began = std::time::Instant::now();
         let given = shown(p);
@@ -3272,7 +3296,7 @@ fn a_far_section_read_at_its_own_pace_is_diverted_and_holds_up_no_run() {
     while run(&mut p) != 1001 {}
     assert_eq!(p.diverted().len(), 1);
     while run(&mut p) != 1002 {}
-    assert!(longest < std::time::Duration::from_secs(1), "a run took {longest:?}: it waited for the slow node");
+    assert!(longest < std::time::Duration::from_secs(1), "a run took {longest:?}: it waited for the slow node instance");
 }
 
 /// All sections of a lost machine go together: one the runs themselves need, and one read at its own
@@ -3332,7 +3356,7 @@ fn a_second_machine_lost_is_diverted_too_and_its_knobs_stay_set() {
     let sides = ["far-two", "far-two-b"].map(|m| rested("two", m));
     let mut p = waited(&resting("two", Some("far-two"))).unwrap();
     p.set_knob("summed", "scale", 3.0).unwrap();
-    let run = |p: &mut Program| (shown(p)[0] - 1000, p.diverted().len());
+    let run = |p: &mut CompiledPipeline| (shown(p)[0] - 1000, p.diverted().len());
     assert_eq!([run(&mut p), run(&mut p)], [(3, 0), (9, 0)]);
     let [one, other] = sides;
     drop(one);
@@ -3355,7 +3379,7 @@ fn a_second_machine_lost_is_diverted_too_and_its_knobs_stay_set() {
 /// summed twice, and none left out.
 #[test]
 fn whenever_a_machine_is_found_lost_each_run_has_the_next_number() {
-    let run = |p: &mut Program| (shown(p)[0] - 1000, p.diverted().len());
+    let run = |p: &mut CompiledPipeline| (shown(p)[0] - 1000, p.diverted().len());
     let begun = |case: &str, machine: &str| {
         let sides = [machine.to_string(), format!("{machine}-b")].map(|m| rested(case, &m));
         let mut p = waited(&resting(case, Some(machine))).unwrap();
@@ -3383,8 +3407,8 @@ fn whenever_a_machine_is_found_lost_each_run_has_the_next_number() {
 /// Where the machine ends in the one run it makes, what stands in for it makes that run.
 #[test]
 fn a_constant_on_a_far_machine_is_given_once_and_not_lost_with_it() {
-    let arrived = |p: &Program| p.arrived().iter().find(|a| a.0 == "counted").map_or(0, |a| a.1);
-    let ask = |p: &mut Program| (0..10).map(|_| shown(p)).last().unwrap();
+    let arrived = |p: &CompiledPipeline| p.arrived().iter().find(|a| a.0 == "counted").map_or(0, |a| a.1);
+    let ask = |p: &mut CompiledPipeline| (0..10).map(|_| shown(p)).last().unwrap();
     let side = rested("still", "far-still");
     let mut p = waited(&resting("still", Some("far-still"))).unwrap();
     assert_eq!((ask(&mut p), arrived(&p)), (vec![1001, 1002, 1007], 1));
@@ -3425,8 +3449,8 @@ fn a_machine_found_lost_by_a_change_is_diverted_and_the_change_made() {
     }
 }
 
-/// A machine found lost as it is told of an edge observed, or of a structure handed, is run without
-/// as well: the edge is observed, the structure runs, and the caller sees no failure.
+/// A machine found lost as it is told of an edge observed, or of a pipeline handed, is run without
+/// as well: the edge is observed, the pipeline runs, and the caller sees no failure.
 #[test]
 fn a_machine_found_lost_as_it_is_told_is_diverted_and_the_change_made() {
     let _pairs = rested("parting_pairs", "far-told-pairs");
@@ -3434,7 +3458,7 @@ fn a_machine_found_lost_as_it_is_told_is_diverted_and_the_change_made() {
     let mut p = waited(&g).unwrap();
     (0..2).for_each(|_| drop(shown(&mut p)));
     assert_eq!(p.diverted(), Vec::<String>::new());
-    let edge = g.structure.edges.iter().position(|e| e.from.node == "made").expect("the pairs' edge");
+    let edge = g.pipeline.edges.iter().position(|e| e.from.instance == "made").expect("the pairs' edge");
     assert_eq!(p.observe(edge, Some("seen")), Ok(()));
     assert_eq!(p.diverted().len(), 1);
     assert_eq!(p.next_values().unwrap()[0].words[..], [1001, 1002, 1007, 2, 4, 14]);
@@ -3443,16 +3467,16 @@ fn a_machine_found_lost_as_it_is_told_is_diverted_and_the_change_made() {
     let mut p = waited(&g).unwrap();
     (0..2).for_each(|_| drop(shown(&mut p)));
     assert_eq!(p.diverted(), Vec::<String>::new());
-    let mut other = g.structure.clone();
-    other.nodes.iter_mut().find(|n| n.id == "own").expect("the counter").component = "still".into();
-    p.take_structure(&other);
+    let mut other = g.pipeline.clone();
+    other.instances.iter_mut().find(|n| n.id == "own").expect("the counter").node = "still".into();
+    p.take_pipeline(&other);
     p.finish_builds();
-    assert_eq!(p.took_structure(), Some(Ok(())));
+    assert_eq!(p.took_pipeline(), Some(Ok(())));
     assert_eq!(p.diverted().len(), 1);
     assert_eq!([shown(&mut p)[0], shown(&mut p)[0]], [1, 2]);
 }
 
-/// Where what is to run without the machine cannot be made after all, the loss is the program's
+/// Where what is to run without the machine cannot be made after all, the loss is the pipeline's
 /// failure, as where the machine names no fallback, and says why.
 #[test]
 fn a_machine_lost_whose_fallback_fails_is_a_failure_saying_both() {
@@ -3475,7 +3499,7 @@ fn an_input_set_before_a_machine_was_lost_is_held_by_what_stands_in() {
     let mut one = waited(&resting("input", None)).unwrap();
     let mut two = waited(&resting("input", Some("far-input"))).unwrap();
     // By its fourth run what was set has arrived.
-    let settled = |p: &mut Program| (0..4).fold(vec![], |_, _| shown(p));
+    let settled = |p: &mut CompiledPipeline| (0..4).fold(vec![], |_, _| shown(p));
     let first = settled(&mut one);
     assert_eq!(settled(&mut two), first);
     for p in [&mut one, &mut two] {
@@ -3499,7 +3523,7 @@ fn a_machine_lost_once_a_run_was_fed_gives_that_run_of_all_it_was_fed() {
     for asked in [false, true] {
         let side = rested("fed", "far-fed");
         let mut p = waited(&resting("fed", Some("far-fed"))).unwrap();
-        let feed = |p: &mut Program, n: u32| p.set_input("given", &element, vec![n, 2 * n]).unwrap();
+        let feed = |p: &mut CompiledPipeline, n: u32| p.set_input("given", &element, vec![n, 2 * n]).unwrap();
         for (n, sum) in [(1, 1), (2, 3)] {
             feed(&mut p, n);
             assert_eq!(shown(&mut p), [sum, 2 * sum]);
@@ -3530,7 +3554,7 @@ fn a_machine_lost_once_a_run_was_fed_gives_that_run_of_all_it_was_fed() {
 #[test]
 fn a_run_made_again_after_nodes_on_a_device_gives_what_it_gives_here() {
     let here = resting("rays", None);
-    let mut one = match Program::compile_with(&here.structure, &here.library, Options::default()) {
+    let mut one = match CompiledPipeline::compile_with(&here.pipeline, &here.library, Options::default()) {
         Ok(p) => p,
         Err(e) if mr_core::compile::unreachable(&e) => return eprintln!("no device here: {e:?}"),
         Err(e) => panic!("{e:?}"),
@@ -3550,7 +3574,7 @@ fn a_run_made_again_after_nodes_on_a_device_gives_what_it_gives_here() {
     }
 }
 
-fn count(p: &mut Program) -> u32 {
+fn count(p: &mut CompiledPipeline) -> u32 {
     let v = values(p).unwrap();
     v[1] - v[0]
 }
@@ -3569,7 +3593,7 @@ fn a_session_outlives_a_switch_and_an_edit_here_and_an_edit_there_is_refused() {
     assert_eq!(count(&mut p), 2);
     // An edit here (the view's request) compiled anew: the far counter counts on.
     let mut edited = switched("far-switch", "counted");
-    let v = edited.structure.inputs.iter_mut().find(|i| i.name == "v").expect("the view");
+    let v = edited.pipeline.inputs.iter_mut().find(|i| i.name == "v").expect("the view");
     v.fields.retain(|(k, _)| k != "switchable.shine");
     let mut q = compile(&edited).unwrap();
     assert_eq!(count(&mut q), 3);
@@ -3580,23 +3604,23 @@ fn a_session_outlives_a_switch_and_an_edit_here_and_an_edit_there_is_refused() {
     assert!(refused.contains("machine `far-switch`") && refused.contains("tallied") && refused.contains("counted"), "{refused}");
 }
 
-/// A structure handed to a running program that differs here alone takes over, the far counter
-/// counting on; one running something else on the far machine is refused, naming the machine, and
-/// the program runs on, the far counter with it.
+/// A pipeline handed to a running pipeline's code that differs here alone takes over, the far
+/// counter counting on; one running something else on the far machine is refused, naming the
+/// machine, and the pipeline runs on, the far counter with it.
 #[test]
-fn a_structure_handed_with_something_else_on_a_far_machine_is_refused() {
+fn a_pipeline_handed_with_something_else_on_a_far_machine_is_refused() {
     let side = start_built("far-handed", "k", "switched");
     far::reach("far-handed", side.1, key("k"));
     let present = switched("far-handed", "counted");
     let options = Options::default();
-    let mut p = Program::compile_with(&present.structure, &present.library, options).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&present.pipeline, &present.library, options).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(count(&mut p), 1);
     let mut hand = |far: &str, shine: &str| {
-        let mut g = switched("far-handed", far).structure;
+        let mut g = switched("far-handed", far).pipeline;
         g.inputs.iter_mut().find(|i| i.name == "v").expect("the view").fields.retain(|(k, _)| k != shine);
-        p.take_structure(&g);
+        p.take_pipeline(&g);
         p.finish_builds();
-        let took = p.took_structure().expect("compiled");
+        let took = p.took_pipeline().expect("compiled");
         (took, count(&mut p))
     };
     assert_eq!(hand("counted", "switchable.shine"), (Ok(()), 2));
@@ -3606,12 +3630,12 @@ fn a_structure_handed_with_something_else_on_a_far_machine_is_refused() {
     assert_eq!(counted, 3);
 }
 
-/// A structure handed that changes only how a value enters a far machine takes over: what is made
+/// A pipeline handed that changes only how a value enters a far machine takes over: what is made
 /// of it there starts over, as here, and the counter beside it counts on.
 #[test]
-fn a_structure_handed_reading_a_value_late_there_starts_over_what_is_made_of_it() {
+fn a_pipeline_handed_reading_a_value_late_there_starts_over_what_is_made_of_it() {
     let late = |far: bool| {
-        let mut g = crossing("entering_late", far).structure;
+        let mut g = crossing("entering_late", far).pipeline;
         // On the machine of the one running.
         g.topology.units.iter_mut().filter(|_| far).for_each(|u| u.machine = mr_core::Machine::Far("far-entering-a".into()));
         g
@@ -3620,9 +3644,9 @@ fn a_structure_handed_reading_a_value_late_there_starts_over_what_is_made_of_it(
     let given = std::cell::RefCell::new(vec![]);
     alike("entering", &["a"], 4, |run, p| {
         if run == 3 {
-            p.take_structure(&late(runs.next().expect("two programs")));
+            p.take_pipeline(&late(runs.next().expect("two pipelines")));
             p.finish_builds();
-            given.borrow_mut().push(p.took_structure().expect("compiled"));
+            given.borrow_mut().push(p.took_pipeline().expect("compiled"));
         }
     });
     assert_eq!(given.into_inner(), [Ok(()), Ok(())]);
@@ -3636,7 +3660,7 @@ fn a_far_side_follows_what_is_asked_of_the_system() {
     const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
     let side = start_built("far-asked", "k", "still plus");
     far::reach("far-asked", side.1, key("k"));
-    let mut p = compile(&program(Some("far-asked"), "still", "plus")).unwrap();
+    let mut p = compile(&compiled(Some("far-asked"), "still", "plus")).unwrap();
     let mut counts = |set: Option<f64>| {
         set.iter().for_each(|&v| p.set_knob("asks", SKIP, v).unwrap());
         [count(&mut p), count(&mut p), count(&mut p)]
@@ -3648,7 +3672,7 @@ fn a_far_side_follows_what_is_asked_of_the_system() {
 
 // ---- A type of changes across a far crossing.
 
-/// What a far side started by the test of changes serves: the machine its program names.
+/// What a far side started by the test of changes serves: the machine its pipeline names.
 const CHANGES_CHILD: &str = "MR_FAR_CHANGES_CHILD";
 
 /// A planted list of steps, a type of changes.
@@ -3664,7 +3688,7 @@ fn steps(name: &'static str) -> Port {
 #[derive(Default)]
 struct Stepper(u32);
 
-impl DynNode for Stepper {
+impl DynInstance for Stepper {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
         io.write(Out::steps, Steps(vec![self.0]));
@@ -3674,7 +3698,7 @@ impl DynNode for Stepper {
 /// Hands on the steps it takes.
 struct Passed;
 
-impl DynNode for Passed {
+impl DynInstance for Passed {
     fn call(&mut self, _: usize, io: &mut Io) {
         let took = io.read::<Steps>(In::steps).0.clone();
         io.write(Out::passed, Steps(took));
@@ -3685,28 +3709,30 @@ impl DynNode for Passed {
 fn changes_library() -> Library {
     let mut lib = mr_parts::library();
     let f = |reads, pure| FnDecl { reads, writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], pure, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) };
-    let stepper = Component {
+    let stepper = Node {
         outputs: vec![steps("steps")],
         functions: vec![f(vec![], false)],
-        ..Component::new("A step each run.", mr_core::node_maker(|_| Box::new(Stepper::default())))
+        doc: "A step each run.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Stepper::default())))
     };
-    let passed = Component {
+    let passed = Node {
         inputs: vec![steps("steps")],
         outputs: vec![steps("passed")],
         functions: vec![f(vec![In::steps.read(Access::AtAny)], true)],
-        ..Component::new("The steps it takes.", mr_core::node_maker(|_| Box::new(Passed)))
+        doc: "The steps it takes.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Passed)))
     };
-    lib.components_mut().extend([
-        (Planted::Stepper.name(), mr_core::component_maker(move || stepper.clone())),
-        (Planted::Passed.name(), mr_core::component_maker(move || passed.clone())),
+    lib.nodes_mut().extend([
+        (Planted::Stepper.name(), mr_core::node_maker(move || stepper.clone())),
+        (Planted::Passed.name(), mr_core::node_maker(move || passed.clone())),
     ]);
     derived(lib, &["stepper", "passed"])
 }
 
 /// `stepper` on a unit of machine `machine` (`None`: this one), read here asynchronously by
 /// `passed`, four values let wait; `entering`, `stepper` here and `passed` there.
-fn changes_program(machine: Option<&str>, entering: bool) -> mr_core::structure::Assembled {
-    let s = Structure::default();
+fn changes_pipeline(machine: Option<&str>, entering: bool) -> mr_core::pipeline::Assembled {
+    let s = Pipeline::default();
     let mut there = s.unit(&["cpu"]).named("there");
     if let Some(m) = machine {
         there = there.on_machine(m);
@@ -3727,11 +3753,11 @@ fn changes_program(machine: Option<&str>, entering: bool) -> mr_core::structure:
 fn changes_child() {
     let Ok(machine) = env::var(CHANGES_CHILD) else { return };
     let key = Key::from_env(KEY).unwrap();
-    far::serve(None, key, move || Ok(changes_program(Some(&machine), env::var(BUILT).is_ok())), compile).unwrap();
+    far::serve(None, key, move || Ok(changes_pipeline(Some(&machine), env::var(BUILT).is_ok())), compile).unwrap();
 }
 
-/// The program of [`changes_program`], its far side served by a process of its own.
-fn changes_served(machine: &str, entering: bool) -> (Program, FarSide) {
+/// The pipeline of [`changes_pipeline`], its far side served by a process of its own.
+fn changes_served(machine: &str, entering: bool) -> (CompiledPipeline, FarSide) {
     let mut command = Command::new(env::current_exe().unwrap());
     command.args(["--exact", mr_testing::test_name(module_path!(), "changes_child").as_str(), "--nocapture", "--test-threads=1"]);
     command.env(CHANGES_CHILD, machine).env(KEY, "k").stdout(Stdio::piped());
@@ -3740,7 +3766,7 @@ fn changes_served(machine: &str, entering: bool) -> (Program, FarSide) {
     }
     let side = listening(command.spawn().unwrap());
     far::reach(machine, side.1, key("k"));
-    (compile(&changes_program(Some(machine), entering)).unwrap(), side)
+    (compile(&changes_pipeline(Some(machine), entering)).unwrap(), side)
 }
 
 #[test]
@@ -3765,20 +3791,21 @@ fn a_type_of_changes_crosses_to_a_slower_reader_every_value_once_in_order() {
 }
 
 #[test]
-fn the_build_derives_what_each_component_of_the_library_runs() {
+fn the_build_derives_what_each_node_of_the_library_runs() {
     let lib = mr_parts::library();
     let code = lib.code();
     assert_eq!(code.always, ["mr-core"]);
     assert!(code.digest("mr-core").is_some_and(|d| d.len() == 32), "{:?}", code.digest("mr-core"));
-    for (name, _) in lib.components() {
+    for (name, _) in lib.nodes() {
         let runs = code.runs(name).unwrap_or_else(|| panic!("{name}: no code derived"));
-        // Its own directory, wherever it lies: named by the component, stating it.
-        let own = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&runs[0]).join("mod.rs");
-        let stated = std::fs::read_to_string(&own).is_ok_and(|t| t.contains("pub fn component()"));
+        // Its own code, wherever it lies, of one file or a directory: named by the node, stating it.
+        let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&runs[0]);
+        let own = Some(at.with_extension("rs")).filter(|f| f.is_file()).unwrap_or_else(|| at.join("mod.rs"));
+        let stated = std::fs::read_to_string(&own).is_ok_and(|t| t.contains("pub fn node()"));
         assert!(runs[0].rsplit('/').next() == Some(name) && stated, "{name}: {runs:?}");
         assert!(runs.iter().all(|p| code.digest(p).is_some()), "{name}: {runs:?}");
     }
-    // A technique whose component is a generator's technique runs the generator's own code.
+    // A technique whose node is a generator's technique runs the generator's own code.
     let own = &code.runs("dda_query").unwrap()[0];
     assert!(code.runs("dda").unwrap().contains(own), "{:?}", code.runs("dda"));
 }
@@ -3786,7 +3813,7 @@ fn the_build_derives_what_each_component_of_the_library_runs() {
 #[test]
 fn a_far_side_running_other_code_is_refused_naming_the_part_that_differs() {
     let code = library().code().clone();
-    // A part no component on the far machine runs: no refusal of its own.
+    // A part no node on the far machine runs: no refusal of its own.
     let used: Vec<&str> = ["counter", "piecewise"].iter().flat_map(|c| code.runs(c).unwrap().iter().map(String::as_str)).collect();
     let unused = code.parts.iter().map(|(p, _)| p.as_str()).find(|p| !used.contains(p)).expect("a part not run there");
     for (k, older) in ["tests/far.rs counter", "tests/far.rs", "mr-core", "tests/far.rs plus", unused].into_iter().enumerate() {
@@ -3802,7 +3829,7 @@ fn a_far_side_running_other_code_is_refused_naming_the_part_that_differs() {
             Ok(_) => panic!("{older}: a far side of other code is not refused"),
             Err(refused) => {
                 assert!(used.contains(&older), "{older}: refused for a part not run there: {refused}");
-                let said = format!("it has `the code of {older} is older` where this program has `the code of {older} is ");
+                let said = format!("it has `the code of {older} is older` where this pipeline has `the code of {older} is ");
                 assert!(refused.contains(&format!("machine `{machine}`")) && refused.contains(&said), "{refused}");
             }
         }
@@ -3811,10 +3838,10 @@ fn a_far_side_running_other_code_is_refused_naming_the_part_that_differs() {
 
 #[test]
 fn an_edge_of_a_type_of_members_leaving_a_far_machine_crosses_member_by_member() {
-    let mut one = compile(&program(None, "dueted", "duet")).unwrap();
+    let mut one = compile(&compiled(None, "dueted", "duet")).unwrap();
     let side = start_built("far-duo", "k", "dueted duet");
     far::reach("far-duo", side.1, key("k"));
-    let mut two = compile(&program(Some("far-duo"), "dueted", "duet")).unwrap();
+    let mut two = compile(&compiled(Some("far-duo"), "dueted", "duet")).unwrap();
     for run in 1..=3 {
         let (a, b) = (values(&mut one).unwrap(), values(&mut two));
         assert_eq!(a, [1000 + 3 * run, 1000 + 6 * run, 1021]);
@@ -3822,28 +3849,28 @@ fn an_edge_of_a_type_of_members_leaving_a_far_machine_crosses_member_by_member()
     }
 }
 
-/// The source of a renderer with a component of its own on a far machine.
+/// The source of a renderer with a node of its own on a far machine.
 fn far_source() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sources/far_own.rs")
 }
 
-/// The program of the host of `source` serving as a far machine, with the key `key`.
+/// The pipeline of the host of `source` serving as a far machine, with the key `key`.
 fn start_hosted(source: &Path, key: &str) -> FarSide {
     let host = mr_parts::host::build(source).unwrap_or_else(|d| panic!("{d:?}"));
     let mut command = mr_parts::host::far_side(&host, &Options::default());
     listening(command.env(mr_parts::host::FAR_KEY, key).spawn().unwrap())
 }
 
-/// The renderer of [`far_source`] as built here, its own component running what its host's
+/// The renderer of [`far_source`] as built here, its own node running what its host's
 /// build derives of that source.
-fn hosted_here() -> mr_core::structure::Assembled {
-    let mut a = mr_parts::assembled(mr_core::structure::build::<far_own::Renderer>).unwrap();
+fn hosted_here() -> mr_core::pipeline::Assembled {
+    let mut a = mr_parts::assembled(mr_core::pipeline::build::<far_own::Renderer>).unwrap();
     mr_parts::host::derived(&far_source()).put(&mut a);
     a
 }
 
 #[test]
-fn a_far_side_built_from_source_states_its_own_component_s_code_and_its_features() {
+fn a_far_side_built_from_source_states_its_own_node_s_code_and_its_features() {
     let derived = mr_parts::host::derived(&far_source());
     assert_eq!((derived.part.as_str(), derived.digest.len()), ("source/far_own.rs", 32), "{derived:?}");
     assert!(derived.runs.iter().any(|p| p == "edges/camera_data") && derived.runs.contains(&"mr-core".to_string()), "{derived:?}");
@@ -3854,9 +3881,9 @@ fn a_far_side_built_from_source_states_its_own_component_s_code_and_its_features
         let (here, there) = (hosted_here(), mr_parts::host::reported(&far_source()).unwrap());
         assert_eq!(there, mr_core::worker::Reported::of(&here));
         let lib = mr_parts::host::library(&there);
-        let knobs = |g, lib| mr_core::split::component_of(g, lib, "read").unwrap().knobs;
-        assert_eq!(knobs(&there.structure, &lib), knobs(&here.structure, &here.library));
-        assert!(knobs(&there.structure, &lib)[0].modes.iter().any(|m| m.name == "backwards"));
+        let knobs = |g, lib| mr_core::split::node_of(g, lib, "read").unwrap().knobs;
+        assert_eq!(knobs(&there.pipeline, &lib), knobs(&here.pipeline, &here.library));
+        assert!(knobs(&there.pipeline, &lib)[0].modes.iter().any(|m| m.name == "backwards"));
     }
     // The same source: what it runs there is what runs here.
     {
@@ -3873,10 +3900,10 @@ fn a_far_side_built_from_source_states_its_own_component_s_code_and_its_features
         let mut a = hosted_here();
         a.library.code_mut().features.clear();
         let refused = compile(&a).err().expect("a far side of other features is refused");
-        let said = "it has `the library is built with the features planted` where this program has `the library is built with the features none`";
+        let said = "it has `the library is built with the features planted` where this pipeline has `the library is built with the features none`";
         assert!(refused.contains(&format!("machine `{machine}`")) && refused.contains(said), "{refused}");
     }
-    // There, a changed copy of the source: its own component runs other code.
+    // There, a changed copy of the source: its own node runs other code.
     let changed = mr_testing::Scratch::new("far-hosted").file("far_own.rs");
     let text = std::fs::read_to_string(far_source()).unwrap().replace("eye: [1.0, 2.0, 3.0]", "eye: [1.0, 2.0, 3.5]");
     std::fs::write(&changed, &text).unwrap();
@@ -3885,27 +3912,27 @@ fn a_far_side_built_from_source_states_its_own_component_s_code_and_its_features
     let refused = compile(&hosted_here()).err().expect("a far side of a changed source is refused");
     let said = "it has `the code of source/far_own.rs is ";
     assert!(refused.contains(&format!("machine `{machine}`")) && refused.contains(said), "{refused}");
-    assert!(refused.contains(&format!("where this program has `the code of source/far_own.rs is {}`", mr_parts::host::derived(&far_source()).digest)), "{refused}");
+    assert!(refused.contains(&format!("where this pipeline has `the code of source/far_own.rs is {}`", mr_parts::host::derived(&far_source()).digest)), "{refused}");
 }
 
 /// A number, the same declaration whatever it is.
 struct Given(u32);
 
-impl DynNode for Given {
+impl DynInstance for Given {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::numbers, Arc::new(vec![self.0]) as Numbers);
     }
 }
 
-/// The hosted source's component, the eye's place a knob: at its default, the same view.
-fn far_view() -> Component {
+/// The hosted source's node, the eye's place a knob: at its default, the same view.
+fn far_view() -> Node {
     let x = mr_core::KnobDecl { name: "x", default: Some(1.0), doc: "where the eye stands", ..Default::default() };
-    Component { knobs: vec![x], new: mr_core::node_maker(|k| Box::new(ViewFrom(k.get("x") as f32))), ..far_own::given() }
+    Node { knobs: vec![x], new: mr_core::instance_maker(|k| Box::new(ViewFrom(k.get("x") as f32))), ..far_own::given() }
 }
 
 struct ViewFrom(f32);
 
-impl DynNode for ViewFrom {
+impl DynInstance for ViewFrom {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut view = far_own::GIVEN;
         view.eye[0] = self.0;
@@ -3913,31 +3940,32 @@ impl DynNode for ViewFrom {
     }
 }
 
-/// The program's own component giving `n` on machine `machine`, read by `plus` here: made in
+/// The pipeline's own node giving `n` on machine `machine`, read by `plus` here: made in
 /// this process, so its code is not known.
-fn own_on(machine: &str, n: u32) -> mr_core::structure::Assembled {
-    let s = Structure::default();
+fn own_on(machine: &str, n: u32) -> mr_core::pipeline::Assembled {
+    let s = Pipeline::default();
     let there = s.unit(&["cpu"]).named("there").on_machine(machine);
-    let made = move || Component {
+    let made = move || Node {
         outputs: vec![numbers("numbers")],
         functions: vec![FnDecl { writes: vec![Out::numbers.write(mr_core::Out::One)], apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
-        ..Component::new("A number.", mr_core::node_maker(move |_| Box::new(Given(n))))
+        doc: "A number.",
+        ..Node::new(mr_core::instance_maker(move |_| Box::new(Given(n))))
     };
-    let given = s.own_node("my_number", made).named("given").within(there);
+    let given = s.own_instance("my_number", made).named("given").within(there);
     let more = s.add(Planted::Plus).named("more");
     more.read(In::numbers, given.out(Out::numbers));
     s.output(more.out(Out::more)).named("o");
     s.assembled(library()).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// A component made in this process, its code not known, is refused from standing on a far
+/// A node made in this process, its code not known, is refused from standing on a far
 /// machine by name, before anything runs, by the caller and by the far side alike, saying how it
-/// can stand there. (Before, a far side giving 8 where this program's own gives 7 was accepted,
+/// can stand there. (Before, a far side giving 8 where this pipeline's own gives 7 was accepted,
 /// and its value arrived.)
 #[test]
-fn a_component_whose_code_is_not_known_stands_on_no_far_machine() {
+fn a_node_whose_code_is_not_known_stands_on_no_far_machine() {
     let said = "on machine `far-unknown` it runs `my_number`, whose code the build did not derive";
-    let how = "its program built from source through the host, or the component shipped in the library";
+    let how = "its pipeline built from source through the host, or the node shipped in the library";
     let refused = compile(&own_on("far-unknown", 7)).err().expect("refused here");
     assert!(refused.contains("given") && refused.contains(said) && refused.contains(how), "{refused}");
     let serving = far::serve(None, key("k"), || Ok(own_on("far-unknown", 8)), compile);
@@ -3973,9 +4001,9 @@ impl mr_core::Way for Unraised {
 }
 
 /// A count written as a raw stream on machine `machine` (`None`: here) by the way `there`, and read
-/// back here by [`Raised`], ways of the program's own; `code`: what their code is, where known.
-fn given_a_way(machine: Option<&str>, there: mr_core::Choice, code: Option<&str>) -> mr_core::structure::Assembled {
-    let s = Structure::default();
+/// back here by [`Raised`], ways of the pipeline's own; `code`: what their code is, where known.
+fn given_a_way(machine: Option<&str>, there: mr_core::Choice, code: Option<&str>) -> mr_core::pipeline::Assembled {
+    let s = Pipeline::default();
     let unit = s.unit(&["cpu"]).named("there");
     machine.iter().for_each(|m| _ = unit.on_machine(m));
     let source = s.add(Planted::Counter).named("source");
@@ -3992,7 +4020,7 @@ fn given_a_way(machine: Option<&str>, there: mr_core::Choice, code: Option<&str>
     a
 }
 
-/// A way a program gives a node, made in this process, its code not known, is refused from a far
+/// A way a pipeline gives a node, made in this process, its code not known, is refused from a far
 /// machine by name, before anything runs, by the caller and by the far side alike; its code known, it
 /// runs there, and a far side whose nodes are given another way, or one of other code, is refused
 /// naming it.
@@ -4000,7 +4028,7 @@ fn given_a_way(machine: Option<&str>, there: mr_core::Choice, code: Option<&str>
 fn a_choice_made_in_the_process_stands_on_no_far_machine() {
     let raised = mr_core::way::<Raised>;
     let a = given_a_way(Some("far-choice"), raised(), None);
-    let all = Program::refused(&a.structure, &a.library, Options::default());
+    let all = CompiledPipeline::refused(&a.pipeline, &a.library, Options::default());
     assert!(all.len() == 1 && all[0] == (Why::Placement, "written"), "{all:?}");
     let said = "on machine `far-choice` it is given the way `raised`, whose code the build did not derive";
     assert!(all[0].reason.contains(said) && all[0].reason.contains("built from source through the host"), "{all:?}");
@@ -4033,19 +4061,19 @@ fn a_choice_made_in_the_process_stands_on_no_far_machine() {
     }
 }
 
-/// The far side running other than this program puts there is refused naming the line that
+/// The far side running other than this pipeline puts there is refused naming the line that
 /// differs, both values in it: a setting given on one side only, a knob differing. Given the
-/// same on both, the values are the one-machine program's.
+/// same on both, the values are the one-machine pipeline's.
 #[test]
 fn a_far_side_given_other_settings_is_refused_naming_the_node_and_both_values() {
     let set = ["cam=orthographic_camera", "given.x=3"];
-    let mut one = compile(&rays_program(None, &set)).unwrap();
+    let mut one = compile(&rays_pipeline(None, &set)).unwrap();
     let want = one.next_stored().unwrap().remove(0).1.to_vec();
-    // Per case: the machine, the settings here and there, and the lines it has and this program
+    // Per case: the machine, the settings here and there, and the lines it has and this pipeline
     // has where they differ.
     type Case<'a> = (&'a str, &'a [&'a str], &'a [&'a str], Option<[&'a str; 2]>);
-    let (ortho, pinhole) = ("node cam runs orthographic_camera on unit there", "node cam runs pinhole_camera on unit there");
-    let (three, five) = ("node given runs far_view on unit there, knobs x 3", "node given runs far_view on unit there, knobs x 5");
+    let (ortho, pinhole) = ("node instance cam runs orthographic_camera on unit there", "node instance cam runs pinhole_camera on unit there");
+    let (three, five) = ("node instance given runs far_view on unit there, knobs x 3", "node instance given runs far_view on unit there, knobs x 5");
     let cases: [Case; 4] = [
         ("far-set-both", &set, &set, None),
         ("far-set-here", &set[..1], &[], Some([pinhole, ortho])),
@@ -4055,12 +4083,12 @@ fn a_far_side_given_other_settings_is_refused_naming_the_node_and_both_values() 
     for (machine, here, there, differs) in cases {
         let side = start_built(machine, "k", &["rays"].iter().chain(there).copied().collect::<Vec<_>>().join(","));
         far::reach(machine, side.1, key("k"));
-        let made = compile(&rays_program(Some(machine), here));
+        let made = compile(&rays_pipeline(Some(machine), here));
         match differs {
             None => assert_eq!(made.unwrap().next_stored().unwrap().remove(0).1.to_vec(), want, "{machine}"),
             Some([has, ours]) => {
                 let refused = made.err().expect("refused");
-                let said = format!("machine `{machine}` runs other than this program puts there: it has `{has}` where this program has `{ours}`");
+                let said = format!("machine `{machine}` runs other than this pipeline puts there: it has `{has}` where this pipeline has `{ours}`");
                 assert!(refused.contains(&said), "{machine}: {refused}");
                 assert!(refused.len() < 400, "{machine}: {} characters: {refused}", refused.len());
             }
@@ -4070,7 +4098,7 @@ fn a_far_side_given_other_settings_is_refused_naming_the_node_and_both_values() 
 
 // ---- What is said over an edge, across a far crossing.
 
-/// What a far side started by the tests of what is said serves: the machine its program names.
+/// What a far side started by the tests of what is said serves: the machine its pipeline names.
 const SAYS_CHILD: &str = "MR_FAR_SAYS_CHILD";
 
 /// How many numbers a state standing still is of: more than all else that crosses for a shot.
@@ -4101,7 +4129,7 @@ struct Speaks {
     says: u32,
 }
 
-impl DynNode for Speaks {
+impl DynInstance for Speaks {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.runs += 1;
         let heard = io.read_value(if self.source { In::heard } else { In::told }).map(|v| v.downcast_ref::<Saying>().expect("something said").0.clone());
@@ -4139,20 +4167,21 @@ fn says_library() -> Library {
         writes.extend((shone && source).then_some(Write::State));
         let functions = vec![FnDecl { reads, writes, pure: false, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }];
         let knobs = vec![mr_core::KnobDecl { name: "says", ..mr_core::KnobDecl::NONE }];
-        let new = mr_core::node_maker(move |k| Box::new(Speaks { source, runs: 0, heard: vec![], says: k.get("says") as u32 }));
-        Component { inputs, outputs, functions, knobs, ..Component::new("One end of an edge said over.", new) }
+        let new = mr_core::instance_maker(move |k| Box::new(Speaks { source, runs: 0, heard: vec![], says: k.get("says") as u32 }));
+        Node { inputs, outputs, functions, knobs, doc: "One end of an edge said over.", ..Node::new(new) }
     };
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([("speaks", true, false), ("answers", false, false), ("speaks_kept", true, true), ("answers_shone", false, true)].map(|(n, source, shone)| {
+    lib.nodes_mut().extend([("speaks", true, false), ("answers", false, false), ("speaks_kept", true, true), ("answers_shone", false, true)].map(|(n, source, shone)| {
         let c = speaks(source, shone);
-        (n, mr_core::component_maker(move || c.clone()))
+        (n, mr_core::node_maker(move || c.clone()))
     }));
-    let glows = Component {
+    let glows = Node {
         outputs: vec![numbers("numbers")],
         functions: vec![FnDecl { writes: vec![Out::numbers.write(mr_core::Out::One)], pure: false, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
-        ..Component::new("Other numbers each run.", mr_core::node_maker(|_| Box::new(Counter::default())))
+        doc: "Other numbers each run.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Counter::default())))
     };
-    lib.components_mut().extend([(Planted::Glows.name(), mr_core::component_maker(move || glows.clone()))]);
+    lib.nodes_mut().extend([(Planted::Glows.name(), mr_core::node_maker(move || glows.clone()))]);
     derived(lib, &["speaks", "answers", "speaks_kept", "answers_shone", "glows"])
 }
 
@@ -4161,9 +4190,9 @@ fn says_library() -> Library {
 /// here in its place. `apart`: each edge asynchronous. `still`: what each says stands still.
 /// `shone`: the first receiver is made otherwise where the view `v` requests `shine` (off, and
 /// switchable).
-fn says_program(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
+fn says_pipeline(case: &str, machine: Option<&str>) -> mr_core::pipeline::Assembled {
     let has = |word: &str| case.split(' ').any(|w| w == word);
-    let s = Structure::default();
+    let s = Pipeline::default();
     let mut there = s.unit(&["cpu"]).named("there");
     if let Some(m) = machine {
         there = there.on_machine(m);
@@ -4199,27 +4228,27 @@ fn says_child() {
     let Ok(machine) = env::var(SAYS_CHILD) else { return };
     let key = Key::from_env(KEY).unwrap();
     if env::var(BUILT).unwrap() == STORAGE {
-        return far::serve(None, key, move || Ok(storage_program(Some(&machine))), waited).unwrap();
+        return far::serve(None, key, move || Ok(storage_pipeline(Some(&machine))), waited).unwrap();
     }
     if let Some(there) = env::var(BUILT).unwrap().strip_prefix(SAVED).map(str::to_string) {
-        return far::serve(None, key, move || Ok(saved_program(&there, Some(&machine))), waited).unwrap();
+        return far::serve(None, key, move || Ok(saved_pipeline(&there, Some(&machine))), waited).unwrap();
     }
-    far::serve(None, key, move || Ok(says_program(&env::var(BUILT).unwrap(), Some(&machine))), waited).unwrap();
+    far::serve(None, key, move || Ok(says_pipeline(&env::var(BUILT).unwrap(), Some(&machine))), waited).unwrap();
 }
 
-/// A far side serving [`says_program`] `case` as machine `machine`, not yet reached.
+/// A far side serving [`says_pipeline`] `case` as machine `machine`, not yet reached.
 fn says_served(case: &str, machine: &str) -> FarSide {
     let mut command = Command::new(env::current_exe().unwrap());
     command.args(["--exact", mr_testing::test_name(module_path!(), "says_child").as_str(), "--nocapture", "--test-threads=1"]);
     listening(command.env(SAYS_CHILD, machine).env(KEY, "k").env(BUILT, case).stdout(Stdio::piped()).spawn().unwrap())
 }
 
-/// The outputs of a run, in the order of the program's.
-fn says_given(p: &mut Program) -> Vec<Vec<u32>> {
+/// The outputs of a run, in the order of the pipeline's.
+fn says_given(p: &mut CompiledPipeline) -> Vec<Vec<u32>> {
     p.next_stored().unwrap_or_else(|f| panic!("{f}")).into_iter().map(|(_, words, _)| words.to_vec()).collect()
 }
 
-/// What each end of an edge says reaches the other as in the program all here, run by run,
+/// What each end of an edge says reaches the other as in the pipeline all here, run by run,
 /// whichever of them is on the far machine, over an edge of a run and over an asynchronous one.
 #[test]
 fn a_wish_crosses_an_asynchronous_edge_and_a_far_machine() {
@@ -4231,8 +4260,8 @@ fn a_wish_crosses_an_asynchronous_edge_and_a_far_machine() {
                 let machine = format!("far-says-{k}");
                 let side = says_served(&case, &machine);
                 far::reach(&machine, side.1, key("k"));
-                let mut here = waited(&says_program(&case, None)).unwrap();
-                let mut far = waited(&says_program(&case, Some(&machine))).unwrap_or_else(|e| panic!("{case}: {e}"));
+                let mut here = waited(&says_pipeline(&case, None)).unwrap();
+                let mut far = waited(&says_pipeline(&case, Some(&machine))).unwrap_or_else(|e| panic!("{case}: {e}"));
                 let mut given = vec![];
                 for run in 1..=10 {
                     let (a, b) = (says_given(&mut here), says_given(&mut far));
@@ -4266,7 +4295,7 @@ fn a_switch_at_a_receiver_leaves_its_source_as_it_is_across_a_far_machine() {
                 // Here, then there: each judged, so that neither hides the other.
                 let wrong: Vec<String> = [None, Some(machine.as_str())].into_iter().filter_map(|machine| {
                     let said = format!("{case}, on {machine:?}");
-                    let mut p = waited(&says_program(&case, machine)).unwrap_or_else(|e| panic!("{said}: {e}"));
+                    let mut p = waited(&says_pipeline(&case, machine)).unwrap_or_else(|e| panic!("{said}: {e}"));
                     let mut given = vec![];
                     for run in 1..=24u32 {
                         p.finish_preparing().unwrap();
@@ -4289,13 +4318,13 @@ fn a_switch_at_a_receiver_leaves_its_source_as_it_is_across_a_far_machine() {
     });
 }
 
-/// What a far side serves as [`storage_program`].
+/// What a far side serves as [`storage_pipeline`].
 const STORAGE: &str = "storage";
 
 /// A storage of the library on machine `machine` (`None`: here), wanting by priority what an input
 /// here names, and giving all it holds.
-fn storage_program(machine: Option<&str>) -> mr_core::structure::Assembled {
-    let s = Structure::default();
+fn storage_pipeline(machine: Option<&str>) -> mr_core::pipeline::Assembled {
+    let s = Pipeline::default();
     let mut there = s.unit(&["cpu"]).named("there");
     if let Some(m) = machine {
         there = there.on_machine(m);
@@ -4318,7 +4347,7 @@ fn a_storage_on_a_far_machine_wants_by_its_strategy() {
     let state = |serial: u32, more: &[u32]| [&[serial, 0, 0, 0, 0, 0, 0][..], more].concat();
     let entries = [[1, 2, 3, 4, 7, 12, 0, 1.0f32.to_bits(), 3, 0], [2, 9, 3, 7, 10, 8, 0, 2.0f32.to_bits(), 3, 0]];
     for machine in [None, Some("far-storage")] {
-        let mut p = waited(&storage_program(machine)).unwrap_or_else(|e| panic!("{machine:?}: {e}"));
+        let mut p = waited(&storage_pipeline(machine)).unwrap_or_else(|e| panic!("{machine:?}: {e}"));
         let (changes, matters) = (p.input_element("world.volume").unwrap().clone(), p.input_element("matters").unwrap().clone());
         let (mut run, mut of) = (0, 0);
         for (named, entry) in (1..).zip(&entries) {
@@ -4343,13 +4372,13 @@ fn a_storage_on_a_far_machine_wants_by_its_strategy() {
     }
 }
 
-/// What a far side serves as [`saved_program`], before the nodes there.
+/// What a far side serves as [`saved_pipeline`], before the nodes there.
 const SAVED: &str = "saved ";
 
 /// What a storage of the library holds saved in pieces of 8 cells a side, as what was written is
-/// read back; the nodes `there` names on machine `machine` (`None`: all here).
-fn saved_program(there: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
-    let s = Structure::default();
+/// read back; the node instances `there` names on machine `machine` (`None`: all here).
+fn saved_pipeline(there: &str, machine: Option<&str>) -> mr_core::pipeline::Assembled {
+    let s = Pipeline::default();
     let mut unit = s.unit(&["cpu"]).named("there");
     if let Some(m) = machine {
         unit = unit.on_machine(m);
@@ -4359,7 +4388,7 @@ fn saved_program(there: &str, machine: Option<&str>) -> mr_core::structure::Asse
     let storage = mr_testing::placed(s.add(ChangesVolume::BrickMap).named("storage"), on("storage"));
     storage.changes(s.input("world").named("world"));
     let write = mr_testing::placed(s.add(generic::Write).named("write"), on("write")).knob("way", "runs").knob("strategy", "in_pieces").knob("piece", 8.0);
-    write.value(storage.node().out(Out::held));
+    write.value(storage.instance().out(Out::held));
     let read = s.add(generic::Read).named("read").of("world changes").knob("way", "runs");
     read.stream(write.stream);
     s.output(read.value).named("pieces");
@@ -4374,7 +4403,7 @@ fn a_storage_is_saved_in_pieces_across_a_far_machine() {
         let name = format!("far-saved-{k}");
         let side = says_served(&format!("{SAVED}{there}"), &name);
         far::reach(&name, side.1, key("k"));
-        let mut p = waited(&saved_program(there, Some(&name))).unwrap_or_else(|e| panic!("{there}: {e}"));
+        let mut p = waited(&saved_pipeline(there, Some(&name))).unwrap_or_else(|e| panic!("{there}: {e}"));
         let element = p.input_element("world.volume").unwrap().clone();
         let cells = |of: std::ops::Range<u32>| of.map(|x| [40 * x, x % 7, 500 * (x % 3), 1 + x]).collect::<Vec<_>>();
         let mut world: std::collections::BTreeMap<[u32; 3], u32> = Default::default();
@@ -4408,7 +4437,7 @@ fn a_strategy_switched_while_running_keeps_its_storage_and_its_world() {
     let state = |serial: u32, more: &[u32]| [&[serial, 0, 0, 0, 0, 0, 0][..], more].concat();
     let entry = [1, 2, 3, 4, 7, 12, 0, 1.0f32.to_bits(), 3, 0];
     for machine in [None, Some("far-switched")] {
-        let mut p = waited(&storage_program(machine)).unwrap_or_else(|e| panic!("{machine:?}: {e}"));
+        let mut p = waited(&storage_pipeline(machine)).unwrap_or_else(|e| panic!("{machine:?}: {e}"));
         let (changes, matters) = (p.input_element("world.volume").unwrap().clone(), p.input_element("matters").unwrap().clone());
         p.set_input("matters", &matters, state(1, &entry)).unwrap();
         let mut run = 0;
@@ -4482,8 +4511,8 @@ impl Counted {
 
 /// A number whose highest bit is changed on the way to another machine, or on the way back, is a
 /// value like any other to what reads the message: the type's check finds it where it arrives, for
-/// who reads it there. One that cannot go on ends the program, named with its input; ones that go on
-/// do, each a warning of the program here, on whichever side it is read, until the next value.
+/// who reads it there. One that cannot go on ends the pipeline, named with its input; ones that go
+/// on do, each a warning of the pipeline here, on whichever side it is read, until the next value.
 #[test]
 fn a_number_changed_between_machines_is_found_where_it_arrives() {
     // The last two numbers of the run whose message is to be changed; none: 0.
@@ -4504,7 +4533,7 @@ fn a_number_changed_between_machines_is_found_where_it_arrives() {
     };
     // Of the second run: what enters there, and what comes back.
     let (there, back) = ([4, 7], [1004, 1007]);
-    for (changed, node, given) in [(there, "there", "given by input node `counted.numbers`"), (back, "more", "given by `there.more` on machine `far-broken-a`")] {
+    for (changed, instance, given) in [(there, "there", "given by input node `counted.numbers`"), (back, "more", "given by `there.more` on machine `far-broken-a`")] {
         let (_side, wanted) = served("broken");
         let mut p = waited(&crossing("broken", true)).unwrap();
         assert_eq!(values(&mut p).unwrap(), [2001, 2002, 2007]);
@@ -4513,13 +4542,13 @@ fn a_number_changed_between_machines_is_found_where_it_arrives() {
             let f = p.next_stored().expect_err("a broken number was read");
             let said = f.to_string();
             let wrong = format!("number 2 is {}", changed[1] | 1 << 31);
-            assert!([node, "refused: its input `numbers`", given, &wrong].iter().all(|w| said.contains(w)), "{said}");
-            assert!(changed == there || f.at == node, "{said}");
+            assert!([instance, "refused: its input `numbers`", given, &wrong].iter().all(|w| said.contains(w)), "{said}");
+            assert!(changed == there || f.at == instance, "{said}");
         }
     }
     let (_side, wanted) = served("borne");
     let mut p = waited(&crossing("borne", true)).unwrap();
-    let run = |p: &mut Program, changed: [u32; 2]| {
+    let run = |p: &mut CompiledPipeline, changed: [u32; 2]| {
         *wanted.lock().unwrap() = changed;
         let last = values(p).unwrap()[2];
         (last, p.warned().into_iter().map(|w| w.0).collect::<Vec<_>>())
@@ -4540,9 +4569,9 @@ fn a_state_standing_still_sends_nothing() {
         let side = says_served(&case, &machine);
         let counted = Counted::to(side.1);
         far::reach(&machine, counted.0, key("k"));
-        let mut p = waited(&says_program(&case, Some(&machine))).unwrap();
+        let mut p = waited(&says_pipeline(&case, Some(&machine))).unwrap();
         counted.since();
-        let runs = |p: &mut Program| -> Vec<usize> {
+        let runs = |p: &mut CompiledPipeline| -> Vec<usize> {
             let crossed = |_| {
                 says_given(p);
                 counted.since() / (4 * STILL)
@@ -4567,7 +4596,7 @@ fn a_state_standing_still_sends_nothing() {
 #[test]
 fn a_far_machine_lost_back_or_started_over_leaves_no_stale_state() {
     // What the source heard, and what the receiver was told, in each of `n` runs.
-    let runs = |p: &mut Program, n: u32| -> Vec<(u32, u32)> {
+    let runs = |p: &mut CompiledPipeline, n: u32| -> Vec<(u32, u32)> {
         let given = (0..n).map(|_| says_given(p).remove(0));
         given.filter(|g| g.len() == 7).map(|g| (g[2], g[5])).collect()
     };
@@ -4575,7 +4604,7 @@ fn a_far_machine_lost_back_or_started_over_leaves_no_stale_state() {
     // what `n` runs give.
     let through = |case: &str, there: &str, n: u32| -> [Vec<(u32, u32)>; 4] {
         let machine = format!("far-stale-{}", case.replace(' ', "-"));
-        let g = says_program(case, Some(&machine));
+        let g = says_pipeline(case, Some(&machine));
         let served = || {
             let side = says_served(case, &machine);
             far::reach(&machine, side.1, key("k"));

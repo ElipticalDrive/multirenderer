@@ -1,6 +1,6 @@
-//! The scheduler of a program: what runs when, and on which of its units' cores.
+//! The scheduler of a pipeline: what runs when, and on which of its units' cores.
 //!
-//! What it runs are tasks ([`Work`]): the parts a structure falls into at its asynchronous edges
+//! What it runs are tasks ([`Work`]): the sections a pipeline falls into at its asynchronous edges
 //! ([`crate::asynchronous`]). A task is roused when something changed for it (a value came or
 //! was taken, the caller set something); it then does one step on a core of its unit, which
 //! looks whether what it needs is there, and is ready again for as long as its steps do
@@ -10,20 +10,20 @@
 //!
 //! Every unit's work runs on one group of cores ([`crate::topology`]: its own, or those of the
 //! unit driving it), each group ([`Group`]) scheduled by itself, all by the same rules. The whole
-//! CPU is one group in the process ([`crate::cores::Pool::machine`]), whichever programs' units
-//! run on it; what a program ran on a group is counted for itself ([`Share`]). A task's unit is
-//! that of the first node of its part that is the program's; what the system adds to a part
-//! (what arrives, joined or not, a gate, an input node) runs there. A call of a node on another
-//! group runs on a core of that group, the task's own core another task's meanwhile
-//! ([`Placed::run`]): so a value crosses between units within a part as it does between devices,
-//! by one run going on there, and no group ever runs more than its cores.
+//! CPU is one group in the process ([`crate::cores::Pool::machine`]), whichever pipelines' units
+//! run on it; what a pipeline ran on a group is counted for itself ([`Share`]). A task's unit is
+//! that of the first node instance of its part that is the pipeline's; what the system adds to a
+//! section (what arrives, joined or not, a gate, an input node) runs there. A call of a node
+//! instance on another group runs on a core of that group, the task's own core another task's
+//! meanwhile ([`Placed::run`]): so a value crosses between units within a section as it does
+//! between devices, by one run going on there, and no group ever runs more than its cores.
 //!
 //! A step that waits for what no core works on (a device, a gate's gap) says so ([`waiting`]):
 //! its core is another task's meanwhile, and it takes one again before it goes on, before any
 //! ready task does.
 //!
 //! Work that falls into pieces (the members of a work group each on its own part of a value, the
-//! checks of many components) runs on the same groups ([`at_once`]): the pieces are offered to
+//! checks of many nodes) runs on the same groups ([`at_once`]): the pieces are offered to
 //! the groups they belong on as tasks, and the thread asking does, on a core of theirs, those no
 //! other has begun. So no piece needs a thread, none is started for it beyond the group's cores,
 //! and a call made inside a piece ends however busy the cores are. No more pieces are begun so at
@@ -31,16 +31,17 @@
 //! leaves its core, and a thread started for the task would otherwise begin another piece, whose
 //! own pieces wait in turn, until all there are were begun, each on a thread of its own. Two rules keep a thread that
 //! holds a core from waiting on work that needs one: whatever waits for another's work gives its
-//! core up ([`waiting`]), and asking a program for values lets what is ready have a turn
+//! core up ([`waiting`]), and asking a pipeline for values lets what is ready have a turn
 //! ([`turn`]).
 //!
-//! The caller's part is run by the caller, on the thread it asks on, when it asks for values: it
+//! The caller's section is run by the caller, on the thread it asks on, when it asks for values: it
 //! is there already, so nothing is handed over and no core is taken for what is on the default
-//! unit; a node of it placed on other cores runs on those.
+//! unit; a node instance of it placed on other cores runs on those.
 //!
 //! Deterministic ([`crate::Options::deterministic`]), it has no threads: roused tasks only stand
 //! ready, and each time the caller asked they run on its thread, each once at most, in the order
-//! of the structure's parts ([`Scheduler::round`]). So the same inputs give the same order of runs.
+//! of the pipeline's sections ([`Scheduler::round`]). So the same inputs give the same order of
+//! runs.
 
 use std::{
     cell::RefCell,
@@ -54,7 +55,7 @@ use crate::{compile::Keeps, cores::Pool, topology::{Driven, RanOn, WHOLE}};
 /// What a step of a task did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Step {
-    /// It ran its part.
+    /// It ran its section.
     Ran,
     /// It gave what it had finished, running nothing.
     Gave,
@@ -200,14 +201,14 @@ impl Drop for Group {
     }
 }
 
-/// What one asker (a program, a call of the checks) runs on a group of cores.
+/// What one asker (a pipeline, a call of the checks) runs on a group of cores.
 pub(crate) struct Share {
     group: Arc<Group>,
     /// The units whose work it is.
     units: Vec<String>,
     /// It takes no core and no thread: its work runs where the caller asks.
     deterministic: bool,
-    /// Per node run on it, how many calls.
+    /// Per node instance run on it, how many calls.
     calls: Mutex<BTreeMap<String, Arc<AtomicU64>>>,
     /// The cores held for it now, and the most at once.
     now: AtomicUsize,
@@ -298,7 +299,7 @@ impl Share {
     }
 }
 
-/// The scheduler of a program (see the module's documentation).
+/// The scheduler of a pipeline (see the module's documentation).
 pub(crate) struct Scheduler {
     groups: Vec<Arc<Share>>,
     /// Per unit, by name, its group.
@@ -311,12 +312,12 @@ pub(crate) struct Scheduler {
     pub(crate) asked: crate::asking::Standing,
 }
 
-/// Where a node's calls run.
+/// Where a node instance's calls run.
 #[derive(Clone)]
 pub(crate) struct Placed {
     share: Arc<Share>,
     calls: Arc<AtomicU64>,
-    /// On the default unit and in the caller's part: the caller's thread is what runs it.
+    /// On the default unit and in the caller's section: the caller's thread is what runs it.
     callers: bool,
 }
 
@@ -331,7 +332,7 @@ impl Placed {
         &self.share
     }
 
-    /// Runs `run`, `calls` calls of the node's, on a core of its own ([`Share::hold`]).
+    /// Runs `run`, `calls` calls of the node instance's, on a core of its own ([`Share::hold`]).
     pub(crate) fn run<T>(&self, calls: usize, run: impl FnOnce() -> T) -> T {
         if self.callers {
             return run();
@@ -659,11 +660,12 @@ impl Scheduler {
         unit.and_then(|u| self.of.get(u)).copied().unwrap_or(self.default)
     }
 
-    /// Where the calls of node `node`, on unit `unit`, run; `callers`: it is of the caller's part.
-    pub(crate) fn placed(&self, node: &str, unit: Option<&str>, callers: bool) -> Placed {
+    /// Where the calls of node instance `instance`, on unit `unit`, run; `callers`: it is of the
+    /// caller's section.
+    pub(crate) fn placed(&self, instance: &str, unit: Option<&str>, callers: bool) -> Placed {
         let group = self.group(unit);
         let share = self.groups[group].clone();
-        let calls = locked(&share.calls).entry(node.into()).or_default().clone();
+        let calls = locked(&share.calls).entry(instance.into()).or_default().clone();
         Placed { share, calls, callers: callers && group == self.default }
     }
 
@@ -851,7 +853,7 @@ mod tests {
         assert!(threads <= 2 * CORES, "{threads} threads on {CORES} cores");
     }
 
-    /// On one core, a step waiting for what another task does (as one does whose program a caller
+    /// On one core, a step waiting for what another task does (as one does whose pipeline a caller
     /// holds, changing or dropping it) leaves it the core: the other runs on a thread more, so two
     /// threads ran on the one core, though never two at once.
     #[test]

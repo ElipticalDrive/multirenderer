@@ -8,7 +8,7 @@
 //! Asked again from 1/1024 behind that, t = 2 + 6u, y is 1 - 2^-26 there, which no f32 holds: the
 //! point rounds to y = 1, into the block at (0, 1, 1). But the ray crosses x = 1 at t = 2 + 7u, and
 //! y = 1 only at t = 2 + 8u, so it passes that block by, on to the wall at z = 5, met at t = 6 + 2u.
-use mr_core::{Component, Library, Program};
+use mr_core::{Node, Library, CompiledPipeline};
 
 /// How long the ray is outside the pane before the wall, in units of its direction: up to it, and
 /// from where it leaves it.
@@ -18,22 +18,22 @@ const OUTSIDE: f64 = (1.0 + 7.0 / 4096.0) + 4.0;
 /// holds (eye, forward, right, up, half the height, shift) and never aimed anew.
 fn library() -> Library {
     let mut lib = mr_parts::library();
-    let camera = &mut lib.components_mut().iter_mut().find(|(n, _)| *n == "orthographic_camera").expect("listed").1;
+    let camera = &mut lib.nodes_mut().iter_mut().find(|(n, _)| *n == "orthographic_camera").expect("listed").1;
     let c = camera();
     let new = c.new.clone();
-    let one = Component {
-        new: mr_core::node_maker(move |k| {
+    let one = Node {
+        new: mr_core::instance_maker(move |k| {
             const U: f32 = 1.0 / 4096.0;
             let (origin, dir) = ([-1.0 - 7.0 * U, 1.0 - 1025.0 / 16777216.0, -1.0 - 2.0 * U], [1.0, 1.0 / 32768.0, 1.0]);
-            let mut node = new(k);
-            node.take_words(vec![[origin, dir, [0.0; 3], [0.0; 3]].concat().into_iter().chain([0.0; 2]).map(f32::to_bits).collect()]);
-            mr_testing::around::dropping(node, |f, _| f == 0)
+            let mut instance = new(k);
+            instance.take_words(vec![[origin, dir, [0.0; 3], [0.0; 3]].concat().into_iter().chain([0.0; 2]).map(f32::to_bits).collect()]);
+            mr_testing::around::dropping(instance, |f, _| f == 0)
         }),
         // Not its scalar code, made for its own node.
         code: c.code.iter().copied().filter(|(api, _)| *api != "scalar").collect(),
         ..c
     };
-    *camera = mr_core::component_maker(move || one.clone());
+    *camera = mr_core::node_maker(move || one.clone());
     lib
 }
 
@@ -63,12 +63,12 @@ fn feed<const BESIDE: bool>(path: &str) -> Option<mr_parts::NewFeed> {
 /// The colour of the ray's pixel by `walk`, `shade` and `seen`, through the media where `media`, the
 /// media on the GPU where `gpu`; None where no device opens.
 fn colour(beside: bool, media: bool, [walk, shade, seen]: [&str; 3], gpu: bool) -> Option<[f32; 3]> {
-    let mut g = mr_testing::structure("spine-lit-medium view.transparency=1 view.lighting=0");
+    let mut g = mr_testing::pipeline("spine-lit-medium view.transparency=1 view.lighting=0");
     mr_testing::set_field(&mut g, "view", "media", Some(f64::from(u8::from(media))));
     let more = [("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "share.transmission")];
     g.edges.extend(more.map(|(from, to)| mr_testing::link(from, to)));
     for (id, name) in [("cam", "orthographic_camera"), ("walk", walk), ("shade", shade), ("seen", seen)] {
-        mr_testing::node_mut(&mut g, id).component = name.into();
+        mr_testing::instance_mut(&mut g, id).node = name.into();
     }
     if gpu {
         mr_testing::on_gpu(&mut g, |n| n.id == "seen");
@@ -77,7 +77,7 @@ fn colour(beside: bool, media: bool, [walk, shade, seen]: [&str; 3], gpu: bool) 
     all.retain(|w| w.0 == mr_testing::pictured_by_side());
     all[0].1.feed = if beside { feed::<true> } else { feed::<false> };
     let options = mr_core::Options { ..Default::default() };
-    let p = match Program::compile_with(&g, &library(), options) {
+    let p = match CompiledPipeline::compile_with(&g, &library(), options) {
         Err(e) if mr_testing::unopened(&e) => return None,
         p => p.unwrap_or_else(|e| panic!("{walk}, {shade}, {seen}: {e:?}")),
     };
@@ -85,7 +85,7 @@ fn colour(beside: bool, media: bool, [walk, shade, seen]: [&str; 3], gpu: bool) 
     let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
     let mut p = mr_parts::Fed::of(p, feeder);
     mr_parts::set_size(&mut p, [1, 1]).unwrap();
-    let words = p.frame().unwrap_or_else(|e| panic!("{e}")).into_iter().find(|o| o.name == "image").expect("image").words;
+    let words = p.run_once().unwrap_or_else(|e| panic!("{e}")).into_iter().find(|o| o.name == "image").expect("image").words;
     Some([0, 1, 2].map(|k| f32::from_bits(words[k])))
 }
 
@@ -98,7 +98,7 @@ fn a_ray_seen_through_a_pane_passes_the_block_past_the_edge() {
     let lib = mr_parts::library();
     let made = lib.made();
     let ty = made.type_name(made.part("dda").expect("listed")).expect("typed");
-    let walks = made.of_type(ty).filter(|p| p.meaning == Some(mr_core::Meaning::Compared) && p.component.loss != mr_core::Loss::Design);
+    let walks = made.of_type(ty).filter(|p| p.meaning == Some(mr_core::Meaning::Compared) && p.node.loss != mr_core::Loss::Design);
     let mut ways: Vec<_> = walks.flat_map(|p| [false, true].map(|gpu| ([p.name, "lit_shade", "through_media"], gpu))).collect();
     assert!(!ways.is_empty(), "no walk listed");
     ways.push((["dda", "lit_reference", "through_media_reference"], false));

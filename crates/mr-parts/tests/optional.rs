@@ -4,28 +4,28 @@
 //! adapter; a provider offering `zero` and one not; a reader with code with `zero` and code
 //! without (which code is built follows the provider: its calls of `get` on the CPU, its shader
 //! on the GPU, where the other code leaves no trace), a reader requiring `zero` (the
-//! provider's own or the adapter, equal results, also on a work group and in a frame with no
+//! provider's own or the adapter, equal results, also on a work group and in a run with no
 //! value yet), a reader requiring `top` of a provider lacking it refused, and one requiring `rest`
-//! where the API its code runs in has no adapter. With the library: the plain program's walk over a
-//! storage offering `empty` and one not (each storage's own `empty` is the component checks'), on
-//! the CPU and the GPU, fused and not, equal to the plain program as stated, the choice reported
+//! where the API its code runs in has no adapter. With the library: the plain pipeline's walk over
+//! a storage offering `empty` and one not (each storage's own `empty` is the node checks'), on
+//! the CPU and the GPU, fused and not, equal to the plain pipeline as stated, the choice reported
 //! per edge and seen in the shader.
-use mr_testing::{structure, recorded, stored_words, unopened};
+use mr_testing::{pipeline, recorded, stored_words, unopened};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use mr_core::EdgeFn;
 use mr_core::{
-    Access, Component, Domain, DynNode, Extent, FnDecl, FnGiven, Given, BuiltStructure,
+    Access, Node, Domain, DynInstance, Extent, FnDecl, FnGiven, Given, BuiltPipeline,
     InputRole, Io, Library, Options, Port, Read, TypeFn, Write, Why,
 };
 use mr_parts::passed;
 use mr_parts::{image::Image, planted};
-use mr_core::structure::{Part as _, Structure};
+use mr_core::pipeline::{Part as _, Pipeline};
 use mr_testing::placed;
 use mr_testing::built;
-use mr_core::structure::generic::{Join, Split};
+use mr_core::pipeline::generic::{Join, Split};
 
 mr_core::roles! { in { table, of, ks, size } out { table, out, ks, size } }
 
@@ -157,8 +157,8 @@ fn list(name: &'static str) -> Port {
     planted::list(name, apis())
 }
 
-fn component(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static, wgsl: &'static str) -> Component {
-    planted::component(inputs, outputs, vec![f], new, "", wgsl, apis())
+fn node(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static, wgsl: &'static str) -> Node {
+    planted::node(inputs, outputs, vec![f], new, "", wgsl, apis())
 }
 
 /// A provider's values: [`DATA`], `get` counted; `fast`: answers `zero` itself.
@@ -180,7 +180,7 @@ impl Table for Data {
 
 struct Provider(bool, Arc<Seen>);
 
-impl DynNode for Provider {
+impl DynInstance for Provider {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write::<TableValue>(Out::table, Arc::new(Data { fast: self.0, seen: self.1.clone() }));
     }
@@ -215,13 +215,13 @@ fn provider_decl() -> FnDecl {
 }
 
 /// A provider not offering `zero`.
-fn plain_table(seen: Arc<Seen>) -> Component {
-    component(vec![], vec![table("table")], provider_decl(), move |_| Box::new(Provider(false, seen.clone())), GET_WGSL)
+fn plain_table(seen: Arc<Seen>) -> Node {
+    node(vec![], vec![table("table")], provider_decl(), move |_| Box::new(Provider(false, seen.clone())), GET_WGSL)
 }
 
 /// A provider offering `zero`.
-fn fast_table(seen: Arc<Seen>) -> Component {
-    component(vec![], vec![table("table").offers("zero")], provider_decl(), move |_| Box::new(Provider(true, seen.clone())), FAST_WGSL)
+fn fast_table(seen: Arc<Seen>) -> Node {
+    node(vec![], vec![table("table").offers("zero")], provider_decl(), move |_| Box::new(Provider(true, seen.clone())), FAST_WGSL)
 }
 
 /// Per index `k` of a grid `size` states: the first non-zero value at or after `k` (0 if
@@ -244,7 +244,7 @@ fn seek<const FAST: bool>(t: &(dyn Table + Send + Sync), k: u32) -> u32 {
 
 struct Seeker<const FAST: bool>;
 
-impl<const FAST: bool> DynNode for Seeker<FAST> {
+impl<const FAST: bool> DynInstance for Seeker<FAST> {
     fn call(&mut self, _: usize, io: &mut Io) {
         let t: TableValue = io.read::<TableValue>(In::table).clone();
         io.write(Out::out, io.places().map(|px| seek::<FAST>(&*t, px[0])).collect::<Vec<u32>>());
@@ -282,8 +282,8 @@ fn grid_decl(name: &'static str) -> FnDecl {
 }
 
 /// A reader with code with `zero` and code without.
-fn seeker() -> Component {
-    component(
+fn seeker() -> Node {
+    node(
         vec![list("size"), table("table").chooses("zero")],
         vec![list("out")],
         grid_decl("seek"),
@@ -295,7 +295,7 @@ fn seeker() -> Component {
 /// Per index `k`: 1 if `zero(k, k + 4)`, else 0.
 struct Zeros;
 
-impl DynNode for Zeros {
+impl DynInstance for Zeros {
     fn call(&mut self, _: usize, io: &mut Io) {
         let t: TableValue = io.read::<TableValue>(In::table).clone();
         io.write(Out::out, io.places().map(|px| t.zero(px[0], px[0] + 4) as u32).collect::<Vec<u32>>());
@@ -309,8 +309,8 @@ fn $self.zeros(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 ";
 
 /// A reader requiring `zero`.
-fn zeros() -> Component {
-    component(
+fn zeros() -> Node {
+    node(
         vec![list("size"), table("table").requires("zero")],
         vec![list("out")],
         grid_decl("zeros"),
@@ -320,8 +320,8 @@ fn zeros() -> Component {
 }
 
 /// A reader requiring `top`, which has no adapter.
-fn topper() -> Component {
-    component(
+fn topper() -> Node {
+    node(
         vec![list("size"), table("table").requires("top")],
         vec![list("out")],
         grid_decl("top"),
@@ -333,7 +333,7 @@ fn topper() -> Component {
 /// Per index `k`: the table's value at `k + 1`.
 struct Reads;
 
-impl DynNode for Reads {
+impl DynInstance for Reads {
     fn call(&mut self, _: usize, io: &mut Io) {
         let t: TableValue = io.read::<TableValue>(In::table).clone();
         io.write(Out::out, io.places().map(|px| t.get(px[0] + 1)).collect::<Vec<u32>>());
@@ -341,8 +341,8 @@ impl DynNode for Reads {
 }
 
 /// A reader using no optional function.
-fn reads() -> Component {
-    component(
+fn reads() -> Node {
+    node(
         vec![list("size"), table("table")],
         vec![list("out")],
         grid_decl("reads"),
@@ -360,9 +360,9 @@ impl Table for Rests {
     }
 }
 
-struct RestsNode;
+struct RestsInstance;
 
-impl DynNode for RestsNode {
+impl DynInstance for RestsInstance {
     fn call(&mut self, _: usize, io: &mut Io) {
         let t: TableValue = io.read::<TableValue>(In::of).clone();
         io.write::<TableValue>(Out::table, Arc::new(Rests(t)));
@@ -370,36 +370,36 @@ impl DynNode for RestsNode {
 }
 
 /// Open functions requiring `rest` of the table they read.
-fn rests() -> Component {
+fn rests() -> Node {
     let f = FnDecl { reads: vec![In::of.read(Access::Calls)], ..provider_decl() };
     let wgsl = "fn $self.table.get(k: u32) -> u32 { return select(0u, 1u, $of.rest(k)); }\n";
-    component(vec![table("of").requires("rest")], vec![table("table")], f, |_| Box::new(RestsNode), wgsl)
+    node(vec![table("of").requires("rest")], vec![table("table")], f, |_| Box::new(RestsInstance), wgsl)
 }
 
 /// The library with the planted parts, its text API recording shaders.
 fn library(seen: &Arc<Seen>) -> Library {
     let lib = mr_parts::library();
     let mut lib = recorded::recording(lib, &seen.sources, |a| !a.facts.native);
-    let table = |make: fn(Arc<Seen>) -> Component| {
+    let table = |make: fn(Arc<Seen>) -> Node| {
         let seen = seen.clone();
-        mr_core::component_maker(move || make(seen.clone()))
+        mr_core::node_maker(move || make(seen.clone()))
     };
-    lib.components_mut().extend([
-        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&[N, 1], apis()))),
+    lib.nodes_mut().extend([
+        (Planted::Size.name(), mr_core::node_maker(|| planted::size(&[N, 1], apis()))),
         ("plain_table", table(plain_table)),
         ("fast_table", table(fast_table)),
-        (Planted::Seeker.name(), mr_core::component_maker(seeker)),
-        (Planted::Zeros.name(), mr_core::component_maker(zeros)),
-        (Planted::Topper.name(), mr_core::component_maker(topper)),
-        (Planted::Reads.name(), mr_core::component_maker(reads)),
-        (Planted::Rests.name(), mr_core::component_maker(rests)),
+        (Planted::Seeker.name(), mr_core::node_maker(seeker)),
+        (Planted::Zeros.name(), mr_core::node_maker(zeros)),
+        (Planted::Topper.name(), mr_core::node_maker(topper)),
+        (Planted::Reads.name(), mr_core::node_maker(reads)),
+        (Planted::Rests.name(), mr_core::node_maker(rests)),
     ]);
     lib
 }
 
-/// A structure of the planted parts over provider `table`, the readers in unit `gpu` with it if
+/// A pipeline of the planted parts over provider `table`, the readers in unit `gpu` with it if
 /// `gpu`, the reader requiring `zero` among them if `zeros`.
-fn planted_structure(table: Planted, gpu: bool, zeros: bool) -> BuiltStructure {
+fn planted_pipeline(table: Planted, gpu: bool, zeros: bool) -> BuiltPipeline {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
         let n = s.add(Planted::Size).named("n");
@@ -419,7 +419,7 @@ fn planted_structure(table: Planted, gpu: bool, zeros: bool) -> BuiltStructure {
 
 /// Whether a GPU opens here.
 fn gpu_opens(lib: &Library) -> bool {
-    match mr_core::Program::compile(&planted_structure(Planted::PlainTable, true, true), lib) {
+    match mr_core::CompiledPipeline::compile(&planted_pipeline(Planted::PlainTable, true, true), lib) {
         Ok(_) => true,
         Err(e) => {
             assert!(unopened(&e), "{e:?}");
@@ -430,7 +430,7 @@ fn gpu_opens(lib: &Library) -> bool {
 }
 
 /// How the optional functions came to the reader of `edge`.
-fn given(p: &mr_core::Program, edge: &str) -> Vec<FnGiven> {
+fn given(p: &mr_core::CompiledPipeline, edge: &str) -> Vec<FnGiven> {
     p.edges().iter().find(|e| e.edge == edge).unwrap_or_else(|| panic!("no edge {edge}")).functions.clone()
 }
 
@@ -454,8 +454,8 @@ fn the_reader_s_code_follows_what_its_input_offers() {
         for (table, fast) in [(Planted::PlainTable, false), (Planted::FastTable, true)] {
             let what = format!("{table:?}, {}", if on_gpu { "gpu" } else { "cpu" });
             seen.recorded();
-            let g = planted_structure(table, on_gpu, true);
-            let mut p = mr_core::Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let g = planted_pipeline(table, on_gpu, true);
+            let mut p = mr_core::CompiledPipeline::compile(&g, &lib).unwrap_or_else(|e| panic!("{what}: {e:?}"));
             let sources = seen.recorded();
             let (choose, require) = if fast { (Given::Own, Given::Own) } else { (Given::Without, Given::Adapter) };
             assert_eq!(given(&p, "t.table -> s.table"), vec![FnGiven { name: "zero", how: choose }], "{what}");
@@ -463,10 +463,10 @@ fn the_reader_s_code_follows_what_its_input_offers() {
             let shown = p.edges().iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n");
             assert!(shown.contains(if fast { "`zero` offered" } else { "`zero` not offered" }), "{what}: {shown}");
             assert_eq!(shown.contains("adapter"), !fast, "{what}: the adapter in use is named: {shown}");
-            for frame in 0..2 {
+            for run in 0..2 {
                 let out = stored_words(&mut p);
-                assert_eq!(out["seek"], seek, "{what}, frame {frame}");
-                assert_eq!(out["zeros"], zeros, "{what}, frame {frame}");
+                assert_eq!(out["seek"], seek, "{what}, run {run}");
+                assert_eq!(out["zeros"], zeros, "{what}, run {run}");
             }
             if on_gpu {
                 let seeking: Vec<&String> = sources.iter().filter(|s| s.contains("the code with zero")).collect();
@@ -482,7 +482,7 @@ fn the_reader_s_code_follows_what_its_input_offers() {
                 }
             } else {
                 // The reader choosing, alone.
-                let mut p = mr_core::Program::compile(&planted_structure(table, false, false), &lib).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                let mut p = mr_core::CompiledPipeline::compile(&planted_pipeline(table, false, false), &lib).unwrap_or_else(|e| panic!("{what}: {e:?}"));
                 seen.gets.store(0, Ordering::Relaxed);
                 assert_eq!(stored_words(&mut p)["seek"], seek, "{what}, alone");
                 gets.insert(fast, seen.gets.load(Ordering::Relaxed));
@@ -493,13 +493,13 @@ fn the_reader_s_code_follows_what_its_input_offers() {
 }
 
 /// A reader requiring a function its provider lacks and its type has no adapter for is
-/// refused when the structure compiles, naming the function.
+/// refused when the pipeline compiles, naming the function.
 #[test]
 fn a_required_function_without_adapter_is_refused() {
     let seen = Arc::new(Seen::default());
     let lib = library(&seen);
     for table in [Planted::PlainTable, Planted::FastTable] {
-        let text = |s: &Structure| {
+        let text = |s: &Pipeline| {
             let n = s.add(Planted::Size).named("n");
             let t = s.add(table).named("t");
             let x = s.add(Planted::Topper).named("x");
@@ -507,7 +507,7 @@ fn a_required_function_without_adapter_is_refused() {
             x.read(In::table, t.out(Out::table));
             s.output(x.out(Out::out)).named("top");
         };
-        let e = mr_core::Program::compile(&built(text), &lib).err().expect("refused");
+        let e = mr_core::CompiledPipeline::compile(&built(text), &lib).err().expect("refused");
         assert!(e.iter().any(|e| e.why == Why::TypeMismatch && e.reason.contains("`top`")), "{e:?}");
     }
 }
@@ -537,12 +537,12 @@ fn open_functions_are_given_an_adapter_where_their_caller_runs() {
     };
     let want: Vec<u32> = (0..N).map(|k| DATA[k as usize + 1..].iter().all(|&v| v == 0) as u32).collect();
     for open_there in [true, false] {
-        let e = mr_core::Program::compile(&made(open_there, false), &lib).err();
-        let e = e.unwrap_or_else(|| panic!("called on the CPU, its node on the GPU: {open_there}: not refused"));
+        let e = mr_core::CompiledPipeline::compile(&made(open_there, false), &lib).err();
+        let e = e.unwrap_or_else(|| panic!("called on the CPU, its node instance on the GPU: {open_there}: not refused"));
         let named = ["`rest`", "r.of", apis().0];
         assert_eq!(e.iter().filter(|e| e.why == Why::TypeMismatch && named.iter().all(|n| e.reason.contains(n))).count(), 1, "{e:?}");
-        let mut p = mr_core::Program::compile(&made(open_there, true), &lib).unwrap_or_else(|e| panic!("called on the GPU, its node there: {open_there}: {e:?}"));
-        assert_eq!(stored_words(&mut p)["out"], want, "called on the GPU, its node there: {open_there}");
+        let mut p = mr_core::CompiledPipeline::compile(&made(open_there, true), &lib).unwrap_or_else(|e| panic!("called on the GPU, its node instance there: {open_there}: {e:?}"));
+        assert_eq!(stored_words(&mut p)["out"], want, "called on the GPU, its node instance there: {open_there}");
     }
 }
 
@@ -568,28 +568,28 @@ fn with_empty(port: Port, zero: bool) -> Port {
     port.empty(mr_core::Empty { native: || Box::new(Arc::new(NoValues) as TableValue), code: &code[zero as usize], offers: if zero { &["zero"] } else { &[] } })
 }
 
-/// `component` with the type of its tables stating an empty value ([`with_empty`]).
-fn late<const ZERO: bool>(component: Component) -> Component {
+/// `node` with the type of its tables stating an empty value ([`with_empty`]).
+fn late<const ZERO: bool>(node: Node) -> Node {
     let port = |p: Port| if p.ty == table("").ty { with_empty(p, ZERO) } else { p };
-    Component {
-        inputs: component.inputs.into_iter().map(port).collect(),
-        outputs: component.outputs.into_iter().map(port).collect(),
-        ..component
+    Node {
+        inputs: node.inputs.into_iter().map(port).collect(),
+        outputs: node.outputs.into_iter().map(port).collect(),
+        ..node
     }
 }
 
 /// The optional functions an empty value defines are those its type says it does, whatever its
-/// code's text: in a frame with no value yet the others are the type's (here its adapter, true
+/// code's text: in a run with no value yet the others are the type's (here its adapter, true
 /// of 0 everywhere; its own, that of the code, cannot say).
 #[test]
 fn an_empty_value_offers_what_its_type_says() {
     let seen = Arc::new(Seen::default());
     let mut lib = library(&seen);
-    lib.components_mut().extend([
-        (Planted::LateFast.name(), mr_core::component_maker({ let seen = seen.clone(); move || late::<false>(fast_table(seen.clone())) })),
-        (Planted::LateZeros.name(), mr_core::component_maker(|| late::<false>(zeros()))),
-        (Planted::ZeroFast.name(), mr_core::component_maker({ let seen = seen.clone(); move || late::<true>(fast_table(seen.clone())) })),
-        (Planted::ZeroZeros.name(), mr_core::component_maker(|| late::<true>(zeros()))),
+    lib.nodes_mut().extend([
+        (Planted::LateFast.name(), mr_core::node_maker({ let seen = seen.clone(); move || late::<false>(fast_table(seen.clone())) })),
+        (Planted::LateZeros.name(), mr_core::node_maker(|| late::<false>(zeros()))),
+        (Planted::ZeroFast.name(), mr_core::node_maker({ let seen = seen.clone(); move || late::<true>(fast_table(seen.clone())) })),
+        (Planted::ZeroZeros.name(), mr_core::node_maker(|| late::<true>(zeros()))),
     ]);
     let gpu = gpu_opens(&lib);
     let own: Vec<u32> = (0..N).map(|k| !DATA.iter().enumerate().any(|(j, &v)| v != 0 && (k..k + 4).contains(&(j as u32))) as u32).collect();
@@ -598,7 +598,7 @@ fn an_empty_value_offers_what_its_type_says() {
         if on_gpu && !gpu {
             continue;
         }
-        let text = |s: &Structure| {
+        let text = |s: &Pipeline| {
             let gpu = on_gpu.then(|| s.unit(&["gpu"]));
             let n = s.add(Planted::Size).named("n");
             let t = placed(s.add(parts[0]).named("t"), gpu);
@@ -608,29 +608,29 @@ fn an_empty_value_offers_what_its_type_says() {
             s.output(z.out(Out::out)).named("zeros");
         };
         let parts = format!("{parts:?}, on the GPU: {on_gpu}");
-        let mut p = mr_core::Program::compile(&built(text), &lib).unwrap_or_else(|e| panic!("{parts}: {e:?}"));
-        assert_eq!(stored_words(&mut p)["zeros"], vec![empty; N as usize], "{parts}: the first frame, the empty value's");
-        assert_eq!(stored_words(&mut p)["zeros"], own, "{parts}: the provider's own of the frame before");
+        let mut p = mr_core::CompiledPipeline::compile(&built(text), &lib).unwrap_or_else(|e| panic!("{parts}: {e:?}"));
+        assert_eq!(stored_words(&mut p)["zeros"], vec![empty; N as usize], "{parts}: the first run, the empty value's");
+        assert_eq!(stored_words(&mut p)["zeros"], own, "{parts}: the provider's own of the run before");
     }
 }
 
 /// A function required of a provider offering it, over a late edge whose type's empty value lacks it:
-/// refused where the API has no adapter for the frames holding that value, and only there.
+/// refused where the API has no adapter for the runs holding that value, and only there.
 #[test]
 fn an_empty_value_lacking_what_is_required_is_refused_without_an_adapter() {
     let seen = Arc::new(Seen::default());
     let mut lib = library(&seen);
     let full = move || {
         let c = late::<false>(fast_table(seen.clone()));
-        Component { outputs: c.outputs.into_iter().map(|p| p.offers("rest")).collect(), ..c }
+        Node { outputs: c.outputs.into_iter().map(|p| p.offers("rest")).collect(), ..c }
     };
-    lib.components_mut().extend([
-        (Planted::Full.name(), mr_core::component_maker(full)),
-        (Planted::LateRests.name(), mr_core::component_maker(|| late::<false>(rests()))),
-        (Planted::LateReads.name(), mr_core::component_maker(|| late::<false>(reads()))),
+    lib.nodes_mut().extend([
+        (Planted::Full.name(), mr_core::node_maker(full)),
+        (Planted::LateRests.name(), mr_core::node_maker(|| late::<false>(rests()))),
+        (Planted::LateReads.name(), mr_core::node_maker(|| late::<false>(reads()))),
     ]);
     for is_late in [false, true] {
-        let text = |s: &Structure| {
+        let text = |s: &Pipeline| {
             let r = s.add(Planted::LateRests).named("r");
             let edge = r.read(In::of, s.add(Planted::Full).named("t").out(Out::table));
             if is_late {
@@ -641,7 +641,7 @@ fn an_empty_value_lacking_what_is_required_is_refused_without_an_adapter() {
             x.read(In::table, r.out(Out::table));
             s.output(x.out(Out::out)).named("out");
         };
-        let said = match mr_core::Program::compile(&built(text), &lib) {
+        let said = match mr_core::CompiledPipeline::compile(&built(text), &lib) {
             Ok(_) => String::new(),
             Err(e) => format!("{e:?}"),
         };
@@ -653,7 +653,7 @@ fn an_empty_value_lacking_what_is_required_is_refused_without_an_adapter() {
 /// Per item `k`: 1 if `zero(k, k + 4)`, else 0.
 struct Each;
 
-impl DynNode for Each {
+impl DynInstance for Each {
     fn call(&mut self, _: usize, io: &mut Io) {
         let (ks, t) = (io.read::<Vec<u32>>(In::ks), io.read::<TableValue>(In::table));
         let out: Vec<u32> = ks.iter().map(|&k| t.zero(k, k + 4) as u32).collect();
@@ -664,7 +664,7 @@ impl DynNode for Each {
 /// Per index, the index.
 struct Indices;
 
-impl DynNode for Indices {
+impl DynInstance for Indices {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::ks, io.places().map(|px| px[0]).collect::<Vec<u32>>());
     }
@@ -679,7 +679,7 @@ fn the_members_of_a_work_group_are_given_the_adapter() {
     let split = |name| planted::divided::<planted::EveryNth>(list(name));
     let indices = move || {
         let f = FnDecl { reads: vec![], apis: vec![apis().0], ..grid_decl("indices") };
-        component(vec![list("size")], vec![split("ks")], f, |_| Box::new(Indices), "")
+        node(vec![list("size")], vec![split("ks")], f, |_| Box::new(Indices), "")
     };
     let each = move || {
         let f = FnDecl {
@@ -688,9 +688,9 @@ fn the_members_of_a_work_group_are_given_the_adapter() {
             apis: vec![apis().0],
             ..FnDecl::new("each", Domain::Items { input: 0 })
         };
-        component(vec![split("ks"), table("table").requires("zero")], vec![split("out")], f, |_| Box::new(Each), "")
+        node(vec![split("ks"), table("table").requires("zero")], vec![split("out")], f, |_| Box::new(Each), "")
     };
-    lib.components_mut().extend([(Planted::Indices.name(), mr_core::component_maker(indices)), (Planted::Each.name(), mr_core::component_maker(each))]);
+    lib.nodes_mut().extend([(Planted::Indices.name(), mr_core::node_maker(indices)), (Planted::Each.name(), mr_core::node_maker(each))]);
     let want: Vec<u32> = (0..N).map(|k| zero_adapted(&Data { fast: false, seen: seen.clone() }, k, k + 4) as u32).collect();
     let g = built(|s| {
         let ks = s.add(Planted::Indices).named("ks");
@@ -705,9 +705,9 @@ fn the_members_of_a_work_group_are_given_the_adapter() {
         joined.pieces(each.out(Out::out));
         s.output(joined.whole).named("out");
     });
-    let mut p = mr_core::Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
-    for frame in 0..2 {
-        assert_eq!(stored_words(&mut p)["out"], want, "frame {frame}");
+    let mut p = mr_core::CompiledPipeline::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    for run in 0..2 {
+        assert_eq!(stored_words(&mut p)["out"], want, "run {run}");
     }
 }
 
@@ -739,9 +739,9 @@ fn text_code_is_repeated_per_member_of_a_list() {
 
 const SCREEN: [u32; 2] = [160, 100];
 
-/// Two frames of `g`'s image (the world arrives on the first).
-fn images(lib: &Library, g: &BuiltStructure, options: Options) -> (mr_core::Program, Vec<Image>) {
-    let mut p = mr_core::Program::compile_with(g, lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+/// Two runs of `g`'s image (the world arrives on the first).
+fn images(lib: &Library, g: &BuiltPipeline, options: Options) -> (mr_core::CompiledPipeline, Vec<Image>) {
+    let mut p = mr_core::CompiledPipeline::compile_with(g, lib, options).unwrap_or_else(|e| panic!("{e:?}"));
     let images = (0..2)
         .map(|_| {
             let _ = mr_parts::set_size(&mut p, SCREEN);
@@ -754,19 +754,19 @@ fn images(lib: &Library, g: &BuiltStructure, options: Options) -> (mr_core::Prog
 
 /// The library's walk over a storage offering `empty` and one not
 /// ([`mr_testing::storages_with_and_without`]), on the CPU and the GPU, fused and not:
-/// every image equals that of the plain program as stated, unfused; the edge into the walk says
+/// every image equals that of the plain pipeline as stated, unfused; the edge into the walk says
 /// which code was chosen; on the GPU the walk's code asks `empty` only where offered.
 #[test]
 fn the_walk_skips_empty_cubes_only_where_its_storage_offers_it() {
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let mut lib = library(&seen);
-    let spine = structure("plain");
+    let spine = pipeline("plain");
     // The spine's storage, saying of no box that it is empty.
-    let mut silent = lib.component(&mr_testing::storage(&spine).component).expect("listed");
+    let mut silent = lib.node(&mr_testing::storage(&spine).node).expect("listed");
     let volume = silent.outputs.iter_mut().find(|o| o.name == "volume").expect("its volume");
     volume.offers.retain(|&f| f != "empty" && f != "empty_side");
-    lib.components_mut().push(("silent", mr_core::component_maker(move || silent.clone())));
+    lib.nodes_mut().push(("silent", mr_core::node_maker(move || silent.clone())));
     let (_, shipped) = images(&lib, &spine, Options { fuse: false, ..Options::default() });
     let storages = mr_testing::storages_with_and_without(&lib, &spine, "empty", &[apis().0, apis().1]);
     let gpu = gpu_opens(&lib);
@@ -776,7 +776,7 @@ fn the_walk_skips_empty_cubes_only_where_its_storage_offers_it() {
         }
         let mut g = spine.clone();
         let store_id = mr_testing::storage(&g).id.clone();
-        g.nodes.iter_mut().find(|n| n.id == store_id).unwrap().component = store.into();
+        g.instances.iter_mut().find(|n| n.id == store_id).unwrap().node = store.into();
         if on_gpu {
             mr_testing::on_gpu(&mut g, |n| ["walk", "prim", "shade"].contains(&n.id.as_str()));
         }
@@ -785,7 +785,7 @@ fn the_walk_skips_empty_cubes_only_where_its_storage_offers_it() {
         let (p, got) = images(&lib, &g, Options { fuse, ..Options::default() });
         let sources = seen.recorded();
         for (f, image) in got.iter().enumerate() {
-            assert_eq!(image.matching(&shipped[f]), 1.0, "{what}, frame {f}");
+            assert_eq!(image.matching(&shipped[f]), 1.0, "{what}, run {f}");
         }
         let offered = store == storages[0];
         let how = if offered { Given::Own } else { Given::Without };
@@ -801,13 +801,13 @@ fn the_walk_skips_empty_cubes_only_where_its_storage_offers_it() {
     }
 }
 
-/// The node of every component whose code chooses by what its inputs offer is of one type
+/// The node instance of every node whose code chooses by what its inputs offer is of one type
 /// whatever they offer (none of those functions, each alone, all), so its code is built once,
 /// not once per combination (a function more would double it).
 #[test]
 fn a_node_choosing_by_what_is_offered_is_one_type_for_every_offer() {
     let mut choosing = 0;
-    for (name, make) in mr_parts::library().components() {
+    for (name, make) in mr_parts::library().nodes() {
         let c = make();
         let by: Vec<(usize, &'static str)> = c.inputs.iter().enumerate()
             .flat_map(|(i, p)| p.uses.iter().filter(|(_, u)| *u == mr_core::Use::Chooses).map(move |&(f, _)| (i, f)))
@@ -822,8 +822,8 @@ fn a_node_choosing_by_what_is_offered_is_one_type_for_every_offer() {
         };
         let none = made(vec![]);
         for offered in by.iter().map(|&f| vec![f]).chain([by.clone()]) {
-            assert_eq!(made(offered.clone()), none, "component `{name}`: another type of node where {offered:?} is offered");
+            assert_eq!(made(offered.clone()), none, "node `{name}`: another type of node where {offered:?} is offered");
         }
     }
-    assert!(choosing > 0, "no component chooses by what its inputs offer");
+    assert!(choosing > 0, "no node chooses by what its inputs offer");
 }

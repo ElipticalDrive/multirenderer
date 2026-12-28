@@ -1,6 +1,6 @@
 //! The graphs kept as source (`graphs/` of the repository): Rust programs as the shipped ones
 //! are, but built into nothing. Beside them stands an index ([`FILE`]) of what each is made of,
-//! derived from the structures they build ([`Set::index`], every one in one build), so that
+//! derived from the pipelines they build ([`Set::index`], every one in one build), so that
 //! listing, searching and filtering them builds nothing. A graph is its file alone: what it says
 //! of itself is its leading comment, read from the source.
 use std::{
@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use mr_core::BuiltStructure;
+use mr_core::BuiltPipeline;
 
 use crate::{
     choose::{self, Entry, Group, Head},
@@ -23,10 +23,10 @@ pub const FILE: &str = "index.txt";
 /// The command writing the index.
 const COMMAND: &str = "multirenderer graphs index";
 
-/// What a program is made of, as lists show it.
+/// What a pipeline is made of, as lists show it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MadeOf {
-    pub nodes: usize,
+    pub instances: usize,
     /// Its kind at each of [`choose::RANKS`].
     pub kinds: Vec<String>,
     /// Each facet with its values ([`choose::facets_of`]).
@@ -34,9 +34,9 @@ pub struct MadeOf {
 }
 
 impl MadeOf {
-    pub fn of(library: &Described, graph: &BuiltStructure) -> MadeOf {
+    pub fn of(library: &Described, graph: &BuiltPipeline) -> MadeOf {
         let facets = choose::facets_of(library, graph).into_iter().map(|(what, names)| (what.to_string(), names));
-        MadeOf { nodes: graph.nodes.len(), kinds: choose::kinds(library, graph), facets: facets.collect() }
+        MadeOf { instances: graph.instances.len(), kinds: choose::kinds(library, graph), facets: facets.collect() }
     }
 
     /// The facets in words, as [`choose::facts`] says them.
@@ -112,32 +112,32 @@ impl Set {
         Ok(Head { changed, description: mr_parts::head_comment(&text).trim().into(), of: choose::Of::Index(indexed.made) })
     }
 
-    /// Each graph's name and the structure it builds, every one built in one build
+    /// Each graph's name and the pipeline it builds, every one built in one build
     /// ([`mr_parts::host::build_all`]); what is wrong with any, each a line naming its file.
-    pub fn structures(&self) -> Result<Vec<(String, BuiltStructure)>, String> {
+    pub fn pipelines(&self) -> Result<Vec<(String, BuiltPipeline)>, String> {
         let said = |d: Vec<mr_parts::host::Diagnostic>| d.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n");
         let hosts = mr_parts::host::build_all(&self.dir).map_err(said)?;
         // Every one started before any is waited for.
         let started: Vec<_> = hosts.iter().map(|h| (h, mr_parts::host::start(h, &mr_core::Options::default()))).collect();
         let (mut good, mut bad) = (vec![], vec![]);
         for (host, worker) in &started {
-            match worker.structure().wait().map_err(|f| f.to_string()).and_then(|r| r) {
-                Ok(reported) => good.push((host.renderer(), reported.structure)),
+            match worker.pipeline().wait().map_err(|f| f.to_string()).and_then(|r| r) {
+                Ok(reported) => good.push((host.renderer(), reported.pipeline)),
                 Err(why) => bad.push(format!("{}: {why}", host.source.display())),
             }
         }
         if bad.is_empty() { Ok(good) } else { Err(bad.join("\n")) }
     }
 
-    /// The index of the graphs as they stand, given the structures they build
-    /// ([`Set::structures`]): the text of [`FILE`].
-    pub fn index(&self, library: &Described, structures: &[(String, BuiltStructure)]) -> Result<String, String> {
-        let mut out = format!("# What each graph here is made of, derived from the structure it builds.\n# Written by `{COMMAND}`, never by hand.\n");
-        for (name, graph) in structures {
+    /// The index of the graphs as they stand, given the pipelines they build
+    /// ([`Set::pipelines`]): the text of [`FILE`].
+    pub fn index(&self, library: &Described, pipelines: &[(String, BuiltPipeline)]) -> Result<String, String> {
+        let mut out = format!("# What each graph here is made of, derived from the pipeline it builds.\n# Written by `{COMMAND}`, never by hand.\n");
+        for (name, graph) in pipelines {
             let path = self.dir.join(format!("{name}.rs"));
             let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             let made = MadeOf::of(library, graph);
-            write!(out, "\n{name}\n  source: {}\n  nodes: {}\n  kinds: {}\n", digest(&text), made.nodes, made.kinds.join(KIND)).expect("text");
+            write!(out, "\n{name}\n  source: {}\n  node instances: {}\n  kinds: {}\n", digest(&text), made.instances, made.kinds.join(KIND)).expect("text");
             made.facets.iter().for_each(|(what, names)| writeln!(out, "  {what}: {}", names.join(", ")).expect("text"));
         }
         Ok(out)
@@ -145,11 +145,11 @@ impl Set {
 
     /// Builds the graphs and writes the index; how many it is of.
     pub fn write(&self) -> Result<usize, String> {
-        let structures = self.structures()?;
-        let text = self.index(&Described::new(&mr_parts::library()), &structures)?;
+        let pipelines = self.pipelines()?;
+        let text = self.index(&Described::new(&mr_parts::library()), &pipelines)?;
         let path = self.dir.join(FILE);
         fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(structures.len())
+        Ok(pipelines.len())
     }
 
     /// The graphs with every word of `typed`, as the picker lists and filters them.
@@ -179,7 +179,7 @@ fn parsed(text: &str) -> Result<BTreeMap<String, Indexed>, String> {
         let one = name.as_ref().and_then(|n| all.get_mut(n)).ok_or_else(bad)?;
         match what {
             "source" => one.source = value.into(),
-            "nodes" => one.made.nodes = value.parse().map_err(|_| bad())?,
+            "node instances" => one.made.instances = value.parse().map_err(|_| bad())?,
             "kinds" => one.made.kinds = value.split(KIND).map(str::to_string).collect(),
             _ => one.made.facets.push((what.into(), value.split(", ").map(str::to_string).collect())),
         }
@@ -187,7 +187,7 @@ fn parsed(text: &str) -> Result<BTreeMap<String, Indexed>, String> {
     Ok(all)
 }
 
-/// `path` as a list names it: from where this program was started, where it lies under that.
+/// `path` as a list names it: from where this pipeline was started, where it lies under that.
 pub fn named(path: &Path) -> String {
     let here = std::env::current_dir().ok();
     here.and_then(|d| path.strip_prefix(d).ok()).unwrap_or(path).display().to_string()

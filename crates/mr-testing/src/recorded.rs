@@ -1,9 +1,9 @@
-//! A library whose back ends record the sources they build: to show what a structure builds, and
+//! A library whose back ends record the sources they build: to show what a pipeline builds, and
 //! what it does not.
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mr_core::{ApiDecl, Backend, Bind, Buf, Built, Calls, DynNode, Group, Invalid, Io, Library, Plan};
+use mr_core::{ApiDecl, Backend, Bind, Buf, Built, Calls, DynInstance, Group, Invalid, Io, Library, Plan};
 
 /// The sources a library's back ends have built.
 pub type Sources = Arc<Mutex<Vec<String>>>;
@@ -32,8 +32,8 @@ impl Backend for Recording {
     fn bakes_knobs(&self, plan: &Plan, n: usize) -> bool {
         self.0.bakes_knobs(plan, n)
     }
-    fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
-        self.0.call(node, f, io)
+    fn call(&self, instance: &mut dyn DynInstance, f: usize, io: &mut Io) {
+        self.0.call(instance, f, io)
     }
     fn call_built(&self, built: &Built, group: &mut Group) {
         self.0.call_built(built, group)
@@ -70,14 +70,14 @@ pub fn recording(mut lib: Library, sources: &Sources, which: impl Fn(&ApiDecl) -
     lib
 }
 
-/// The image the first frame of `g` shows, settled ([`crate::first_settled`]; its output `image`,
+/// The image the first run of `g` shows, settled ([`crate::first_settled`]; its output `image`,
 /// pixels as r, g, b), the parts of each edge holding any, and the sources built: `g` compiled in
-/// [`library`] recording them, its builds waited for, the program fed by `feed`, its size `size`.
+/// [`library`] recording them, its builds waited for, the pipeline fed by `feed`, its size `size`.
 /// `None` where the device does not open here.
-pub fn image(g: &mr_core::BuiltStructure, size: [u32; 2], feed: impl FnOnce(mr_core::Program) -> mr_parts::Fed) -> Option<Shown> {
+pub fn image(g: &mr_core::BuiltPipeline, size: [u32; 2], feed: impl FnOnce(mr_core::CompiledPipeline) -> mr_parts::Fed) -> Option<Shown> {
     let sources = Sources::default();
     let options = mr_core::Options::default();
-    let p = match mr_core::Program::compile_with(g, &library(&sources), options) {
+    let p = match mr_core::CompiledPipeline::compile_with(g, &library(&sources), options) {
         Ok(p) => p,
         Err(e) if crate::unopened(&e) => return None,
         Err(e) => panic!("{e:?}\n{g}"),

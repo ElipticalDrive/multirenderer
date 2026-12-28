@@ -1,4 +1,4 @@
-//! The toolbar: files, undo, the open programs, run and pause, the rates.
+//! The toolbar: files, undo, the open pipelines, run and pause, the rates.
 use crate::ui::tip::Tip;
 use std::path::Path;
 
@@ -88,10 +88,10 @@ impl Toolbar {
         }
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
-            if ui.button("📂 Open").tip("a program: a new one, a source file, a recent one or a shipped renderer").clicked() {
+            if ui.button("📂 Open").tip("a pipeline: a new one, a source file, a recent one or a shipped renderer").clicked() {
                 editor.push(Command::Ask(Ask::pick(Choice::File { beside: false })));
             }
-            if ui.button("📄 Copy").tip("open a program as a copy: of no file, saving asks where and never writes the file read").clicked() {
+            if ui.button("📄 Copy").tip("open a pipeline as a copy: of no file, saving asks where and never writes the file read").clicked() {
                 editor.push(Command::Ask(Ask::pick(Choice::Copy)));
             }
             if ui.add_enabled(path.is_some(), egui::Button::new("💾 Save")).tip(keyed("save")).clicked() {
@@ -116,7 +116,7 @@ impl Toolbar {
             if ui.button(mark).tip(format!("{said} every renderer ({})", keyed(said))).clicked() {
                 editor.push(Command::Pause(!editor.paused));
             }
-            if ui.add_enabled(some, egui::Button::new("↻")).tip(format!("restart the shown program's renderer ({})", keys::RESTART.names())).clicked() {
+            if ui.add_enabled(some, egui::Button::new("↻")).tip(format!("restart the shown pipeline's renderer ({})", keys::RESTART.names())).clicked() {
                 editor.push(Command::Restart(Which::Shown));
             }
             if let Some(fps) = self.cap.draw(ui, "cap fps", editor.cap, "the frame cap, in frames per second; empty: none") {
@@ -149,7 +149,7 @@ impl Toolbar {
         ui.add_space(1.0);
     }
 
-    /// The open programs.
+    /// The open pipelines.
     fn tabs(&mut self, editor: &mut Editor, ui: &mut egui::Ui) {
         let shown = editor.shown().map(|o| o.id);
         let tabs: Vec<_> = editor

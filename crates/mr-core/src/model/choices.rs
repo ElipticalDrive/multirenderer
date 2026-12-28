@@ -65,9 +65,9 @@ impl<C: Choices> Choices for Off<C> {
     }
 }
 
-/// The choices of a node's code by what its inputs offer: per input in order, per optional
+/// The choices of a node instance's code by what its inputs offer: per input in order, per optional
 /// function it chooses by ([`Use::Chooses`]) in the order its port states them, whether the
-/// node bound to it offers it ([`Knobs::offers`]). The order of a component's [`Choices`].
+/// node instance bound to it offers it ([`Knobs::offers`]). The order of a node's [`Choices`].
 pub fn offers_chosen(inputs: &[Port], knobs: &Knobs) -> Vec<bool> {
     let chooses = |p: &Port| {
         let role = p.role();

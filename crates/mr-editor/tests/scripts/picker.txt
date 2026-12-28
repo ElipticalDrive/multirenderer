@@ -1,12 +1,12 @@
-# The picker of a new node for a port, a filter typed; that of another component; of files.
+# The picker of a new node instance for a port, a filter typed; that of another node; of files.
 open spine
 wait compiled
-ask node from walk.query filter ray
+ask instance from walk.query filter ray
 wait 0.5 s
 shot target/editor/g-picker-port.png
-ask component prim filter ray
+ask node prim filter ray
 wait 0.5 s
-shot target/editor/g-picker-component.png
+shot target/editor/g-picker-node.png
 ask file filter gpu
 wait 0.5 s
 shot target/editor/g-picker-file.png

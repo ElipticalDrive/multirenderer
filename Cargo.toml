@@ -32,7 +32,7 @@ egui_plot = "0.37"
 egui_extras = { version = "0.36", default-features = false }
 libloading = "0.8"
 png = "0.18"
-# A program's source read to edit its calls in place: spans by line and column.
+# A pipeline's source read to edit its calls in place: spans by line and column.
 proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
 syn = { version = "2", default-features = false, features = ["full", "parsing", "printing", "visit"] }
 pollster = "1"
@@ -65,7 +65,7 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 [dev-dependencies]
 mr-testing.workspace = true
 
-# What scripts/check.py builds and tests with: optimised (the tests render many frames on the
+# What scripts/check.py builds and tests with: optimised (the tests render many images on the
 # CPU; debug ran them ~15x slower), with debug assertions and overflow checks kept, and
 # incremental so a small change rebuilds little.
 [profile.verify]

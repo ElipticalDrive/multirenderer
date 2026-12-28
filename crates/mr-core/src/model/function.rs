@@ -1,4 +1,4 @@
-//! A component's functions and the facts each states: domain, reads, writes.
+//! A node's functions and the facts each states: domain, reads, writes.
 #[cfg(doc)]
 use super::*;
 use super::Knobs;
@@ -30,8 +30,8 @@ impl Named {
 }
 
 /// How a value's stored words give a grid's width and height: declared once, as a constant, and the
-/// same shape is the same name. Two shapes of one name are refused where components are listed and
-/// where a structure holds both ([`stated_twice`]).
+/// same shape is the same name. Two shapes of one name are refused where nodes are listed and
+/// where a pipeline holds both ([`stated_twice`]).
 #[derive(Clone, Copy, Debug)]
 pub struct Shape {
     named: Named,
@@ -106,7 +106,7 @@ pub(crate) fn stated_twice<W: std::fmt::Display>(sizes: impl IntoIterator<Item =
 }
 
 /// What a grid's width and height are stated from (its indices run row by row, `width *
-/// height` of them): what the running program changes is an input's value, what something
+/// height` of them): what the running compiled pipeline changes is an input's value, what something
 /// outside it controls a knob of the node.
 #[derive(Clone, Copy, Debug)]
 pub enum GridSize {
@@ -121,7 +121,7 @@ pub enum GridSize {
         /// The width and height from the words of that input's stored value.
         shape: &'static Shape,
     },
-    /// The node's own knobs, as they stand when the function runs: one set while the program
+    /// The node's own knobs, as they stand when the function runs: one set while the pipeline
     /// runs gives the new size from the next run on. Two functions of one node by the same
     /// shape run over the same grid; those of two nodes never, each having knobs of its own.
     Knobs(&'static KnobShape),
@@ -222,7 +222,7 @@ pub enum Out {
     Scatter(Combine, GridSize),
     /// The whole grid of the size stated, by the one call of a once-a-run function (each value
     /// may follow from those before it, as errors passed on along the rows): its node's own
-    /// [`DynNode::call`] in a native API, never code built together.
+    /// [`DynInstance::call`] in a native API, never code built together.
     Whole(GridSize),
 }
 
@@ -317,7 +317,7 @@ pub enum Write {
         /// What the function writes into it.
         how: Out,
     },
-    /// An output the function's code writes and nothing of the program reads: stated by the
+    /// An output the function's code writes and nothing of the pipeline reads: stated by the
     /// compiler alone, in the place of the [`Write::Output`] declared. Its value is kept
     /// nowhere; its place among the writes and its extent stand, as the code is written by them.
     Unread {
@@ -338,12 +338,12 @@ impl Write {
     }
 }
 
-/// One function of a component and the facts it states. The list of facts may grow when a
+/// One function of a node and the facts it states. The list of facts may grow when a
 /// technique needs more. A declaration starts from [`FnDecl::new`] and states only what
 /// differs from it.
 #[derive(Clone, Debug)]
 pub struct FnDecl {
-    /// The function's name, as the component's code and native objects know it.
+    /// The function's name, as the node's code and native objects know it.
     pub name: &'static str,
     /// What one call covers.
     pub domain: Domain,
@@ -363,7 +363,7 @@ pub struct FnDecl {
     /// the checks hold equally good ([`Samplings`]).
     pub chooses: Option<Samplings>,
     /// How many calls run as one band: consecutive calls in the domain's order (items in
-    /// order; a grid row by row) that share room the component's code declares and wait for
+    /// order; a grid row by row) that share room the node's code declares and wait for
     /// each other, as the threads of one group on a GPU. 1: each call runs alone. Above 1 only
     /// over items or a grid, reading nothing at its own index, at most the largest band each
     /// API it has code for runs ([`crate::ApiFacts::band`]); never fused as a writer or

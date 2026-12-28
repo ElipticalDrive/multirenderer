@@ -1,7 +1,7 @@
-//! What planted nodes keep on disk and are given back: `store` adds up the changes it takes in and
-//! says how often it had to; `tens`, of the same ports, keeps only whole tens; `square` holds no
-//! state. Each scene runs in processes of its own (this test run again), so that what they share is
-//! the directory alone, one of the scene's own.
+//! What planted node instances keep on disk and are given back: `store` adds up the changes it
+//! takes in and says how often it had to; `tens`, of the same ports, keeps only whole tens;
+//! `square` holds no state. Each scene runs in processes of its own (this test run again), so that
+//! what they share is the directory alone, one of the scene's own.
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -9,13 +9,13 @@ use std::{
 
 use super::*;
 use crate::{
-    Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Port, Read, Stored, Value, Write,
+    Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Out, Port, Read, Stored, Value, Write,
     far::Code,
     input::InputElement,
-    known::{Expect, Frame, Known, given},
+    known::{Expect, KnownRun, Known, given},
     model::Access,
     on_disk::{DATA_DIR, written},
-    structure::Structure,
+    pipeline::Pipeline,
 };
 
 crate::parts! {
@@ -54,7 +54,7 @@ struct Store {
     beside: bool,
 }
 
-impl DynNode for Store {
+impl DynInstance for Store {
     fn call(&mut self, _: usize, io: &mut Io) {
         let kept = io.input_if::<Sum>(1).and_then(|k| k.0.first().copied());
         if let Some(kept) = kept {
@@ -73,7 +73,7 @@ impl DynNode for Store {
 /// Its number squared; how often it was not given that.
 struct Square;
 static SQUARED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-impl DynNode for Square {
+impl DynInstance for Square {
     fn call(&mut self, _: usize, io: &mut Io) {
         use std::sync::atomic::Ordering::Relaxed;
         let n = *io.input::<u32>(0);
@@ -87,7 +87,7 @@ impl DynNode for Square {
 }
 
 struct Show;
-impl DynNode for Show {
+impl DynInstance for Show {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = io.input::<Sum>(0).0.clone();
         io.put(0, Sum(v));
@@ -102,24 +102,24 @@ fn read(input: usize) -> Read {
     Read::Input { input, how: Access::AtAny }
 }
 
-/// A component reading `inputs` and writing `outputs`, holding state or not.
-fn component(inputs: Vec<Port>, outputs: Vec<Port>, state: bool, new: impl Fn(&crate::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static) -> Component {
+/// A node reading `inputs` and writing `outputs`, holding state or not.
+fn node(inputs: Vec<Port>, outputs: Vec<Port>, state: bool, new: impl Fn(&crate::Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static) -> Node {
     let reads = (0..inputs.len()).map(read).chain(state.then_some(Read::State)).collect();
     let writes = (0..outputs.len()).map(|port| Write::Output { port, how: Out::One }).chain(state.then_some(Write::State)).collect();
     let f = FnDecl { reads, writes, apis: vec!["native"], ..FnDecl::new("f", Domain::Once) };
-    Component { inputs, outputs, functions: vec![f], ..Component::new("", crate::node_maker(new)) }
+    Node { inputs, outputs, functions: vec![f], doc: "", ..Node::new(crate::instance_maker(new)) }
 }
 
-fn keeps(whole: u32, beside: bool) -> Component {
-    let new = move |k: &crate::Knobs| Box::new(Store { sum: 0, built: 0, whole, by: k.get("by") as u32, beside }) as Box<dyn DynNode>;
+fn keeps(whole: u32, beside: bool) -> Node {
+    let new = move |k: &crate::Knobs| Box::new(Store { sum: 0, built: 0, whole, by: k.get("by") as u32, beside }) as Box<dyn DynInstance>;
     let kept = sum("kept").optional().kept_as(crate::PortRole::of("out"));
-    Component { knobs: vec![BY], ..component(vec![steps("changes"), kept], vec![sum("out"), num("built")], true, new) }
+    Node { knobs: vec![BY], ..node(vec![steps("changes"), kept], vec![sum("out"), num("built")], true, new) }
 }
 
 /// [`Store`] with a function `show` giving as `shown` what it reads as `seen`: called on an object
 /// of its own where it runs apart.
-struct ShowsKept(Box<dyn DynNode>);
-impl DynNode for ShowsKept {
+struct ShowsKept(Box<dyn DynInstance>);
+impl DynInstance for ShowsKept {
     fn call(&mut self, f: usize, io: &mut Io) {
         match f {
             0 => self.0.call(f, io),
@@ -131,42 +131,42 @@ impl DynNode for ShowsKept {
     }
 }
 
-/// `store` with a function showing what it reads of the node's own `built`, touching no state: it
-/// runs apart from the one that keeps. `kept`: it reads what was kept too.
-fn shows_kept(kept: bool) -> Component {
+/// `store` with a function showing what it reads of the node instance's own `built`, touching no
+/// state: it runs apart from the one that keeps. `kept`: it reads what was kept too.
+fn shows_kept(kept: bool) -> Node {
     let mut c = keeps(1, false);
     c.inputs.push(num("seen").reads_own(crate::PortRole::of("built")));
     c.outputs.push(num("shown"));
     let reads = std::iter::once(read(2)).chain(kept.then(|| read(1))).collect();
     c.functions.push(FnDecl { reads, writes: vec![Write::Output { port: 2, how: Out::One }], apis: vec!["native"], ..FnDecl::new("show", Domain::Once) });
     let new = c.new.clone();
-    c.new = crate::node_maker(move |k| Box::new(ShowsKept(new(k))));
+    c.new = crate::instance_maker(move |k| Box::new(ShowsKept(new(k))));
     c
 }
 
 fn library() -> Library {
-    let square = component(vec![num("n"), sum("kept").optional().kept_as(crate::PortRole::of("out"))], vec![sum("out"), num("built")], false, |_| Box::new(Square));
-    let shown = component(vec![sum("in"), num("built")], vec![sum("out"), num("built")], false, |_| Box::new(Show));
+    let square = node(vec![num("n"), sum("kept").optional().kept_as(crate::PortRole::of("out"))], vec![sum("out"), num("built")], false, |_| Box::new(Square));
+    let shown = node(vec![sum("in"), num("built")], vec![sum("out"), num("built")], false, |_| Box::new(Show));
     of(vec![("store", keeps(1, false)), ("tens", keeps(10, false)), ("square", square), ("show", shown), ("shows_kept", shows_kept(false))])
 }
 
 /// The library of `all`, the code of each of a digest of its own.
-fn of(all: Vec<(&'static str, Component)>) -> Library {
+fn of(all: Vec<(&'static str, Node)>) -> Library {
     let names: Vec<&str> = all.iter().map(|c| c.0).collect();
     let digests: Vec<(&str, &str)> = names.iter().map(|n| (*n, *n)).chain([("core", "c")]).collect();
     let own: Vec<[&str; 1]> = names.iter().map(|n| [*n]).collect();
     let runs: Vec<(&str, &[&str])> = names.iter().zip(&own).map(|(n, o)| (*n, &o[..])).collect();
     let code = Code::of(&digests, &runs, &["core"], &[]);
-    let made = all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect();
+    let made = all.into_iter().map(|(n, c)| (n, crate::node_maker(move || c.clone()))).collect();
     let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
     Library::new(made, vec![], apis).with_code(code)
 }
 
-/// `k` -> `keeper`, a `component` -> `show`, over asynchronous edges if so said.
-fn shown(component: Planted, asynchronous: bool) -> BuiltStructure {
-    let s = Structure::default();
-    let keeper = s.add(component).named("keeper");
-    match component {
+/// `k` -> `keeper`, a `node` -> `show`, over asynchronous edges if so said.
+fn shown(node: Planted, asynchronous: bool) -> BuiltPipeline {
+    let s = Pipeline::default();
+    let keeper = s.add(node).named("keeper");
+    match node {
         Planted::Square => keeper.read("n", s.input("u32").named("k")),
         _ => keeper.read("changes", s.input("Steps").named("k")),
     };
@@ -178,7 +178,7 @@ fn shown(component: Planted, asynchronous: bool) -> BuiltStructure {
         }
         s.output(show.out(if to == "in" { "out" } else { to })).named(from);
     }
-    if component == Planted::ShowsKept {
+    if node == Planted::ShowsKept {
         s.output(keeper.out("shown")).named("shown");
     }
     s.built().unwrap_or_else(|e| panic!("{e}"))
@@ -188,18 +188,18 @@ fn options() -> Options {
     Options { deterministic: true, ..Options::default() }
 }
 
-fn compiled(component: Planted) -> Program {
-    Program::compile_with(&shown(component, true), &library(), options()).unwrap_or_else(|e| panic!("{e:?}"))
+fn compiled(node: Planted) -> CompiledPipeline {
+    CompiledPipeline::compile_with(&shown(node, true), &library(), options()).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-fn set(p: &mut Program, words: &[u32]) {
+fn set(p: &mut CompiledPipeline, words: &[u32]) {
     let ty = p.inputs()[0].1.clone();
     p.set_input("k", &InputElement::of(&ty, &[]), words.to_vec()).unwrap();
 }
 
 /// What `p` shows once what was set came through and what it keeps is written: the sum, and how
-/// often the node made it itself.
-fn seen(p: &mut Program) -> [u32; 2] {
+/// often the node instance made it itself.
+fn seen(p: &mut CompiledPipeline) -> [u32; 2] {
     let mut out = vec![];
     for _ in 0..4 {
         out = p.next_values().unwrap_or_else(|e| panic!("{e}"));
@@ -209,9 +209,9 @@ fn seen(p: &mut Program) -> [u32; 2] {
     [of("out"), of("built")]
 }
 
-/// A program of `component` given `changes` one after another, each seen.
-fn given_each(component: Planted, changes: &[&[u32]]) -> Vec<[u32; 2]> {
-    let mut p = compiled(component);
+/// A pipeline of `node` given `changes` one after another, each seen.
+fn given_each(node: Planted, changes: &[&[u32]]) -> Vec<[u32; 2]> {
+    let mut p = compiled(node);
     changes.iter().map(|c| {
         set(&mut p, c);
         seen(&mut p)
@@ -267,8 +267,8 @@ fn say(what: impl std::fmt::Debug) {
     println!("\nsaid: {what:?}");
 }
 
-/// The counting node builds once over two processes, which each give it the same data; what
-/// changes after, or was joined to it before anything ran, is in what it answers.
+/// The counting node instance builds once over two processes, which each give it the same data;
+/// what changes after, or was joined to it before anything ran, is in what it answers.
 #[test]
 fn what_was_kept_is_made_once_over_two_processes_and_no_change_is_lost() {
     match act().as_deref() {
@@ -291,13 +291,14 @@ fn what_was_kept_is_made_once_over_two_processes_and_no_change_is_lost() {
     assert_eq!(run("at once"), "[15, 0]", "and now it is");
 }
 
-/// A node two parts hold, a function of it running apart from the one that keeps, keeps and is
-/// given back once, in the part writing what is kept: as the node with no such function.
+/// A node instance two parts hold, a function of it running apart from the one that keeps, keeps
+/// and is given back once, in the part writing what is kept: as the node instance with no such
+/// function.
 #[test]
 fn a_node_two_parts_hold_keeps_and_is_given_back_once() {
     if act().is_some() {
         let p = compiled(Planted::ShowsKept);
-        assert_eq!(p.producers.len(), 3, "the node's part, its function's, and the one showing");
+        assert_eq!(p.producers.len(), 3, "the node instance's part, its function's, and the one showing");
         return say(given_each(Planted::ShowsKept, &[&[1, 2], &[4]]));
     }
     let dir = Dir::new("two-parts");
@@ -310,7 +311,7 @@ fn a_node_two_parts_hold_keeps_and_is_given_back_once() {
     assert!(all.iter().any(|e| e.starts_with("keeper: ") && e.contains("runs apart from the one writing `out`")), "{all:?}");
 }
 
-/// However many changes come, a node keeps what it began with and what it holds last.
+/// However many changes come, a node instance keeps what it began with and what it holds last.
 #[test]
 fn a_later_value_takes_the_place_of_the_one_before_it_but_not_of_the_first() {
     if act().is_some() {
@@ -323,20 +324,20 @@ fn a_later_value_takes_the_place_of_the_one_before_it_but_not_of_the_first() {
     assert_eq!(sums, [1, 15]);
 }
 
-/// The component `to` in the place of the one that runs, given the data again as it asks.
-fn swapped(p: &mut Program, to: Planted, data: &[u32]) -> [u32; 2] {
-    p.take_structure(&shown(to, true));
+/// The node `to` in the place of the one that runs, given the data again as it asks.
+fn swapped(p: &mut CompiledPipeline, to: Planted, data: &[u32]) -> [u32; 2] {
+    p.take_pipeline(&shown(to, true));
     p.next_values().unwrap();
-    assert_eq!(p.took_structure(), Some(Ok(())));
+    assert_eq!(p.took_pipeline(), Some(Ok(())));
     assert_eq!(p.restarted(), ["k"]);
     set(p, data);
     seen(p)
 }
 
-/// Swapped away and back a node reads its own file; the component between reads it too, though it
-/// would make another value itself, and leaves none under its own name for it.
+/// Swapped away and back a node instance reads its own file; the node between reads it too, though
+/// it would make another value itself, and leaves none under its own name for it.
 #[test]
-fn swapped_away_and_back_a_node_reads_its_file_and_another_component_reads_it_too() {
+fn swapped_away_and_back_a_node_instance_reads_its_file_and_another_node_reads_it_too() {
     match act().as_deref() {
         Some("swap") => {
             let mut p = compiled(Planted::Store);
@@ -350,10 +351,10 @@ fn swapped_away_and_back_a_node_reads_its_file_and_another_component_reads_it_to
             [&[6, 7][..], &[4]].iter().for_each(|c| set(&mut p, c));
             return say(seen(&mut p));
         }
-        Some(component) => return say(given_each(if component == "tens" { Planted::Tens } else { Planted::Store }, &[&[6, 7], &[4]])),
+        Some(node) => return say(given_each(if node == "tens" { Planted::Tens } else { Planted::Store }, &[&[6, 7], &[4]])),
         None => {}
     }
-    let test = "swapped_away_and_back_a_node_reads_its_file_and_another_component_reads_it_too";
+    let test = "swapped_away_and_back_a_node_instance_reads_its_file_and_another_node_reads_it_too";
     let dir = Dir::new("swap");
     assert_eq!(process(test, "swap", &dir.0).0, "[[13, 1], [13, 0], [13, 0]]");
     assert_eq!(dir.files().len(), 1, "one value of one data");
@@ -372,7 +373,8 @@ fn swapped_away_and_back_a_node_reads_its_file_and_another_component_reads_it_to
     assert_eq!(process(test, "at once", &dir.0).0, "[17, 1]", "nor for the data with the change");
 }
 
-/// A node at another setting of a knob of its own makes its value anew: the knob does something.
+/// A node instance at another setting of a knob of its own makes its value anew: the knob does
+/// something.
 #[test]
 fn a_node_reads_no_file_of_its_own_at_other_settings() {
     if act().is_some() {
@@ -390,8 +392,8 @@ fn a_node_reads_no_file_of_its_own_at_other_settings() {
     assert_eq!(said, "[[6, 1], [9, 1], [6, 0]]");
 }
 
-/// A node without state is given back the value of its data as often as that is another, and holds
-/// it while it stands.
+/// A node instance without state is given back the value of its data as often as that is another,
+/// and holds it while it stands.
 #[test]
 fn a_node_without_state_is_given_back_each_value_it_kept() {
     match act().as_deref() {
@@ -415,7 +417,7 @@ fn a_node_without_state_is_given_back_each_value_it_kept() {
     assert_eq!(process("a_node_without_state_is_given_back_each_value_it_kept", "standing", &dir.0).0, "[[9, 1], [9, 1]]");
 }
 
-/// What cannot be written is said and the program goes on; a file that is damaged fails it,
+/// What cannot be written is said and the pipeline goes on; a file that is damaged fails it,
 /// naming the file and its maker.
 #[test]
 fn a_failed_write_is_a_warning_and_a_damaged_file_a_failure() {
@@ -446,18 +448,18 @@ fn a_failed_write_is_a_warning_and_a_damaged_file_a_failure() {
     assert!([&name[..], "keeper", "`store`", "damaged"].iter().all(|w| said.contains(w)), "{said}");
 }
 
-/// Why a program of `keeper` is refused, `change` made to the component.
-fn refused(asynchronous: bool, change: impl Fn(&mut Component)) -> Vec<String> {
+/// Why a pipeline of `keeper` is refused, `change` made to the node.
+fn refused(asynchronous: bool, change: impl Fn(&mut Node)) -> Vec<String> {
     let mut store = keeps(1, false);
     change(&mut store);
     let lib = library();
-    let others = lib.components().iter().filter(|c| c.0 != "store").map(|(n, make)| (*n, make()));
+    let others = lib.nodes().iter().filter(|c| c.0 != "store").map(|(n, make)| (*n, make()));
     let lib = of(others.chain([("store", store)]).collect());
-    let refused = Program::compile_with(&shown(Planted::Store, asynchronous), &lib, options()).err().unwrap_or_default();
+    let refused = CompiledPipeline::compile_with(&shown(Planted::Store, asynchronous), &lib, options()).err().unwrap_or_default();
     refused.iter().map(|e| format!("{}: {}", e.at, e.reason)).collect()
 }
 
-/// Each refusal names the node and says what to do.
+/// Each refusal names the node instance and says what to do.
 #[test]
 fn a_node_that_cannot_be_given_back_what_it_kept_is_refused() {
     let one = |all: Vec<String>, said: [&str; 2]| {
@@ -469,48 +471,48 @@ fn a_node_that_cannot_be_given_back_what_it_kept_is_refused() {
     one(refused(true, |c| c.inputs[1] = sum("kept").optional().kept_as(crate::PortRole::of("none"))), ["no output of it", "name the output"]);
     one(refused(true, |c| c.inputs[1] = sum("kept").kept_as(crate::PortRole::of("out"))), ["is empty where nothing was", "declare it optional"]);
     let bare = |name| Port::of::<Sum>(name);
-    let unstored = |c: &mut Component| (c.inputs[1], c.outputs[0]) = (bare("kept").optional().kept_as(crate::PortRole::of("out")), bare("out"));
+    let unstored = |c: &mut Node| (c.inputs[1], c.outputs[0]) = (bare("kept").optional().kept_as(crate::PortRole::of("out")), bare("out"));
     one(refused(true, unstored), ["no stored form", "state one"]);
     // An edge into it, which is the system's to give.
-    let s = Structure::default();
+    let s = Pipeline::default();
     let store = s.add(Planted::Store).named("keeper");
     store.read("changes", s.input("Steps").named("k"));
     store.read("kept", s.input("Sum").named("mine"));
     s.output(store.out("out")).named("out");
-    let e = Program::compile_with(&s.built().unwrap(), &library(), options()).err().expect("refused");
+    let e = CompiledPipeline::compile_with(&s.built().unwrap(), &library(), options()).err().expect("refused");
     assert!(e.iter().any(|e| e.reason.contains("leave it unconnected")), "{e:?}");
 }
 
-/// The one check of every component that keeps: given back what it kept, it answers as when it
+/// The one check of every node that keeps: given back what it kept, it answers as when it
 /// makes that anew. One taking it in beside what it stands for, one leaving out part of it, and one
 /// of which nothing can be compared are caught.
 #[test]
 fn a_node_ignoring_part_of_what_it_kept_is_caught() {
-    let frame = |changes: &[u32], out: u32| Frame { inputs: vec![given(Steps(changes.to_vec())), None], expect: vec![Some(Expect::stored(Sum(vec![out]))), None] };
-    let known = crate::known_maker(move || vec![Known { name: "added up", at: vec![], frames: vec![frame(&[1, 20], 21), frame(&[], 21), frame(&[4], 25)] }]);
+    let one_run = |changes: &[u32], out: u32| KnownRun { inputs: vec![given(Steps(changes.to_vec())), None], expect: vec![Some(Expect::stored(Sum(vec![out]))), None] };
+    let known = crate::known_maker(move || vec![Known { name: "added up", at: vec![], runs: vec![one_run(&[1, 20], 21), one_run(&[], 21), one_run(&[4], 25)] }]);
     // How often it made its value itself is no answer.
-    let checked = |c: Component| {
-        let c = Component { outputs: vec![sum("out")], known: known.clone(), new: alone(c.new.clone()), functions: vec![FnDecl { writes: vec![Write::State, Write::Output { port: 0, how: Out::One }], ..c.functions[0].clone() }], ..c };
-        crate::check::given_back(&of(vec![("store", c.clone())]), "store", &c)
+    let checked = |c: Node| {
+        let c = Node { outputs: vec![sum("out")], known: known.clone(), new: alone(c.new.clone()), functions: vec![FnDecl { writes: vec![Write::State, Write::Output { port: 0, how: Out::One }], ..c.functions[0].clone() }], ..c };
+        crate::scoring::given_back(&of(vec![("store", c.clone())]), "store", &c)
     };
-    assert_eq!(checked(keeps(1, false)), Ok(6), "of frame 0, 1 and 2: those from there on");
+    assert_eq!(checked(keeps(1, false)), Ok(6), "of run 0, 1 and 2: those from there on");
     let why = checked(keeps(1, true)).expect_err("caught");
     assert!(["`store`", "`out`", "`kept`", "in that run"].iter().all(|w| why.contains(w)), "{why}");
     // It reads its own file as `tens` would have made it.
-    let part = |_: &crate::Knobs| Box::new(Part(Store { sum: 0, built: 0, whole: 1, by: 1, beside: false })) as Box<dyn DynNode>;
-    let why = checked(Component { new: crate::node_maker(part), ..keeps(1, false) }).expect_err("caught");
+    let part = |_: &crate::Knobs| Box::new(Part(Store { sum: 0, built: 0, whole: 1, by: 1, beside: false })) as Box<dyn DynInstance>;
+    let why = checked(Node { new: crate::instance_maker(part), ..keeps(1, false) }).expect_err("caught");
     assert!(why.contains("in that run"), "{why}");
-    let silent = Component { known: crate::known_maker(Vec::new), ..keeps(1, false) };
-    assert!(crate::check::given_back(&library(), "store", &silent).expect_err("not compared").contains("known answers"));
+    let silent = Node { known: crate::known_maker(Vec::new), ..keeps(1, false) };
+    assert!(crate::scoring::given_back(&library(), "store", &silent).expect_err("not compared").contains("known answers"));
 }
 
-/// A maker of the node without its second output.
-fn alone(new: crate::MakeNode) -> crate::MakeNode {
-    crate::node_maker(move |k| Box::new(Alone(new(k))))
+/// A maker of the node instance without its second output.
+fn alone(new: crate::MakeInstance) -> crate::MakeInstance {
+    crate::instance_maker(move |k| Box::new(Alone(new(k))))
 }
 
-struct Alone(Box<dyn DynNode>);
-impl DynNode for Alone {
+struct Alone(Box<dyn DynInstance>);
+impl DynInstance for Alone {
     fn call(&mut self, f: usize, io: &mut Io) {
         io.outputs.push(None);
         self.0.call(f, io);
@@ -520,7 +522,7 @@ impl DynNode for Alone {
 
 /// Of what it is given back it takes in the tens alone.
 struct Part(Store);
-impl DynNode for Part {
+impl DynInstance for Part {
     fn call(&mut self, f: usize, io: &mut Io) {
         let back = io.input_if::<Sum>(1).is_some_and(|k| !k.0.is_empty());
         self.0.call(f, io);

@@ -1,7 +1,7 @@
-//! What is selected, in full: a node, an edge, or the program itself.
+//! What is selected, in full: a node, an edge, or the pipeline itself.
 
 use egui::{Id, RichText, ScrollArea, Ui};
-use mr_core::{BuiltStructure, KnobDecl, structure::EdgeSpec};
+use mr_core::{BuiltPipeline, KnobDecl, pipeline::EdgeSpec};
 
 use super::{RED, type_colour, knobs, lines};
 use crate::{
@@ -49,9 +49,9 @@ fn head(ui: &mut Ui, title: &str) {
 
 pub use crate::explain::reasons;
 
-/// The lines of input node `i` of the shown program, the reasons naming a row placed under it;
+/// The lines of input node `i` of the shown pipeline, the reasons naming a row placed under it;
 /// the other reasons of `why`. The inspector and the Inputs pane draw them alike.
-pub fn input(editor: &Editor, open: &Open, i: &mr_core::structure::InputSpec, why: Vec<String>) -> (Vec<boundary::Line>, Vec<String>) {
+pub fn input(editor: &Editor, open: &Open, i: &mr_core::pipeline::InputSpec, why: Vec<String>) -> (Vec<boundary::Line>, Vec<String>) {
     let mut lines = boundary::input(open.doc.graph(), open.doc.library(), &editor.outside(open), i);
     let rest = boundary::place(&mut lines, why);
     (lines, rest)
@@ -93,7 +93,7 @@ pub(super) fn mark(e: &EdgeSpec) -> String {
 impl Inspector {
     pub fn draw(&mut self, editor: &mut Editor, ui: &mut Ui) {
         let Some(open) = editor.shown() else {
-            ui.label("No program is open.");
+            ui.label("No pipeline is open.");
             return;
         };
         let mut edits = vec![];
@@ -102,14 +102,14 @@ impl Inspector {
         ScrollArea::vertical().id_salt(("inspector", id)).auto_shrink(false).show(ui, |ui| {
             match open.selected.as_slice() {
                 [Item::Edge(e)] => self.edge(open, e, ui, &mut edits),
-                [item] => self.node(editor, open, item, ui, &mut edits, &mut commands),
+                [item] => self.instance(editor, open, item, ui, &mut edits, &mut commands),
                 [] => self.graph(editor, open, ui, &mut commands),
                 many => {
                     ui.strong(format!("{} selected", many.len()));
                     many.iter().for_each(|i| {
                         ui.label(match i {
                             Item::Edge(e) => e.to_string(),
-                            Item::Node(n) | Item::Input(n) | Item::Output(n) => n.clone(),
+                            Item::NodeInstance(n) | Item::Input(n) | Item::Output(n) => n.clone(),
                         });
                     });
                 }
@@ -119,13 +119,13 @@ impl Inspector {
         commands.into_iter().for_each(|c| editor.push(c));
     }
 
-    fn node(&self, editor: &Editor, open: &Open, item: &Item, ui: &mut Ui, edits: &mut Vec<Edit>, commands: &mut Vec<Command>) {
+    fn instance(&self, editor: &Editor, open: &Open, item: &Item, ui: &mut Ui, edits: &mut Vec<Edit>, commands: &mut Vec<Command>) {
         let g = open.doc.graph();
         let why = reasons(open.doc.library(), open, item);
         let outgoing = |name: &str, port: Option<&str>| -> Vec<String> {
-            let from = |e: &&EdgeSpec| e.from.node == name && port.is_none_or(|p| e.from.port == p);
+            let from = |e: &&EdgeSpec| e.from.instance == name && port.is_none_or(|p| e.from.port == p);
             let edges = g.edges.iter().filter(from).map(|e| format!("{READERS} {}{}", e.to, mark(e)));
-            let outputs = g.outputs.iter().filter(|(_, e)| e.node == name && port.is_none_or(|p| e.port == p));
+            let outputs = g.outputs.iter().filter(|(_, e)| e.instance == name && port.is_none_or(|p| e.port == p));
             edges.chain(outputs.map(|(o, _)| format!("{READERS} output {o}"))).collect()
         };
         match item {
@@ -153,14 +153,14 @@ impl Inspector {
                 head(ui, "goes");
                 commands.extend(lines::all(ui, ui.id().with(("output", open.id, name)), &lines));
             }
-            Item::Node(id) => {
-                let Some(n) = g.nodes.iter().find(|n| n.id == *id) else { return };
-                let about = open.doc.library().node(g, n);
+            Item::NodeInstance(id) => {
+                let Some(n) = g.instances.iter().find(|n| n.id == *id) else { return };
+                let about = open.doc.library().instance(g, n);
                 ui.heading(RichText::new(id).strong());
-                line(ui, "component", RichText::new(&n.component).strong());
+                line(ui, "node", RichText::new(&n.node).strong());
                 line(ui, "made", n.places.to_string());
                 said(ui, &why);
-                match &about.component {
+                match &about.node {
                     Some(c) => {
                         ui.add(egui::Label::new(c.doc).wrap());
                         match c.node_type {
@@ -173,7 +173,7 @@ impl Inspector {
                         c.meta.iter().for_each(|(field, value)| line(ui, field, *value));
                         c.correctness().into_iter().for_each(|said| line(ui, "correctness", said));
                     }
-                    None => said(ui, &[format!("the library has no component `{}`", n.component)]),
+                    None => said(ui, &[format!("the library has no node `{}`", n.node)]),
                 }
                 head(ui, "placement");
                 line(ui, "unit", n.unit.as_deref().unwrap_or("the default one"));
@@ -185,24 +185,24 @@ impl Inspector {
                 }
                 let placed = open.session.status().and_then(|s| s.placement.iter().find(|p| p.0 == *id));
                 let compiles = open.session.reasons().is_empty();
-                let none = if compiles { "nothing yet" } else { "nothing: the program does not compile" };
+                let none = if compiles { "nothing yet" } else { "nothing: the pipeline does not compile" };
                 line(ui, "runs in", placed.filter(|_| compiles).map_or(none.into(), |p| p.1.join(", ")));
                 if !about.inputs.is_empty() {
                     head(ui, "inputs");
                 }
                 for p in &about.inputs {
-                    let edges = g.edges.iter().filter(|e| e.to.node == *id && e.to.port == p.name);
+                    let edges = g.edges.iter().filter(|e| e.to.instance == *id && e.to.port == p.name);
                     port(ui, p, &edges.map(|e| format!("{READS} {}{}", e.from, mark(e))).collect::<Vec<_>>());
                 }
                 head(ui, "outputs");
                 for p in &about.outputs {
                     port(ui, p, &outgoing(id, Some(&p.name)));
                 }
-                let declared = about.component.as_ref().map_or(&[][..], |c| &c.knobs);
+                let declared = about.node.as_ref().map_or(&[][..], |c| &c.knobs);
                 if !declared.is_empty() || !n.knobs.is_empty() {
                     head(ui, "knobs");
                 }
-                if let Some((knob, value)) = rows(ui, ui.id().with(("node", open.id, id)), declared, &n.knobs, &why, &|_| true) {
+                if let Some((knob, value)) = rows(ui, ui.id().with(("instance", open.id, id)), declared, &n.knobs, &why, &|_| true) {
                     edits.push(Edit::SetKnob { id: id.clone(), knob, value });
                 }
             }
@@ -244,15 +244,15 @@ impl Inspector {
         match status.and_then(|s| s.edge_shown(&id.to_string())) {
             Some(how) => came_out(ui, how),
             None if open.doc.library().stands_unread(g, e) => _ = ui.weak(crate::describe::UNREAD),
-            None => _ = ui.weak(if compiles { "nothing yet" } else { "the program does not compile" }),
+            None => _ = ui.weak(if compiles { "nothing yet" } else { "the pipeline does not compile" }),
         }
     }
 
-    /// The program's own page.
+    /// The pipeline's own page.
     fn graph(&self, editor: &Editor, open: &Open, ui: &mut Ui, commands: &mut Vec<Command>) {
-        let g: &BuiltStructure = open.doc.graph();
+        let g: &BuiltPipeline = open.doc.graph();
         ui.heading(RichText::new(open.doc.name()).strong());
-        let counts = [(g.nodes.len(), "node"), (g.edges.len(), "edge"), (g.inputs.len(), "input"), (g.outputs.len(), "output")];
+        let counts = [(g.instances.len(), "instance"), (g.edges.len(), "edge"), (g.inputs.len(), "input"), (g.outputs.len(), "output")];
         let counts = counts.map(|(n, what)| format!("{n} {what}{}", if n == 1 { "" } else { "s" }));
         ui.weak(counts.join(", "));
         let description = open.doc.content().description();
@@ -276,7 +276,7 @@ impl Inspector {
 
 /// How an edge made came out.
 fn came_out(ui: &mut Ui, how: &mr_core::EdgeShown) {
-    // What the program says of it, without its ends again, its functions and parts apart.
+    // What the pipeline says of it, without its ends again, its functions and parts apart.
     let bare = mr_core::EdgeShown { functions: vec![], parts: vec![], ..how.clone() }.to_string();
     for s in bare.strip_prefix(&how.edge).map_or(bare.as_str(), |s| s.trim_start_matches(": ")).split("; ") {
         ui.add(egui::Label::new(s).wrap());

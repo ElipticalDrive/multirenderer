@@ -1,6 +1,6 @@
 //! Groups (`mr_core::groups`): values of a type of members marked as arriving together, stated
-//! by a program. A group whose members read together are made by
-//! several nodes has one joining part in the compiled program; one node making them needs none;
+//! by a pipeline. A group whose members read together are made by
+//! several nodes has one joining section in the compiled pipeline; one node making them needs none;
 //! a member read alone is the output it was given. Outputs in no group together are made apart,
 //! each at its own pace: while the maker of one is held the other's values keep arriving; the
 //! same two in one group arrive together, in one run. Two outputs reading one input node are
@@ -10,12 +10,12 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
-use mr_core::structure::{Gate, GroupSpec, InputSpec};
-use mr_testing::{built, group_of, input_node, link, node_of, show, wired};
+use mr_core::pipeline::{Gate, GroupSpec, InputSpec};
+use mr_testing::{built, group_of, input_instance, link, instance_of, show, wired};
 use mr_core::{
-    Access, Category, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Knobs, Library, Need,
-    Parts, Port, PortRole, Program, Read, Stored, TypePart, Value, Write, groups::Join,
-    structure::{Group, Node, Output, Structure, by_name}, Why,
+    Access, Category, Node, Domain, DynInstance, FnDecl, BuiltPipeline, Io, Knobs, Library, Need,
+    Parts, Port, PortRole, CompiledPipeline, Read, Stored, TypePart, Value, Write, groups::Join,
+    pipeline::{Group, NodeInstance, Output, Pipeline, by_name}, Why,
 };
 
 mr_core::roles! { in { n, p, far, gone, pair, q, u } out { out, u, v, o, other, x } }
@@ -102,7 +102,7 @@ fn number(name: &'static str) -> Port {
 }
 
 /// A node of one function run once, reading every input and writing every output.
-fn once(inputs: Vec<Port>, outputs: Vec<Port>, pure: bool, new: impl Fn(&Knobs) -> Box<dyn DynNode> + Send + Sync + 'static) -> Component {
+fn once(inputs: Vec<Port>, outputs: Vec<Port>, pure: bool, new: impl Fn(&Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static) -> Node {
     let f = FnDecl {
         reads: (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
         writes: (0..outputs.len()).map(|port| Write::Output { port, how: mr_core::Out::One }).collect(),
@@ -110,12 +110,12 @@ fn once(inputs: Vec<Port>, outputs: Vec<Port>, pure: bool, new: impl Fn(&Knobs) 
         apis: vec![native()],
         ..FnDecl::new("f", Domain::Once)
     };
-    Component { inputs, outputs, functions: vec![f], ..Component::new("A planted part.", mr_core::node_maker(new)) }
+    Node { inputs, outputs, functions: vec![f], doc: "A planted part.", ..Node::new(mr_core::instance_maker(new)) }
 }
 
 /// Gives `u` 3 (`U`), `v` 5 (`V`), `plain` 7 (`Plain`), each at the output beside it.
 struct Give(&'static [(Out, u32)]);
-impl DynNode for Give {
+impl DynInstance for Give {
     fn call(&mut self, _: usize, io: &mut Io) {
         for (to, w) in self.0 {
             match w {
@@ -129,7 +129,7 @@ impl DynNode for Give {
 
 /// Gives which of its runs this is, a slow one after a while.
 struct Count<T>(u32, bool, std::marker::PhantomData<T>);
-impl<T: Word> DynNode for Count<T> {
+impl<T: Word> DynInstance for Count<T> {
     fn call(&mut self, _: usize, io: &mut Io) {
         if self.1 {
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -152,7 +152,7 @@ fn held() {
 
 /// Gives the number it reads, its run [`held`].
 struct HeldPasses;
-impl DynNode for HeldPasses {
+impl DynInstance for HeldPasses {
     fn call(&mut self, f: usize, io: &mut Io) {
         held();
         Passes.call(f, io);
@@ -161,7 +161,7 @@ impl DynNode for HeldPasses {
 
 /// Gives which of its runs this is, each run [`held`].
 struct Held(u32);
-impl DynNode for Held {
+impl DynInstance for Held {
     fn call(&mut self, _: usize, io: &mut Io) {
         held();
         self.0 += 1;
@@ -171,7 +171,7 @@ impl DynNode for Held {
 
 /// Its value's words, each 1000 times the one after.
 struct Sum(Vec<PortRole>);
-impl DynNode for Sum {
+impl DynInstance for Sum {
     fn call(&mut self, _: usize, io: &mut Io) {
         let word = |i: &PortRole| {
             let v = io.read_value(*i).expect("bound");
@@ -185,7 +185,7 @@ impl DynNode for Sum {
 
 /// Gives the number it reads.
 struct Passes;
-impl DynNode for Passes {
+impl DynInstance for Passes {
     fn call(&mut self, _: usize, io: &mut Io) {
         let n = *io.read::<u32>(In::n);
         io.write(Out::out, n);
@@ -196,15 +196,15 @@ fn named(p: Port, name: &'static str) -> Port {
     Port { name, ..p }
 }
 
-fn read_inner(p: Port) -> Component {
+fn read_inner(p: Port) -> Node {
     let p = p.reads("u").reads("v");
     once(vec![p], vec![number("out")], true, |k| Box::new(Sum(vec![k.member_read(In::p, "u").unwrap(), k.member_read(In::p, "v").unwrap()])))
 }
 
 fn library() -> Library {
     let mut lib = mr_parts::library();
-    let count = |t: fn() -> Component| mr_core::component_maker(t);
-    lib.components_mut().extend([
+    let count = |t: fn() -> Node| mr_core::node_maker(t);
+    lib.nodes_mut().extend([
         ("give_u", count(|| once(vec![], vec![named(word::<U>(), "out")], true, |_| Box::new(Give(&[(Out::out, 3)]))))),
         ("give_v", count(|| once(vec![], vec![named(word::<V>(), "out")], true, |_| Box::new(Give(&[(Out::out, 5)]))))),
         ("give_plain", count(|| once(vec![], vec![named(word::<Plain>(), "out")], true, |_| Box::new(Give(&[(Out::out, 7)]))))),
@@ -226,20 +226,20 @@ fn library() -> Library {
     lib
 }
 
-/// The structure `program` builds, which the program the converter writes of it would build (its
-/// statements in `says`).
-fn both(program: fn(&Structure), says: &[&str]) -> BuiltStructure {
-    let structure = built(program);
-    let rust = by_name(&structure).unwrap();
+/// The pipeline `compiled` builds, which the pipeline's code the converter writes of it would build
+/// (its statements in `says`).
+fn both(compiled: fn(&Pipeline), says: &[&str]) -> BuiltPipeline {
+    let pipeline = built(compiled);
+    let rust = by_name(&pipeline).unwrap();
     says.iter().for_each(|w| assert!(rust.contains(w), "{w} in\n{rust}"));
-    structure
+    pipeline
 }
 
-fn compile(structure: &BuiltStructure) -> Program {
-    Program::compile(structure, &library()).unwrap_or_else(|e| panic!("{e:?}"))
+fn compile(pipeline: &BuiltPipeline) -> CompiledPipeline {
+    CompiledPipeline::compile(pipeline, &library()).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-fn output(p: &mut Program, name: &str) -> u32 {
+fn output(p: &mut CompiledPipeline, name: &str) -> u32 {
     p.next_stored().unwrap_or_else(|f| panic!("{f}")).into_iter().find(|o| o.0 == name).expect("an output").1[0]
 }
 
@@ -254,21 +254,21 @@ fn join(name: &str, ty: &str, members: &[(&str, &str)], readers: &[&str]) -> Joi
 
 #[test]
 fn a_group_made_by_one_part_has_no_joining_part() {
-    let program = |s: &Structure| {
+    let compiled = |s: &Pipeline| {
         let (a, r) = (s.add(Planted::GiveBoth).named("a"), s.add(Planted::ReadInner).named("r"));
         r.read(In::p, s.group("nest inner").named("g").member("u", a.out(Out::u)).member("v", a.out(Out::v)));
         s.output(r.out(Out::out)).named("shown");
     };
-    let mut p = compile(&both(program, &["s.group(\"nest inner\").named(\"g\").member(\"u\", a.out(\"u\"))"]));
+    let mut p = compile(&both(compiled, &["s.group(\"nest inner\").named(\"g\").member(\"u\", a.out(\"u\"))"]));
     assert_eq!(p.joins(), []);
     assert_eq!(output(&mut p, "shown"), 3005);
 }
 
-/// Read by two whole and by two member by member: one joining part, read by the first two; the
+/// Read by two whole and by two member by member: one joining section, read by the first two; the
 /// others read the members where their makers left them.
 #[test]
 fn a_group_made_by_two_parts_is_joined_once_and_a_member_read_alone_is_not_the_join() {
-    let program = |s: &Structure| {
+    let compiled = |s: &Pipeline| {
         let (a, b) = (s.add(Planted::GiveU).named("a"), s.add(Planted::GiveV).named("b"));
         let (r, q) = (s.add(Planted::ReadInner).named("r"), s.add(Planted::ReadInner).named("q"));
         let (one, part) = (s.add(Planted::ReadU).named("one"), s.add(Planted::ReadPart).named("part"));
@@ -283,7 +283,7 @@ fn a_group_made_by_two_parts_is_joined_once_and_a_member_read_alone_is_not_the_j
         s.output(part.out(Out::out)).named("partial");
         s.output(g.out("v")).named("taken");
     };
-    let mut p = compile(&both(program, &["one.read(\"u\", g.out(\"u\"));", "r.read(\"p\", g).observe(\"seen\");"]));
+    let mut p = compile(&both(compiled, &["one.read(\"u\", g.out(\"u\"));", "r.read(\"p\", g).observe(\"seen\");"]));
     assert_eq!(p.joins(), [join("join of g", "nest inner", &[("u", "a.out"), ("v", "b.out")], &["r.p", "q.p"])]);
     assert_eq!(p.joins()[0].to_string(), "join of g: u from a.out, v from b.out; read by r.p, q.p");
     let shown: Vec<(&str, bool)> = p.edges().iter().map(|e| (e.edge.as_str(), e.joined.is_some())).collect();
@@ -291,7 +291,7 @@ fn a_group_made_by_two_parts_is_joined_once_and_a_member_read_alone_is_not_the_j
     assert_eq!(shown, want);
     assert!(p.edges()[0].to_string().contains("; joined by the join of g"), "{}", p.edges()[0]);
     assert_eq!(p.made_from()[..2], ["g.value -> r.p", "g.value -> r.p"]);
-    // Within a frame it has nothing to wait for: only the structure's nodes run.
+    // Within a run it has nothing to wait for: only the pipeline's nodes run.
     let mut calls = p.calls();
     calls.sort();
     assert_eq!(calls, ["a.f", "b.f", "one.f", "part.f", "q.f", "r.f"]);
@@ -360,7 +360,7 @@ fn an_edge_between_a_whole_and_one_member_of_it_carries_that_member() {
 /// whole group shown is an output per member, its caller reading them together.
 #[test]
 fn a_group_inside_a_group_is_joined_by_its_own_part_and_that_by_the_outer_one() {
-    let program = |s: &Structure| {
+    let compiled = |s: &Pipeline| {
         let (a, b, c) = (s.add(Planted::GiveU).named("a"), s.add(Planted::GiveV).named("b"), s.add(Planted::GivePlain).named("c"));
         let (r, i, deep) = (s.add(Planted::ReadNest).named("r"), s.add(Planted::ReadInner).named("i"), s.add(Planted::ReadU).named("deep"));
         let outer = s.group("nest").named("outer");
@@ -374,7 +374,7 @@ fn a_group_inside_a_group_is_joined_by_its_own_part_and_that_by_the_outer_one() 
         s.output(deep.out(Out::out)).named("single");
         s.output(outer).named("all");
     };
-    let mut p = compile(&both(program, &["let outer = s.group(\"nest\").named(\"outer\");", "outer.member(\"inner\", in_2).member(\"plain\", c.out(\"out\"));"]));
+    let mut p = compile(&both(compiled, &["let outer = s.group(\"nest\").named(\"outer\");", "outer.member(\"inner\", in_2).member(\"plain\", c.out(\"out\"));"]));
     let outer = join("join of outer", "nest", &[("inner", "join of in"), ("plain", "c.out")], &["r.p", "all"]);
     let within = join("join of in", "nest inner", &[("u", "a.out"), ("v", "b.out")], &["i.p", "join of outer"]);
     let mut found = p.joins().to_vec();
@@ -384,7 +384,7 @@ fn a_group_inside_a_group_is_joined_by_its_own_part_and_that_by_the_outer_one() 
         assert_eq!(output(&mut p, name), value, "{name}");
     }
     // The inner members of one part: only the outer group is joined.
-    let one = |s: &Structure| {
+    let one = |s: &Pipeline| {
         let a = s.add(Planted::GiveBoth).named("a");
         let c = s.add(Planted::GivePlain).named("c");
         let r = s.add(Planted::ReadNest).named("r");
@@ -406,13 +406,13 @@ fn a_group_inside_a_group_is_joined_by_its_own_part_and_that_by_the_outer_one() 
 
 #[test]
 fn a_group_of_input_nodes_is_given_by_its_caller_and_joined() {
-    let program = |s: &Structure| {
+    let compiled = |s: &Pipeline| {
         let (x, y) = (s.input("nest inner u").named("x"), s.input("nest inner v").named("y"));
         let r = s.add(Planted::ReadInner).named("r");
         r.read(In::p, s.group("nest inner").named("g").member("u", x).member("v", y));
         s.output(r.out(Out::out)).named("shown");
     };
-    let mut p = compile(&both(program, &[".member(\"u\", x).member(\"v\", y)"]));
+    let mut p = compile(&both(compiled, &[".member(\"u\", x).member(\"v\", y)"]));
     assert_eq!(p.joins(), [join("join of g", "nest inner", &[("u", "x.value"), ("v", "y.value")], &["r.p"])]);
     p.set_input("x", &mr_core::input::InputElement::of("nest inner u", &[]), vec![4]).unwrap();
     p.set_input("y", &mr_core::input::InputElement::of("nest inner v", &[]), vec![6]).unwrap();
@@ -422,7 +422,7 @@ fn a_group_of_input_nodes_is_given_by_its_caller_and_joined() {
 /// An input node that is a member and has members itself, read through the group and beside it.
 #[test]
 fn an_input_node_with_members_of_its_own_is_a_groups_member_whole() {
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let in_2 = s.input("nest inner").named("in");
         let c = s.add(Planted::GivePlain).named("c");
         let r = s.add(Planted::ReadNest).named("r");
@@ -446,7 +446,7 @@ fn an_input_node_with_members_of_its_own_is_a_groups_member_whole() {
 
 /// The first value of output `name` that is not its empty value (0), asking until it came: an
 /// output made apart arrives at its own pace (60 s bound a hang).
-fn came(p: &mut Program, name: &str) -> u32 {
+fn came(p: &mut CompiledPipeline, name: &str) -> u32 {
     let start = Instant::now();
     loop {
         let w = output(p, name);
@@ -465,15 +465,15 @@ fn came(p: &mut Program, name: &str) -> u32 {
 #[test]
 fn outputs_in_no_group_together_arrive_each_at_its_own_pace() {
     HELD.store(true, SeqCst);
-    let structure = built(|s| {
+    let pipeline = built(|s| {
         s.output(s.add(Planted::CountU).named("a").out(Out::out)).named("u");
         s.output(s.add(Planted::HeldV).named("b").out(Out::out)).named("v");
     });
-    let mut p = compile(&structure);
+    let mut p = compile(&pipeline);
     assert_eq!(p.tasks(), 2, "a producer per output");
     let start = Instant::now();
     // A word's empty value is 0: no run gave it.
-    let next = |p: &mut Program| {
+    let next = |p: &mut CompiledPipeline| {
         assert!(start.elapsed() < Duration::from_secs(60), "values stopped coming");
         let out = p.next_stored().unwrap_or_else(|f| panic!("{f}"));
         let of = |name: &str| out.iter().find(|o| o.0 == name).expect("an output").1.first().copied().filter(|&w| w != 0);
@@ -494,14 +494,14 @@ fn outputs_in_no_group_together_arrive_each_at_its_own_pace() {
     HELD.store(true, SeqCst);
     let mut p = compile(&built(|s| {
         let n = s.input("u32").named("n");
-        for (name, component) in [("u", Planted::ReadNumber), ("v", Planted::HeldNumber)] {
-            let r = s.add(component).named(&format!("r{name}"));
+        for (name, node) in [("u", Planted::ReadNumber), ("v", Planted::HeldNumber)] {
+            let r = s.add(node).named(&format!("r{name}"));
             r.read(In::n, n);
             s.output(r.out(Out::out)).named(name);
         }
     }));
     assert_eq!((p.tasks(), p.inputs().len()), (2, 1));
-    let set = |p: &mut Program, n: u32| p.set_input("n", &mr_core::input::InputElement::of("u32", &[]), vec![n]).unwrap();
+    let set = |p: &mut CompiledPipeline, n: u32| p.set_input("n", &mr_core::input::InputElement::of("u32", &[]), vec![n]).unwrap();
     for n in 1..=5 {
         set(&mut p, n);
         loop {
@@ -527,18 +527,18 @@ fn outputs_in_no_group_together_arrive_each_at_its_own_pace() {
     }
 }
 
-/// Frames of `text` until 20 values arrived, in order, each with members of one run (`count_u`'s
+/// Runs of `text` until 20 values arrived, in order, each with members of one run (`count_u`'s
 /// and `count_v`'s, one slower than the other): before the first both empty, and where none arrived
 /// both of the last, held.
-fn arrive_together(program: impl FnOnce(&Structure)) {
-    let structure = built(program);
-    let mut p = compile(&structure);
+fn arrive_together(compiled: impl FnOnce(&Pipeline)) {
+    let pipeline = built(compiled);
+    let mut p = compile(&pipeline);
     assert_eq!(p.joins().len(), 1);
     let (mut seen, mut last, start) = (0, 0, std::time::Instant::now());
     while seen < 20 {
         let w = output(&mut p, "shown");
-        assert_eq!(w / 1000, w % 1000, "{structure}");
-        assert!(w >= last, "{structure}: {w} after {last}");
+        assert_eq!(w / 1000, w % 1000, "{pipeline}");
+        assert!(w >= last, "{pipeline}: {w} after {last}");
         seen += usize::from(w > last);
         last = w;
         assert!(start.elapsed().as_secs() < 60, "{seen} arrived");
@@ -551,7 +551,7 @@ fn arrive_together(program: impl FnOnce(&Structure)) {
 fn a_group_read_asynchronously_arrives_whole() {
     // The edge read asynchronously, more values let wait than one, or a gate on it.
     let read = |waiting: Option<i32>, latency: Option<i32>| {
-        move |s: &Structure| {
+        move |s: &Pipeline| {
             let (a, b) = (s.add(Planted::CountU).named("a"), s.add(Planted::CountV).named("b"));
             let r = s.add(Planted::ReadArriving).named("r");
             let g = s.group("nest inner").named("g").member("u", a.out(Out::out)).member("v", b.out(Out::out));
@@ -570,12 +570,12 @@ fn a_group_read_asynchronously_arrives_whole() {
     arrive_together(read(None, Some(1)));
 }
 
-/// A joining part is the one place that waits: a producer reading what one joins stays a part of
+/// A joining section is the one place that waits: a producer reading what one joins stays a part of
 /// its own, though nothing else keeps it from running in lockstep with the makers; its members
 /// arrive together.
 #[test]
 fn a_producer_reading_a_joined_group_is_not_in_lockstep_with_its_makers() {
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let a = s.add(Planted::CountU).named("a");
         let b = s.add(Planted::CountV).named("b");
         let q = s.add(Planted::ReadArriving).named("q");
@@ -613,10 +613,10 @@ fn a_group_read_late_is_the_value_before() {
 
 /// What a group is given wrongly, and its reader: `a` gives a `u`, `b` a `v`, `r` reads both.
 struct Given<'s> {
-    s: &'s Structure,
-    a: Node<'s>,
-    b: Node<'s>,
-    r: Node<'s>,
+    s: &'s Pipeline,
+    a: NodeInstance<'s>,
+    b: NodeInstance<'s>,
+    r: NodeInstance<'s>,
 }
 
 impl<'s> Given<'s> {
@@ -634,13 +634,13 @@ impl<'s> Given<'s> {
 #[test]
 fn what_is_no_group_is_refused() {
     let refused = |state: fn(&Given), why: Why, at: &str, named: &str| {
-        let structure = built(|s| {
+        let pipeline = built(|s| {
             let (a, b) = (s.add(Planted::GiveU).named("a"), s.add(Planted::GiveV).named("b"));
             let r = s.add(Planted::ReadInner).named("r");
             state(&Given { s, a, b, r });
             s.output(r.out(Out::out)).named("shown");
         });
-        let e = Program::compile(&structure, &library()).err().unwrap_or_else(|| panic!("compiled: {why:?} at {at}"));
+        let e = CompiledPipeline::compile(&pipeline, &library()).err().unwrap_or_else(|| panic!("compiled: {why:?} at {at}"));
         assert!(e.iter().any(|i| *i == (why, at) && i.reason.contains(named)), "{why:?} at {at}: {e:?}");
     };
     refused(|g| {
@@ -684,11 +684,11 @@ fn what_is_no_group_is_refused() {
         r.read(In::p, s.group("nest inner").named("g").member("u", x).member("v", y)).asynchronous();
         s.output(r.out(Out::out)).named("shown");
     });
-    let e = Program::compile(&inputs, &library()).err().unwrap();
+    let e = CompiledPipeline::compile(&inputs, &library()).err().unwrap();
     assert_eq!(e, [(Why::NotBuilt, "join of g")]);
     // An input node read whole by no port there is, a group beside it or not, ends in a refusal.
     for grouped in [false, true] {
-        let structure = built(|s| {
+        let pipeline = built(|s| {
             let (whole, r) = (s.input("nest inner").named("in"), s.add(Planted::ReadInner).named("r"));
             if grouped {
                 s.group("nest").named("g").member("inner", whole);
@@ -696,17 +696,17 @@ fn what_is_no_group_is_refused() {
             r.read(In::gone, whole);
             s.output(r.out(Out::out)).named("shown");
         });
-        let e = Program::compile(&structure, &library()).err().unwrap();
+        let e = CompiledPipeline::compile(&pipeline, &library()).err().unwrap();
         assert!(e.iter().any(|i| i.at.contains("r.gone") || i.at.contains("in.value")), "{e:?}");
     }
 }
 
-/// Faults of groups and of values of members, all in one structure: each says what it says alone.
+/// Faults of groups and of values of members, all in one pipeline: each says what it says alone.
 #[test]
 fn a_fault_of_a_group_is_refused_beside_every_other() {
-    // A group `name` given `members` (the ends of its own nodes `a`, a `u`, and `b`, a `v`, or of
-    // others by their whole name), read by its `r`; and `more`.
-    let read = |name: &str, members: &[(&str, &str)], more: fn(&mut BuiltStructure)| {
+    // A group `name` given `members` (the ends of its own node instances `a`, a `u`, and `b`, a
+    // `v`, or of others by their whole name), read by its `r`; and `more`.
+    let read = |name: &str, members: &[(&str, &str)], more: fn(&mut BuiltPipeline)| {
         let [a, b, r] = ["a", "b", "r"].map(|n| format!("{name}{n}"));
         wired(&[(&a, "give_u"), (&b, "give_v"), (&r, "read_inner")], &[(name, &format!("{r}.p"))], |g| {
             g.groups.push(group_of(name, "nest inner", members));
@@ -714,24 +714,24 @@ fn a_fault_of_a_group_is_refused_beside_every_other() {
             more(g);
         })
     };
-    let faults: [(BuiltStructure, &[(Why, &str)]); 10] = [
+    let faults: [(BuiltPipeline, &[(Why, &str)]); 10] = [
         (read("t", &[("u", "ta.out"), ("v", "ta.out")], |_| {}), &[(Why::TypeMismatch, "t")]),
-        // Given a node of no component: refused by the node alone.
-        (read("n", &[("u", "na.out"), ("v", "nn.out")], |g| g.nodes.push(node_of("nn", "nothing"))), &[(Why::Unknown, "nn")]),
-        (read("i", &[("u", "ia.out"), ("v", "in")], |g| g.inputs.push(input_node("in", "nothing", &[]))), &[(Why::Unknown, "i")]),
+        // Given a node instance of no node: refused by the node instance alone.
+        (read("n", &[("u", "na.out"), ("v", "nn.out")], |g| g.instances.push(instance_of("nn", "nothing"))), &[(Why::Unknown, "nn")]),
+        (read("i", &[("u", "ia.out"), ("v", "in")], |g| g.inputs.push(input_instance("in", "nothing", &[]))), &[(Why::Unknown, "i")]),
         (read("p", &[("u", "pa.out")], |_| {}), &[(Why::Unfit, "pr.p")]),
         (read("m", &[("u", "ma.out"), ("v", "mb.out")], |g| {
-            g.nodes.push(node_of("ms", "read_number"));
+            g.instances.push(instance_of("ms", "read_number"));
             g.edges.push(link("m", "ms.n"));
         }), &[(Why::TypeMismatch, "m.value -> ms.n")]),
         // A group given a refused one is as refused, and says nothing.
         (read("o", &[("w", "oa.out")], |g| {
             g.groups.push(group_of("oo", "nest", &[("inner", "o")]));
-            g.nodes.push(node_of("os", "read_u"));
+            g.instances.push(instance_of("os", "read_u"));
             g.edges.push(link("oo.inner.u", "os.u"));
         }), &[(Why::Unknown, "o")]),
         // Given a node that is not there, given a member by an edge, and of a name taken: no
-        // program can state these.
+        // pipeline can state these.
         (read("x", &[("u", "xa.out"), ("v", "gone.out")], |_| {}), &[(Why::Unknown, "x")]),
         (read("e", &[("u", "ea.out"), ("v", "eb.out")], |g| g.edges.push(link("ea.out", "e.u"))), &[(Why::Unknown, "ea.out -> e.u")]),
         (read("w", &[("u", "wa.out"), ("v", "wb.out")], |g| g.groups.push(group_of("w", "nest inner", &[("u", "wa.out")]))), &[(Why::Twice, "w")]),
@@ -743,7 +743,7 @@ fn a_fault_of_a_group_is_refused_beside_every_other() {
 /// The example of the builder's documentation.
 #[test]
 fn the_example_builds_what_it_says() {
-    let s = Structure::default();
+    let s = Pipeline::default();
     let (near, far) = (s.add(Planted::SomeNear), s.add(Planted::SomeFar));
     let both = s.group("some members").named("both");
     both.member("near", near.out(Out::out)).member("far", far.out(Out::out));
@@ -758,7 +758,7 @@ fn the_example_builds_what_it_says() {
 
 #[test]
 fn a_group_given_no_name_is_named_after_its_type_and_nothing_shares_its_name() {
-    let s = Structure::default();
+    let s = Pipeline::default();
     let a = s.add(Planted::SomePart);
     let g = s.group("some members").member("x", a.out(Out::x));
     s.group("some members");
@@ -768,15 +768,15 @@ fn a_group_given_no_name_is_named_after_its_type_and_nothing_shares_its_name() {
     assert_eq!(g.outputs, [("some_members".to_string(), mr_testing::end("some_members"))]);
     s.add(Planted::Other).named("x");
     s.group("t").named("x");
-    assert!(s.built().unwrap_err().contains("more than one input node, node or group named `x`"));
-    let (s, other) = (Structure::default(), Structure::default());
+    assert!(s.built().unwrap_err().contains("more than one input node, node instance or group named `x`"));
+    let (s, other) = (Pipeline::default(), Pipeline::default());
     s.group("t").member("m", other.add(Planted::N).out(Out::o));
-    assert!(s.built().unwrap_err().contains("another structure"));
+    assert!(s.built().unwrap_err().contains("another pipeline"));
 }
 
 #[test]
 fn a_status_tells_the_joining_parts() {
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let a = s.add(Planted::GiveU).named("a");
         let b = s.add(Planted::GiveV).named("b");
         let r = s.add(Planted::ReadInner).named("r");
@@ -795,11 +795,11 @@ fn a_status_tells_the_joining_parts() {
 
 /// A shipped renderer whose world is a group of three input nodes compiles as the shipped one:
 /// the same functions run, every edge comes out alike (fused, stored, called), its world only
-/// put together by one joining part; the features a view requests reach through it.
+/// put together by one joining section; the features a view requests reach through it.
 #[test]
 fn a_world_put_together_by_a_group_compiles_as_one_that_comes_whole() {
     let lib = mr_parts::library();
-    let shipped = mr_testing::structure("spine");
+    let shipped = mr_testing::pipeline("spine");
     let at = shipped.inputs.iter().position(|i| i.ty == "world").expect("its world");
     let world = shipped.inputs[at].name.clone();
     let port = mr_core::input::stored_type(&lib, "world").unwrap();
@@ -812,7 +812,7 @@ fn a_world_put_together_by_a_group_compiles_as_one_that_comes_whole() {
     put_together.inputs.splice(at..=at, own);
     let members = parts.iter().map(|m| (m.name.to_string(), mr_testing::end(&format!("its_{}", m.name)))).collect();
     put_together.groups.push(GroupSpec { name: world.clone(), ty: "world".into(), members, places: Default::default() });
-    let compile = |g: &BuiltStructure| Program::compile(g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let compile = |g: &BuiltPipeline| CompiledPipeline::compile(g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     let (whole, grouped) = (compile(&shipped), compile(&put_together));
     // Names of the world's input nodes apart.
     let own = |calls: Vec<String>| {
@@ -821,7 +821,7 @@ fn a_world_put_together_by_a_group_compiles_as_one_that_comes_whole() {
         own
     };
     assert_eq!(own(whole.calls()), own(grouped.calls()));
-    let came = |p: &Program| own(p.edges().iter().map(|e| format!("{} {:?} {:?}", e.edge, e.how, e.parts)).collect()).into_iter().map(|e| e.replace(".value", "")).collect::<Vec<_>>();
+    let came = |p: &CompiledPipeline| own(p.edges().iter().map(|e| format!("{} {:?} {:?}", e.edge, e.how, e.parts)).collect()).into_iter().map(|e| e.replace(".value", "")).collect::<Vec<_>>();
     assert_eq!(came(&whole), came(&grouped));
     assert_eq!(whole.features(), grouped.features());
     assert_eq!(whole.joins(), []);

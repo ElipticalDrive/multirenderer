@@ -1,10 +1,10 @@
 //! How what an edge carries is asked for and handed over. Here: the mode of an edge, and a source
-//! outside the structure ([`Source`]).
+//! outside the pipeline ([`Source`]).
 //!
-//! Every edge type states, once, in its own declaration, the mode its edges have where a program
+//! Every edge type states, once, in its own declaration, the mode its edges have where a pipeline
 //! says nothing, synchronous or asynchronous, and whether it supports the other ([`Modes`],
 //! [`Port::modes`](fn@crate::Port::modes)). No node type and no input states one. An edge of a
-//! program that says nothing has its type's default; one marked has what it says, where its
+//! pipeline that says nothing has its type's default; one marked has what it says, where its
 //! type supports that, and is refused else, before any code is made, by its name and its type's
 //! ([`modes`]). A late or an iterated edge is a synchronous one of another run or round. The
 //! library refuses a type stating none, and one claiming asynchronous edges that has neither an
@@ -21,8 +21,8 @@ pub use source::{Answer, Answers, Request, Source, Sourced, Sources};
 pub(crate) use standing::{Hearer, Standing};
 
 use crate::model::is_at;
-use crate::structure::{BuiltStructure, Timing};
-use crate::{Component, Invalid, Library, Out, Port, SaidBack, Why, Write};
+use crate::pipeline::{BuiltPipeline, Timing};
+use crate::{Node, Invalid, Library, Out, Port, SaidBack, Why, Write};
 
 /// The modes of an edge type: its default, and whether it supports the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +39,7 @@ impl Modes {
     /// Asynchronous, and nothing else: a world.
     pub const ASYNCHRONOUS: Modes = Modes { asynchronous: true, other: false };
 
-    /// It, supporting the other mode too where a program says so.
+    /// It, supporting the other mode too where a pipeline says so.
     pub const fn or_other(self) -> Modes {
         Modes { other: true, ..self }
     }
@@ -60,17 +60,17 @@ impl Modes {
     }
 }
 
-/// Gives every edge of `structure` that says nothing the default mode of its type, and refuses
+/// Gives every edge of `pipeline` that says nothing the default mode of its type, and refuses
 /// each one marked as its type does not support, by the edge and the type. An edge of a type
 /// stating no modes is left as it is.
-pub(crate) fn modes(structure: &mut BuiltStructure, lib: &Library) -> Vec<Invalid> {
+pub(crate) fn modes(pipeline: &mut BuiltPipeline, lib: &Library) -> Vec<Invalid> {
     let mut refused = vec![];
-    for k in 0..structure.edges.len() {
-        let e = &structure.edges[k];
-        let node = structure.nodes.iter().find(|n| n.id == e.to.node);
-        let port = node.and_then(|n| lib.component(&n.component)).and_then(|c| c.inputs.into_iter().find(|p| is_at(p.name, &e.to.port)));
+    for k in 0..pipeline.edges.len() {
+        let e = &pipeline.edges[k];
+        let instance = pipeline.instances.iter().find(|n| n.id == e.to.instance);
+        let port = instance.and_then(|n| lib.node(&n.node)).and_then(|c| c.inputs.into_iter().find(|p| is_at(p.name, &e.to.port)));
         // One member of a whole crosses as the whole does.
-        let whole = |p: &Port| crate::groups::output(structure, lib, &e.from).ok().filter(|f| f.taken_by(p).is_some());
+        let whole = |p: &Port| crate::groups::output(pipeline, lib, &e.from).ok().filter(|f| f.taken_by(p).is_some());
         let port = port.map(|p| whole(&p).unwrap_or(p));
         let Some((port, modes)) = port.and_then(|p| Some((p.category_name(), p.modes?))) else { continue };
         let said = match &e.timing {
@@ -79,13 +79,13 @@ pub(crate) fn modes(structure: &mut BuiltStructure, lib: &Library) -> Vec<Invali
             _ => Some(false),
         };
         match said {
-            None if modes.asynchronous => structure.edges[k].timing = Timing::asynchronous(),
+            None if modes.asynchronous => pipeline.edges[k].timing = Timing::asynchronous(),
             Some(asynchronous) if !modes.takes(asynchronous) => {
                 let mark = e.timing.mark().unwrap_or("synchronous");
                 let why = format!("marked `{mark}`, and it carries {port}, whose type states that it is {}", modes.said());
-                refused.push(Invalid::new(Why::TypeMismatch, structure.edge_said(e), why));
+                refused.push(Invalid::new(Why::TypeMismatch, pipeline.edge_said(e), why));
                 let to = e.to.clone();
-                structure.refused.push(to);
+                pipeline.refused.push(to);
             }
             _ => {}
         }
@@ -100,7 +100,7 @@ pub(crate) fn modes(structure: &mut BuiltStructure, lib: &Library) -> Vec<Invali
 /// type of members leaves all but its mode to them.)
 pub(crate) fn unstated(lib: &Library) -> Vec<String> {
     let made = lib.made();
-    let gives = |c: &Component, p: &Port| {
+    let gives = |c: &Node, p: &Port| {
         let writes = c.functions.iter().flat_map(|f| &f.writes);
         writes.filter_map(|w| match *w {
             Write::Output { port, how: Out::Callable } => c.outputs.get(port),
@@ -110,7 +110,7 @@ pub(crate) fn unstated(lib: &Library) -> Vec<String> {
     let of = |name: &str, p: &Port| {
         let mut wrong = vec![];
         match p.modes {
-            None => wrong.push("states no mode (`Port::modes`): whether its edges are synchronous or asynchronous where a program says nothing, and whether it supports the other".to_string()),
+            None => wrong.push("states no mode (`Port::modes`): whether its edges are synchronous or asynchronous where a pipeline says nothing, and whether it supports the other".to_string()),
             Some(m) if m.takes(true) && p.empty.is_none() && p.stored.is_none() && !p.has_members() => {
                 wrong.push(format!("states that it is {} and has neither an empty value nor a stored form, one of which an asynchronous edge needs", m.said()));
             }
@@ -123,9 +123,9 @@ pub(crate) fn unstated(lib: &Library) -> Vec<String> {
             if p.stored.is_some_and(|s| s.checks.is_none()) {
                 wrong.push("does not say what makes a value of it well formed (`Stored::checks`), or that any is".into());
             }
-            let called = made.parts.iter().any(|c| gives(&c.component, p));
+            let called = made.parts.iter().any(|c| gives(&c.node, p));
             if called && p.called().next().is_none() {
-                wrong.push("does not say what may be called over its edges (`Port::functions`), and a component gives functions of it to be called".into());
+                wrong.push("does not say what may be called over its edges (`Port::functions`), and a node gives functions of it to be called".into());
             } else if p.stored.is_none() && p.streamings.is_empty() && p.called().next().is_none() && p.never_sent.is_none() {
                 wrong.push("does not say how a value of it is sent (`Port::stored`), or why none is (`Port::never_sent`)".into());
             }

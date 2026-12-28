@@ -2,7 +2,7 @@
 //! it does a piece of work, so the work done at once by all the threads of all the processes
 //! asking (several tests of a binary, several binaries, several checkouts checking) stays
 //! within the cores, the rest waiting without spinning. Within the process the threads are those
-//! of one group of cores ([`crate::scheduler`]), the pool's: a program's units stating no cores
+//! of one group of cores ([`crate::scheduler`]), the pool's: a pipeline's units stating no cores
 //! run on the machine's.
 //!
 //! Turns are shared among processes, not threads: of each process one thread at a time looks for
@@ -192,7 +192,7 @@ impl Pool {
     }
 
     /// `f()` holding a token of this pool. A thread already holding one (doing a piece of work
-    /// of [`Pool::run`] or [`crate::check::each_at_once`]) runs `f` in it.
+    /// of [`Pool::run`] or [`crate::scoring::each_at_once`]) runs `f` in it.
     pub fn run<R>(self: &Arc<Self>, f: impl FnOnce() -> R) -> R {
         if HELD.with_borrow(Option::is_some) {
             return f();

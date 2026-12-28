@@ -28,7 +28,7 @@ impl Tile {
     }
 }
 
-/// What a tiles edge carries: this frame's (or round's) set.
+/// What a tiles edge carries: this run's (or round's) set.
 pub type Value = list::Value<Tile>;
 
 const WGSL: &str = "struct Tile { x0: u32, y0: u32, x1: u32, y1: u32 }\n";
@@ -36,7 +36,7 @@ const WGSL: &str = "struct Tile { x0: u32, y0: u32, x1: u32, y1: u32 }\n";
 impl Element for Tile {
     const CATEGORY: Category = Category::new(
         "tiles",
-        "Rectangles of the frame's points, none empty.",
+        "Rectangles of the image's points, none empty.",
     );
     const WORDS: usize = 4;
     const CHECKS: &'static [DataCheck] = &[DataCheck::of::<Value>("filled", |_, words| {
@@ -51,8 +51,8 @@ impl Element for Tile {
         Field { name: "y1", word: 3, number: Number::U32 },
     ];
     const TYPES: &'static [ApiType] = &[ApiType { api: "wgsl", name: "Tile", decls: WGSL }];
-    /// The whole frame cut up, and only the tiles still to ask, some of the frame left out.
-    const GENERATORS: &'static [&'static str] = &["frame_tiles"];
+    /// The whole image cut up, and only the tiles still to ask, some of the image left out.
+    const GENERATORS: &'static [&'static str] = &["image_tiles"];
     #[inline]
     fn write(&self, out: &mut Vec<u32>) {
         out.extend([self.x0, self.y0, self.x1, self.y1]);
@@ -70,11 +70,4 @@ pub fn port(role: impl Role) -> Port {
 
 pub fn edge_type() -> crate::EdgeType {
     crate::EdgeType::of(port)
-}
-
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/tiles.rs"));
 }

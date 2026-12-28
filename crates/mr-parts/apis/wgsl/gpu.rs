@@ -9,18 +9,18 @@ use std::time::{Duration, Instant};
 use super::owed::Owed;
 use crate::paint::{Turn, Turns};
 
-/// An opened GPU: one at a time per slot and process, shared by every program placed on it. What is made
-/// on it (buffers, built functions) holds it, so it closes with the last of them: the driver
-/// compiles on threads of its own, and one still compiling when the process runs its exit
+/// An opened GPU: one at a time per slot and process, shared by every pipeline placed on it. What
+/// is made on it (buffers, built functions) holds it, so it closes with the last of them: the
+/// driver compiles on threads of its own, and one still compiling when the process runs its exit
 /// handlers crashes it; closing the device ends them.
 pub(crate) struct Gpu {
     pub device: wgpu::Device,
     pub queue: Queue,
     /// Turns a count on the device into the system words and workgroups of an items run.
-    counts: OnceLock<Pipeline>,
+    counts: OnceLock<GpuPipeline>,
     /// The joins of rounds by a shader ([`JOINS`]): unique, nearest wins.
-    joins: OnceLock<[Pipeline; 2]>,
-    /// The colour target of draws, which write none of it: the frame size it has.
+    joins: OnceLock<[GpuPipeline; 2]>,
+    /// The colour target of draws, which write none of it: the image size it has.
     target: Mutex<Option<([u32; 2], wgpu::TextureView)>>,
     /// Whether the device answers ray queries in hardware (acceleration structures).
     pub ray_query: bool,
@@ -29,7 +29,7 @@ pub(crate) struct Gpu {
     /// Whether the adapter computes on the processor: slow without being stuck, so its calls
     /// have no limit.
     software: bool,
-    /// The calls given to the device that may not be finished, of every program on it.
+    /// The calls given to the device that may not be finished, of every pipeline on it.
     owed: Mutex<Owed<Given>>,
     /// Why nothing more is submitted to the device or read from it, once it did not finish in
     /// time or was lost.
@@ -37,7 +37,7 @@ pub(crate) struct Gpu {
     /// Every pipeline built on the device, by what it is built from (shader text, bindings,
     /// raster or not): one asked for again is the same, its handles shared. Each has its own
     /// lock, held while it is built: a second thread asking for it waits for the first's.
-    built: Mutex<HashMap<Made, Arc<Mutex<Option<Pipeline>>>>>,
+    built: Mutex<HashMap<Made, Arc<Mutex<Option<GpuPipeline>>>>>,
     /// The instance it is of ([`instance`]), open while any GPU is; `None`: another's, of a device
     /// opened elsewhere ([`Gpu::over`]).
     _instance: Option<Arc<wgpu::Instance>>,
@@ -70,7 +70,7 @@ impl Queue {
     }
 }
 
-/// How often a device lent is asked whether it finished: a small part of a frame.
+/// How often a device lent is asked whether it finished: a small part of a run.
 const ASKED: Duration = Duration::from_micros(250);
 
 /// Work the system itself submitted ([`Gpu::submitted`]).
@@ -84,7 +84,7 @@ pub(crate) struct Submitted {
 struct Given {
     last: wgpu::SubmissionIndex,
     /// Set by a poll of any thread that finds it so, or finds so the last submitted by then, which
-    /// may be another program's, given between it and the word asked for.
+    /// may be another pipeline's, given between it and the word asked for.
     finished: Arc<AtomicBool>,
 }
 
@@ -109,7 +109,7 @@ pub(crate) enum Binding {
     Write,
     /// An acceleration structure over the primitives in the buffer given for it, built before
     /// every run.
-    Structure(Geometry),
+    Pipeline(Geometry),
 }
 
 /// What the primitives of an acceleration structure are, each given as so many floats.
@@ -187,7 +187,7 @@ $land
 
 /// The run of an items function over a count the device holds (first word of binding 0, at
 /// most binding 3's first word): its system words (binding 1: the number of items, calls per
-/// row of workgroups, and the frame size, binding 3's second and third words) and workgroups
+/// row of workgroups, and the image size, binding 3's second and third words) and workgroups
 /// (binding 2, for an indirect dispatch) of binding 3's fourth word of calls each, as the host
 /// computes them for a count it knows.
 const COUNTS: &str = "
@@ -488,7 +488,7 @@ impl Gpu {
     pub fn join_stated(&self, from: &wgpu::Buffer, into: &wgpu::Buffer, count: usize, words: usize, combine: &str) {
         use Binding::{Read, Write};
         let land = super::extension::landed(combine, "&joined[i * sys[1] + k]", "w");
-        let land = land.unwrap_or_else(|| panic!("refused when the node was made: the extension holds no code of `{combine}`"));
+        let land = land.unwrap_or_else(|| panic!("refused when the node instance was made: the extension holds no code of `{combine}`"));
         let pipeline = self.pipeline(&STATED.replace("$land", &land), &[Read, Write, Read]).expect("a stated join builds");
         let Some(([gx, gy], sys)) = self.join_groups(count, words) else { return };
         self.dispatch(&pipeline, &[from, into, &sys], &[], Groups::Fixed([gx, gy]));
@@ -548,7 +548,7 @@ impl Gpu {
 
     /// Makes one call by `submit`, which gives the last it submitted, with the time limit `limit`,
     /// none on a software device; fails the run where the device did not finish a call before it
-    /// within that one's, which no wait may ever have asked: a program whose values stay here
+    /// within that one's, which no wait may ever have asked: a pipeline whose values stay here
     /// waits for nothing.
     pub(crate) fn call(&self, limit: Option<Duration>, submit: impl FnOnce() -> wgpu::SubmissionIndex) {
         /// What a call submitted is known by, once it is; a crash while it submits takes it back.
@@ -590,7 +590,7 @@ impl Gpu {
     }
 
     /// Waits until the device finished `submitted` and all submitted before it, no longer than
-    /// the limits together of the calls it may not have finished, of every program on it, since
+    /// the limits together of the calls it may not have finished, of every pipeline on it, since
     /// it runs them one after another; without end where one has none, or there are none. A
     /// device that did not finish then, or was lost, is gone.
     pub(crate) fn wait(&self, submitted: Submitted) {
@@ -613,7 +613,7 @@ impl Gpu {
     /// most a [`Told`], which is let go. So this is for ends hardly ever met: whether a call is
     /// finished is learnt by polling without a wait ([`Given::finished`]).
     ///
-    /// wgpu holds the device for as long as it waits: another thread presenting a frame of it, or
+    /// wgpu holds the device for as long as it waits: another thread presenting a run of it, or
     /// destroying what is on it, stands still until the wait ends. So a device lent is asked
     /// again and again ([`ASKED`]) and left free between.
     fn finished(&self, last: &wgpu::SubmissionIndex, timeout: Option<Duration>) -> bool {
@@ -672,12 +672,12 @@ impl Gpu {
 
     /// A compute pipeline from `src`, entry `main`, with bindings `0..writable.len()` (storage
     /// buffers, read-write where `writable`). Validation errors are returned, not raised.
-    pub fn pipeline(&self, src: &str, bindings: &[Binding]) -> Result<Pipeline, String> {
+    pub fn pipeline(&self, src: &str, bindings: &[Binding]) -> Result<GpuPipeline, String> {
         self.build(src, bindings, false, true)
     }
 
     /// [`Gpu::pipeline`] folded or not (a plan's `fold`).
-    pub(crate) fn pipeline_folded(&self, src: &str, bindings: &[Binding], fold: bool) -> Result<Pipeline, String> {
+    pub(crate) fn pipeline_folded(&self, src: &str, bindings: &[Binding], fold: bool) -> Result<GpuPipeline, String> {
         self.build(src, bindings, false, fold)
     }
 
@@ -685,13 +685,13 @@ impl Gpu {
     /// render entries `vs` and `fs` (run by [`Gpu::draw`]: triangle lists into a target it
     /// writes nothing to, its fragments writing storage), with bindings as [`Gpu::pipeline`]'s;
     /// read-write ones are not seen by the vertex stage.
-    pub(crate) fn render_pipeline(&self, src: &str, bindings: &[Binding], fold: bool) -> Result<Pipeline, String> {
+    pub(crate) fn render_pipeline(&self, src: &str, bindings: &[Binding], fold: bool) -> Result<GpuPipeline, String> {
         self.build(src, bindings, true, fold)
     }
 
     /// A pipeline built before from the same text, bindings and kind is given again (a
     /// failed one is built again: its error is told each time).
-    fn build(&self, src: &str, bindings: &[Binding], render: bool, fold: bool) -> Result<Pipeline, String> {
+    fn build(&self, src: &str, bindings: &[Binding], render: bool, fold: bool) -> Result<GpuPipeline, String> {
         let key = (src.to_owned(), bindings.to_vec(), render, fold);
         let slot = self.built.lock().unwrap_or_else(PoisonError::into_inner).entry(key).or_default().clone();
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
@@ -707,8 +707,8 @@ impl Gpu {
 
     /// It goes to the device as naga's module ([`super::places::module`]), folded where `fold` says
     /// so; a text that does not parse or validate goes as text, for the device's build to tell why.
-    fn build_anew(&self, src: &str, bindings: &[Binding], render: bool, fold: bool) -> Result<Pipeline, String> {
-        if !self.ray_query && bindings.iter().any(|b| matches!(b, Binding::Structure(_))) {
+    fn build_anew(&self, src: &str, bindings: &[Binding], render: bool, fold: bool) -> Result<GpuPipeline, String> {
+        if !self.ray_query && bindings.iter().any(|b| matches!(b, Binding::Pipeline(_))) {
             return Err("this device offers no hardware ray queries".into());
         }
         let source = match super::places::module(src, fold) {
@@ -732,7 +732,7 @@ impl Gpu {
                     (true, _) => wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::VERTEX_FRAGMENT,
                 },
                 ty: match b {
-                    Binding::Structure(_) => wgpu::BindingType::AccelerationStructure { vertex_return: false },
+                    Binding::Pipeline(_) => wgpu::BindingType::AccelerationStructure { vertex_return: false },
                     _ => wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: b == Binding::Read },
                         has_dynamic_offset: false,
@@ -764,7 +764,7 @@ impl Gpu {
             cache: None,
         });
         let pipeline = if render {
-            Kind::Raster(compute, self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            GpuPipelineKind::Raster(compute, self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: None,
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
@@ -790,12 +790,12 @@ impl Gpu {
                 cache: None,
             }))
         } else {
-            Kind::Compute(compute)
+            GpuPipelineKind::Compute(compute)
         };
         if let Some(e) = pollster::block_on(scope.pop()) {
             return Err(e.to_string());
         }
-        Ok(Pipeline { pipeline, layout, bindings: bindings.to_vec(), least: least_sizes(src, bindings.len()) })
+        Ok(GpuPipeline { pipeline, layout, bindings: bindings.to_vec(), least: least_sizes(src, bindings.len()) })
     }
 
     /// The system words and workgroups (buffers of 4 and 3 words) of an items run over as many
@@ -816,12 +816,12 @@ impl Gpu {
 
     /// Runs `p` over `groups` workgroups with `buffers` bound in order, each holding as many
     /// words as `words` says (where it says nothing, its whole size); what it submitted.
-    pub(crate) fn dispatch(&self, p: &Pipeline, buffers: &[&wgpu::Buffer], words: &[Option<usize>], groups: Groups) -> wgpu::SubmissionIndex {
+    pub(crate) fn dispatch(&self, p: &GpuPipeline, buffers: &[&wgpu::Buffer], words: &[Option<usize>], groups: Groups) -> wgpu::SubmissionIndex {
         let mut enc = self.device.create_command_encoder(&Default::default());
         let structures = self.structures(&mut enc, p, buffers, words);
         let stand_ins = self.stand_ins(&mut enc, p, buffers);
         let group = self.group(p, buffers, &stand_ins, &structures);
-        let (Kind::Compute(pipeline) | Kind::Raster(pipeline, _)) = &p.pipeline;
+        let (GpuPipelineKind::Compute(pipeline) | GpuPipelineKind::Raster(pipeline, _)) = &p.pipeline;
         {
             let mut pass = enc.begin_compute_pass(&Default::default());
             pass.set_pipeline(pipeline);
@@ -837,8 +837,8 @@ impl Gpu {
 
     /// Draws `instances` instances of six vertices with render pipeline `p` over a target
     /// `area` wide and high, `buffers` bound in order, holding `words` as [`Gpu::dispatch`]'s.
-    pub fn draw(&self, p: &Pipeline, buffers: &[&wgpu::Buffer], words: &[Option<usize>], instances: Instances, area: [u32; 2]) -> wgpu::SubmissionIndex {
-        let Kind::Raster(_, pipeline) = &p.pipeline else { unreachable!("a raster pipeline") };
+    pub fn draw(&self, p: &GpuPipeline, buffers: &[&wgpu::Buffer], words: &[Option<usize>], instances: Instances, area: [u32; 2]) -> wgpu::SubmissionIndex {
+        let GpuPipelineKind::Raster(_, pipeline) = &p.pipeline else { unreachable!("a raster pipeline") };
         let mut enc = self.device.create_command_encoder(&Default::default());
         let structures = self.structures(&mut enc, p, buffers, words);
         let stand_ins = self.stand_ins(&mut enc, p, buffers);
@@ -881,9 +881,9 @@ impl Gpu {
 }
 
 impl Gpu {
-    /// The bind group of `p` with `buffers` bound in order, a structure in place of each
+    /// The bind group of `p` with `buffers` bound in order, a pipeline in place of each
     /// buffer of primitives.
-    fn group(&self, p: &Pipeline, buffers: &[&wgpu::Buffer], stand_ins: &[Option<wgpu::Buffer>], structures: &[Option<wgpu::Tlas>]) -> wgpu::BindGroup {
+    fn group(&self, p: &GpuPipeline, buffers: &[&wgpu::Buffer], stand_ins: &[Option<wgpu::Buffer>], structures: &[Option<wgpu::Tlas>]) -> wgpu::BindGroup {
         let entries: Vec<_> = buffers
             .iter()
             .zip(structures)
@@ -904,13 +904,13 @@ impl Gpu {
     /// value is still one word), a stand-in of the size declared, its start a copy of the
     /// buffer (by `enc`) and the rest zero. Only bound: every count code reads comes from the
     /// words the system knows a buffer holds, never a buffer's size.
-    fn stand_ins(&self, enc: &mut wgpu::CommandEncoder, p: &Pipeline, buffers: &[&wgpu::Buffer]) -> Vec<Option<wgpu::Buffer>> {
+    fn stand_ins(&self, enc: &mut wgpu::CommandEncoder, p: &GpuPipeline, buffers: &[&wgpu::Buffer]) -> Vec<Option<wgpu::Buffer>> {
         buffers
             .iter()
             .zip(&p.bindings)
             .zip(&p.least)
             .map(|((b, &kind), &least)| {
-                (!matches!(kind, Binding::Structure(_)) && b.size() < least).then(|| {
+                (!matches!(kind, Binding::Pipeline(_)) && b.size() < least).then(|| {
                     let stand_in = self.output(least.div_ceil(4) as usize);
                     enc.copy_buffer_to_buffer(b, 0, &stand_in, 0, b.size());
                     stand_in
@@ -921,7 +921,7 @@ impl Gpu {
 
     /// Copies what the work wrote into each writable binding's stand-in back into its buffer,
     /// as far as the buffer goes.
-    fn restore(&self, enc: &mut wgpu::CommandEncoder, p: &Pipeline, buffers: &[&wgpu::Buffer], stand_ins: &[Option<wgpu::Buffer>]) {
+    fn restore(&self, enc: &mut wgpu::CommandEncoder, p: &GpuPipeline, buffers: &[&wgpu::Buffer], stand_ins: &[Option<wgpu::Buffer>]) {
         for ((b, &kind), stand_in) in buffers.iter().zip(&p.bindings).zip(stand_ins) {
             if let Some(s) = stand_in
                 && kind == Binding::Write
@@ -931,13 +931,13 @@ impl Gpu {
         }
     }
 
-    /// For each structure `p` binds, the acceleration structure over the primitives in its
+    /// For each pipeline `p` binds, the acceleration structure over the primitives in its
     /// buffer (as many as the words it holds make), built by `enc` (one bottom level of them,
     /// one instance of it on top; of none, no instance).
-    fn structures(&self, enc: &mut wgpu::CommandEncoder, p: &Pipeline, buffers: &[&wgpu::Buffer], words: &[Option<usize>]) -> Vec<Option<wgpu::Tlas>> {
+    fn structures(&self, enc: &mut wgpu::CommandEncoder, p: &GpuPipeline, buffers: &[&wgpu::Buffer], words: &[Option<usize>]) -> Vec<Option<wgpu::Tlas>> {
         let mut out = vec![];
         for (i, (b, &kind)) in buffers.iter().zip(&p.bindings).enumerate() {
-            let Binding::Structure(geometry) = kind else {
+            let Binding::Pipeline(geometry) = kind else {
                 out.push(None);
                 continue;
             };
@@ -969,7 +969,7 @@ impl Gpu {
                     Geometry::Triangles => wgpu::BlasGeometrySizeDescriptors::Triangles { descriptors: vec![triangles.clone()] },
                 };
                 let blas = self.device.create_blas(&wgpu::CreateBlasDescriptor { label: None, flags, update_mode }, sizes);
-                // The primitives copied where a structure's build may read them.
+                // The primitives copied where a pipeline's build may read them.
                 let input = self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: None,
                     size: count as u64 * geometry.bytes(),
@@ -1057,8 +1057,8 @@ impl Held {
 }
 
 #[derive(Clone)]
-pub(crate) struct Pipeline {
-    pipeline: Kind,
+pub(crate) struct GpuPipeline {
+    pipeline: GpuPipelineKind,
     layout: wgpu::BindGroupLayout,
     bindings: Vec<Binding>,
     /// Per binding, the fewest bytes the shader declares it holds (one element of a runtime
@@ -1067,7 +1067,7 @@ pub(crate) struct Pipeline {
 }
 
 /// Per binding of group 0 of the shader `src` (`n` of them), the fewest bytes a buffer bound
-/// there must hold, as its declared type says: a runtime-sized array one element, a structure
+/// there must hold, as its declared type says: a runtime-sized array one element, a pipeline
 /// ending in one its members before and one element, any other type its size. 0 where the
 /// shader cannot be read (it then fails to build anyway).
 fn least_sizes(src: &str, n: usize) -> Vec<u64> {
@@ -1106,7 +1106,7 @@ fn least_sizes(src: &str, n: usize) -> Vec<u64> {
 }
 
 #[derive(Clone)]
-enum Kind {
+enum GpuPipelineKind {
     Compute(wgpu::ComputePipeline),
     Raster(wgpu::ComputePipeline, wgpu::RenderPipeline),
 }
@@ -1320,7 +1320,7 @@ mod tests {
     }
 
     /// While a thread waits for long work on a device lent to it, whom it is of goes on using it, as a
-    /// window presents a frame: what takes the device's lock whole returns before the work ends.
+    /// window presents a run: what takes the device's lock whole returns before the work ends.
     #[test]
     fn a_wait_on_a_device_lent_keeps_it_from_nobody() {
         let own = match Gpu::open(&[""]) {

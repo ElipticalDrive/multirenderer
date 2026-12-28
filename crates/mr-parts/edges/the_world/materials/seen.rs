@@ -185,7 +185,7 @@ macro_rules! seen_code {
 pub(crate) use seen_code;
 
 /// `kept_featured!(NAME<GENERICS>(ARGS) -> R; [FEATURES BEFORE]; [FEATURES AFTER])`: the module of
-/// `featured!(..; open)` for a component keeping pictures for its open function, the read's
+/// `featured!(..; open)` for a node keeping pictures for its open function, the read's
 /// features between the two lists, its generic `NAME` taking one [`Kept`] in their place.
 macro_rules! kept_featured {
     ($($f:ident),+ <$($g:ident: $b:path),*> ($($a:ident: $t:ty),* $(,)?) -> $r:ty; [$($($pre:tt)+)?]; [$($($post:tt)+)?]) => {

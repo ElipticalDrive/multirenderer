@@ -43,7 +43,7 @@ impl<T: Arriving + ?Sized> Arriving for &T {
     }
 }
 
-/// Its dynamic form: each call counted.
+/// Its dynamic code: each call counted.
 impl<T: Arriving> Arriving for Indirect<T> {
     fn arriving(&self, p: [f32; 3], n: [f32; 3], px: [u32; 2]) -> [f32; 3] {
         self.tick();
@@ -51,14 +51,14 @@ impl<T: Arriving> Arriving for Indirect<T> {
     }
 }
 
-/// The light carried, as its dynamic form (scalar code calling it at run time).
+/// The light carried, as its dynamic code (scalar code calling it at run time).
 #[inline]
 pub fn open(v: &Value) -> &(dyn Arriving + Send + Sync + 'static) {
     &**v
 }
 
 /// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
-/// its dynamic form.
+/// its dynamic code.
 #[inline]
 pub fn put<T: Arriving + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole, v: T) {
     io.write::<Value>(port, Arc::new(Indirect(v, io.open_calls().clone())));
@@ -104,11 +104,4 @@ impl Element for Sample {
 
 pub fn edge_type() -> crate::EdgeType {
     crate::EdgeType::of(port).grid_of::<Sample>()
-}
-
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/arriving_light.rs"));
 }

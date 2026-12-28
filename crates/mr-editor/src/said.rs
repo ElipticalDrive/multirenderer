@@ -28,10 +28,10 @@ macro_rules! kinds {
 }
 
 kinds! {
-    Compiled "compiled" "a program made anew",
-    Reason "reasons" "why a program does not compile",
+    Compiled "compiled" "a pipeline made anew",
+    Reason "reasons" "why a pipeline does not compile",
     Refused "refused" "a knob or an input's value refused",
-    Failure "failures" "a program that failed while running",
+    Failure "failures" "a pipeline that failed while running",
     Restart "restarts" "a renderer started again",
     Build "builds" "a build finished or failed, kept builds or data removed",
     File "files" "a file written or not",
@@ -49,7 +49,8 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Said {
     pub kind: Kind,
-    /// Where in its program, as the compiler and the program running write places; empty: nowhere.
+    /// Where in its pipeline, as the compiler and the pipeline running write places; empty:
+    /// nowhere.
     pub at: String,
     pub text: String,
 }

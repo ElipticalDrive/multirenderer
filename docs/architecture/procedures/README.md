@@ -11,14 +11,14 @@ touched among them. Where an action has a check beside it, its page says so.
 
 | Page | For |
 |---|---|
-| [Adding a component](add-component.md) | a technique of a node type that exists; a reference |
+| [Adding a node](add-node.md) | a technique of a node type that exists; a reference |
 | [Adding a node type](add-node-type.md) | a job no node type covers |
 | [Adding an edge type](add-edge-type.md) | a value no edge type carries |
-| [Adding an API](add-api.md) | a language or library that components have code for |
-| [Adding a world](add-world.md) | a scene the program feeds a renderer |
+| [Adding an API](add-api.md) | a language or library that nodes have code for |
+| [Adding a world](add-world.md) | a scene the pipeline feeds a renderer |
 | [Adding a feature](add-feature.md) | a property of the picture that a view can ask for |
-| [Adding a knob](add-knob.md) | a number a person or a program may set |
-| [Adding a program](add-program.md) | a shipped renderer; a graph kept as source |
+| [Adding a knob](add-knob.md) | a number a person or a pipeline may set |
+| [Adding a pipeline](add-pipeline.md) | a shipped renderer; a graph kept as source |
 | [Changing a part others stand on](change-a-part.md) | a reference, a type, a generator, shared code |
 | [Making it faster](make-faster.md) | a part or shared code, what it gives staying as it is |
 | [Removing a part](remove-a-part.md) | any of the above |

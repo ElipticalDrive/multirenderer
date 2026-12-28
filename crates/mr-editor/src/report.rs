@@ -1,8 +1,8 @@
-//! An open program's status as groups of rows: everything it reports as it runs and its
+//! An open pipeline's status as groups of rows: everything it reports as it runs and its
 //! session knows, each name of a node or edge with the item it is.
 use std::time::Duration;
 
-use mr_core::{Asking, BuildWhen, BuiltStructure, Status, requested::Judgement};
+use mr_core::{Asking, BuildWhen, BuiltPipeline, Status, requested::Judgement};
 
 use crate::{
     describe::{self, Described, Place},
@@ -45,8 +45,8 @@ impl Cell {
         Cell { tone: Tone::Bad, ..Cell::new(text) }
     }
 
-    /// The place `at` of `graph`, as the compiler and a program write it.
-    pub fn at(graph: &BuiltStructure, at: &str) -> Cell {
+    /// The place `at` of `graph`, as the compiler and a pipeline write it.
+    pub fn at(graph: &BuiltPipeline, at: &str) -> Cell {
         let item = describe::places(graph, at).into_iter().find_map(|p| match p {
             Place::Item(i, _) => Some(i),
             Place::Unit(_) | Place::Knob(_) => None,
@@ -148,8 +148,8 @@ pub fn groups(open: &Open, library: &Described, disk: Option<&Disk>) -> Vec<Grou
     out
 }
 
-/// What the program tells.
-fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut Vec<Group>) {
+/// What the pipeline tells.
+fn told(status: &Status, graph: &BuiltPipeline, library: &Described, out: &mut Vec<Group>) {
     // Every field is named: one added is listed here or said not to be.
     let Status {
         made: _,
@@ -166,7 +166,7 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
         arrived,
         waits,
         ran,
-        batches,
+        runs_of_calls,
         // Shown beside each node's line and in the Cost pane, not in the report.
         times: _,
         parts: _,
@@ -178,7 +178,7 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
         // Asked by whoever takes a picture settled, not shown.
         settled: _,
         holds_all: _,
-        // Said by the program (`Program::switching`); not shown yet.
+        // Said by the pipeline (`CompiledPipeline::switching`); not shown yet.
         switching: _,
         asking,
         outputs: _,
@@ -201,14 +201,14 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
     let counts: [(&str, u64, &str); 5] = [
         ("device waits", *waits as u64, "in the last frame"),
         ("functions run", ran.len() as u64, "in the last frame"),
-        ("batches run", *batches as u64, "in the last frame"),
+        ("runs of calls", *runs_of_calls as u64, "in the last frame"),
         ("bytes passed on by gates", *relayed, "by all gates of its process"),
         ("pieces dropped by gates", *dropped, "by all gates of its process"),
     ];
     let rows = counts.iter().map(|(what, n, of)| vec![Cell::new(*what), Cell::new(n.to_string()), Cell::weak(*of)]).collect();
     out.push(Group::new("counts", "counts", &[("what", false), ("count", true), ("of", false)], rows).said(format!("{waits} device wait{} per frame", if *waits == 1 { "" } else { "s" })));
 
-    // The outputs computed: each program compiled for the outputs asked for, and how long it took.
+    // The outputs computed: each pipeline compiled for the outputs asked for, and how long it took.
     let Asking { computes, asked, waiting, switches, compiles, refused: unmade } = asking;
     let set_of = |n: &Option<Vec<String>>| n.as_ref().map_or("all".to_string(), |n| n.join(", "));
     let mut rows = vec![
@@ -239,13 +239,13 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
     out.push(if device_names.is_empty() { devices.said("none with a name of its own") } else { devices });
 
     let placed = |(id, engines): &(String, Vec<String>)| {
-        let node = graph.nodes.iter().find(|n| n.id == *id);
-        let unit = node.map(|n| n.unit.clone().unwrap_or_else(|| "default".into()));
+        let instance = graph.instances.iter().find(|n| n.id == *id);
+        let unit = instance.map(|n| n.unit.clone().unwrap_or_else(|| "default".into()));
         let given = graph.inputs.iter().any(|i| i.name == *id);
-        let component = node.map_or(Cell::weak(if given { "input" } else { "-" }), |n| Cell { tip: library.of_node(graph, n).map_or("", |c| c.doc).into(), ..Cell::new(&n.component) });
-        vec![Cell::at(graph, id), component, unit.map_or(Cell::weak("-"), Cell::new), Cell::new(engines.join(", "))]
+        let node = instance.map_or(Cell::weak(if given { "input" } else { "-" }), |n| Cell { tip: library.of_instance(graph, n).map_or("", |c| c.doc).into(), ..Cell::new(&n.node) });
+        vec![Cell::at(graph, id), node, unit.map_or(Cell::weak("-"), Cell::new), Cell::new(engines.join(", "))]
     };
-    const PLACED: &[Column] = &[("node", false), ("component", false), ("unit", false), ("runs in", false)];
+    const PLACED: &[Column] = &[("instance", false), ("node", false), ("unit", false), ("runs in", false)];
     let placed = Group::new("placement", "placement", PLACED, placement.iter().map(placed).collect());
     let over = cores_over.map(|(owned, there)| format!("its units own {owned} cores together, and the machine has {there}: they share them"));
     let said: Vec<String> = diverted.iter().cloned().chain(over).collect();
@@ -286,8 +286,8 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
     out.push(Group::new("features", "features", FEATURES, rows.collect()));
 
     if !apart.is_empty() {
-        let rows = apart.iter().map(|a| vec![Cell::at(graph, &a.node), Cell::new(a.to_string())]).collect();
-        out.push(Group::new("apart", "inputs of different data", &[("node", false), ("what they are of", false)], rows));
+        let rows = apart.iter().map(|a| vec![Cell::at(graph, &a.instance), Cell::new(a.to_string())]).collect();
+        out.push(Group::new("apart", "inputs of different data", &[("instance", false), ("what they are of", false)], rows));
     }
 
     if !joins.is_empty() {
@@ -296,7 +296,7 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
             vec![Cell::new(&j.name), Cell::new(&j.ty), Cell::new(members.join(", ")), Cell::new(j.readers.join(", "))]
         });
         const JOINS: &[Column] = &[("part", false), ("type", false), ("joins", false), ("read by", false)];
-        out.push(Group::new("joins", "joining parts", JOINS, rows.collect()));
+        out.push(Group::new("joins", "joining sections", JOINS, rows.collect()));
     }
 
     let rows = edges.iter().zip(made_from).map(|(e, of)| {
@@ -323,6 +323,6 @@ fn kept(disk: &Disk) -> [Group; 2] {
     let builds = disk.apis.iter().map(|(api, keeps)| row(api, keeps)).collect();
     [
         Group::new("kept", "builds kept on disk", BUILDS, builds).said(of(disk.bytes(), &disk.limit)),
-        Group::new("data", "data kept on disk", DATA, vec![row("nodes", &disk.data)]).said(of(disk.data.bytes(), &disk.data_limit)),
+        Group::new("data", "data kept on disk", DATA, vec![row("node instances", &disk.data)]).said(of(disk.data.bytes(), &disk.data_limit)),
     ]
 }

@@ -1,11 +1,11 @@
 //! A renderer built through its host in the tests with a source of its own: the faces of
-//! `own.rs`'s renderer lit by `own_sky`, a source this program defines (a still evening sky,
+//! `own.rs`'s renderer lit by `own_sky`, a source this pipeline defines (a still evening sky,
 //! reading nothing), beside the world's ambient light, not by the world's own sky, and taken
 //! along a curve of its own, `own_curve`.
 use std::any::TypeId;
 
 use mr_core::{
-    Component, Domain, DynNode, FnDecl, Io, structure::{Build, Structure}, OutputRole,
+    Node, Domain, DynInstance, FnDecl, Io, pipeline::{Build, Pipeline}, OutputRole,
 };
 use mr_parts::{
     edges::the_world::{self, lighting::sky::Lights},
@@ -27,15 +27,15 @@ pub fn lights() -> Lights {
 /// A node of `own_sky`.
 struct Sky;
 
-impl DynNode for Sky {
+impl DynInstance for Sky {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write::<Lights>(Out::sky, lights());
     }
 }
 
-/// The source this program defines: the sky, the same every frame.
-pub fn sky() -> Component {
-    Component {
+/// The source this pipeline defines: the sky, the same every run.
+pub fn sky() -> Node {
+    Node {
         is: Some(TypeId::of::<LightsSource>()),
         outputs: vec![the_world::port(Out::sky).gives("lighting.sky")],
         functions: vec![FnDecl {
@@ -43,7 +43,8 @@ pub fn sky() -> Component {
             apis: vec!["scalar"],
             ..FnDecl::new("lights", Domain::Once)
         }],
-        ..Component::new("A still evening sky, its light on faces stronger from above.", mr_core::node_maker(|_| Box::new(Sky)))
+        doc: "A still evening sky, its light on faces stronger from above.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Sky)))
     }
 }
 
@@ -53,15 +54,15 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1);
         let world = s.input("world").named("world");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
         let raster = s.add(FaceHits::FaceRaster).named("raster");
         let shade = s.add(Shading::FaceShade).named("shade");
-        let sky = s.own_node("own_sky", sky).named("sky");
-        let curve = s.own_node("own_curve", own::component).named("curve").knob("white", own::WHITE);
+        let sky = s.own_instance("own_sky", sky).named("sky");
+        let curve = s.own_instance("own_curve", own::node).named("curve").knob("white", own::WHITE);
         cam.view(view);
         exposed.changes(world);
         raster.camera(cam.camera);

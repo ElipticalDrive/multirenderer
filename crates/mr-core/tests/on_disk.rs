@@ -174,7 +174,7 @@ fn what_an_ended_writer_left_is_removed_and_what_one_writes_is_not() {
     assert!(!left.exists() && written.exists(), "{:?}", files(&dir));
     drop(writing);
     // A process another test starts holds what is open here, its lock too, until it runs its own
-    // program: then the next write removes it.
+    // pipeline: then the next write removes it.
     let began = Instant::now();
     while written.exists() {
         assert!(began.elapsed() < Duration::from_secs(10), "what no one writes stays");

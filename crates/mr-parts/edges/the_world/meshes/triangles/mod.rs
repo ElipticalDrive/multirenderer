@@ -1,7 +1,7 @@
 //! A set of triangles: a mesh in world coordinates (a cell is one unit), each triangle with a
 //! material, never 0. Seen from both sides; a ray in a triangle's plane meets it nowhere (it has
 //! no thickness). Where two triangles are met at the same distance, the one listed first counts, unless
-//! a technique states otherwise (the corner case `overlap` of its reference).
+//! a technique states otherwise (the corner case `triangles_at_one_distance` of its reference).
 #[cfg(test)]
 mod exact;
 pub mod kept;
@@ -18,7 +18,7 @@ use mr_core::{
     math::rounding_steps,
 };
 
-/// The WGSL of a triangle list a component keeps in its storage `$self.tris` (ten words each, as
+/// The WGSL of a triangle list a node keeps in its storage `$self.tris` (ten words each, as
 /// [`Triangle`]'s stored form): `fn $self.corner(k, c) -> vec3<f32>`, triangle `k`'s corner `c`.
 /// Under the name `$corner` where given.
 macro_rules! corner_wgsl {
@@ -342,7 +342,7 @@ pub(crate) fn edges([a, b, c]: [[f32; 3]; 3]) -> [([f32; 3], [f32; 3]); 3] {
     [(a, c), (b, a), (c, b)]
 }
 
-/// Whether [`sides`] put the ray's point in the triangle (its edges its own if `closed`), and
+/// Whether [`sides`] put the ray's point in the triangle (its edges its own if `hit`), and
 /// then the sign they share (the sign of Möller and Trumbore's determinant). All three 0: the
 /// ray runs in the triangle's plane and meets it nowhere.
 pub fn within(s: [i32; 3], closed: bool) -> Option<i32> {
@@ -656,7 +656,7 @@ impl Element for Triangle {
     });
 }
 
-/// What a triangles edge carries: this frame's mesh, one type whatever parts its triangles
+/// What a triangles edge carries: this run's mesh, one type whatever parts its triangles
 /// hold. It reads as its triangles without them (`Deref`); a part is read by [`Value::part`].
 #[derive(Clone, Debug, Default)]
 pub struct Value {

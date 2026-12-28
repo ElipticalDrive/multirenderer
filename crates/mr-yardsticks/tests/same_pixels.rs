@@ -1,23 +1,23 @@
-//! The yardsticks make the pixels of the structure they stand for, the spine shaded by material
+//! The yardsticks make the pixels of the pipeline they stand for, the spine shaded by material
 //! and face (`plain`): the CPU loop those of it run on the CPU, the shader those of it run all on
 //! the GPU, for two world sizes and two screens.
-use mr_testing::structure;
+use mr_testing::pipeline;
 
-use mr_core::Program;
+use mr_core::CompiledPipeline;
 use mr_parts::image::{Image, Rgb};
 use mr_yardsticks::{GpuSpine, Grid, Pose, Screen, cpu_frame};
 
 const TMAX: f32 = 1000.0;
 
-/// The structure's pixels on its second frame of `screen` (its camera data's size), with the test
+/// The pipeline's pixels on its second frame of `screen` (its camera data's size), with the test
 /// world of floor edge `size` fed to its world input.
-fn structure_image(name: &str, size: i32, screen: Screen) -> Vec<[u8; 3]> {
-    let g = structure(name);
-    let mut p = mr_testing::fed(Program::compile(&g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}")));
+fn pipeline_image(name: &str, size: i32, screen: Screen) -> Vec<[u8; 3]> {
+    let g = pipeline(name);
+    let mut p = mr_testing::fed(CompiledPipeline::compile(&g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}")));
     p.feeder.set("world", "size", size as f64).unwrap();
     mr_parts::set_size(&mut p, [screen.w, screen.h]).unwrap();
-    p.frame().unwrap();
-    let out = p.frame().unwrap().into_iter().find(|o| o.name == "image").unwrap();
+    p.run_once().unwrap();
+    let out = p.run_once().unwrap().into_iter().find(|o| o.name == "image").unwrap();
     mr_parts::show(&out, None).expect("shown").rgb
 }
 
@@ -50,7 +50,7 @@ fn cpu_loop_makes_the_spines_pixels() {
             TMAX,
             &mut colours,
         );
-        let share = matching(&image(&colours), &structure_image("plain", size, screen));
+        let share = matching(&image(&colours), &pipeline_image("plain", size, screen));
         assert_eq!(share, 1.0, "size {size}: {:.3} % equal", 100.0 * share);
     }
 }
@@ -64,7 +64,7 @@ fn shader_makes_the_spines_pixels() {
         };
         let mut colours = vec![];
         spine.frame(&mut colours);
-        let share = matching(&image(&colours), &structure_image("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", size, screen));
+        let share = matching(&image(&colours), &pipeline_image("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", size, screen));
         assert_eq!(share, 1.0, "size {size}: {:.3} % equal", 100.0 * share);
     }
 }

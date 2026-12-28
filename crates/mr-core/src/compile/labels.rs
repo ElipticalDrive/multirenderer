@@ -1,66 +1,67 @@
-//! The labels of what a section's program makes ([`crate::label`]): worked out from its plan after
-//! a run, for the nodes asked for alone, over the labels that entered and those that arrived beside
-//! the values.
+//! The labels of what a section's pipeline makes ([`crate::label`]): worked out from its plan after
+//! a run, for the node instances asked for alone, over the labels that entered and those that
+//! arrived beside the values.
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
 
 use crate::{
-    Component, Domain, FnDecl, GridSize, Read, Write,
+    Node, Domain, FnDecl, GridSize, Read, Write,
     asynchronous::{Gift, OfPorts},
     input::{Giver, InputElement},
     label::{Asking, Digest, Entered, Label, Labelled, Made, code},
 };
-use super::{Program, another};
+use super::{CompiledPipeline, another};
 
-/// The label of an output stating it is labelled, by its node and name, or why it has none
-/// ([`Program::labels`]).
+/// The label of an output stating it is labelled, by its node instance and name, or why it has none
+/// ([`CompiledPipeline::labels`]).
 pub type OutputLabel = (String, String, Result<Label, String>);
 
-/// What a section's program knows of labels.
+/// What a section's pipeline knows of labels.
 #[derive(Default)]
 pub(crate) struct Labels {
     pub(crate) asking: Arc<Asking>,
     /// Per input node here, the label of what its next run takes.
     entered: HashMap<String, Labelled>,
-    /// Per arriving node, those of the last value it took, per output.
+    /// Per arriving node instance, those of the last value it took, per output.
     took: HashMap<String, Arc<[Labelled]>>,
-    /// The arriving nodes that took a value this run.
+    /// The arriving node instances that took a value this run.
     fresh: HashSet<String>,
     /// Per input node of changes filling state here that started over, the number then: a value is
     /// labelled again once made of what was given whole since.
     lacks: HashMap<String, u64>,
-    /// Per node here folding changes into its state, by id, what makes each input it folded since
-    /// that began, by index.
+    /// Per node instance here folding changes into its state, by id, what makes each input it
+    /// folded since that began, by index.
     began: HashMap<String, HashMap<usize, Label>>,
-    /// Per component, the digest of its code.
+    /// Per node, the digest of its code.
     codes: HashMap<String, Result<Label, Arc<str>>>,
-    /// The labels of this run's values, by node and output, as they are asked.
+    /// The labels of this run's values, by node instance and output, as they are asked.
     made: HashMap<(usize, usize), Labelled>,
     /// Those of the outputs stating they are labelled, as of the last run.
     last: Vec<OutputLabel>,
-    /// Per node here keeping what it makes on disk, by id, how that stands
+    /// Per node instance here keeping what it makes on disk, by id, how that stands
     /// ([`super::kept_data`]).
     pub(super) kept: HashMap<String, Kept>,
-    /// By what the values its nodes keep are told from another program's as they wait to be written.
+    /// By what the values its node instances keep are told from another pipeline's as they wait to
+    /// be written.
     pub(super) writer: Option<u64>,
 }
 
-/// What a node keeps of what it makes on disk stands so.
+/// What a node instance keeps of what it makes on disk stands so.
 #[derive(Default)]
 pub(super) struct Kept {
     /// The label of what it made in the last run that made anything.
     pub(super) looked: Option<Label>,
     /// The label of what was read or given to be written last.
     pub(super) at: Option<Label>,
-    /// What it began from, where another component made that: by its file's name.
+    /// What it began from, where another node made that: by its file's name.
     pub(super) from: Option<Label>,
     /// The file it was given to be written to last, but for the one of the data it began with.
     pub(super) later: Option<String>,
 }
 
-/// What an output is made by and of ([`Program::making`]).
+/// What an output is made by and of ([`CompiledPipeline::making`]).
 pub(super) struct MadeOf {
     /// The digest of its maker and what that is made with, and of its maker's code alone.
     by: Label,
@@ -72,13 +73,14 @@ pub(super) struct MadeOf {
 }
 
 impl Labels {
-    /// Of a program just made, `asking` what is labelled.
+    /// Of a pipeline just made, `asking` what is labelled.
     pub(crate) fn begin(&mut self, asking: &Arc<Asking>) {
         self.asking = asking.clone();
         self.entered = asking.inputs().map(|i| (i.clone(), asking.start(i))).collect();
     }
 
-    /// Goes on knowing what `old`, whose program's nodes its own takes over, did of those `here`.
+    /// Goes on knowing what `old`, whose pipeline's node instances its own takes over, did of those
+    /// `here`.
     pub(super) fn go_on(&mut self, old: &mut Labels, here: impl Fn(&str) -> bool) {
         fn of<V: Clone>(all: &HashMap<String, V>, here: impl Fn(&str) -> bool) -> impl Iterator<Item = (String, V)> {
             all.iter().filter(move |(id, _)| here(id)).map(|(id, v)| (id.clone(), v.clone()))
@@ -113,13 +115,13 @@ impl Labels {
         }
     }
 
-    /// The state of node `id` started over.
+    /// The state of node instance `id` started over.
     pub(super) fn begins(&mut self, id: &str) {
         self.began.remove(id);
         self.kept.remove(id);
     }
 
-    /// Node `id` begins this run from what another component kept, the file named `from`; none:
+    /// Node instance `id` begins this run from what another node kept, the file named `from`; none:
     /// from none.
     pub(super) fn begins_from(&mut self, id: &str, from: Option<Label>) {
         self.kept.entry(id.into()).or_default().from = from;
@@ -140,10 +142,11 @@ impl Labels {
     }
 }
 
-impl Program {
-    /// Per output of its nodes stating so ([`crate::Port::labelled`](fn@crate::Port::labelled)),
-    /// in any part of the structure, the label of its value as of its part's last run, or why it has
-    /// none ([`crate::label`]); an output of a part that has not run yet is not there.
+impl CompiledPipeline {
+    /// Per output of its node instances stating so
+    /// ([`crate::Port::labelled`](fn@crate::Port::labelled)), in any part of the pipeline, the
+    /// label of its value as of its part's last run, or why it has none ([`crate::label`]); an
+    /// output of a part that has not run yet is not there.
     pub fn labels(&self) -> Vec<OutputLabel> {
         let theirs = self.producers.iter().flat_map(|p| p.labels());
         self.labels.last.iter().cloned().chain(theirs).collect()
@@ -155,21 +158,21 @@ impl Program {
             return;
         }
         let mut last = vec![];
-        for n in 0..self.plan.nodes.len() {
-            let node = &self.plan.nodes[n];
-            if node.component.is_empty() || self.made_again_for(n).is_some() || !self.labels.asking.has(&node.id) {
+        for n in 0..self.plan.instances.len() {
+            let instance = &self.plan.instances[n];
+            if instance.node.is_empty() || self.made_again_for(n).is_some() || !self.labels.asking.has(&instance.id) {
                 continue;
             }
             let outputs: Vec<(usize, String)> =
-                node.decl.outputs.iter().enumerate().filter(|(_, o)| o.labelled).map(|(p, o)| (p, o.name.into())).collect();
-            let id = node.id.clone();
+                instance.decl.outputs.iter().enumerate().filter(|(_, o)| o.labelled).map(|(p, o)| (p, o.name.into())).collect();
+            let id = instance.id.clone();
             last.extend(outputs.into_iter().map(|(p, name)| (id.clone(), name, self.label_at(n, p).said())));
         }
         self.labels.last = last;
     }
 
-    /// The label beside each of `gifts`, what node `of` gives other parts, `slots` their slots by
-    /// name; none where they are not labelled.
+    /// The label beside each of `gifts`, what node instance `of` gives other parts, `slots` their
+    /// slots by name; none where they are not labelled.
     pub(crate) fn gift_labels(&mut self, of: &str, gifts: &[Gift], slots: &[(String, usize)]) -> OfPorts {
         if !self.labels.asking.has(of) {
             return None;
@@ -179,22 +182,22 @@ impl Program {
                 let slot = slots.iter().chain(&self.outputs).find(|o| o.0 == *name).map(|o| o.1);
                 slot.map_or_else(Labelled::default, |s| self.label_of(s))
             }
-            // The source first, then every node its functions call, which it reads.
-            Gift::Open(nodes, ..) => {
-                let n = self.plan.nodes.iter().position(|n| Some(&n.id) == nodes.first());
+            // The source first, then every node instance its functions call, which it reads.
+            Gift::Open(instances, ..) => {
+                let n = self.plan.instances.iter().position(|n| Some(&n.id) == instances.first());
                 n.map_or_else(Labelled::default, |n| self.label_open(n))
             }
         };
         Some(gifts.iter().map(label).collect::<Vec<_>>().into())
     }
 
-    /// The label of the open functions node `n` gives.
+    /// The label of the open functions node instance `n` gives.
     fn label_open(&mut self, n: usize) -> Labelled {
-        let decl = &self.plan.nodes[n].decl;
+        let decl = &self.plan.instances[n].decl;
         let open = |p: &usize| decl.functions.iter().any(|f| f.domain == Domain::Open && f.writes_output(*p));
         let open: Vec<usize> = (0..decl.outputs.len()).filter(open).collect();
         if open.is_empty() {
-            return Labelled::not(format!("`{}` gives no open functions", self.plan.nodes[n].id));
+            return Labelled::not(format!("`{}` gives no open functions", self.plan.instances[n].id));
         }
         let all: Vec<Labelled> = open.into_iter().map(|p| self.label_at(n, p)).collect();
         joined(Digest::of("open functions"), Digest::of("open functions"), &all)
@@ -203,53 +206,53 @@ impl Program {
     /// The label of slot `slot`'s value of this run.
     fn label_of(&mut self, slot: usize) -> Labelled {
         if self.plan.late.contains_key(&slot) {
-            let of = self.plan.writer.get(&slot).map_or("", |w| &self.plan.nodes[w.0].id);
+            let of = self.plan.writer.get(&slot).map_or("", |w| &self.plan.instances[w.0].id);
             return Labelled::not(format!("it is made of what `{of}` made a run before, over a late edge"));
         }
         let slot = self.plan.copies.get(&slot).copied().unwrap_or(slot);
         let Some(&(w, _)) = self.plan.writer.get(&slot) else { return Labelled::not("nothing writes it") };
-        match self.plan.nodes[w].slots.iter().position(|&s| s == slot) {
+        match self.plan.instances[w].slots.iter().position(|&s| s == slot) {
             Some(p) => self.label_at(w, p),
             None => Labelled::not("nothing writes it"),
         }
     }
 
-    /// The label of output `p` of node `n` of this run, worked out once a run.
+    /// The label of output `p` of node instance `n` of this run, worked out once a run.
     pub(super) fn label_at(&mut self, n: usize, p: usize) -> Labelled {
         if let Some(l) = self.labels.made.get(&(n, p)) {
             return l.clone();
         }
         // Asked for again before it is known, it is made of itself.
-        self.labels.made.insert((n, p), Labelled::not(format!("`{}` is made of itself, on a cycle", self.plan.nodes[n].id)));
+        self.labels.made.insert((n, p), Labelled::not(format!("`{}` is made of itself, on a cycle", self.plan.instances[n].id)));
         let label = self.label_made(n, p);
         self.labels.made.insert((n, p), label.clone());
         label
     }
 
-    /// [`Program::label_at`], worked out.
+    /// [`CompiledPipeline::label_at`], worked out.
     fn label_made(&mut self, n: usize, p: usize) -> Labelled {
-        let node = &self.plan.nodes[n];
+        let instance = &self.plan.instances[n];
         if let Some(&root) = self.arrived_root.get(&n) {
             return self.label_of(root);
         }
         if self.made_again_for(n).is_some() {
-            return Labelled::not(format!("`{}` is made again across a gate or a late edge", node.id));
+            return Labelled::not(format!("`{}` is made again across a gate or a late edge", instance.id));
         }
         if self.dynamic[n].as_any().is::<Giver>() {
-            let label = self.labels.entered.get(&node.id).cloned().unwrap_or_default();
+            let label = self.labels.entered.get(&instance.id).cloned().unwrap_or_default();
             return self.label_whole(label);
         }
         if self.known.arrives(n) {
             return self.label_arrived(n, p);
         }
-        if node.component.is_empty() {
-            return match node.bound.first() {
+        if instance.node.is_empty() {
+            return match instance.bound.first() {
                 Some(&Some(slot)) if self.hands_on.contains(&n) => self.label_of(slot),
-                _ => Labelled::not(format!("`{}` is made on another machine", node.id)),
+                _ => Labelled::not(format!("`{}` is made on another machine", instance.id)),
             };
         }
         if self.rounds.iter().any(|r| r.body.iter().any(|c| c.0 == n)) {
-            return Labelled::not(format!("`{}` is made in rounds, on a cycle", node.id));
+            return Labelled::not(format!("`{}` is made in rounds, on a cycle", instance.id));
         }
         match self.making(n, p) {
             Ok(MadeOf { by, reads, .. }) => {
@@ -260,23 +263,23 @@ impl Program {
         }
     }
 
-    /// What output `p` of node `n`, a component's, is made by and of in this run, or why that is
-    /// not known.
+    /// What output `p` of node instance `n`, a node's, is made by and of in this run, or why that
+    /// is not known.
     pub(super) fn making(&mut self, n: usize, p: usize) -> Result<MadeOf, Arc<str>> {
-        let node = &self.plan.nodes[n];
-        let made = Making::of(&node.decl, p).map_err(|why| format!("`{}` {why}", node.id))?;
-        let (component, id) = (node.component.clone(), node.id.clone());
-        let mut by = Digest::of("node").text(&component).text(node.decl.outputs[p].name);
-        let knobs = &node.knobs;
+        let instance = &self.plan.instances[n];
+        let made = Making::of(&instance.decl, p).map_err(|why| format!("`{}` {why}", instance.id))?;
+        let (node, id) = (instance.node.clone(), instance.id.clone());
+        let mut by = Digest::of("instance").text(&node).text(instance.decl.outputs[p].name);
+        let knobs = &instance.knobs;
         by = knobs.values.iter().chain(&knobs.recompiling).fold(by, |d, (name, v)| d.text(name).bits(*v));
         let (parts_in, parts_out) = (&knobs.held_in, &knobs.held_out);
         by = by.text(&format!("{:?} {:?} {parts_in:?} {parts_out:?}", knobs.offered, knobs.without));
-        for port in node.decl.inputs.iter().chain(&node.decl.outputs) {
+        for port in instance.decl.inputs.iter().chain(&instance.decl.outputs) {
             by = by.text(port.name).text(&port.category_name()).held(port.held);
         }
-        let bound: Vec<(usize, &str, Option<usize>)> = made.reads.iter().map(|&i| (i, node.decl.inputs[i].name, node.bound[i])).collect();
+        let bound: Vec<(usize, &str, Option<usize>)> = made.reads.iter().map(|&i| (i, instance.decl.inputs[i].name, instance.bound[i])).collect();
         by = bound.iter().fold(by, |d, (_, name, slot)| d.text(name).words(&[slot.is_some().into()]));
-        let code = self.labels.codes.entry(component).or_insert_with_key(|c| code(&self.lib, c)).clone();
+        let code = self.labels.codes.entry(node).or_insert_with_key(|c| code(&self.lib, c)).clone();
         // Every input's, whatever the first says: each state on the way is looked at in each run.
         let bound: Vec<(usize, usize)> = bound.iter().filter_map(|&(i, _, slot)| Some((i, slot?))).collect();
         let of: Vec<(usize, Labelled)> = bound.into_iter().map(|(i, slot)| (i, self.label_of(slot))).collect();
@@ -293,28 +296,28 @@ impl Program {
         if let Some(from) = self.labels.kept.get(&id).and_then(|k| k.from) {
             by = by.text("begun from").label(from);
         }
-        let decl = &self.plan.nodes[n].decl;
+        let decl = &self.plan.instances[n].decl;
         let reads = of.into_iter().map(|(i, l)| (decl.inputs[i].name, l)).collect();
         Ok(MadeOf { by: by.label(code).end(), code, folds: made.folds, reads })
     }
 
-    /// The digest of the code of component `name`, worked out once.
+    /// The digest of the code of node `name`, worked out once.
     pub(super) fn code_of(&mut self, name: &str) -> Result<Label, Arc<str>> {
         self.labels.codes.entry(name.into()).or_insert_with_key(|c| code(&self.lib, c)).clone()
     }
 
-    /// The label of output `p` of arriving node `n`: of changes, and where it holds the last value
-    /// that arrived, that value's; else the empty value's in a run nothing arrived in.
+    /// The label of output `p` of arriving node instance `n`: of changes, and where it holds the
+    /// last value that arrived, that value's; else the empty value's in a run nothing arrived in.
     fn label_arrived(&self, n: usize, p: usize) -> Labelled {
-        let node = &self.plan.nodes[n];
+        let instance = &self.plan.instances[n];
         if self.known.back().any(|(_, at)| at == n) {
-            return Labelled::not(format!("what arrives of `{}` is made of what is given it, on a cycle", node.id));
+            return Labelled::not(format!("what arrives of `{}` is made of what is given it, on a cycle", instance.id));
         }
-        let port = &node.decl.outputs[p];
-        let held = port.changes.is_some() || self.known.holds(n) || self.labels.fresh.contains(&node.id);
-        match self.labels.took.get(&node.id).filter(|_| held) {
+        let port = &instance.decl.outputs[p];
+        let held = port.changes.is_some() || self.known.holds(n) || self.labels.fresh.contains(&instance.id);
+        match self.labels.took.get(&instance.id).filter(|_| held) {
             Some(all) => self.label_whole(all.get(p).cloned().unwrap_or_default()),
-            None if held && self.known.took(&node.id) => Labelled::Unasked,
+            None if held && self.known.took(&instance.id) => Labelled::Unasked,
             None => {
                 let label = Digest::of("nothing arrived").text(&port.category_name()).end();
                 Labelled::As(Made { label, by: None, whole: Arc::default(), any: false })
@@ -334,7 +337,7 @@ impl Program {
     }
 
     /// What enters at input node `name` with `words`, a value of `element`, and the label it has
-    /// from then on: to be kept once it is taken ([`Program::entered`]).
+    /// from then on: to be kept once it is taken ([`CompiledPipeline::entered`]).
     pub(super) fn entering(&self, name: &str, element: &InputElement, words: &[u32]) -> (Option<Entered>, Labelled) {
         let whole = self.caller.whole.contains_key(name).then(another);
         let asking = &self.labels.asking;
@@ -342,7 +345,7 @@ impl Program {
         (entered, entered.map_or_else(Labelled::default, |e| asking.entry(name, Some(e), &[])))
     }
 
-    /// [`Program::entering`] of field `field` set to `value`.
+    /// [`CompiledPipeline::entering`] of field `field` set to `value`.
     pub(super) fn entering_field(&self, name: &str, field: &str, value: f64) -> (Option<Entered>, Labelled) {
         let asking = &self.labels.asking;
         let entered = asking.one_set(name, self.caller.entered.get(name).copied(), field, value);
@@ -352,8 +355,8 @@ impl Program {
         (entered, entered.map_or_else(Labelled::default, |e| asking.entry(name, Some(e), &fields)))
     }
 
-    /// `entered` is what entered at input node `name` so far; none: something no node asks the
-    /// label of.
+    /// `entered` is what entered at input node `name` so far; none: something no node instance asks
+    /// the label of.
     pub(super) fn entered(&mut self, name: &str, entered: Option<Entered>) {
         match self.caller.entered.get_mut(name) {
             Some(e) => *e = entered.unwrap_or(Entered::UNSEEN),
@@ -361,12 +364,12 @@ impl Program {
         }
     }
 
-    /// [`Labels::begin`], of a producer's program.
+    /// [`Labels::begin`], of a producer's pipeline.
     pub(crate) fn begin_labels(&mut self, asking: &Arc<Asking>) {
         self.labels.begin(asking);
     }
 
-    /// [`Labels::told`], of a producer's program.
+    /// [`Labels::told`], of a producer's pipeline.
     pub(crate) fn told_labels(&mut self, asking: &Arc<Asking>, entered: &HashMap<String, Labelled>, lacking: &[String]) {
         self.labels.told(asking, entered, lacking);
     }
@@ -381,7 +384,7 @@ impl Program {
         let asking = &self.labels.asking;
         let set = self.caller.inputs.iter().find(|i| i.name == name);
         let mut entered = self.caller.entered.get(name).copied();
-        // One given whole while no node asked is held still.
+        // One given whole while no node instance asked is held still.
         if !asking.of_changes(name) && let Some(set) = set {
             entered = match &set.words {
                 Some((element, words)) => asking.entering(name, None, element, &words.one(), None),
@@ -391,7 +394,7 @@ impl Program {
         asking.entry(name, entered, set.map_or(&[], |s| &s.fields))
     }
 
-    /// Every part is told what is labelled and what entered so far, once this program took over
+    /// Every part is told what is labelled and what entered so far, once this pipeline took over
     /// from another.
     pub(super) fn tell_labels(&mut self, asked: bool) {
         if !asked && self.labels.asking.none() {
@@ -428,7 +431,7 @@ fn joined(mut label: Digest, mut by: Digest, of: &[Labelled]) -> Labelled {
     Labelled::As(Made { label: label.end(), by: came.then(|| by.end()), whole: Arc::new(whole), any })
 }
 
-/// What makes an output, by what its component declares.
+/// What makes an output, by what its node declares.
 struct Making {
     /// The inputs read, by index, in order.
     reads: Vec<usize>,
@@ -438,7 +441,7 @@ struct Making {
 
 impl Making {
     /// Of output `p` of `decl`, or why it depends on more than what its functions are given.
-    fn of(decl: &Component, p: usize) -> Result<Making, String> {
+    fn of(decl: &Node, p: usize) -> Result<Making, String> {
         let writes = |f: &&FnDecl| f.writes.iter().any(|w| w.output().is_some_and(|o| o.0 == p));
         let mut makes: Vec<&FnDecl> = decl.functions.iter().filter(writes).collect();
         if makes.iter().any(|f| f.reads_state() || f.writes_state()) {

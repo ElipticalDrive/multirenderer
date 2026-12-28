@@ -1,6 +1,6 @@
-//! The form of the colour a structure gives out: the shading clips it at 2^headroom, the knob
+//! The form of the colour a pipeline gives out: the shading clips it at 2^headroom, the knob
 //! needing recompilation `headroom` of its view, and keeps what lies below zero. A shipped
-//! structure at headroom 0 gives nothing above 1.0, at headroom 2 nothing above 4.0 and the same
+//! pipeline at headroom 0 gives nothing above 1.0, at headroom 2 nothing above 4.0 and the same
 //! wherever its light lies below 1; a change of the headroom leaves stale exactly the nodes asking
 //! it, every writer of colour among them. A colour above full white, its view asking the headroom
 //! for it, comes through every node the system makes to hand it on as it was written: a gate, two
@@ -10,10 +10,10 @@
 //! hold at the headroom, and a writer whose stated rounding loss is more than half a step of it.
 use std::sync::Arc;
 
-use mr_core::structure::{Edge, Gate, Structure};
-use mr_core::{Access, BuiltStructure, Component, Departs, Domain, DynNode, Empty, FnDecl, Io, KnobDecl, Library, Loss, Options, Port, Program, Read, Stored, Write, Why};
+use mr_core::pipeline::{Edge, Gate, Pipeline};
+use mr_core::{Access, BuiltPipeline, Node, Departs, Domain, DynInstance, Empty, FnDecl, Io, KnobDecl, Library, Loss, Options, Port, CompiledPipeline, Read, Stored, Write, Why};
 use mr_parts::planted::{BRIGHT, bare};
-use mr_core::structure::generic::{Join, Split};
+use mr_core::pipeline::generic::{Join, Split};
 
 mr_core::roles! { in { r#in, colour, view } out { out, colour } }
 
@@ -25,24 +25,24 @@ mr_core::parts! {
 
 const SIZE: [u32; 2] = [64, 40];
 
-/// The shipped structure `name` (`NAME SETTING...`) with its view's headroom set to `headroom`.
-fn at(name: &str, headroom: u32) -> BuiltStructure {
-    let mut g = mr_testing::structure(name);
+/// The shipped pipeline `name` (`NAME SETTING...`) with its view's headroom set to `headroom`.
+fn at(name: &str, headroom: u32) -> BuiltPipeline {
+    let mut g = mr_testing::pipeline(name);
     let view = g.inputs.iter_mut().find(|i| i.name == "view").expect("a view");
     view.fields.push(("headroom".into(), headroom.into()));
     g
 }
 
-/// The program of `name` at `headroom`, or none where its devices are lacking.
-fn program(name: &str, headroom: u32) -> Option<Program> {
+/// The pipeline of `name` at `headroom`, or none where its devices are lacking.
+fn compiled_pipeline(name: &str, headroom: u32) -> Option<CompiledPipeline> {
     match mr_testing::compiled(&at(name, headroom), &mr_parts::library(), Options::default())? {
         Ok(p) => Some(p),
         Err(e) => panic!("{name}: {e:?}"),
     }
 }
 
-/// The channels of the output `image` of one frame of `p`.
-fn channels(mut p: Program) -> Vec<f32> {
+/// The channels of the output `image` of one run of `p`.
+fn channels(mut p: CompiledPipeline) -> Vec<f32> {
     let out = mr_testing::outputs_at(&mut p, SIZE).unwrap_or_else(|e| panic!("{e:?}"));
     let image = out.iter().find(|o| o.name == "image").expect("an output image");
     image.words.iter().map(|&w| f32::from_bits(w)).collect()
@@ -51,7 +51,7 @@ fn channels(mut p: Program) -> Vec<f32> {
 /// `name` at headroom 0 and 2: nothing above the top of each; equal below 1; returns the
 /// largest channel at headroom 2.
 fn clipped_at_the_headroom(name: &str) -> Option<f32> {
-    let (none, two) = (channels(program(name, 0)?), channels(program(name, 2)?));
+    let (none, two) = (channels(compiled_pipeline(name, 0)?), channels(compiled_pipeline(name, 2)?));
     assert_eq!(none.len(), two.len());
     let top = |v: &[f32]| v.iter().copied().fold(f32::MIN, f32::max);
     assert!(top(&none) <= 1.0, "{name}: {} above 1 at headroom 0", top(&none));
@@ -67,7 +67,7 @@ fn clipped_at_the_headroom(name: &str) -> Option<f32> {
 }
 
 #[test]
-fn a_plain_structure_gives_its_colour_clipped_at_its_headroom() {
+fn a_plain_pipeline_gives_its_colour_clipped_at_its_headroom() {
     let top = clipped_at_the_headroom("plain").expect("the CPU");
     eprintln!("plain: largest channel at headroom 2: {top}");
     if let Some(top) = clipped_at_the_headroom("plain walk.place=gpu prim.place=gpu shade.place=gpu") {
@@ -86,16 +86,16 @@ fn a_lit_writer_gives_its_colour_clipped_at_its_headroom() {
     }
 }
 
-/// A component of the library rewriting the structure's output in place, whose own code asks
+/// A node of the library rewriting the pipeline's output in place, whose own code asks
 /// nothing of the form's knob `knob`: its output of a type stating a form, carrying an input of
-/// that type, its other inputs among the structure `g`'s, and no code of it naming the knob.
-fn formless_rewriter(g: &BuiltStructure, knob: &str) -> &'static str {
+/// that type, its other inputs among the pipeline `g`'s, and no code of it naming the knob.
+fn formless_rewriter(g: &BuiltPipeline, knob: &str) -> &'static str {
     let lib = mr_parts::library();
     let made = lib.made();
     made.parts
         .iter()
         .find(|p| {
-            let c = &p.component;
+            let c = &p.node;
             let Some(out) = c.outputs.first() else { return false };
             let formed = out.stored.as_ref().is_some_and(|s| s.form.is_some());
             let carried = out.carries.first().and_then(|n| c.inputs.iter().find(|i| i.name == *n));
@@ -108,17 +108,17 @@ fn formless_rewriter(g: &BuiltStructure, knob: &str) -> &'static str {
                 && c.functions.len() == 1
         })
         .map(|p| p.name)
-        .expect("a component rewriting a formed value in place, asking nothing of the form")
+        .expect("a node rewriting a formed value in place, asking nothing of the form")
 }
 
 /// Every writer of colour asks the headroom, its type's form reading it: the shading and a
 /// rewriter behind it (found by what it is), whose own code asks nothing of it, alike; the rest
-/// of the structure not.
+/// of the pipeline not.
 #[test]
 fn a_change_of_headroom_leaves_stale_exactly_the_nodes_asking_it() {
-    let p = program("spine", 0).expect("the CPU");
+    let p = compiled_pipeline("spine", 0).expect("the CPU");
     assert_eq!(p.incomplete("headroom", 2.0), ["shade"]);
-    let spine = mr_testing::structure("spine");
+    let spine = mr_testing::pipeline("spine");
     let rewriter = formless_rewriter(&spine, "headroom");
     eprintln!("the rewriter behind the output: {rewriter}");
     let g = mr_testing::behind_the_output(&mr_parts::library(), &spine, rewriter);
@@ -156,8 +156,8 @@ const COARSE: KnobDecl = KnobDecl { name: "coarse", default: Some(1.0), doc: "pl
 /// [`refused`], the writer's knob [`COARSE`] at `coarse`.
 fn refused_at(loss: Loss, asked: Option<(u32, u32)>, coarse: f64) -> Option<String> {
     let mut lib = bare::library();
-    lib.components_mut().retain(|(n, _)| *n != bare::ABOVE);
-    lib.components_mut().push((bare::ABOVE, mr_core::component_maker(move || Component { loss, knobs: vec![COARSE], ..bare::bright() })));
+    lib.nodes_mut().retain(|(n, _)| *n != bare::ABOVE);
+    lib.nodes_mut().push((bare::ABOVE, mr_core::node_maker(move || Node { loss, knobs: vec![COARSE], ..bare::bright() })));
     let g = mr_testing::built(|s| {
         let mut view = s.input(&bare::found().input).named("view").field("w", 8).field("h", 4);
         if let Some((headroom, precision)) = asked {
@@ -167,7 +167,7 @@ fn refused_at(loss: Loss, asked: Option<(u32, u32)>, coarse: f64) -> Option<Stri
         b.read(In::view, view);
         s.output(b.out(Out::colour)).named("o");
     });
-    Program::compile_with(&g, &lib, Options::default()).err().map(|e| {
+    CompiledPipeline::compile_with(&g, &lib, Options::default()).err().map(|e| {
         assert!(e.iter().all(|e| *e == (Why::Value, "b")), "{e:?}");
         mr_core::compile::said(&e)
     })
@@ -224,10 +224,10 @@ fn every_writer_of_the_library_meets_the_default_precision() {
     let made = lib.made();
     let mut held = 0;
     for p in &made.parts {
-        for form in p.component.outputs.iter().filter_map(|o| o.stored?.form) {
+        for form in p.node.outputs.iter().filter_map(|o| o.stored?.form) {
             assert!(form.knobs.iter().map(|k| k.0).eq(["headroom", "precision"]));
             let most = (form.leaves)(&[f64::from(mr_parts::image::HIGHEST), mr_parts::image::ASKED]).expect("a bound");
-            for (device, steps) in p.component.loss.stated() {
+            for (device, steps) in p.node.loss.stated() {
                 assert!(steps <= most, "{}: {steps} steps on {device}, at most {most}", p.name);
                 held += 1;
             }
@@ -252,7 +252,7 @@ fn words(name: &'static str) -> Port {
 /// Its input's stored words: as open functions made over them, or as numbers.
 struct WordsOf(Stored, bool);
 
-impl DynNode for WordsOf {
+impl DynInstance for WordsOf {
     fn call(&mut self, _: usize, io: &mut Io) {
         let words = (self.0.upload)(io.read_value(In::r#in).expect("a value bound"));
         match self.1 {
@@ -270,7 +270,7 @@ fn stored() -> Stored {
 /// The first three words the open functions it takes give, as numbers.
 struct Asked;
 
-impl DynNode for Asked {
+impl DynInstance for Asked {
     fn call(&mut self, _: usize, io: &mut Io) {
         let f = io.read::<Words>(In::r#in).clone();
         io.write_value(Out::out, Box::new((0..3).map_while(|k| f(k)).collect::<Vec<u32>>()));
@@ -282,20 +282,21 @@ impl DynNode for Asked {
 fn library() -> Library {
     let mut lib = bare::library();
     let native = lib.native_apis();
-    let part = |input: Port, output: Port, (read, out, domain), make: fn() -> Box<dyn DynNode>| {
+    let part = |input: Port, output: Port, (read, out, domain), make: fn() -> Box<dyn DynInstance>| {
         let function = FnDecl {
             reads: vec![Read::Input { input: 0, how: read }],
             writes: vec![Write::Output { port: 0, how: out }],
             apis: native.clone(),
             ..FnDecl::new("f", domain)
         };
-        let c = Component {
+        let c = Node {
             inputs: vec![input],
             outputs: vec![output],
             functions: vec![function],
-            ..Component::new("A planted reader of words.", mr_core::node_maker(move |_| make()))
+            doc: "A planted reader of words.",
+            ..Node::new(mr_core::instance_maker(move |_| make()))
         };
-        mr_core::component_maker(move || c.clone())
+        mr_core::node_maker(move || c.clone())
     };
     // The library's colours cross no asynchronous edge; read here by a type that lets them, so that
     // what such an edge does to a colour is seen too.
@@ -307,14 +308,14 @@ fn library() -> Library {
         ("over", part(colour(), words("out"), (Access::AtAny, mr_core::Out::Callable, Domain::Open), || Box::new(WordsOf(stored(), true)))),
         ("asked", part(words("in"), numbers("out"), once(Access::Calls), || Box::new(Asked))),
     ];
-    lib.components_mut().extend(parts);
+    lib.nodes_mut().extend(parts);
     lib
 }
 
-/// The first colour output `o` of the program shows, once one arrived.
-fn arrived(name: &str, program: impl FnOnce(&Structure)) -> [f32; 3] {
-    let g = mr_testing::built(program);
-    let mut p = Program::compile_with(&g, &library(), Options::default()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+/// The first colour output `o` of the pipeline shows, once one arrived.
+fn arrived(name: &str, compiled_pipeline: impl FnOnce(&Pipeline)) -> [f32; 3] {
+    let g = mr_testing::built(compiled_pipeline);
+    let mut p = CompiledPipeline::compile_with(&g, &library(), Options::default()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
     let started = std::time::Instant::now();
     loop {
         let shown = p.next_stored().unwrap_or_else(|f| panic!("{name}: {f}"));

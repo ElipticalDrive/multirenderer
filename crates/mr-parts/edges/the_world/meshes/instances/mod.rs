@@ -45,7 +45,7 @@ pub(crate) fn placed_box(instance: &Instance, lo: [f32; 3], hi: [f32; 3]) -> ([f
     out
 }
 
-/// The WGSL of [`placed`] and [`placed_box`] over the instances a component keeps in its storage
+/// The WGSL of [`placed`] and [`placed_box`] over the instances a node keeps in its storage
 /// `$self.copies` (twelve words each, their stored form): `fn $self.placed(i, p) -> vec3<f32>`,
 /// where instance `i` places `p`, and `fn $self.placed_box(i, lo, hi) -> array<vec3<f32>, 2>`.
 macro_rules! placing_wgsl {
@@ -122,7 +122,7 @@ pub(crate) const WHOLE: mr_core::Region = mr_core::Region {
     },
 };
 
-/// What an instances edge carries: this frame's list.
+/// What an instances edge carries: this run's list.
 pub type Value = list::Value<Instance>;
 
 /// What WGSL code sees of an instance.

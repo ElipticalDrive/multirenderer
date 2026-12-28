@@ -10,24 +10,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use mr_core::{BuiltStructure, Library};
+use mr_core::{BuiltPipeline, Library};
 use mr_parts::World;
 
 /// What the kinds' things are found in.
 #[derive(Clone)]
 pub struct Seen {
-    /// The library: components, node types, APIs, and the edge types their ports are of.
+    /// The library: nodes, node types, APIs, and the edge types their ports are of.
     pub library: Library,
     /// The worlds, by name.
     pub worlds: Vec<(&'static str, World)>,
-    /// The structures, by name.
-    pub structures: Vec<(String, BuiltStructure)>,
+    /// The pipelines, by name.
+    pub pipelines: Vec<(String, BuiltPipeline)>,
 }
 
 impl Seen {
     /// All that is shipped.
     pub fn shipped() -> Seen {
-        Seen { library: mr_parts::library(), worlds: mr_parts::worlds(), structures: crate::shipped() }
+        Seen { library: mr_parts::library(), worlds: mr_parts::worlds(), pipelines: crate::shipped() }
     }
 }
 
@@ -43,14 +43,14 @@ impl Thing {
     pub fn new(name: impl ToString, value: impl Any) -> Thing {
         Thing { name: name.to_string(), value: Box::new(value) }
     }
-    /// Its declaration, a `T` as its kind's [`Kind::all`] made it.
+    /// Its declaration, a `T` as its kind's [`ThingKind::all`] made it.
     pub fn of<T: Any>(&self) -> &T {
         self.value.downcast_ref().unwrap_or_else(|| panic!("{} is no {}", self.name, std::any::type_name::<T>()))
     }
 }
 
 /// A kind of thing.
-pub struct Kind {
+pub struct ThingKind {
     /// What it is called.
     pub name: &'static str,
     /// The Rust path of the type declaring one.
@@ -83,8 +83,8 @@ pub struct Promise {
 pub enum By {
     /// Whoever writes a thing of the kind.
     Author,
-    /// Whoever writes a program.
-    Program,
+    /// Whoever writes a pipeline.
+    Pipeline,
     /// The core, of every thing of the kind.
     Core,
 }
@@ -134,7 +134,7 @@ pub enum When {
     Listed,
     /// Before anything is checked with it.
     Checked,
-    /// As a structure holding it is compiled.
+    /// As a pipeline holding it is compiled.
     Compiled,
 }
 
@@ -157,7 +157,7 @@ impl Promise {
 
 /// What of `seen` does not keep its kind's promises, asked of every thing by every
 /// [`Held::Walk`]; a kind nothing is found of is named too, as its walks would ask nothing.
-pub fn broken(kinds: &[Kind], seen: &Seen) -> Vec<String> {
+pub fn broken(kinds: &[ThingKind], seen: &Seen) -> Vec<String> {
     let mut out = vec![];
     for kind in kinds {
         let all = (kind.all)(seen);
@@ -174,7 +174,7 @@ pub fn broken(kinds: &[Kind], seen: &Seen) -> Vec<String> {
 
 /// The holders of `kinds` that let their planted fault pass: a [`Held::Walk`] keeping it, a
 /// [`Held::Refusal`] not refusing it, or not for the reason stated.
-pub fn blind(kinds: &[Kind]) -> Vec<String> {
+pub fn blind(kinds: &[ThingKind]) -> Vec<String> {
     let mut out = vec![];
     for (kind, p) in kinds.iter().flat_map(|k| k.promises.iter().map(move |p| (k, p))) {
         let why = match &p.held {
@@ -317,7 +317,7 @@ fn told(held: &Held) -> Option<(&'static str, &'static str)> {
 /// kinds of one name, or a kind promising one thing twice (the same words, or a section twice with
 /// one holder: a section holds several statements, each with a holder of its own); and a part of
 /// the library named.
-pub fn astray(kinds: &[Kind]) -> Vec<String> {
+pub fn astray(kinds: &[ThingKind]) -> Vec<String> {
     let mut out = vec![];
     let named = |dir: PathBuf| (dir.file_name().expect("a crate's name").to_string_lossy().replace('-', "_"), dir);
     let crates = std::fs::read_dir(root().join("crates")).expect("the crates").flatten().map(|e| named(e.path()));
@@ -367,7 +367,7 @@ pub fn astray(kinds: &[Kind]) -> Vec<String> {
 /// What belongs to no kind of `kinds`, or to two: a directory of parts of the library
 /// ([`mr_parts::KINDS`]), a struct or trait of the core's model; and what a kind says it is made
 /// of that is none.
-pub fn homeless(kinds: &[Kind]) -> Vec<String> {
+pub fn homeless(kinds: &[ThingKind]) -> Vec<String> {
     let mut out = vec![];
     let mut placed = |what: &str, n: usize| {
         if n != 1 {
@@ -384,7 +384,7 @@ pub fn homeless(kinds: &[Kind]) -> Vec<String> {
     };
     let types: BTreeSet<String> = model.iter().flat_map(|(_, text)| text.lines().filter_map(item).collect::<Vec<_>>()).collect();
     assert!(types.len() > 40, "the core's model: {types:?}");
-    let own = |k: &Kind, t: &str| usize::from(k.ty.strip_prefix("mr_core::") == Some(t)) + k.made_of.iter().filter(|m| **m == t).count();
+    let own = |k: &ThingKind, t: &str| usize::from(k.ty.strip_prefix("mr_core::") == Some(t)) + k.made_of.iter().filter(|m| **m == t).count();
     for t in &types {
         placed(&format!("the type `{t}` of the core's model"), kinds.iter().map(|k| own(k, t)).sum());
     }

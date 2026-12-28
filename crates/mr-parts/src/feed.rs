@@ -1,16 +1,16 @@
-//! Feeding a program's input nodes from outside, frame by frame, as the program around a structure
-//! does: a [`World`]'s one value is split per member the program holds (an input of a type of
-//! members stands as its members, `INPUT.PART.PART`), each member given that world's values of
-//! it (its changes: what is held first, then what changes; how it looks). Members are found by
+//! Feeding a pipeline's input nodes from outside, run by run, as the pipeline's code around a
+//! pipeline does: a [`World`]'s one value is split per member the pipeline holds (an input of a
+//! type of members stands as its members, `INPUT.PART.PART`), each member given that world's values
+//! of it (its changes: what is held first, then what changes; how it looks). Members are found by
 //! their type, among several of one type by their path; no part is named. A member nobody reads is
-//! not made. A reader made anew while the program runs is given what is held now of an input whose
+//! not made. A reader made anew while the pipeline runs is given what is held now of an input whose
 //! values are changes ([`mr_core::Port::changes`]): the first value joined with every change since.
-//! So is a member the program held no more for a while (an edge no longer observed) once it holds
+//! So is a member the pipeline held no more for a while (an edge no longer observed) once it holds
 //! it again: its feed went on meanwhile, given to nobody. Whatever gives a member's values is a
-//! source outside the structure ([`mr_core::asking::Source`]), asked on a task of the program's
-//! scheduler or, for a program in another process, at this end of the connection
-//! ([`Feeder::carry`]): a shipped world's feed is one, and a program may write its own
-//! ([`Feeder::supplying`]). The program around ticks the one [`Clock`] they share, once a frame
+//! source outside the pipeline ([`mr_core::asking::Source`]), asked on a task of the pipeline's
+//! scheduler or, for a pipeline's code in another process, at this end of the connection
+//! ([`Feeder::carry`]): a shipped world's feed is one, and a pipeline may write its own
+//! ([`Feeder::supplying`]). The pipeline around ticks the one [`Clock`] they share, once a run
 //! while its worlds go on. Where the readers of a world's changes say what they want of them, a
 //! world gives that alone, part by part ([`Parting`]); where all is wanted, all at once.
 use std::collections::BTreeSet;
@@ -18,7 +18,7 @@ use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use mr_core::asking::{Answer, Answers, Request, Source, Sourced, Sources};
-use mr_core::{BuiltStructure, ChangesJoin, Failure, InputElement, InputValue, Library, Program, compile::{Output, StoredOutput}, renderer::{Shot, shoot}};
+use mr_core::{BuiltPipeline, ChangesJoin, Failure, InputElement, InputValue, Library, CompiledPipeline, compile::{Output, StoredOutput}, renderer::{Shot, shoot}};
 
 use crate::World;
 
@@ -60,7 +60,7 @@ fn fed_by(world: &World, name: &str, ty: std::any::TypeId) -> Option<crate::NewF
 }
 
 /// The input nodes of `inputs` (name, type) some world feeds, each once: their settings are a
-/// world's ([`Feeder::set`]), not the structure's.
+/// world's ([`Feeder::set`]), not the pipeline's.
 pub fn fed_inputs(inputs: &[(String, String)]) -> Vec<String> {
     let (lib, all) = (crate::library(), crate::worlds());
     let mut fed: Vec<String> = vec![];
@@ -74,13 +74,13 @@ pub fn fed_inputs(inputs: &[(String, String)]) -> Vec<String> {
     fed
 }
 /// The time of a feeder's worlds, and each world's settings: what the sources of their members
-/// share. The program around ticks it once a frame while its worlds go on ([`Feeder::feed`],
+/// share. The pipeline around ticks it once a run while its worlds go on ([`Feeder::feed`],
 /// [`Feeder::carry`]) and rouses the sources: each gives a value for every tick, and what it is
 /// asked for between two ticks moves no time.
 #[derive(Clone, Default)]
 pub struct Clock {
     time: Arc<Mutex<Time>>,
-    /// The world of its feeder whose settings it reads; none: a program's own source.
+    /// The world of its feeder whose settings it reads; none: a pipeline's own source.
     world: Option<usize>,
 }
 
@@ -205,7 +205,7 @@ impl Held {
 }
 
 /// Whether the readers of input `input` say what they want of it, by the inputs (name, type) of the
-/// structure as compiled ([`mr_core::asking::told`]).
+/// pipeline as compiled ([`mr_core::asking::told`]).
 fn said_of(input: &str, inputs: &[(String, String)]) -> bool {
     let told = mr_core::asking::told(input);
     inputs.iter().any(|(name, _)| *name == told)
@@ -354,12 +354,13 @@ struct Given {
     /// What its values are made of, and what is said of them: its types, with no parts.
     element: InputElement,
     told: Option<InputElement>,
-    /// The world in [`Feeder::worlds`] feeding it; `None`: the program's own source.
+    /// The world in [`Feeder::worlds`] feeding it; `None`: the pipeline's own source.
     world: Option<usize>,
-    /// Its source, until it is where it runs; and there ([`Program::source`], [`Sources`]).
+    /// Its source, until it is where it runs; and there ([`CompiledPipeline::source`],
+    /// [`Sources`]).
     source: Option<Box<dyn Source>>,
     sourced: Option<Arc<Sourced>>,
-    /// The program holds it no more: its source goes on, giving to nobody.
+    /// The pipeline holds it no more: its source goes on, giving to nobody.
     gone: bool,
 }
 
@@ -369,8 +370,8 @@ impl Given {
         Given { input: input.into(), element: InputElement::of(ty, &[]), told, world, source: Some(source), sourced: None, gone: false }
     }
 
-    /// `answer` as its input's value, and before it what is said of it, if anything: a program
-    /// given both takes them at once ([`Program::set_input`]).
+    /// `answer` as its input's value, and before it what is said of it, if anything: a pipeline
+    /// given both takes them at once ([`CompiledPipeline::set_input`]).
     fn values(&self, answer: Answer) -> Vec<InputValue> {
         let told = self.told.clone().filter(|_| !answer.says.is_empty());
         let told = told.map(|element| (mr_core::asking::told(&self.input), element, answer.says));
@@ -378,12 +379,12 @@ impl Given {
     }
 }
 
-/// A structure whose views ask for what the worlds fed to it use ([`Feeder::asked`]).
+/// A pipeline whose views ask for what the worlds fed to it use ([`Feeder::asked`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Asked {
-    /// The structure, each feature a view says nothing of asked for (1) where a world uses it,
+    /// The pipeline, each feature a view says nothing of asked for (1) where a world uses it,
     /// else not (0); what a view says stays.
-    pub structure: BuiltStructure,
+    pub pipeline: BuiltPipeline,
     /// Each world fed, by name, with the features it uses at its settings.
     pub uses: Vec<(&'static str, BTreeSet<&'static str>)>,
     /// What is asked for that no view said: input node, feature.
@@ -393,9 +394,9 @@ pub struct Asked {
 }
 
 impl Asked {
-    /// `structure` as it stands, no world fed to it.
-    pub fn bare(structure: &BuiltStructure) -> Asked {
-        Asked { structure: structure.clone(), ..Asked::default() }
+    /// `pipeline` as it stands, no world fed to it.
+    pub fn bare(pipeline: &BuiltPipeline) -> Asked {
+        Asked { pipeline: pipeline.clone(), ..Asked::default() }
     }
 
     /// Whether a world fed uses `feature`.
@@ -424,14 +425,14 @@ impl Asked {
         (!off.is_empty()).then(|| format!("asked for as the world uses it; to go without: {}", off.join(" ")))
     }
 }
-/// What feeds a program's input nodes: worlds, each with its settings, and the program's own
+/// What feeds a pipeline's input nodes: worlds, each with its settings, and the pipeline's own
 /// sources, all on one clock.
 pub struct Feeder {
     /// The worlds feeding some input, by name; their settings' values are the clock's.
     worlds: Vec<(&'static str, World)>,
     clock: Clock,
     fed: Vec<Given>,
-    /// Where its sources run for a program in another process ([`Feeder::carry`]).
+    /// Where its sources run for a pipeline in another process ([`Feeder::carry`]).
     apart: Sources,
 }
 
@@ -522,15 +523,15 @@ impl Feeder {
         Ok(Feeder { worlds, clock, fed, apart: Sources::default() })
     }
 
-    /// Its clock, for a program's own source that goes on with its worlds ([`Feeder::supplying`]).
+    /// Its clock, for a pipeline's own source that goes on with its worlds ([`Feeder::supplying`]).
     pub fn clock(&self) -> Clock {
         self.clock.clone()
     }
 
     /// Feeds input `input` (name, type; of a type of members, one of them, as
-    /// [`Program::inputs`] names it) by `source`, the program's own, in place of a world's
-    /// member. Refused, saying why, for a type no input is of, and for one whose changes another
-    /// source began: its readers hold them.
+    /// [`CompiledPipeline::inputs`] names it) by `source`, the pipeline's own, in place of a
+    /// world's member. Refused, saying why, for a type no input is of, and for one whose changes
+    /// another source began: its readers hold them.
     pub fn supplying(&mut self, input: &(String, String), source: Box<dyn Source>) -> Result<(), String> {
         let (name, ty) = input;
         let port = mr_core::input::stored_type(&crate::library(), ty)?;
@@ -551,16 +552,16 @@ impl Feeder {
         self.fed.iter().filter(|f| is(&f.input, input)).find_map(|f| f.world)
     }
 
-    /// `structure`, of `lib`, its views asking for what the worlds fed use, at their settings: for
+    /// `pipeline`, of `lib`, its views asking for what the worlds fed use, at their settings: for
     /// each input whose type states features ([`mr_core::Parts::stated`](field@mr_core::Parts::stated)),
-    /// each it says nothing of is asked for where a world uses it, whether the structure
+    /// each it says nothing of is asked for where a world uses it, whether the pipeline
     /// supports it or not (one that does not is then refused, naming it), else not. The one place
     /// that default is made: whoever chooses the worlds compiles what this gives.
-    pub fn asked(&self, structure: &BuiltStructure, lib: &Library) -> Asked {
+    pub fn asked(&self, pipeline: &BuiltPipeline, lib: &Library) -> Asked {
         let set = self.clock.time().worlds.clone();
         let uses = self.worlds.iter().zip(&set).map(|((name, world), set)| (*name, world.features_at(&set.values))).collect();
-        let mut asked = Asked { uses, ..Asked::bare(structure) };
-        let mut inputs = std::mem::take(&mut asked.structure.inputs);
+        let mut asked = Asked { uses, ..Asked::bare(pipeline) };
+        let mut inputs = std::mem::take(&mut asked.pipeline.inputs);
         for i in &mut inputs {
             let parts = mr_core::input::stored_type(lib, &i.ty).ok().and_then(|p| p.parts);
             for &f in parts.map_or(&[][..], |p| p.stated) {
@@ -574,7 +575,7 @@ impl Feeder {
                 }
             }
         }
-        asked.structure.inputs = inputs;
+        asked.pipeline.inputs = inputs;
         asked
     }
 
@@ -621,11 +622,11 @@ impl Feeder {
         self.fed.iter().filter_map(|f| f.sourced.as_ref()).for_each(Sourced::rouse);
     }
 
-    /// The fed inputs as the program holds them now (`inputs`: name, type): where observing
+    /// The fed inputs as the pipeline holds them now (`inputs`: name, type): where observing
     /// changed the members an input of a type of members stands as, one come that was never held
     /// is fed by the world chosen for its input, its source giving first what one held from the
     /// start holds now. One gone is given nothing, its source going on, and back, what holds now
-    /// ([`Program::source`]).
+    /// ([`CompiledPipeline::source`]).
     fn follow(&mut self, inputs: &[(String, String)]) {
         for f in &mut self.fed {
             f.gone = !inputs.iter().any(|(n, _)| *n == f.input);
@@ -647,19 +648,19 @@ impl Feeder {
         }
     }
 
-    /// The next run of `program` shows its worlds a tick on: each fed input it holds has its
-    /// source at it ([`Program::source`], which asks it between runs too), the clock ticks, and
-    /// what the sources give for it, and for readers whose state started over, is waited for.
-    /// What waits to take over from the program does so first, else after that run
-    /// ([`Program::restarted`]).
-    pub fn feed(&mut self, program: &mut Program) -> Result<(), String> {
-        // The program that runs next is the one fed: its sources hear whose readers began over.
-        program.restarted();
-        let inputs = program.inputs();
+    /// The next run of `compiled` shows its worlds a tick on: each fed input it holds has its
+    /// source at it ([`CompiledPipeline::source`], which asks it between runs too), the clock
+    /// ticks, and what the sources give for it, and for readers whose state started over, is waited
+    /// for. What waits to take over from the pipeline does so first, else after that run
+    /// ([`CompiledPipeline::restarted`]).
+    pub fn feed(&mut self, compiled: &mut CompiledPipeline) -> Result<(), String> {
+        // The pipeline that runs next is the one fed: its sources hear whose readers began over.
+        compiled.restarted();
+        let inputs = compiled.inputs();
         self.follow(&inputs);
         for f in self.fed.iter_mut().filter(|f| !f.gone) {
             if let Some(source) = f.source.take() {
-                f.sourced = Some(program.source_of(&f.input, f.element.clone(), source)?);
+                f.sourced = Some(compiled.source_of(&f.input, f.element.clone(), source)?);
             }
         }
         self.tick();
@@ -667,13 +668,13 @@ impl Feeder {
         Ok(())
     }
 
-    /// For a program in another process, or held elsewhere: its sources run here, and `cross`
-    /// hands the program what they gave and brings what its readers ask of them
-    /// ([`mr_core::renderer::Isolated::carry`], [`Program::carry`]; `None`: the program failed).
-    /// What is asked crosses first; the clock ticks where the worlds go on (`goes_on`: a request
-    /// alone moves no time); what the sources give for both crosses, and what is asked on that
-    /// (by readers that hold nothing any more) is answered at once. To be called before each
-    /// frame is asked for, and whenever else the program around likes. Whether every source has
+    /// For a pipeline in another process, or held elsewhere: its sources run here, and `cross`
+    /// hands the pipeline what they gave and brings what its readers ask of them
+    /// ([`mr_core::renderer::Isolated::carry`], [`CompiledPipeline::carry`]; `None`: the pipeline
+    /// failed). What is asked crosses first; the clock ticks where the worlds go on (`goes_on`: a
+    /// request alone moves no time); what the sources give for both crosses, and what is asked on
+    /// that (by readers that hold nothing any more) is answered at once. To be called before each
+    /// run is asked for, and whenever else the pipeline around likes. Whether every source has
     /// answered what is asked of it as that stands, with nothing more on its way; a source that
     /// crashed instead, and why.
     pub fn carry(
@@ -699,7 +700,7 @@ impl Feeder {
         Ok(self.apart.settled())
     }
 
-    /// Its sources run here, for a program elsewhere ([`Feeder::carry`]).
+    /// Its sources run here, for a pipeline elsewhere ([`Feeder::carry`]).
     fn apart(&mut self) {
         for f in &mut self.fed {
             if let Some(source) = f.source.take() {
@@ -708,7 +709,7 @@ impl Feeder {
         }
     }
 
-    /// The readers of each of `inputs` hold nothing any more, as a program elsewhere named them
+    /// The readers of each of `inputs` hold nothing any more, as a pipeline elsewhere named them
     /// ([`mr_core::renderer::Shot::restarted`]) before anything of them crossed: each fed one's
     /// source gives next what holds now ([`Feeder::carry`]).
     pub fn anew(&mut self, inputs: &[String]) {
@@ -716,8 +717,8 @@ impl Feeder {
         inputs.iter().for_each(|input| self.apart.anew(input));
     }
 
-    /// Its worlds a tick on, as the input values of a program given them with nothing crossing
-    /// (a frame asked for once, a program fed by hand): each fed input's next value, what its
+    /// Its worlds a tick on, as the input values of a pipeline given them with nothing crossing
+    /// (a run asked for once, a pipeline fed by hand): each fed input's next value, what its
     /// source says of it before it; of each input of `anew`, whose readers hold nothing any
     /// more, what holds now.
     pub fn values(&mut self, anew: &[String]) -> Vec<InputValue> {
@@ -739,88 +740,88 @@ impl Feeder {
     }
 }
 
-/// What setting an input of `program` came to (`set`) as a frame's failure: a value it refused.
-/// None of a failed program, which refuses every value: its frame says why.
-pub(crate) fn taken(set: Result<(), String>, program: &Program) -> Result<(), Failure> {
+/// What setting an input of `compiled` came to (`set`) as a run's failure: a value it refused.
+/// None of a failed pipeline, which refuses every value: its run says why.
+pub(crate) fn taken(set: Result<(), String>, compiled: &CompiledPipeline) -> Result<(), Failure> {
     match set {
-        Err(reason) if program.failure().is_none() => Err(Failure::new("the program's inputs", reason)),
+        Err(reason) if compiled.failure().is_none() => Err(Failure::new("the pipeline's inputs", reason)),
         _ => Ok(()),
     }
 }
 
-/// A program with the worlds fed to its input nodes: each frame asked of it ticks their clock
-/// first ([`Feeder::feed`]), and gives the frame's number where an input holds it
-/// ([`crate::frames`]). Otherwise it is the program.
+/// A pipeline with the worlds fed to its input nodes: each run asked of it ticks their clock
+/// first ([`Feeder::feed`]), and gives the view's number where an input holds it
+/// ([`crate::view_number`]). Otherwise it is the pipeline.
 pub struct Fed {
-    pub program: Program,
+    pub compiled: CompiledPipeline,
     pub feeder: Feeder,
-    /// The frames asked of it so far.
-    frames: u32,
+    /// The runs asked of it so far.
+    runs: u32,
 }
 
 impl Fed {
-    /// `program` fed world `world` (at its default settings) at each input node it feeds, any
+    /// `compiled` fed world `world` (at its default settings) at each input node it feeds, any
     /// other input by the one world feeding it ([`Feeder::of_world`]).
-    pub fn with(program: Program, world: &str) -> Result<Fed, String> {
-        let feeder = Feeder::of_world(&program.inputs(), world)?;
-        Ok(Fed::of(program, feeder))
+    pub fn with(compiled: CompiledPipeline, world: &str) -> Result<Fed, String> {
+        let feeder = Feeder::of_world(&compiled.inputs(), world)?;
+        Ok(Fed::of(compiled, feeder))
     }
 
-    /// `program` fed by `feeder`, its first frame to come numbered 1.
-    pub fn of(program: Program, feeder: Feeder) -> Fed {
-        Fed { program, feeder, frames: 0 }
+    /// `compiled` fed by `feeder`, its first run to come numbered 1.
+    pub fn of(compiled: CompiledPipeline, feeder: Feeder) -> Fed {
+        Fed { compiled, feeder, runs: 0 }
     }
 
-    /// [`Program::next_values`], the worlds and the frame's number fed first; a value an input
-    /// refuses fails the frame.
-    pub fn frame(&mut self) -> Result<Vec<Output>, Failure> {
+    /// [`CompiledPipeline::next_values`], the worlds and the view's number fed first; a value an
+    /// input refuses fails the run.
+    pub fn run_once(&mut self) -> Result<Vec<Output>, Failure> {
         self.fed()?;
-        self.program.next_values()
+        self.compiled.next_values()
     }
 
-    /// [`Fed::frame`], made of everything fed so far ([`Program::settled_values`]).
-    pub fn frame_settled(&mut self) -> Result<Vec<Output>, Failure> {
+    /// [`Fed::run`], made of everything fed so far ([`CompiledPipeline::settled_values`]).
+    pub fn run_settled(&mut self) -> Result<Vec<Output>, Failure> {
         self.fed()?;
-        self.program.settled_values()
+        self.compiled.settled_values()
     }
 
-    /// [`Program::next_stored`], the worlds and the frame's number fed first.
-    pub fn frame_stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
+    /// [`CompiledPipeline::next_stored`], the worlds and the view's number fed first.
+    pub fn run_stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
         self.fed()?;
-        self.program.next_stored()
+        self.compiled.next_stored()
     }
 
-    /// The next frame as a shot of a renderer takes it, its cost with it
-    /// ([`mr_core::renderer::shoot`]): of `driven` (the frame's number among it, where an input
+    /// The next run as a shot of a renderer takes it, its cost with it
+    /// ([`mr_core::renderer::shoot`]): of `driven` (the view's number among it, where an input
     /// holds it) and the worlds.
     pub fn shot(&mut self, driven: Vec<InputValue>) -> Shot {
-        let fed = self.feeder.feed(&mut self.program);
-        let mut shot = shoot(&mut self.program, vec![], driven, true);
-        if let Err(reason) = taken(fed, &self.program) {
+        let fed = self.feeder.feed(&mut self.compiled);
+        let mut shot = shoot(&mut self.compiled, vec![], driven, true);
+        if let Err(reason) = taken(fed, &self.compiled) {
             shot.outputs = Err(reason);
         }
         shot
     }
 
-    /// The next frame's inputs fed: the worlds, then its number.
+    /// The next run's inputs fed: the worlds, then its number.
     fn fed(&mut self) -> Result<(), Failure> {
-        let fed = self.feeder.feed(&mut self.program);
-        taken(fed, &self.program)?;
-        self.frames = self.frames.wrapping_add(1);
-        taken(crate::frames::number(&mut self.program, self.frames), &self.program)
+        let fed = self.feeder.feed(&mut self.compiled);
+        taken(fed, &self.compiled)?;
+        self.runs = self.runs.wrapping_add(1);
+        taken(crate::view_number::number(&mut self.compiled, self.runs), &self.compiled)
     }
 }
 
 impl Deref for Fed {
-    type Target = Program;
-    fn deref(&self) -> &Program {
-        &self.program
+    type Target = CompiledPipeline;
+    fn deref(&self) -> &CompiledPipeline {
+        &self.compiled
     }
 }
 
 impl DerefMut for Fed {
-    fn deref_mut(&mut self) -> &mut Program {
-        &mut self.program
+    fn deref_mut(&mut self) -> &mut CompiledPipeline {
+        &mut self.compiled
     }
 }
 
@@ -939,7 +940,7 @@ mod tests {
         }
     }
 
-    /// A member whose source nobody asked for some ticks (the program held it no more: an edge
+    /// A member whose source nobody asked for some ticks (the pipeline held it no more: an edge
     /// observed no longer, then again), its readers holding nothing then: it is given what is held
     /// now, a reader made with it ending as one that heard every value, and its feed goes on from
     /// there.
@@ -1106,14 +1107,14 @@ mod tests {
     fn a_value_that_is_no_change_is_not_given_again() {
         let world = crate::worlds()[0].0;
         let lib = crate::library();
-        let programs = crate::programs().into_iter().map(|p| crate::inputs_of(&p.built().unwrap()));
-        let feeders = programs.map(|inputs| (Feeder::of_world(&inputs, world).unwrap(), inputs));
+        let pipelines = crate::pipelines().into_iter().map(|p| crate::inputs_of(&p.built().unwrap()));
+        let feeders = pipelines.map(|inputs| (Feeder::of_world(&inputs, world).unwrap(), inputs));
         let changes = |f: &Feeder, inputs: &[(String, String)]| -> Vec<String> {
             let of = |g: &Given| inputs.iter().find(|i| i.0 == g.input).and_then(|i| mr_core::input::stored_type(&lib, &i.1).ok());
             f.fed.iter().filter(|g| of(g).is_some_and(|p| p.changes.is_some())).map(|g| g.input.clone()).collect()
         };
         let both = |f: &(Feeder, Vec<(String, String)>)| (1..f.0.fed.len()).contains(&changes(&f.0, &f.1).len());
-        let (mut feeder, inputs) = feeders.into_iter().find(both).expect("a program reading changes and more of its world");
+        let (mut feeder, inputs) = feeders.into_iter().find(both).expect("a pipeline reading changes and more of its world");
         let fed: Vec<String> = feeder.fed.iter().map(|f| f.input.clone()).collect();
         feeder.anew(&fed);
         assert!(feeder.given(false, vec![]).is_empty(), "before the first tick there is no world");

@@ -1,21 +1,21 @@
-//! List inputs ([`mr_core::Port::list`](fn@mr_core::Port::list)), with planted components: an
+//! List inputs ([`mr_core::Port::list`](fn@mr_core::Port::list)), with planted nodes: an
 //! input taking several edges, each a member with its own timing, whatever their number.
 //!
 //! `merge` hands on the items of its members, one member after the other in the order of their
-//! numbers: a merge node is any node reading a list. A loop reading what two outputs gave it
-//! loses nothing of either, equal to a loop by hand; a late member is empty in the first run; a
-//! list with no member runs where it is optional and is refused where it is needed; a component
-//! lacking the list, put in the place of one having it, leaves its edges unread. `summed` is a
+//! numbers: a merge node instance is any node instance reading a list. A loop reading what two
+//! outputs gave it loses nothing of either, equal to a loop by hand; a late member is empty in the
+//! first run; a list with no member runs where it is optional and is refused where it is needed; a
+//! node lacking the list, put in the place of one having it, leaves its edges unread. `summed` is a
 //! node type with a reference, whose technique in text repeats its lines per member: compared
 //! with two members and with none, wrong ones found each way.
 use std::any::TypeId;
 
-use mr_core::known::{Expect, Frame, Known, by_member, given};
-use mr_core::structure::{Node, Part as _, Structure};
+use mr_core::known::{Expect, KnownRun, Known, by_member, given};
+use mr_core::pipeline::{NodeInstance, Part as _, Pipeline};
 use mr_core::{
-    Access, BuiltStructure, Component, Domain, DynNode, EdgeOf, FnDecl, GridSize,
+    Access, BuiltPipeline, Node, Domain, DynInstance, EdgeOf, FnDecl, GridSize,
     InputRole, Io, KnobShape, Knobs, Library, MetaField, NodeType, OutputOf, OutputRole, Port,
-    PortRole, Program, Read, Write, Why, Invalid,
+    PortRole, CompiledPipeline, Read, Write, Why, Invalid,
 };
 use mr_parts::planted::{self, changing};
 use mr_testing::{built, stored_words};
@@ -43,8 +43,8 @@ fn once(reads: &[usize]) -> FnDecl {
     FnDecl { reads, writes: vec![Out::out.write(mr_core::Out::One)], apis: vec![apis().0], ..FnDecl::new("give", Domain::Once) }
 }
 
-fn component(inputs: Vec<Port>, functions: Vec<FnDecl>, new: fn(&Knobs) -> Box<dyn DynNode>) -> Component {
-    Component { inputs, outputs: vec![words("out")], functions, ..Component::new("Planted, of lists.", mr_core::node_maker(new)) }
+fn node(inputs: Vec<Port>, functions: Vec<FnDecl>, new: fn(&Knobs) -> Box<dyn DynInstance>) -> Node {
+    Node { inputs, outputs: vec![words("out")], functions, doc: "Planted, of lists.", ..Node::new(mr_core::instance_maker(new)) }
 }
 
 /// The items of every member of its list input 0, in order, after `own`.
@@ -53,7 +53,7 @@ struct Merge {
     own: Vec<u32>,
 }
 
-impl DynNode for Merge {
+impl DynInstance for Merge {
     fn call(&mut self, _: usize, io: &mut Io) {
         let given = self.members.iter().flat_map(|k| io.read::<Vec<u32>>(*k).clone());
         io.write(Out::out, self.own.iter().copied().chain(given).collect::<Vec<u32>>());
@@ -63,30 +63,30 @@ impl DynNode for Merge {
 /// Marks the node type of `merge` and what stands in its place.
 struct Merged;
 
-fn merge() -> Component {
-    component(vec![words("in").list().optional()], vec![once(&[0])], |k| Box::new(Merge { members: k.members_read(In::r#in), own: vec![] }))
+fn merge() -> Node {
+    node(vec![words("in").list().optional()], vec![once(&[0])], |k| Box::new(Merge { members: k.members_read(In::r#in), own: vec![] }))
 }
 
 /// [`merge`] needing a member, its items of a type synchronous only.
-fn merge_some() -> Component {
+fn merge_some() -> Node {
     let c = merge();
-    Component { inputs: vec![words("in").modes(mr_core::asking::Modes::SYNCHRONOUS).list()], ..c }
+    Node { inputs: vec![words("in").modes(mr_core::asking::Modes::SYNCHRONOUS).list()], ..c }
 }
 
 /// Of the type of [`merge`], with no list: its one item is 7.
-fn merge_none() -> Component {
-    component(vec![], vec![once(&[])], |_| Box::new(Merge { members: vec![], own: vec![7] }))
+fn merge_none() -> Node {
+    node(vec![], vec![once(&[])], |_| Box::new(Merge { members: vec![], own: vec![7] }))
 }
 
 /// Of the type of [`merge`], taking one value of the role.
-fn merge_one() -> Component {
-    component(vec![words("in").optional()], vec![once(&[0])], |_| Box::new(Merge { members: vec![words("in").role()], own: vec![] }))
+fn merge_one() -> Node {
+    node(vec![words("in").optional()], vec![once(&[0])], |_| Box::new(Merge { members: vec![words("in").role()], own: vec![] }))
 }
 
 /// The items 40, 27, 13; `none`: no items.
 struct Items;
 
-impl DynNode for Items {
+impl DynInstance for Items {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, ITEMS.to_vec());
         io.write(Out::none, Vec::<u32>::new());
@@ -95,27 +95,27 @@ impl DynNode for Items {
 
 const ITEMS: [u32; 3] = [40, 27, 13];
 
-fn items() -> Component {
+fn items() -> Node {
     let mut f = once(&[]);
     f.writes.push(Out::none.write(mr_core::Out::One));
-    Component { outputs: vec![words("out"), words("none")], ..component(vec![], vec![f], |_| Box::new(Items)) }
+    Node { outputs: vec![words("out"), words("none")], ..node(vec![], vec![f], |_| Box::new(Items)) }
 }
 
 /// The number of its run, from 1.
 struct Ticks(u32);
 
-impl DynNode for Ticks {
+impl DynInstance for Ticks {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
         io.write(Out::out, vec![self.0]);
     }
 }
 
-fn ticks() -> Component {
+fn ticks() -> Node {
     let mut f = once(&[]);
     f.reads = vec![Read::State];
     f.writes.push(Write::State);
-    component(vec![], vec![f], |_| Box::new(Ticks(0)))
+    node(vec![], vec![f], |_| Box::new(Ticks(0)))
 }
 
 /// Items over `in`, starting as `first`: `out` v / 2 of each above 1 and `more` v / 3 of each
@@ -126,7 +126,7 @@ fn halves_of(items: &[u32]) -> [Vec<u32>; 2] {
     [2, 3].map(|d| items.iter().filter(|v| **v >= d).map(|v| v / d).collect())
 }
 
-impl DynNode for Halves {
+impl DynInstance for Halves {
     fn call(&mut self, _: usize, io: &mut Io) {
         let items: Vec<u32> = io.read::<Vec<u32>>(In::r#in).clone();
         let [half, third] = halves_of(&items);
@@ -136,7 +136,7 @@ impl DynNode for Halves {
     }
 }
 
-fn halves() -> Component {
+fn halves() -> Node {
     let out = |port, how| Write::Output { port, how };
     let f = FnDecl {
         reads: vec![In::r#in.read(Access::AtOwn)],
@@ -145,7 +145,7 @@ fn halves() -> Component {
         ..FnDecl::new("halve", In::r#in.items())
     };
     let outputs = vec![words("out"), words("more"), words("seen")];
-    Component { outputs, ..component(vec![words("in").starts_as(In::first), words("first").optional()], vec![f], |_| Box::new(Halves)) }
+    Node { outputs, ..node(vec![words("in").starts_as(In::first), words("first").optional()], vec![f], |_| Box::new(Halves)) }
 }
 
 fn merged() -> NodeType {
@@ -155,7 +155,7 @@ fn merged() -> NodeType {
         is: Some(TypeId::of::<Merged>()),
         input_roles: vec![mr_core::InputOf::new("in", list)],
         outputs: vec![OutputOf::new("out", list)],
-        form: &[MetaField::IS_COMPARED],
+        fields: &[MetaField::IS_COMPARED],
         ..Default::default()
     }
 }
@@ -163,44 +163,44 @@ fn merged() -> NodeType {
 fn library() -> Library {
     let mut lib = changing::library();
     lib.types_mut().extend([("merged", merged as mr_core::MakeNodeType), ("summed", summed_type)]);
-    lib.components_mut().extend([
-        (Planted::Merge.name(), mr_core::component_of::<Merged>(merge)),
-        ("merge_some", mr_core::component_of::<Merged>(merge_some)),
-        ("merge_none", mr_core::component_of::<Merged>(merge_none)),
-        ("merge_one", mr_core::component_of::<Merged>(merge_one)),
-        (Planted::Items.name(), mr_core::component_maker(items)),
-        (Planted::Ticks.name(), mr_core::component_maker(ticks)),
-        (Planted::Halves.name(), mr_core::component_maker(halves)),
-        ("summed", mr_core::component_of::<Summed>(summed)),
-        ("summed_text", mr_core::component_of::<Summed>(|| summed_text(0, SUMMED))),
-        ("summed_first", mr_core::component_of::<Summed>(|| summed_text(1, SUMMED))),
-        ("summed_empty", mr_core::component_of::<Summed>(|| summed_text(2, SUMMED))),
-        ("summed_back", mr_core::component_of::<Summed>(|| summed_text(3, SUMMED))),
+    lib.nodes_mut().extend([
+        (Planted::Merge.name(), mr_core::node_of::<Merged>(merge)),
+        ("merge_some", mr_core::node_of::<Merged>(merge_some)),
+        ("merge_none", mr_core::node_of::<Merged>(merge_none)),
+        ("merge_one", mr_core::node_of::<Merged>(merge_one)),
+        (Planted::Items.name(), mr_core::node_maker(items)),
+        (Planted::Ticks.name(), mr_core::node_maker(ticks)),
+        (Planted::Halves.name(), mr_core::node_maker(halves)),
+        ("summed", mr_core::node_of::<Summed>(summed)),
+        ("summed_text", mr_core::node_of::<Summed>(|| summed_text(0, SUMMED))),
+        ("summed_first", mr_core::node_of::<Summed>(|| summed_text(1, SUMMED))),
+        ("summed_empty", mr_core::node_of::<Summed>(|| summed_text(2, SUMMED))),
+        ("summed_back", mr_core::node_of::<Summed>(|| summed_text(3, SUMMED))),
     ]);
     lib
 }
 
-fn named<'s>(s: &'s Structure, id: &str, component: Planted) -> Node<'s> {
-    s.add(component).named(id)
+fn named<'s>(s: &'s Pipeline, id: &str, node: Planted) -> NodeInstance<'s> {
+    s.add(node).named(id)
 }
 
-/// The structure `wire` makes around the node `m` of `component`, its `out` shown.
-fn around(component: Planted, wire: impl FnOnce(&Structure, Node)) -> BuiltStructure {
+/// The pipeline `wire` makes around the node instance `m` of `node`, its `out` shown.
+fn around(node: Planted, wire: impl FnOnce(&Pipeline, NodeInstance)) -> BuiltPipeline {
     built(|s| {
-        let m = named(s, "m", component);
+        let m = named(s, "m", node);
         wire(s, m);
         s.output(m.out(Out::out)).named("out");
     })
 }
 
 /// What `out` holds in each of `runs` runs.
-fn runs(g: &BuiltStructure, runs: usize) -> Vec<Vec<u32>> {
-    let mut p = Program::compile(g, &library()).unwrap_or_else(|e| panic!("{g}{e:?}"));
+fn runs(g: &BuiltPipeline, runs: usize) -> Vec<Vec<u32>> {
+    let mut p = CompiledPipeline::compile(g, &library()).unwrap_or_else(|e| panic!("{g}{e:?}"));
     (0..runs).map(|_| stored_words(&mut p).remove("out").expect("shown")).collect()
 }
 
-fn refusals(g: &BuiltStructure) -> Vec<Invalid> {
-    Program::compile(g, &library()).err().expect("refused")
+fn refusals(g: &BuiltPipeline) -> Vec<Invalid> {
+    CompiledPipeline::compile(g, &library()).err().expect("refused")
 }
 
 /// Members named by any numbers are read in the order of the numbers; `read_each` numbers on
@@ -221,7 +221,7 @@ fn a_list_is_read_in_the_order_of_its_members_numbers() {
 
 /// Declared by `node_type!`, the method of a role not required takes a value of the role's edge type,
 /// marked as any value read is, and what such an output gives is of its role's; a list's
-/// members are named, by whoever builds the structure.
+/// members are named, by whoever builds the pipeline.
 #[test]
 fn a_roles_method_takes_its_edge_type_and_a_lists_members_are_named() {
     mod gathers {
@@ -231,11 +231,11 @@ fn a_roles_method_takes_its_edge_type_and_a_lists_members_are_named() {
             roles { items: Vec<u32>, more: Vec<u32> }
             gives { out: Vec<u32> }
             roles { rest: Vec<u32> }
-            form: &[mr_core::MetaField::IS_COMPARED],
+            fields: &[mr_core::MetaField::IS_COMPARED],
         }
     }
     struct Gather;
-    impl mr_core::structure::Part for Gather {
+    impl mr_core::pipeline::Part for Gather {
         type Is<'s> = gathers::Gathers<'s>;
         fn name(&self) -> &'static str {
             "gather"
@@ -246,11 +246,11 @@ fn a_roles_method_takes_its_edge_type_and_a_lists_members_are_named() {
     let g = built(|s| {
         let (a, x) = (named(s, "a", Planted::Items), s.add(Gather));
         x.size(a.out(Out::none)).more(x.rest.late());
-        x.node().read(In::items.member(0), a.out(Out::out));
-        x.node().read(In::items.member(1), x.out).late();
+        x.instance().read(In::items.member(0), a.out(Out::out));
+        x.instance().read(In::items.member(1), x.out).late();
         s.output(x.out).named("out");
     });
-    let into: Vec<(&str, bool)> = g.edges.iter().map(|e| (e.to.port.as_str(), e.timing == mr_core::structure::Timing::Late)).collect();
+    let into: Vec<(&str, bool)> = g.edges.iter().map(|e| (e.to.port.as_str(), e.timing == mr_core::pipeline::Timing::Late)).collect();
     assert_eq!(into, [("size", false), ("more", true), ("items.0", false), ("items.1", true)]);
 }
 
@@ -264,8 +264,8 @@ fn each_member_has_its_own_timing() {
         made.into_iter().next().expect("two").late();
     });
     assert_eq!(runs(&late, 3), [vec![1], vec![1, 2], vec![2, 3]]);
-    let apart = |component: Planted| {
-        around(component, |s, m| {
+    let apart = |node: Planted| {
+        around(node, |s, m| {
             m.read(In::r#in.member(0), named(s, "a", Planted::Items).out(Out::out));
             m.read(In::r#in.member(1), named(s, "t", Planted::Ticks).out(Out::out)).asynchronous();
         })
@@ -276,11 +276,11 @@ fn each_member_has_its_own_timing() {
     assert_eq!(refusals(&apart(Planted::MergeSome)), [(Why::TypeMismatch, "t.out -> m.in.1")]);
 }
 
-/// A list with no member runs where its component does without it, and is refused as any input
+/// A list with no member runs where its node does without it, and is refused as any input
 /// not connected where it needs it.
 #[test]
 fn a_list_without_members_is_as_its_need_says() {
-    let alone = |component: Planted| around(component, |_, _| ());
+    let alone = |node: Planted| around(node, |_, _| ());
     assert_eq!(runs(&alone(Planted::Merge), 1), [Vec::<u32>::new()]);
     assert_eq!(refusals(&alone(Planted::MergeSome)), [(Why::MissingInput, "m")]);
 }
@@ -315,12 +315,12 @@ fn an_edge_enters_a_list_as_one_member() {
     assert!(said.iter().any(|e| *e == (Why::TypeMismatch, "h.out -> m.in.0")), "{said:?}");
 }
 
-/// A component of the type lacking the list, in the place of one having it: its edges stand
-/// unread, whatever their number, and the structure is not refused.
+/// A node of the type lacking the list, in the place of one having it: its edges stand
+/// unread, whatever their number, and the pipeline is not refused.
 #[test]
-fn a_component_without_the_list_leaves_its_edges_unread() {
-    let of = |component: Planted| {
-        around(component, |s, m| {
+fn a_node_without_the_list_leaves_its_edges_unread() {
+    let of = |node: Planted| {
+        around(node, |s, m| {
             let a = named(s, "a", Planted::Items);
             m.read_each(In::r#in, [a.out(Out::out), a.out(Out::none), a.out(Out::out)]);
         })
@@ -331,14 +331,14 @@ fn a_component_without_the_list_leaves_its_edges_unread() {
     assert_eq!(edges, 0, "each unread");
 }
 
-/// A component taking one value of the role, in the place of one having a list of it, reads the first
+/// A node taking one value of the role, in the place of one having a list of it, reads the first
 /// of the list, in whatever order the edges were written; the others stand unread, none is refused,
 /// and the one having the list put back reads each at its old place. An edge into the role alone is
 /// the last of the list.
 #[test]
-fn a_component_taking_fewer_of_a_role_reads_the_first_of_the_list() {
-    let members = |numbers: [Option<usize>; 3], component: Planted| {
-        around(component, |s, m| {
+fn a_node_taking_fewer_of_a_role_reads_the_first_of_the_list() {
+    let members = |numbers: [Option<usize>; 3], node: Planted| {
+        around(node, |s, m| {
             for (k, from) in numbers.into_iter().zip(["t", "a", "b"]) {
                 let from = match from {
                     "t" => named(s, from, Planted::Ticks).out(Out::out),
@@ -361,20 +361,20 @@ fn a_component_taking_fewer_of_a_role_reads_the_first_of_the_list() {
     ] {
         let mut g = members(numbers, Planted::Merge);
         let whole = g.clone();
-        for (component, read, edges) in [("merge", &all, 3), ("merge_one", first, 1), ("merge", &all, 3)] {
-            mr_core::structure::Settings::parse([format!("m={component}").as_str()]).unwrap().apply(&mut g, &lib, &[]).unwrap();
-            assert_eq!(g.edges, whole.edges, "{numbers:?}, {component}");
-            assert_eq!(runs(&g, 1), std::slice::from_ref(read), "{numbers:?}, {component}");
-            assert_eq!(mr_core::meta::taken(&g, &lib).0.edges.len(), edges, "{numbers:?}, {component}");
+        for (node, read, edges) in [("merge", &all, 3), ("merge_one", first, 1), ("merge", &all, 3)] {
+            mr_core::pipeline::Settings::parse([format!("m={node}").as_str()]).unwrap().apply(&mut g, &lib, &[]).unwrap();
+            assert_eq!(g.edges, whole.edges, "{numbers:?}, {node}");
+            assert_eq!(runs(&g, 1), std::slice::from_ref(read), "{numbers:?}, {node}");
+            assert_eq!(mr_core::meta::taken(&g, &lib).0.edges.len(), edges, "{numbers:?}, {node}");
         }
     }
 }
 
 /// So it is however many are connected, and the one edge into the one value is a list's member.
 #[test]
-fn a_component_taking_one_of_a_role_stands_for_one_taking_any_number() {
-    let of = |component: Planted, edges: usize| {
-        around(component, |s, m| {
+fn a_node_taking_one_of_a_role_stands_for_one_taking_any_number() {
+    let of = |node: Planted, edges: usize| {
+        around(node, |s, m| {
             let t = named(s, "t", Planted::Ticks);
             (0..edges).for_each(|k| _ = m.read(In::r#in.member(2 * k + 1), t.out(Out::out)));
         })
@@ -384,32 +384,32 @@ fn a_component_taking_one_of_a_role_stands_for_one_taking_any_number() {
         let mut g = of(Planted::Merge, edges);
         let whole = g.clone();
         assert_eq!(runs(&g, 1), [vec![1; edges]]);
-        for (component, read) in [("merge_one", 1), ("merge", edges)] {
-            mr_core::structure::Settings::parse([format!("m={component}").as_str()]).unwrap().apply(&mut g, &lib, &[]).unwrap();
-            assert_eq!(g.edges, whole.edges, "{component}");
-            assert_eq!(runs(&g, 1), [vec![1; read]], "{component}");
-            assert_eq!(mr_core::meta::taken(&g, &lib).0.edges.len(), read, "{component}");
+        for (node, read) in [("merge_one", 1), ("merge", edges)] {
+            mr_core::pipeline::Settings::parse([format!("m={node}").as_str()]).unwrap().apply(&mut g, &lib, &[]).unwrap();
+            assert_eq!(g.edges, whole.edges, "{node}");
+            assert_eq!(runs(&g, 1), [vec![1; read]], "{node}");
+            assert_eq!(mr_core::meta::taken(&g, &lib).0.edges.len(), read, "{node}");
         }
     }
-    let one = |component: Planted| around(component, |s, m| _ = m.read(In::r#in, named(s, "t", Planted::Ticks).out(Out::out)));
-    for component in [Planted::MergeOne, Planted::Merge] {
-        assert_eq!(runs(&one(component), 1), [[1]], "{component:?}");
+    let one = |node: Planted| around(node, |s, m| _ = m.read(In::r#in, named(s, "t", Planted::Ticks).out(Out::out)));
+    for node in [Planted::MergeOne, Planted::Merge] {
+        assert_eq!(runs(&one(node), 1), [[1]], "{node:?}");
     }
 }
 
 /// One of them observed is refused, by the edge and the observation's name: no input takes what it
-/// carries, so none is there to hand out. The component having the list hands it out.
+/// carries, so none is there to hand out. The node having the list hands it out.
 #[test]
-fn an_edge_observed_into_a_list_its_component_is_without_is_refused() {
-    let of = |component: Planted| {
-        let mut g = around(component, |s, m| {
+fn an_edge_observed_into_a_list_its_node_is_without_is_refused() {
+    let of = |node: Planted| {
+        let mut g = around(node, |s, m| {
             let a = named(s, "a", Planted::Items);
             m.read_each(In::r#in, [a.out(Out::out)]);
         });
-        g.edges.iter_mut().find(|e| e.from.node == "a").expect("the edge").observe = Some("seen".into());
+        g.edges.iter_mut().find(|e| e.from.instance == "a").expect("the edge").observe = Some("seen".into());
         g
     };
-    let made = |component: Planted| Program::compile(&of(component), &library());
+    let made = |node: Planted| CompiledPipeline::compile(&of(node), &library());
     let mut p = made(Planted::Merge).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(p.next_values().unwrap().iter().any(|o| o.name == "seen"));
     let e = made(Planted::MergeNone).err().expect("refused");
@@ -445,17 +445,17 @@ fn a_loop_reading_a_merge_loses_nothing_of_either() {
     assert!(rounds > 3, "several rounds: {rounds}");
     // An item handed on by one alone would leave the other's out.
     let mut lib = library();
-    lib.components_mut().push((Planted::Held.name(), mr_core::component_maker(held_back)));
-    let mut program = Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    lib.nodes_mut().push((Planted::Held.name(), mr_core::node_maker(held_back)));
+    let mut compiled = CompiledPipeline::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     for _ in 0..2 {
-        assert_eq!(stored_words(&mut program)["out"], seen);
+        assert_eq!(stored_words(&mut compiled)["out"], seen);
     }
 }
 
 /// What it runs over, handed on: `in`, starting as `first`.
-fn held_back() -> Component {
+fn held_back() -> Node {
     struct Held;
-    impl DynNode for Held {
+    impl DynInstance for Held {
         fn call(&mut self, _: usize, io: &mut Io) {
             let items = io.read::<Vec<u32>>(In::r#in).clone();
             io.write(Out::out, items);
@@ -464,17 +464,17 @@ fn held_back() -> Component {
     let mut f = once(&[0]);
     f.domain = In::r#in.items();
     f.reads = vec![In::r#in.read(Access::AtOwn)];
-    component(vec![words("in").starts_as(In::first), words("first").optional()], vec![f], |_| Box::new(Held))
+    node(vec![words("in").starts_as(In::first), words("first").optional()], vec![f], |_| Box::new(Held))
 }
 
 /// A list is refused where a function would run over it, or as what an input starts as.
 #[test]
 fn a_list_declared_as_one_value_is_refused() {
-    let said = |c: Component| {
+    let said = |c: Node| {
         let mut lib = library();
-        lib.components_mut().push(("wrong", mr_core::component_maker(move || c.clone())));
+        lib.nodes_mut().push(("wrong", mr_core::node_maker(move || c.clone())));
         let g = around(Planted::Wrong, |s, m| _ = m.read(In::r#in.member(0), named(s, "a", Planted::Items).out(Out::out)));
-        let e = Program::compile(&g, &lib).err().expect("refused");
+        let e = CompiledPipeline::compile(&g, &lib).err().expect("refused");
         assert!(e.iter().any(|e| *e == (Why::Part, "m")), "{e:?}");
         mr_core::compile::said(&e)
     };
@@ -499,14 +499,14 @@ fn a_list_declared_as_one_value_is_refused() {
     c.inputs.push(words("more").starts_as(In::r#in).optional());
     let why = said(c);
     assert!(why.contains("its input `more` starts as `in`, a list"), "{why}");
-    // Whether an input is a list is its component's to say: another of the type takes one value.
+    // Whether an input is a list is its node's to say: another of the type takes one value.
     let mut lib = library();
-    fn plain() -> Component {
-        Component { inputs: vec![words("in").optional()], ..merge() }
+    fn plain() -> Node {
+        Node { inputs: vec![words("in").optional()], ..merge() }
     }
-    lib.components_mut().push(("plain", mr_core::component_of::<Merged>(plain)));
+    lib.nodes_mut().push(("plain", mr_core::node_of::<Merged>(plain)));
     let why = mr_core::meta::refused(&lib).join("\n");
-    assert!(!why.contains("component `plain`"), "{why}");
+    assert!(!why.contains("node `plain`"), "{why}");
 }
 
 /// Marks the node type of `summed`.
@@ -519,7 +519,7 @@ fn summed_type() -> NodeType {
         is: Some(TypeId::of::<Summed>()),
         input_roles: vec![mr_core::InputOf::new("in", readings)],
         outputs: vec![OutputOf::new("out", readings)],
-        form: &[MetaField::IS_COMPARED],
+        fields: &[MetaField::IS_COMPARED],
         ..Default::default()
     }
 }
@@ -532,7 +532,7 @@ struct Sum {
     wrong: u32,
 }
 
-impl DynNode for Sum {
+impl DynInstance for Sum {
     fn call(&mut self, _: usize, io: &mut Io) {
         let count = self.members.len() - usize::from(self.wrong == 1 && self.members.len() > 1);
         let mut sums = vec![u32::from(self.wrong == 2 && count == 0); changing::MANY];
@@ -546,25 +546,26 @@ impl DynNode for Sum {
 }
 
 /// The reference.
-fn summed() -> Component {
+fn summed() -> Node {
     let port = |name| Port { name, ..changing::source().outputs[0].clone() };
     let known = || {
         let all = |r: u32| given(vec![changing::Reading(r); changing::MANY]);
         let expect = |r: u32| vec![Some(Expect::stored(vec![changing::Reading(r); changing::MANY]))];
-        let frames = vec![
-            Frame { inputs: vec![by_member(vec![("0", all(5)), ("1", all(7))])], expect: expect(19) },
-            Frame { inputs: vec![by_member(vec![("0", all(1)), ("1", all(3))])], expect: expect(7) },
+        let all_runs = vec![
+            KnownRun { inputs: vec![by_member(vec![("0", all(5)), ("1", all(7))])], expect: expect(19) },
+            KnownRun { inputs: vec![by_member(vec![("0", all(1)), ("1", all(3))])], expect: expect(7) },
         ];
-        let alone = vec![Frame { inputs: vec![None], expect: expect(0) }];
-        vec![Known { name: "two members", at: vec![], frames }, Known { name: "no member", at: vec![], frames: alone }]
+        let alone = vec![KnownRun { inputs: vec![None], expect: expect(0) }];
+        vec![Known { name: "two members", at: vec![], runs: all_runs }, Known { name: "no member", at: vec![], runs: alone }]
     };
-    Component {
+    Node {
         inputs: vec![port("in").list().optional()],
         outputs: vec![port("out")],
         functions: vec![once(&[0])],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known),
-        ..Component::new("Planted: its members' readings summed.", mr_core::node_maker(|k| Box::new(Sum { members: k.members_read(In::r#in), wrong: 0 })))
+        doc: "Planted: its members' readings summed.",
+        ..Node::new(mr_core::instance_maker(|k| Box::new(Sum { members: k.members_read(In::r#in), wrong: 0 })))
     }
 }
 
@@ -572,20 +573,20 @@ fn summed() -> Component {
 const ROW: KnobShape = KnobShape::new("row", |_| [changing::MANY as u32, 1]);
 
 /// The same in text, over a row, its members read at the call's own index.
-fn summed_text(wrong: u32, code: &'static str) -> Component {
+fn summed_text(wrong: u32, code: &'static str) -> Node {
     let f = FnDecl {
         reads: vec![Read::Input { input: 0, how: Access::AtOwn }],
         writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("sum", Domain::Grid(GridSize::Knobs(&ROW)))
     };
-    Component {
+    Node {
         functions: vec![f],
         code: vec![(apis().1, code)],
         meta: &[],
         tested: Some("summed"),
         known: mr_core::known_maker(mr_core::known::none),
-        new: mr_core::node_maker(move |k| Box::new(Sum { members: k.members_read(In::r#in), wrong })),
+        new: mr_core::instance_maker(move |k| Box::new(Sum { members: k.members_read(In::r#in), wrong })),
         ..summed()
     }
 }
@@ -613,9 +614,9 @@ fn a_list_is_checked_with_members_and_without() {
     let lib = library();
     let refused = mr_core::meta::refused(&lib);
     assert!(!refused.iter().any(|w| w.contains("summed")), "{refused:?}");
-    let sampling = mr_core::check::Sampling { seeds: vec![1], frames: 2, ways: 8 };
+    let sampling = mr_core::scoring::Sampling { seeds: vec![1], runs: 2, ways: 8 };
     let equal = |name: &str| -> Vec<(String, bool)> {
-        let scores = mr_core::check::check(&lib, name, &sampling).into_iter().filter(|s| !s.outcome.as_ref().is_err_and(|e| e.unreachable));
+        let scores = mr_core::scoring::check(&lib, name, &sampling).into_iter().filter(|s| !s.outcome.as_ref().is_err_and(|e| e.unreachable));
         scores.map(|s| (s.placement.clone(), s.outcome.as_ref().map(|i| i.total > 0 && i.equal == i.total).unwrap_or_else(|e| panic!("{s}: {e:?}")))).collect()
     };
     let exact = equal("summed_text");
@@ -625,25 +626,25 @@ fn a_list_is_checked_with_members_and_without() {
     assert!(native("summed_empty"), "ones without members are found");
 }
 
-/// A component and its reference are handed the members of a list in one order, that of the list: one
+/// A node and its reference are handed the members of a list in one order, that of the list: one
 /// taking them from the last to the first is found, against its reference and by known answers.
 #[test]
 fn members_are_compared_in_the_order_of_the_list() {
     let _keep = mr_core::Keep::new();
     let lib = library();
-    let sampling = mr_core::check::Sampling { seeds: vec![1], frames: 2, ways: 8 };
+    let sampling = mr_core::scoring::Sampling { seeds: vec![1], runs: 2, ways: 8 };
     let exact = |name: &str| {
-        let scores = mr_core::check::check(&lib, name, &sampling).into_iter().filter(|s| !s.outcome.as_ref().is_err_and(|e| e.unreachable));
+        let scores = mr_core::scoring::check(&lib, name, &sampling).into_iter().filter(|s| !s.outcome.as_ref().is_err_and(|e| e.unreachable));
         let made: Vec<(u64, u64)> = scores.map(|s| s.outcome.as_ref().map(|i| (i.equal as u64, i.total as u64)).unwrap_or_else(|e| panic!("{s}: {e:?}"))).collect();
         assert!(!made.is_empty() && made.iter().all(|s| s.1 > 0), "{name}: {made:?}");
         made.iter().all(|s| s.0 == s.1)
     };
     assert_eq!(["summed_text", "summed_back"].map(exact), [true, false]);
-    let answered = |c: Component| (summed().known)().iter().all(|k| mr_core::known::run(&c, k).is_ok());
+    let answered = |c: Node| (summed().known)().iter().all(|k| mr_core::known::run(&c, k).is_ok());
     assert_eq!([summed(), summed_text(3, SUMMED)].map(answered), [true, false]);
 }
 
-/// Structures sampled over a library with lists compile or are refused by reason, members bound
+/// Pipelines sampled over a library with lists compile or are refused by reason, members bound
 /// among them.
 #[test]
 fn lists_are_sampled_by_their_members() {
@@ -651,7 +652,7 @@ fn lists_are_sampled_by_their_members() {
     let mut bound = [0; 2];
     for seed in 0..60 {
         let g = mr_core::sample::sample_from(&lib, "merge", seed).expect("listed");
-        for e in g.edges.iter().filter(|e| e.to.node == "n0") {
+        for e in g.edges.iter().filter(|e| e.to.instance == "n0") {
             let (list, k) = mr_core::lists::member(&e.to.port).unwrap_or_else(|| panic!("{}", e.to));
             assert_eq!(list, "in");
             bound[k] += 1;

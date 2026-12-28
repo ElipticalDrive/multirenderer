@@ -1,22 +1,22 @@
-//! The joints a pipeline is made of: each edge type an edge into a node of the shipped structures
-//! carries, once per way it can travel: into a device and out of one, from one engine of a
-//! device to another each way, late, and asynchronous. Each is one structure held to itself with
+//! The joints a pipeline is made of: each edge type an edge into a node instance of the shipped
+//! pipelines carries, once per way it can travel: into a device and out of one, from one engine of
+//! a device to another each way, late, and asynchronous. Each is one pipeline held to itself with
 //! that edge travelling plainly, never to another pipeline: across engines and in time bit for
 //! bit (late and asynchronous once the inputs stand still: the value arrived is the plain one),
-//! across devices within the rounding its components state for them. An edge type a new part
-//! brings adds its own ways; a new structure adds none unless it carries a type no other does. A
-//! way no structure can take is said with why. A crossing planted to lose its value is caught.
+//! across devices within the rounding its nodes state for them. An edge type a new part
+//! brings adds its own ways; a new pipeline adds none unless it carries a type no other does. A
+//! way no pipeline can take is said with why. A crossing planted to lose its value is caught.
 use std::collections::BTreeMap;
 
-use mr_core::structure::Timing;
-use mr_core::{Component, BuiltStructure, Library, Options, Port, Program, UnitSpec, Value, check::Compared, component_maker};
-use mr_testing::{compiled, frame_stored, rounding_bound, shipped, unopened};
+use mr_core::pipeline::Timing;
+use mr_core::{Node, BuiltPipeline, Library, Options, Port, CompiledPipeline, UnitSpec, Value, scoring::Compared, node_maker};
+use mr_testing::{compiled, run_stored, rounding_bound, shipped, unopened};
 
 const SIZE: [u32; 2] = [64, 40];
 
-/// Frames a structure runs, its inputs standing still: a late or asynchronous edge's reader has the
+/// Runs a pipeline makes, its inputs standing still: a late or asynchronous edge's reader has the
 /// value the plain edge gives by the last of them.
-const FRAMES: usize = 6;
+const RUNS: usize = 6;
 
 /// The unit the nodes on the device are put in.
 const UNIT: &str = "joint";
@@ -37,22 +37,22 @@ const WAYS: [Way; 6] = [Way::IntoTheDevice, Way::OutOfTheDevice, Way::BetweenEng
 /// `g` with edge `k` travelling plainly and with it travelling `way`; `engines`: the two APIs of
 /// the device. Every other node is on the host. `None`: it leaves an input node, which runs
 /// nowhere, and the way asks where.
-fn travelling(g: &BuiltStructure, k: usize, way: Way, engines: [&str; 2]) -> Option<(BuiltStructure, BuiltStructure)> {
-    let given = !g.nodes.iter().any(|n| n.id == g.edges[k].from.node);
+fn travelling(g: &BuiltPipeline, k: usize, way: Way, engines: [&str; 2]) -> Option<(BuiltPipeline, BuiltPipeline)> {
+    let given = !g.instances.iter().any(|n| n.id == g.edges[k].from.instance);
     if given && matches!(way, Way::OutOfTheDevice | Way::BetweenEngines | Way::BackBetweenEngines) {
         return None;
     }
     let mut plain = g.clone();
     plain.topology.units.clear();
-    for n in &mut plain.nodes {
+    for n in &mut plain.instances {
         (n.unit, n.api, n.on) = (None, None, vec![]);
     }
-    let (from, to) = (g.edges[k].from.node.clone(), g.edges[k].to.node.clone());
-    let put = |g: &mut BuiltStructure, node: &str, api: &str| {
+    let (from, to) = (g.edges[k].from.instance.clone(), g.edges[k].to.instance.clone());
+    let put = |g: &mut BuiltPipeline, instance: &str, api: &str| {
         if !g.topology.units.iter().any(|u| u.name == UNIT) {
             g.topology.units.push(UnitSpec::on(UNIT, &["gpu"]));
         }
-        let n = mr_testing::node_mut(g, node);
+        let n = mr_testing::instance_mut(g, instance);
         (n.unit, n.api) = (Some(UNIT.into()), Some(api.into()));
     };
     let mut there = plain.clone();
@@ -62,9 +62,9 @@ fn travelling(g: &BuiltStructure, k: usize, way: Way, engines: [&str; 2]) -> Opt
         Way::OutOfTheDevice => put(&mut there, &from, a),
         Way::BetweenEngines | Way::BackBetweenEngines => {
             let (a, b) = if way == Way::BetweenEngines { (a, b) } else { (b, a) };
-            for node in [&from, &to] {
-                put(&mut plain, node, a);
-                put(&mut there, node, a);
+            for instance in [&from, &to] {
+                put(&mut plain, instance, a);
+                put(&mut there, instance, a);
             }
             put(&mut there, &to, b);
         }
@@ -80,29 +80,29 @@ fn options() -> Options {
 
 /// Why edge `k` of `g` cannot travel `way`, no code made to say so; `None`: it can, or a device
 /// that is not opened here keeps it from being told ([`differs`] then says that).
-fn refused(g: &BuiltStructure, k: usize, way: Way, lib: &Library, engines: [&str; 2]) -> Option<String> {
+fn refused(g: &BuiltPipeline, k: usize, way: Way, lib: &Library, engines: [&str; 2]) -> Option<String> {
     let Some((plain, there)) = travelling(g, k, way, engines) else {
         return Some("an input node's value is the caller's".into());
     };
-    let why = |g: &BuiltStructure| Program::refused(g, lib, options());
+    let why = |g: &BuiltPipeline| CompiledPipeline::refused(g, lib, options());
     [there, plain].iter().map(why).find(|e| !e.is_empty() && !unopened(e)).map(|e| mr_core::compile::said(&e))
 }
 
-/// The outputs of the last of [`FRAMES`] frames of `g`; why it is refused (`None`: a device not
+/// The outputs of the last of [`RUNS`] runs of `g`; why it is refused (`None`: a device not
 /// opened here).
-fn last(g: &BuiltStructure, lib: &Library) -> Result<Vec<mr_core::compile::StoredOutput>, Option<String>> {
-    let program = compiled(g, lib, options()).ok_or(None)?.map_err(|e| Some(mr_core::compile::said(&e)))?;
-    let mut fed = mr_testing::fed(program);
+fn last(g: &BuiltPipeline, lib: &Library) -> Result<Vec<mr_core::compile::StoredOutput>, Option<String>> {
+    let compiled_pipeline = compiled(g, lib, options()).ok_or(None)?.map_err(|e| Some(mr_core::compile::said(&e)))?;
+    let mut fed = mr_testing::fed(compiled_pipeline);
     let mut out = vec![];
-    for _ in 0..FRAMES {
-        out = frame_stored(&mut fed, SIZE).map_err(|f| Some(format!("a frame failed: {f}")))?;
+    for _ in 0..RUNS {
+        out = run_stored(&mut fed, SIZE).map_err(|f| Some(format!("a run failed: {f}")))?;
     }
     Ok(out)
 }
 
 /// How edge `k` of `g` travelling `way` differs from it travelling plainly: `Ok(None)` not
 /// beyond what is allowed; `Err`: it cannot travel so, and why.
-fn differs(g: &BuiltStructure, k: usize, way: Way, lib: &Library, engines: [&str; 2]) -> Result<Option<String>, Option<String>> {
+fn differs(g: &BuiltPipeline, k: usize, way: Way, lib: &Library, engines: [&str; 2]) -> Result<Option<String>, Option<String>> {
     let (plain, there) = travelling(g, k, way, engines).ok_or(Some("an input node's value is the caller's".to_string()))?;
     let (got, want) = (last(&there, lib)?, last(&plain, lib)?);
     let steps = match way {
@@ -120,17 +120,17 @@ fn differs(g: &BuiltStructure, k: usize, way: Way, lib: &Library, engines: [&str
     Ok((!said.is_empty()).then(|| said.join("; ")))
 }
 
-/// The edges into nodes of `structures` by the type their readers take, as (structure, edge), those
-/// of the smallest structure first.
-fn carrying(lib: &Library, structures: &[(String, BuiltStructure)]) -> BTreeMap<&'static str, Vec<(usize, usize)>> {
+/// The edges into nodes of `pipelines` by the type their readers take, as (pipeline, edge), those
+/// of the smallest pipeline first.
+fn carrying(lib: &Library, pipelines: &[(String, BuiltPipeline)]) -> BTreeMap<&'static str, Vec<(usize, usize)>> {
     let mut by: BTreeMap<&'static str, Vec<(usize, usize)>> = BTreeMap::new();
-    let mut order: Vec<usize> = (0..structures.len()).collect();
-    order.sort_by_key(|&i| structures[i].1.nodes.len());
+    let mut order: Vec<usize> = (0..pipelines.len()).collect();
+    order.sort_by_key(|&i| pipelines[i].1.instances.len());
     for i in order {
-        let g = &structures[i].1;
+        let g = &pipelines[i].1;
         for (k, e) in g.edges.iter().enumerate().filter(|(_, e)| e.timing.in_run()) {
-            let Some(c) = g.nodes.iter().find(|n| n.id == e.to.node).and_then(|n| lib.component(&n.component)) else { continue };
-            // Its type may take what this component has no input for (fog, the shares of the lights):
+            let Some(c) = g.instances.iter().find(|n| n.id == e.to.instance).and_then(|n| lib.node(&n.node)) else { continue };
+            // Its type may take what this node has no input for (fog, the shares of the lights):
             // the edge then carries nothing.
             let Some(port) = c.inputs.iter().find(|p| mr_core::lists::enters(p, &e.to.port)) else { continue };
             by.entry(port.ty_name).or_default().push((i, k));
@@ -141,19 +141,19 @@ fn carrying(lib: &Library, structures: &[(String, BuiltStructure)]) -> BTreeMap<
 
 #[test]
 fn each_edge_type_travels_each_way_it_can_as_it_does_plainly() {
-    // Its many programs find the devices open.
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let (lib, from, again) = mr_testing::twice();
-    let structures = shipped();
-    let types = carrying(&lib, &structures);
+    let pipelines = shipped();
+    let types = carrying(&lib, &pipelines);
     assert!(types.len() > 4, "{:?}", types.keys());
     let jobs: Vec<_> = types.iter().flat_map(|(ty, edges)| WAYS.map(|way| (*ty, edges, way))).collect();
     // One edge of the type runs, the first that can travel so (asked of each with no code made);
-    // the next only where a component refuses a value it was given, as one no camera has yet.
-    let tried = mr_core::check::each_at_once(&jobs, |(ty, edges, way)| {
+    // the next only where a node refuses a value it was given, as one no camera has yet.
+    let tried = mr_core::scoring::each_at_once(&jobs, |(ty, edges, way)| {
         let mut why = String::new();
         for &(i, k) in *edges {
-            let (name, g) = &structures[i];
+            let (name, g) = &pipelines[i];
             if let Some(e) = refused(g, k, *way, &lib, [from, again]) {
                 why = e;
                 continue;
@@ -209,11 +209,11 @@ fn lose(p: &mut Port) {
 
 /// `lib` with every port of the type named `ty` sending its values as [`lost`] does.
 fn losing(mut lib: Library, ty: &str) -> Library {
-    for (_, make) in lib.components_mut().iter_mut() {
+    for (_, make) in lib.nodes_mut().iter_mut() {
         let original = make.clone();
         let ty = ty.to_string();
-        *make = component_maker(move || {
-            let mut c: Component = original();
+        *make = node_maker(move || {
+            let mut c: Node = original();
             c.inputs.iter_mut().chain(&mut c.outputs).filter(|p| p.ty_name == ty).for_each(lose);
             c
         });
@@ -222,33 +222,33 @@ fn losing(mut lib: Library, ty: &str) -> Library {
 }
 
 /// A value of a type sent as no words is seen by the comparison of the joint it crosses: the
-/// shipped structures' first edge into a device, planted so, differs from it travelling plainly,
+/// shipped pipelines' first edge into a device, planted so, differs from it travelling plainly,
 /// and as the library has it, does not.
 #[test]
 fn a_crossing_losing_its_value_is_caught() {
     let (sound, api, _) = mr_testing::twice();
     let engines = [api; 2];
-    let structures = shipped();
-    let types = carrying(&sound, &structures);
+    let pipelines = shipped();
+    let types = carrying(&sound, &pipelines);
     let (ty, i, k) = types
         .iter()
         .flat_map(|(ty, edges)| edges.iter().map(move |&(i, k)| (*ty, i, k)))
         .find(|&(_, i, k)| {
             // Not the type of an output, which the losing library would lose in both runs.
-            let g = &structures[i].1;
-            let shown = |n: &str| g.outputs.iter().any(|o| o.1.node == n);
-            let made = g.nodes.iter().any(|n| n.id == g.edges[k].from.node);
-            made && !shown(&g.edges[k].from.node)
+            let g = &pipelines[i].1;
+            let shown = |n: &str| g.outputs.iter().any(|o| o.1.instance == n);
+            let made = g.instances.iter().any(|n| n.id == g.edges[k].from.instance);
+            made && !shown(&g.edges[k].from.instance)
                 && refused(g, k, Way::IntoTheDevice, &sound, engines).is_none()
                 && matches!(differs(g, k, Way::IntoTheDevice, &sound, engines), Ok(None) | Err(None))
         })
         .expect("an edge into a device");
-    let g = &structures[i].1;
+    let g = &pipelines[i].1;
     match differs(g, k, Way::IntoTheDevice, &losing(sound.clone(), ty), engines) {
         Err(None) => eprintln!("SKIPPED: a device not opened here"),
         Ok(Some(how)) => println!("`{ty}` lost: {how}"),
         // A reader given no element of a grid it indexes says so itself.
-        Err(Some(why)) => assert!(why.starts_with("a frame failed"), "{why}"),
+        Err(Some(why)) => assert!(why.starts_with("a run failed"), "{why}"),
         Ok(None) => panic!("`{ty}` lost on its way into the device, and nothing differs"),
     }
 }

@@ -1,7 +1,7 @@
-//! How a component taking an edge of a type that is answered back ([`Port::back`]) has its part in
+//! How a node taking an edge of a type that is answered back ([`Port::back`]) has its part in
 //! that: by strategies it states, or as a passive reader. There is no default: one stating neither
 //! is refused by its name and its input's ([`misfit`]). What a side of such an edge says is an
-//! output of its node ([`Port::says`]), and what the other side says an optional input
+//! output of its node instance ([`Port::says`]), and what the other side says an optional input
 //! ([`Port::hears`]), whichever side it is; the system carries the one to the other
 //! ([`crate::asking`]).
 use super::*;
@@ -41,7 +41,7 @@ impl SaidBack {
 pub struct AskedBy {
     /// The strategies one of them is picked of, at first the first.
     pub strategies: Vec<Choice>,
-    /// What runs the one picked ([`Component::asks`](field@Component::asks)).
+    /// What runs the one picked ([`Node::asks`](field@Node::asks)).
     pub runs: MakeAsking,
 }
 
@@ -59,8 +59,8 @@ impl Port {
         self
     }
     /// A port of a type answered back whose receivers may ask by the strategies `asking` tells (for
-    /// the edge type's constructor): so a component made for whatever type it is handed has them too
-    /// ([`Component::asking`]).
+    /// the edge type's constructor): so a node made for whatever type it is handed has them too
+    /// ([`Node::asking`]).
     pub fn asked_by(mut self, asking: fn() -> AskedBy) -> Port {
         self.asked_by = Some(asking);
         self
@@ -108,10 +108,10 @@ impl Port {
     }
 }
 
-impl Component {
-    /// This component, each input of it that is answered back a passive reader: for one made for
+impl Node {
+    /// This node, each input of it that is answered back a passive reader: for one made for
     /// whatever type it is handed, which only takes what arrives.
-    pub fn passive(mut self) -> Component {
+    pub fn passive(mut self) -> Node {
         for i in 0..self.inputs.len() {
             if answered(&self.inputs[i], &self.outputs, false).is_some() {
                 self.inputs[i].receiver = Some(Receiver::Passive);
@@ -120,9 +120,9 @@ impl Component {
         self
     }
 
-    /// This component, each input of it that is answered back asking by the strategies its type
+    /// This node, each input of it that is answered back asking by the strategies its type
     /// states for any receiver ([`Port::asked_by`]), or a passive reader where it states none.
-    pub fn asking(self) -> Component {
+    pub fn asking(self) -> Node {
         let of = (0..self.inputs.len()).find_map(|i| Some((i, answered(&self.inputs[i], &self.outputs, false)?.asked_by?())));
         let mut c = self.passive();
         if let Some((i, AskedBy { strategies, runs })) = of {
@@ -150,14 +150,14 @@ fn answered(port: &Port, outputs: &[Port], whole: bool) -> Option<Port> {
     })
 }
 
-/// Whether what is stated of port `named` is so of the port `port` of a structure's edge: that port
+/// Whether what is stated of port `named` is so of the port `port` of a pipeline's edge: that port
 /// or a member of it.
 pub(crate) fn is_at(named: &str, port: &str) -> bool {
     port.strip_prefix(named).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
 /// Why `port` of `c`, said or heard over the edge at its port `named`, is of no such edge, if so.
-fn beside_none(c: &Component, port: &Port, named: &str) -> Option<String> {
+fn beside_none(c: &Node, port: &Port, named: &str) -> Option<String> {
     let over = c.inputs.iter().chain(&c.outputs).find(|p| p.name == named);
     let Some(over) = over else { return Some(format!("`{named}`, which it has not")) };
     let Some(back) = answered(over, &c.outputs, false).or_else(|| answered(over, &[], true)).and_then(|of| of.back.port()) else {
@@ -169,7 +169,7 @@ fn beside_none(c: &Component, port: &Port, named: &str) -> Option<String> {
 
 /// Why `c` says or hears wrongly what is said over its edges, if so: over no edge that is answered
 /// back, as another type than is said there, or as a passive reader.
-fn misheard(c: &Component) -> Option<String> {
+fn misheard(c: &Node) -> Option<String> {
     let says = c.outputs.iter().filter_map(|p| Some((p, p.says?)));
     says.clone()
         .find_map(|(p, named)| Some(format!("its output `{}` is said over {}", p.name, beside_none(c, p, named)?)))
@@ -188,7 +188,7 @@ fn misheard(c: &Component) -> Option<String> {
 /// Why an input of `c` does not state rightly how it has its part in what is said back over its
 /// edge, if so, naming the input: it states nothing though its type is answered back, or something
 /// though it is not, or no strategy, or one twice; or what it says or hears there is of no such edge.
-pub(crate) fn misfit(c: &Component) -> Option<String> {
+pub(crate) fn misfit(c: &Node) -> Option<String> {
     let stated = c.inputs.iter().find_map(|p| {
         let said = |why: String| Some(format!("its input `{}` {why}", p.name));
         match (answered(p, &c.outputs, false), &p.receiver) {
@@ -206,7 +206,7 @@ pub(crate) fn misfit(c: &Component) -> Option<String> {
                     Some((_, twice)) => said(format!("states the strategy `{}` twice", twice.name())),
                     None if all.is_empty() => said("states that it has strategies, and none of them".into()),
                     None if all.iter().any(|s| s.knob() != crate::strategy::STRATEGY) => said("states as a strategy a choice of something else".into()),
-                    None if !runs() => said("states strategies, and nothing of its component runs the one picked (`Component::asks`)".into()),
+                    None if !runs() => said("states strategies, and nothing of its node runs the one picked (`Node::asks`)".into()),
                     None if c.inputs.iter().any(|q| q.name != p.name && matches!(q.receiver, Some(Receiver::Strategies(_)))) => {
                         said("states strategies, and so does another input of it: one knob picks one".into())
                     }

@@ -1,71 +1,71 @@
 //! The place on the face through shading on the GPU, for every producer of hits giving it there:
-//! each component with an output of hits giving the place and code for the GPU stands, in the
-//! GPU, where the shipped structure reading pictures with its shading on the GPU has its producer;
-//! its other inputs are that structure's inputs or its nodes' outputs of their types, else made by
-//! components found by their ports' types (those with code for the reader's API on a device
+//! each node with an output of hits giving the place and code for the GPU stands, in the
+//! GPU, where the shipped pipeline reading pictures with its shading on the GPU has its producer;
+//! its other inputs are that pipeline's inputs or its node instances' outputs of their types, else
+//! made by nodes found by their ports' types (those with code for the reader's API on a device
 //! first, then references, then the fewest inputs; none making the type from a value of it),
 //! an output of a type one of its inputs has given back to that input in the next round, unused
-//! nodes left out. On the world whose pictures differ by side, each frame is compared with the one
-//! the same structure gives with every node on the CPU, both showing the hits the place is read
-//! from beside the picture: a pixel of the picture may differ only where the hits differ in the
-//! kinds and steps the producer's own records state on the two APIs together. A producer without
-//! code for the CPU runs there alone, compared with nothing. Names no
-//! component, structure or world: the library's meta, the shipped structures and the worlds' feeds
+//! node instances left out. On the world whose pictures differ by side, each run is compared with
+//! the one the same pipeline gives with every node instance on the CPU, both showing the hits the
+//! place is read from beside the picture: a pixel of the picture may differ only where the hits
+//! differ in the kinds and steps the producer's own records state on the two APIs together. A
+//! producer without code for the CPU runs there alone, compared with nothing. Names no
+//! node, pipeline or world: the library's meta, the shipped pipelines and the worlds' feeds
 //! find them.
 use std::any::TypeId;
 
 use mr_core::compile::StoredOutput;
-use mr_core::structure::{EdgeSpec, NodeSpec, Timing};
-use mr_core::{Component, BuiltStructure, Library, Meaning, Options};
-use mr_testing::{compiled, frame_stored, link, node_of, pictured_by_side, shipped_and, show};
+use mr_core::pipeline::{EdgeSpec, InstanceSpec, Timing};
+use mr_core::{Node, BuiltPipeline, Library, Meaning, Options};
+use mr_testing::{compiled, run_stored, link, instance_of, pictured_by_side, shipped_and, show};
 
 const SIZE: [u32; 2] = [64, 40];
-const FRAMES: usize = 2;
+const RUNS: usize = 2;
 const PICTURES: &str = "pictures";
 const DEPTH: usize = 3;
 
-/// The shipped structure reading pictures whose node reading the place runs on the GPU (the
+/// The shipped pipeline reading pictures whose node reading the place runs on the GPU (the
 /// textured spine, its shading placed there), and that node's input of hits (node, port).
-fn base(lib: &Library) -> (BuiltStructure, (String, String)) {
+fn base(lib: &Library) -> (BuiltPipeline, (String, String)) {
     let shipped = shipped_and(&["textured walk.place=gpu prim.place=gpu shade.place=gpu"]);
-    let reads = |g: &BuiltStructure| mr_testing::reads_part(lib, g, PICTURES);
+    let reads = |g: &BuiltPipeline| mr_testing::reads_part(lib, g, PICTURES);
     let found = shipped.iter().filter(|(_, g)| reads(g)).find_map(|(_, g)| {
-        let reader = g.nodes.iter().filter(|n| n.unit.is_some()).find_map(|n| {
-            let c = mr_core::parts::component(lib, g, n)?;
+        let reader = g.instances.iter().filter(|n| n.unit.is_some()).find_map(|n| {
+            let c = mr_core::parts::node(lib, g, n)?;
             let port = c.inputs.iter().find(|p| p.reads.iter().any(|r| r.0 == "place"))?;
             Some((n.id.clone(), port.name.to_string()))
         })?;
         Some((g.clone(), reader))
     });
-    found.expect("a shipped structure reading pictures with its shading on the GPU")
+    found.expect("a shipped pipeline reading pictures with its shading on the GPU")
 }
 
-/// The structure's inputs by the type they carry: (type, input name).
-fn inputs_by_type(lib: &Library, g: &BuiltStructure) -> Vec<(TypeId, String)> {
+/// The pipeline's inputs by the type they carry: (type, input name).
+fn inputs_by_type(lib: &Library, g: &BuiltPipeline) -> Vec<(TypeId, String)> {
     g.inputs.iter().filter_map(|i| Some((mr_core::input::stored_type(lib, &i.ty).ok()?.ty, i.name.clone()))).collect()
 }
 
 /// Whether `c`'s code (its open functions' too) offers a place on a device in API `api`.
-fn offers(lib: &Library, c: &Component, api: &str) -> bool {
-    mr_core::check::placements(lib, c).iter().any(|p| p.api == api && p.unit.is_some())
+fn offers(lib: &Library, c: &Node, api: &str) -> bool {
+    mr_core::scoring::placements(lib, c).iter().any(|p| p.api == api && p.unit.is_some())
 }
 
-/// A producer by name, with its structure or why none was made.
-type Made = (&'static str, Result<BuiltStructure, String>);
+/// A producer by name, with its pipeline or why none was made.
+type Made = (&'static str, Result<BuiltPipeline, String>);
 
 struct Chain<'a> {
     lib: &'a Library,
-    made: Vec<(&'static str, Component)>,
+    made: Vec<(&'static str, Node)>,
     inputs: Vec<(TypeId, String)>,
     api: &'static str,
-    structure: BuiltStructure,
-    nodes: usize,
+    pipeline: BuiltPipeline,
+    instances: usize,
 }
 
 impl Chain<'_> {
-    /// Where a value of type `ty` comes from: an input of the structure, else the output of a new
-    /// node of the first component (those with code for the reader's API on a device first, then
-    /// references; no sampler) whose inputs can all be made.
+    /// Where a value of type `ty` comes from: an input of the pipeline, else the output of a new
+    /// node instance of the first node (those with code for the reader's API on a device first,
+    /// then references; no sampler) whose inputs can all be made.
     fn source(&mut self, ty: TypeId, depth: usize) -> Option<String> {
         if let Some((_, name)) = self.inputs.iter().find(|i| i.0 == ty) {
             return Some(name.clone());
@@ -80,35 +80,35 @@ impl Chain<'_> {
         // the one made of the fewest inputs.
         found.sort_by_key(|(_, c)| (!offers(self.lib, c, self.api), mr_core::meta::meaning(self.lib, c) != Some(Meaning::Reference), c.inputs.len()));
         for (name, c) in found {
-            let (structure, nodes) = (self.structure.clone(), self.nodes);
-            if let Some(id) = self.node(name, &c, depth - 1) {
+            let (pipeline, instances) = (self.pipeline.clone(), self.instances);
+            if let Some(id) = self.instance(name, &c, depth - 1) {
                 return Some(format!("{id}.{}", c.outputs.iter().find(|p| p.ty == ty).unwrap().name));
             }
-            (self.structure, self.nodes) = (structure, nodes);
+            (self.pipeline, self.instances) = (pipeline, instances);
         }
         None
     }
 
     /// A node of `c` on the CPU, its inputs made; its id.
-    fn node(&mut self, name: &str, c: &Component, depth: usize) -> Option<String> {
+    fn instance(&mut self, name: &str, c: &Node, depth: usize) -> Option<String> {
         let mut edges = vec![];
         for p in &c.inputs {
             edges.push((self.source(p.ty, depth)?, p.name));
         }
-        self.nodes += 1;
-        let id = format!("made{}", self.nodes);
-        self.structure.nodes.push(node_of(&id, name));
+        self.instances += 1;
+        let id = format!("made{}", self.instances);
+        self.pipeline.instances.push(instance_of(&id, name));
         for (from, to) in edges {
-            self.structure.edges.push(link(&from, &format!("{id}.{to}")));
+            self.pipeline.edges.push(link(&from, &format!("{id}.{to}")));
         }
-        self.structure.edges.extend(again(c, &id));
+        self.pipeline.edges.extend(again(c, &id));
         Some(id)
     }
 }
 
-/// The edges taking each output of `c` (node `id`) whose type one of its inputs has back to
-/// that input in the next round: the work it creates done by itself.
-fn again(c: &Component, id: &str) -> Vec<EdgeSpec> {
+/// The edges taking each output of `c` (node instance `id`) whose type one of its inputs has back
+/// to that input in the next round: the work it creates done by itself.
+fn again(c: &Node, id: &str) -> Vec<EdgeSpec> {
     let back = |p: &mr_core::Port| {
         let out = c.outputs.iter().find(|o| o.ty == p.ty)?;
         let edge = link(&format!("{id}.{}", out.name), &format!("{id}.{}", p.name));
@@ -117,22 +117,22 @@ fn again(c: &Component, id: &str) -> Vec<EdgeSpec> {
     c.inputs.iter().filter_map(back).collect()
 }
 
-/// What the structures are made of: the output showing the hits the place is read from (named as
+/// What the pipelines are made of: the output showing the hits the place is read from (named as
 /// the reader's port), the API on the device.
 struct Base {
     shown: String,
     api: &'static str,
 }
 
-/// Every component producing hits that gives the place and has code for the GPU, with the structure
+/// Every node producing hits that gives the place and has code for the GPU, with the pipeline
 /// putting it where `base`'s producer stands, its hits shown beside the picture, or why none can
 /// be made.
-fn structures(lib: &Library) -> (Base, Vec<Made>) {
+fn pipelines(lib: &Library) -> (Base, Vec<Made>) {
     let (g, (reader, port)) = base(lib);
-    let reader_c = mr_core::parts::component(lib, &g, g.nodes.iter().find(|n| n.id == reader).unwrap()).unwrap();
+    let reader_c = mr_core::parts::node(lib, &g, g.instances.iter().find(|n| n.id == reader).unwrap()).unwrap();
     let hits = reader_c.inputs.iter().find(|p| p.name == port).unwrap().ty;
-    let api = mr_core::check::placements(lib, &reader_c).into_iter().find(|p| p.unit.is_some()).expect("a device").api;
-    let made: Vec<(&'static str, Component)> = lib.components().iter().map(|(n, _)| (*n, lib.component(n).expect("made"))).collect();
+    let api = mr_core::scoring::placements(lib, &reader_c).into_iter().find(|p| p.unit.is_some()).expect("a device").api;
+    let made: Vec<(&'static str, Node)> = lib.nodes().iter().map(|(n, _)| (*n, lib.node(n).expect("made"))).collect();
     let producers: Vec<_> = made
         .iter()
         .filter(|(_, c)| c.outputs.iter().any(|p| p.ty == hits && p.gives.contains(&"place")) && !c.inputs.iter().any(|p| p.ty == hits))
@@ -144,32 +144,32 @@ fn structures(lib: &Library) -> (Base, Vec<Made>) {
     let into = mr_testing::end(&format!("{reader}.{port}"));
     kept.edges.retain(|e| e.to != into);
     let mut inputs = inputs_by_type(lib, &g);
-    for n in g.nodes.iter().filter(|n| n.id != reader) {
-        let c = mr_core::parts::component(lib, &g, n).unwrap();
+    for n in g.instances.iter().filter(|n| n.id != reader) {
+        let c = mr_core::parts::node(lib, &g, n).unwrap();
         inputs.extend(c.outputs.iter().filter(|p| p.ty != hits).map(|p| (p.ty, format!("{}.{}", n.id, p.name))));
     }
     let unit = g.topology.units.first().expect("a unit").name.clone();
     let each = producers
         .iter()
         .map(|(name, c)| {
-            let mut chain = Chain { lib, made: made.clone(), inputs: inputs.clone(), api, structure: kept.clone(), nodes: 0 };
+            let mut chain = Chain { lib, made: made.clone(), inputs: inputs.clone(), api, pipeline: kept.clone(), instances: 0 };
             let made = (|| {
                 let mut edges = vec![];
                 for p in &c.inputs {
                     edges.push((chain.source(p.ty, DEPTH).ok_or(format!("nothing makes its input `{}`", p.name))?, p.name));
                 }
-                let structure = &mut chain.structure;
-                structure.nodes.push(NodeSpec { unit: Some(unit.clone()), ..node_of("producer", name) });
+                let pipeline = &mut chain.pipeline;
+                pipeline.instances.push(InstanceSpec { unit: Some(unit.clone()), ..instance_of("producer", name) });
                 for (from, to) in edges {
-                    structure.edges.push(link(&from, &format!("producer.{to}")));
+                    pipeline.edges.push(link(&from, &format!("producer.{to}")));
                 }
-                structure.edges.extend(again(c, "producer"));
+                pipeline.edges.extend(again(c, "producer"));
                 let out = c.outputs.iter().find(|p| p.ty == hits).unwrap().name;
                 let hits_out = format!("producer.{out}");
-                structure.edges.push(link(&hits_out, &format!("{reader}.{port}")));
-                show(structure, &port, &hits_out);
-                unused_left_out(structure);
-                Ok::<_, String>(chain.structure)
+                pipeline.edges.push(link(&hits_out, &format!("{reader}.{port}")));
+                show(pipeline, &port, &hits_out);
+                unused_left_out(pipeline);
+                Ok::<_, String>(chain.pipeline)
             })();
             (*name, made)
         })
@@ -210,7 +210,7 @@ fn recorded(producer: &str, output: &str, on: impl Fn(&str) -> bool) -> Vec<(Str
     allowed
 }
 
-/// Each pixel of the frame `ours` whose picture differs from `theirs` where the hits do not
+/// Each pixel of the image `ours` whose picture differs from `theirs` where the hits do not
 /// differ within `allowed`: (pixel, why). Also how many pixels differ, and how many hits.
 fn unexplained(ours: &[StoredOutput], theirs: &[StoredOutput], shown: &str, allowed: &[(String, Option<u64>)]) -> (Vec<(usize, String)>, usize, usize) {
     let of = |name: &str| ours.iter().find(|o| o.0 == name).unwrap_or_else(|| panic!("no output {name}"));
@@ -240,34 +240,34 @@ fn unexplained(ours: &[StoredOutput], theirs: &[StoredOutput], shown: &str, allo
 }
 
 /// Takes out of `g` the nodes whose outputs go nowhere (and their edges), until none is left.
-fn unused_left_out(g: &mut BuiltStructure) {
+fn unused_left_out(g: &mut BuiltPipeline) {
     loop {
         let used = |n: &String| {
-            g.edges.iter().any(|e| e.from.node == *n) || g.outputs.iter().any(|o| o.1.node == *n)
+            g.edges.iter().any(|e| e.from.instance == *n) || g.outputs.iter().any(|o| o.1.instance == *n)
         };
-        let unused: Vec<String> = g.nodes.iter().map(|n| n.id.clone()).filter(|n| !used(n)).collect();
+        let unused: Vec<String> = g.instances.iter().map(|n| n.id.clone()).filter(|n| !used(n)).collect();
         if unused.is_empty() {
             return;
         }
-        g.nodes.retain(|n| !unused.contains(&n.id));
-        g.edges.retain(|e| !unused.contains(&e.from.node) && !unused.contains(&e.to.node));
+        g.instances.retain(|n| !unused.contains(&n.id));
+        g.edges.retain(|e| !unused.contains(&e.from.instance) && !unused.contains(&e.to.instance));
     }
 }
 
-/// The frames of `g`, or why one failed (`Err(None)`: its devices cannot be opened here, or a
+/// The runs of `g`, or why one failed (`Err(None)`: its devices cannot be opened here, or a
 /// node has no code for where it is).
-fn frames(g: &BuiltStructure, lib: &Library) -> Result<Vec<Vec<StoredOutput>>, Option<String>> {
+fn runs(g: &BuiltPipeline, lib: &Library) -> Result<Vec<Vec<StoredOutput>>, Option<String>> {
     let options = Options::default();
-    let program = compiled(g, lib, options).ok_or(None)?.map_err(|e| Some(format!("not compiled: {}", mr_core::compile::said(&e))))?;
-    let mut fed = mr_parts::Fed::with(program, pictured_by_side()).map_err(Some)?;
-    (0..FRAMES).map(|_| frame_stored(&mut fed, SIZE).map_err(|f| Some(f.to_string()))).collect()
+    let compiled_pipeline = compiled(g, lib, options).ok_or(None)?.map_err(|e| Some(format!("not compiled: {}", mr_core::compile::said(&e))))?;
+    let mut fed = mr_parts::Fed::with(compiled_pipeline, pictured_by_side()).map_err(Some)?;
+    (0..RUNS).map(|_| run_stored(&mut fed, SIZE).map_err(|f| Some(f.to_string()))).collect()
 }
 
 /// `g` with every node on the CPU.
-fn on_the_cpu(g: &BuiltStructure) -> BuiltStructure {
+fn on_the_cpu(g: &BuiltPipeline) -> BuiltPipeline {
     let mut g = g.clone();
     g.topology.units.clear();
-    for n in &mut g.nodes {
+    for n in &mut g.instances {
         (n.unit, n.api, n.on) = (None, None, vec![]);
     }
     g
@@ -277,7 +277,7 @@ fn on_the_cpu(g: &BuiltStructure) -> BuiltStructure {
 fn every_producer_of_the_place_on_the_gpu_gives_the_picture_it_gives_on_the_cpu() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
-    let (base, each) = structures(&lib);
+    let (base, each) = pipelines(&lib);
     let (mut said, mut ran, mut unopened, mut failed) = (vec![], 0, 0, vec![]);
     for (name, g) in each {
         let g = match g {
@@ -287,15 +287,15 @@ fn every_producer_of_the_place_on_the_gpu_gives_the_picture_it_gives_on_the_cpu(
                 continue;
             }
         };
-        let there = match frames(&g, &lib) {
-            Ok(frames) => frames,
+        let there = match runs(&g, &lib) {
+            Ok(runs) => runs,
             Err(None) => {
                 eprintln!("SKIPPED: {name}: its devices cannot be opened here");
                 unopened += 1;
                 continue;
             }
             // Refusing the world's inputs openly (outside the region it states) is not shown
-            // here, saying why; nor is a structure not compiled.
+            // here, saying why; nor is a pipeline not compiled.
             Err(Some(e)) if e.starts_with("not compiled") || (e.starts_with("producer") && e.contains("refused:")) => {
                 said.push(format!("{name}: not shown: {e}"));
                 continue;
@@ -303,8 +303,8 @@ fn every_producer_of_the_place_on_the_gpu_gives_the_picture_it_gives_on_the_cpu(
             Err(Some(e)) => panic!("{name}: {e}"),
         };
         ran += 1;
-        let here = match frames(&on_the_cpu(&g), &lib) {
-            Ok(frames) => frames,
+        let here = match runs(&on_the_cpu(&g), &lib) {
+            Ok(runs) => runs,
             Err(why) => {
                 said.push(format!("{name}: runs on the GPU alone: {}", why.unwrap_or_default()));
                 continue;
@@ -312,11 +312,11 @@ fn every_producer_of_the_place_on_the_gpu_gives_the_picture_it_gives_on_the_cpu(
         };
         let allowed = stated(name, &base.shown, base.api);
         let mut counts = vec![];
-        for (frame, (ours, theirs)) in there.iter().zip(&here).enumerate() {
+        for (run, (ours, theirs)) in there.iter().zip(&here).enumerate() {
             let (found, pictures, hits) = unexplained(ours, theirs, &base.shown, &allowed);
             let at = |i: usize| format!("pixel ({}, {})", i % SIZE[0] as usize, i / SIZE[0] as usize);
-            counts.push(format!("frame {frame}: {pictures} pixels differ, {hits} hits, {} not within its records", found.len()));
-            failed.extend(found.iter().map(|(i, why)| format!("{name} frame {frame} {}: the picture differs from the CPU's; {why}", at(*i))));
+            counts.push(format!("run {run}: {pictures} pixels differ, {hits} hits, {} not within its records", found.len()));
+            failed.extend(found.iter().map(|(i, why)| format!("{name} run {run} {}: the picture differs from the CPU's; {why}", at(*i))));
         }
         said.push(format!("{name}: {} (allowed {allowed:?})", counts.join("; ")));
     }

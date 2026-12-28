@@ -75,23 +75,23 @@ fn the_palette_lists_every_command_narrows_by_words_and_runs_them_whole() {
 }
 
 #[test]
-fn the_palette_offers_the_shown_programs_nodes_and_a_nodes_knobs() {
+fn the_palette_offers_the_shown_pipelines_nodes_and_a_nodes_knobs() {
     let mut app = App::new(&[common::source("spine")], None, Launch::TestThread);
     let e = &mut app.editor;
     let graph = e.shown().unwrap().doc.graph().clone();
-    let node = graph.nodes.iter().find(|n| e.library.component(&n.component).is_some_and(|a| !a.knobs.is_empty())).unwrap();
-    let knobs: Vec<String> = e.library.component(&node.component).unwrap().knobs.iter().map(|k| k.name.to_string()).collect();
-    assert!(knobs.iter().any(|k| k == "time_limit"), "the system's knob of a node: {knobs:?}");
+    let instance = graph.instances.iter().find(|n| e.library.node(&n.node).is_some_and(|a| !a.knobs.is_empty())).unwrap();
+    let knobs: Vec<String> = e.library.node(&instance.node).unwrap().knobs.iter().map(|k| k.name.to_string()).collect();
+    assert!(knobs.iter().any(|k| k == "time_limit"), "the system's knob of a node instance: {knobs:?}");
     make(e, &["palette knob"]);
-    assert_eq!(keys(&listed(e, "")), graph.nodes.iter().map(|n| n.id.clone()).collect::<Vec<_>>());
-    make(e, &[&format!("choose {}", node.id)]);
+    assert_eq!(keys(&listed(e, "")), graph.instances.iter().map(|n| n.id.clone()).collect::<Vec<_>>());
+    make(e, &[&format!("choose {}", instance.id)]);
     assert_eq!(keys(&listed(e, "")), knobs);
     // What is typed is offered too, and the line made as the script makes it.
     make(e, &[&format!("choose {}", knobs[0])]);
     assert_eq!((keys(&listed(e, "")), keys(&listed(e, "7"))), (vec!["-".to_string()], vec!["7".to_string()]));
     make(e, &["choose 7"]);
     let mut other = App::new(&[common::source("spine")], None, Launch::TestThread);
-    make(&mut other.editor, &[&format!("knob {} {} 7", node.id, knobs[0])]);
+    make(&mut other.editor, &[&format!("knob {} {} 7", instance.id, knobs[0])]);
     assert_eq!(e.shown().unwrap().doc.text(), other.editor.shown().unwrap().doc.text());
 }
 
@@ -101,14 +101,14 @@ fn the_palette_offers_the_shown_programs_nodes_and_a_nodes_knobs() {
 const TYPED: &[&str] = &["PATH", "N", "SHARE", "X", "Y", "ZOOM", "WORDS", "FPS", "AHEAD", "RIGHT", "UP", "YAW", "PITCH", "NEW", "NAME", "VALUE", "TEXT", "W", "H", "SECONDS", "KEY", "TILE", "...", "filter", "N/compiled/SECONDS", "s"];
 
 /// The arguments whose values the editor holds but the palette does not offer yet, each with why:
-/// the fields of an output's value are known only once the program has given one; an edge's knobs
+/// the fields of an output's value are known only once the pipeline has given one; an edge's knobs
 /// are its timing's, and the edge the first ports offered name is none or has no knobs; the
-/// settings of `open` name nodes of a structure the program makes only once it is built (what the
-/// file or the renderer's name stands for is known only then), so none are known before.
+/// settings of `open` name nodes of a pipeline the pipeline's code makes only once it is built
+/// (what the file or the renderer's name stands for is known only then), so none are known before.
 const NOT_OFFERED: &[(&str, &str)] = &[("max", "FIELD"), ("edge-knob", "KNOB"), ("open", "SETTING...")];
 
 #[test]
-fn every_argument_of_a_kind_the_editor_knows_is_offered_choices_in_a_loaded_program() {
+fn every_argument_of_a_kind_the_editor_knows_is_offered_choices_in_a_loaded_pipeline() {
     let mut app = App::new(&["faces raster.place=gpu shade.place=gpu".to_string()], None, Launch::TestThread);
     let e = &mut app.editor;
     for (name, spec, _) in COMMANDS {
@@ -136,13 +136,13 @@ fn every_argument_of_a_kind_the_editor_knows_is_offered_choices_in_a_loaded_prog
 }
 
 #[test]
-fn the_palette_offers_a_knobs_modes_the_open_programs_and_the_logs_kinds() {
+fn the_palette_offers_a_knobs_modes_the_open_pipelines_and_the_logs_kinds() {
     let mut app = App::new(&["spine".to_string(), "faces raster.place=gpu shade.place=gpu".to_string()], None, Launch::TestThread);
     let e = &mut app.editor;
     let graph = e.shown().unwrap().doc.graph().clone();
-    let moded = |n: &&mr_core::structure::NodeSpec| e.library.component(&n.component).and_then(|a| a.knobs.iter().find(|k| !k.modes.is_empty()).cloned());
-    let (node, knob) = graph.nodes.iter().find_map(|n| moded(&n).map(|k| (n.id.clone(), k))).expect("a node with a knob of modes");
-    make(e, &[&format!("palette knob {node} {}", knob.name)]);
+    let moded = |n: &&mr_core::pipeline::InstanceSpec| e.library.node(&n.node).and_then(|a| a.knobs.iter().find(|k| !k.modes.is_empty()).cloned());
+    let (instance, knob) = graph.instances.iter().find_map(|n| moded(&n).map(|k| (n.id.clone(), k))).expect("a node instance with a knob of modes");
+    make(e, &[&format!("palette knob {instance} {}", knob.name)]);
     let modes: Vec<String> = knob.modes.iter().map(|m| m.name.to_string()).chain(["-".to_string()]).collect();
     assert_eq!(keys(&listed(e, "")), modes);
     make(e, &["dismiss"]);
@@ -157,9 +157,9 @@ fn the_palette_offers_a_knobs_modes_the_open_programs_and_the_logs_kinds() {
 }
 
 /// `ask` and `menu` offer each form of their tables (command::ASKS, MENUS) over
-/// the loaded program, and each form offered is a command the editor takes.
+/// the loaded pipeline, and each form offered is a command the editor takes.
 #[test]
-fn the_palette_offers_the_pickers_and_menus_of_the_loaded_program_each_a_command() {
+fn the_palette_offers_the_pickers_and_menus_of_the_loaded_pipeline_each_a_command() {
     use mr_editor::command::{ASKS, MENUS};
     let mut app = App::new(&["faces raster.place=gpu shade.place=gpu".to_string()], None, Launch::TestThread);
     let e = &mut app.editor;
@@ -176,6 +176,6 @@ fn the_palette_offers_the_pickers_and_menus_of_the_loaded_program_each_a_command
             assert!(Command::parse(&line).is_ok(), "`{line}` offered, not taken: {:?}", Command::parse(&line).err());
         }
     }
-    assert!(Command::parse("ask nothing").unwrap_err().contains("component"));
+    assert!(Command::parse("ask nothing").unwrap_err().contains("node"));
     assert!(Command::parse("menu nothing").unwrap_err().contains("add"));
 }

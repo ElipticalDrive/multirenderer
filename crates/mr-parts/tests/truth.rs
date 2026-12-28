@@ -1,6 +1,6 @@
 //! A reference giving, beside its output, the truth that output approximates
 //! (`Port::truth_of`): a technique compared with it is held to the contract as before, and its
-//! score gains the kind `truth` (`mr_core::check::TRUTH`), the largest distance from it. Planted:
+//! score gains the kind `truth` (`mr_core::scoring::TRUTH`), the largest distance from it. Planted:
 //! a reference whose truth is its own output with every word two up, and a copy of that reference
 //! compared with it, exact on the contract and as far from the truth everywhere as the type's own
 //! measure says those words are apart (two float steps are up to four of a colour's). A
@@ -8,7 +8,7 @@
 //! and its reference are planted ones ([`mr_parts::planted::changing`]).
 //!
 //! The library's own references giving a truth work it out in a function of its own, so a
-//! structure reading only the contract never runs it.
+//! pipeline reading only the contract never runs it.
 //!
 //! A generator may give the truth of what it gives too, and an output be made to come nearer to an
 //! input's truth than that input is (`Port::towards`): each such effect is measured against it,
@@ -16,15 +16,15 @@
 
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
-use mr_core::check::{Sampling, TRUTH, Score, check};
+use mr_core::scoring::{Sampling, TRUTH, Score, check};
 use mr_core::{
-    BuiltStructure, Component, Domain, DynNode, Element, Io, Library, Meaning, Options, OutputRole,
+    BuiltPipeline, Node, Domain, DynInstance, Element, Io, Library, Meaning, Options, OutputRole,
     Write,
 };
 use mr_parts::image::Rgb;
 use mr_parts::planted::Words;
 use mr_parts::planted::changing::{self, KEPT, WHOLE};
-use mr_testing::{around::around, behind_the_output, end, made, structure};
+use mr_testing::{around::around, behind_the_output, end, made, pipeline};
 
 mr_core::roles! { in { colour } out { truth, levels, colour } }
 
@@ -33,12 +33,12 @@ mr_core::roles! { in { colour } out { truth, levels, colour } }
 fn planted(r: &'static str, copy: &'static str) -> (Library, Arc<AtomicU64>) {
     let far = Arc::<AtomicU64>::default();
     let mut lib = changing::library();
-    let original = lib.components().iter().find(|(n, _)| *n == r).unwrap().1.clone();
+    let original = lib.nodes().iter().find(|(n, _)| *n == r).unwrap().1.clone();
     let plain = original.clone();
-    lib.components_mut().push((copy, mr_core::component_maker(move || Component { meta: &[], tested: Some(r), ..plain() })));
-    for (_, make) in lib.components_mut().iter_mut().filter(|(n, _)| *n == r) {
+    lib.nodes_mut().push((copy, mr_core::node_maker(move || Node { meta: &[], tested: Some(r), ..plain() })));
+    for (_, make) in lib.nodes_mut().iter_mut().filter(|(n, _)| *n == r) {
         let (original, far) = (original.clone(), far.clone());
-        *make = mr_core::component_maker(move || {
+        *make = mr_core::node_maker(move || {
             let c = original();
             let out = c.outputs[0].clone();
             let stored = out.stored.unwrap();
@@ -48,10 +48,10 @@ fn planted(r: &'static str, copy: &'static str) -> (Library, Arc<AtomicU64>) {
                 f
             });
             let (new, far) = (c.new.clone(), far.clone());
-            Component {
+            Node {
                 outputs: vec![out, truth],
                 functions: functions.collect(),
-                new: mr_core::node_maker(move |k| {
+                new: mr_core::instance_maker(move |k| {
                     let far = far.clone();
                     // The truth made from what it gives, through its stored form.
                     around(new(k), move |inner, function, io| {
@@ -113,19 +113,19 @@ fn a_technique_is_held_to_the_contract_and_scored_against_the_truth() {
     assert!(after.iter().all(|o| o.3.is_some_and(|(n, _)| n > 0)), "the truth scored: {after:?}");
 }
 
-/// Every component of the library giving a truth, with its name, each such output's index and
+/// Every node of the library giving a truth, with its name, each such output's index and
 /// that of the function writing it.
-fn truths(lib: &Library) -> Vec<(&'static str, Component, usize, usize)> {
+fn truths(lib: &Library) -> Vec<(&'static str, Node, usize, usize)> {
     let mut found = vec![];
-    for (name, _) in lib.components() {
-        let c = lib.component(name).unwrap();
+    for (name, _) in lib.nodes() {
+        let c = lib.node(name).unwrap();
         for truth in (0..c.outputs.len()).filter(|&o| c.outputs[o].truth_of.is_some()) {
             let writes = |w: &Write| matches!(w, Write::Output { port, .. } if *port == truth);
             let f = c.functions.iter().position(|f| f.writes.iter().any(writes)).expect("a function writing the truth");
             found.push((*name, c.clone(), truth, f));
         }
     }
-    assert!(!found.is_empty(), "no component of the library gives a truth");
+    assert!(!found.is_empty(), "no node of the library gives a truth");
     found
 }
 
@@ -136,17 +136,18 @@ fn a_truth_is_written_by_a_function_of_its_own() {
     assert!(shared.is_empty(), "functions writing a truth and more: {shared:?}");
 }
 
-/// Each that maps a colour, behind a structure's (`tests/light_asked_of_nodes.rs` shows it of an open one): its contract alone read, the truth's function is not run;
-/// the truth alone read, it is.
+/// Each that maps a colour, behind a pipeline's (`tests/light_asked_of_nodes.rs` shows it of an
+/// open one): its contract alone read, the truth's function is not run; the truth alone read, it
+/// is.
 #[test]
 fn a_truth_nothing_reads_is_not_worked_out() {
-    let (lib, spine) = (mr_parts::library(), structure("spine"));
+    let (lib, spine) = (mr_parts::library(), pipeline("spine"));
     let mut ran = vec![];
-    let follows = |c: &Component| mr_core::meta::meaning(&lib, c) != Some(Meaning::Generator);
+    let follows = |c: &Node| mr_core::meta::meaning(&lib, c) != Some(Meaning::Generator);
     for (name, c, truth, f) in truths(&lib).into_iter().filter(|(_, c, _, f)| follows(c) && c.functions[*f].domain != Domain::Open) {
         let mut g = behind_the_output(&lib, &spine, name);
         let call = format!("post.{}", c.functions[f].name);
-        let calls = |g: &BuiltStructure| made(g, &lib, Options::default()).expect("the CPU").calls();
+        let calls = |g: &BuiltPipeline| made(g, &lib, Options::default()).expect("the CPU").calls();
         let contract = calls(&g);
         assert!(contract.iter().any(|c| c.starts_with("post.")), "{name}: the contract is worked out: {contract:?}");
         if contract.contains(&call) {
@@ -159,7 +160,7 @@ fn a_truth_nothing_reads_is_not_worked_out() {
     assert!(ran.is_empty(), "a truth nothing reads is worked out:\n{}", ran.join("\n"));
 }
 
-/// A field worked out from one of a frame `size` large.
+/// A field worked out from one of an image `size` large.
 type Worked = fn(&[Rgb], [u32; 2]) -> Vec<Rgb>;
 
 /// The value of a port whose stored form is `words` holding `colours`.
@@ -172,7 +173,7 @@ fn value(words: Words, colours: &[Rgb]) -> mr_core::Value {
 /// An effect giving what its function makes of the field it is fed.
 struct Works(Worked, Words);
 
-impl DynNode for Works {
+impl DynInstance for Works {
     fn call(&mut self, _: usize, io: &mut Io) {
         let words = (self.1.upload)(io.read_value(In::colour).expect("fed"));
         let given: Vec<Rgb> = words.chunks(Rgb::WORDS).map(Rgb::read).collect();
@@ -183,7 +184,7 @@ impl DynNode for Works {
 /// A generator of flat stripes, and as their truth what its function makes of them.
 struct Stripes(Worked, Words);
 
-impl DynNode for Stripes {
+impl DynInstance for Stripes {
     fn call(&mut self, function: usize, io: &mut Io) {
         let [w, h] = io.extent;
         let given: Vec<Rgb> = (0..w * h).map(|i| Rgb([(i % w / 3 % 2) as f32, 0.5, 0.25])).collect();
@@ -192,21 +193,21 @@ impl DynNode for Stripes {
     }
 }
 
-/// `lib` with component `name` run by the node `new` makes, in the host's API alone.
-fn run_by(lib: &mut Library, name: &str, new: fn(Words) -> Box<dyn DynNode>) {
-    let c = lib.component(name).expect("listed");
+/// `lib` with node `name` run by the node instance `new` makes, in the host's API alone.
+fn run_by(lib: &mut Library, name: &str, new: fn(Words) -> Box<dyn DynInstance>) {
+    let c = lib.node(name).expect("listed");
     let stored = c.outputs[0].stored.expect("stored");
     let words = Words { upload: stored.upload, download: stored.download };
     let functions: Vec<_> = c.functions.iter().map(|f| mr_core::FnDecl { apis: vec!["scalar"], ..f.clone() }).collect();
-    for (_, make) in lib.components_mut().iter_mut().filter(|(n, _)| *n == name) {
+    for (_, make) in lib.nodes_mut().iter_mut().filter(|(n, _)| *n == name) {
         let (c, functions) = (c.clone(), functions.clone());
-        *make = mr_core::component_maker(move || {
-            Component { functions: functions.clone(), code: vec![], new: mr_core::node_maker(move |_| new(words)), ..c.clone() }
+        *make = mr_core::node_maker(move || {
+            Node { functions: functions.clone(), code: vec![], new: mr_core::instance_maker(move |_| new(words)), ..c.clone() }
         });
     }
 }
 
-/// The mean distances of component `name` of `lib` from the truth of what it is fed and those of
+/// The mean distances of node `name` of `lib` from the truth of what it is fed and those of
 /// what it is fed, (output, before), at its first setting; none measured: none.
 fn towards(lib: &Library, name: &str) -> Option<(u64, u64)> {
     let score = check(lib, name, &Sampling::default()).remove(0);
@@ -237,13 +238,13 @@ fn greyer(c: &[Rgb], _: [u32; 2]) -> Vec<Rgb> {
 fn an_effect_is_measured_against_the_truth_of_what_it_is_fed() {
     // The library's vignette stating that it brings what it is fed nearer the truth.
     let mut lib = mr_parts::library();
-    let mut stating = lib.component("vignette").unwrap();
+    let mut stating = lib.node("vignette").unwrap();
     stating.outputs[0] = stating.outputs[0].clone().towards(In::colour);
-    mr_testing::remade(&mut lib, "vignette", mr_core::component_maker(move || stating.clone()));
+    mr_testing::remade(&mut lib, "vignette", mr_core::node_maker(move || stating.clone()));
     let lib = lib;
-    let listed = |what: Meaning, has: fn(&Component) -> bool| -> Vec<&'static str> {
+    let listed = |what: Meaning, has: fn(&Node) -> bool| -> Vec<&'static str> {
         let made = lib.made();
-        made.parts.iter().filter(|p| p.meaning == Some(what) && has(&p.component)).map(|p| p.name).collect()
+        made.parts.iter().filter(|p| p.meaning == Some(what) && has(&p.node)).map(|p| p.name).collect()
     };
     let effects = listed(Meaning::Compared, |c| c.outputs.iter().any(|o| o.towards.is_some()));
     let giving = listed(Meaning::Generator, |c| c.outputs.iter().any(|o| o.truth_of.is_some()));
@@ -253,7 +254,7 @@ fn an_effect_is_measured_against_the_truth_of_what_it_is_fed() {
         println!("{name}: {output} steps from the truth, what it is fed {before}");
         assert!(before > 0, "{name}: what it is fed is no truth");
     }
-    let planted = |effect_by: fn(Words) -> Box<dyn DynNode>| {
+    let planted = |effect_by: fn(Words) -> Box<dyn DynInstance>| {
         let mut lib = lib.clone();
         run_by(&mut lib, effect, effect_by);
         lib
@@ -267,10 +268,10 @@ fn an_effect_is_measured_against_the_truth_of_what_it_is_fed() {
     let (output, before) = towards(&known, effect).expect("measured");
     assert!(output == 0 && before > 0, "giving the truth: {output}, {before}");
     let mut silent = lib.clone();
-    let c = lib.component(effect).expect("listed");
-    for (_, make) in silent.components_mut().iter_mut().filter(|(n, _)| *n == effect) {
+    let c = lib.node(effect).expect("listed");
+    for (_, make) in silent.nodes_mut().iter_mut().filter(|(n, _)| *n == effect) {
         let c = c.clone();
-        *make = mr_core::component_maker(move || {
+        *make = mr_core::node_maker(move || {
             let mut c = c.clone();
             c.outputs.iter_mut().for_each(|o| o.towards = None);
             c

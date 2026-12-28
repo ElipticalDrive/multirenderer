@@ -109,7 +109,7 @@ pub(crate) fn slab(lo: [f32; 3], hi: [f32; 3], o: [f32; 3], d: [f32; 3], reach: 
     (t0 <= t1).then_some((t0, axis))
 }
 
-/// The WGSL reading the box `lo`, `hi` of node `n` of the nodes a component keeps in its storage
+/// The WGSL reading the box `lo`, `hi` of node `n` of a tree's nodes, kept in a node's storage
 /// `$nodes`: statements of a function of `n`.
 macro_rules! node_box_wgsl {
     ($nodes:literal) => {
@@ -122,7 +122,7 @@ macro_rules! node_box_wgsl {
 }
 pub(crate) use node_box_wgsl;
 
-/// The WGSL of a tree's walk over the nodes a component keeps in its storage `$self.nodes` (eight
+/// The WGSL of a tree's walk over the nodes a node keeps in its storage `$self.nodes` (eight
 /// words each: `lo`, `hi` as `f32`, `first`, `count`): `fn $self.enters(n, o, d, tmin, limit) -> bool`,
 /// whether the ray passes through node `n`'s box within `[tmin, limit]` ([`box_enter`]); under the
 /// name `$enters` over the storage `$nodes` where given.
@@ -166,7 +166,7 @@ pub fn box_enter(lo: [f32; 3], hi: [f32; 3], o: [f32; 3], d: [f32; 3], reach: Re
 
 impl Tree {
     /// The stored form: per node eight words, `lo`, `hi` (as `f32` bits), `first`, `count`.
-    pub(crate) fn node_words(&self) -> Vec<u32> {
+    pub(crate) fn instance_words(&self) -> Vec<u32> {
         self.nodes
             .iter()
             .flat_map(|b| {

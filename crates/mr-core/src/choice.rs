@@ -1,15 +1,17 @@
 //! A choice: one of the ways something is done, picked by the mode of a knob, with knobs of its own.
 //!
-//! Who states one is a type, for every node calling it (its ways into a raw stream, [`crate::Way`]),
-//! a component, for an input of its own (its strategies, [`crate::strategy`]), or a program, for one
-//! node of its own ([`crate::structure::Node::choice`]). A node's choices of one knob are those stated,
-//! then those given it: the knob's modes in that order, the knobs of every one
-//! the node's own, those of a choice not picked doing nothing. So a program's own is picked, set and
-//! read back as a stated one is, and no code tells the two apart.
+//! Who states one is a type, for every node instance calling it (its ways into a raw stream,
+//! [`crate::Way`]), a node, for an input of its own (its strategies, [`crate::strategy`]), or a
+//! pipeline, for one node instance of its own ([`crate::pipeline::NodeInstance::choice`]). A node
+//! instance's choices of one knob are those stated, then those given it: the knob's modes in that
+//! order, the knobs of every one the node instance's own, those of a choice not picked doing
+//! nothing. So a pipeline's own is picked, set and read back as a stated one is, and no code tells
+//! the two apart.
 //!
-//! A structure names the choices given a node ([`crate::structure::NodeSpec::choices`]) and the library it
-//! is compiled with holds them under those names ([`Library::choices`](crate::Library::choices)), as it
-//! holds the components a program defines: what the library's own parts are is not changed by them.
+//! A pipeline names the choices given a node instance ([`crate::pipeline::InstanceSpec::choices`])
+//! and the library it is compiled with holds them under those names
+//! ([`Library::choices`](crate::Library::choices)), as it holds the nodes a compiled pipeline
+//! defines: what the library's own parts are is not changed by them.
 use std::any::{Any, TypeId};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -32,7 +34,7 @@ pub struct Choice {
     does: Arc<dyn Any + Send + Sync>,
 }
 
-/// What a choice declared by a program run in another process is of: its code is there.
+/// What a choice declared by a pipeline run in another process is of: its code is there.
 struct Elsewhere;
 
 impl Choice {
@@ -42,7 +44,7 @@ impl Choice {
         Choice { knob, name, knobs, inputs: Arc::new([]), idle: false, of: TypeId::of::<T>(), does: Arc::new(does) }
     }
     /// It, reading `inputs`, each an optional input of the node by its name; nothing is bound to one
-    /// but what the program binds.
+    /// but what the pipeline binds.
     pub fn reading(self, inputs: &'static [fn() -> Port]) -> Choice {
         Choice { inputs: inputs.iter().map(|p| p().optional()).collect(), ..self }
     }

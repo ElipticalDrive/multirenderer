@@ -1,19 +1,20 @@
 //! The record of speed and its judgement (`mr_core::speed`), on a planted clock (no real
 //! timing): a pipeline whose technique is replaced under its own name by a planted slowed one
-//! is caught as slower than recorded, the message naming the structure, the measure, both values
+//! is caught as slower than recorded, the message naming the pipeline, the measure, both values
 //! and the noise; the unslowed one is the same; a difference inside the noise is not caught; a
 //! slowed build is caught likewise; two runs further apart than one run's own spread but not
 //! than the spread between runs are the same; fewer runs than the least are unsettled; an entry of an unknown measure survives a read and a
 //! write; another machine's or circumstance's entries are not compared. Records are made in the
-//! test, never written to disk. Names no component: the technique is found by its meaning to the checks (its type's metadata).
-use mr_testing::{around::around, structure};
+//! test, never written to disk. Names no node: the technique is found by its meaning to the checks
+//! (its type's metadata).
+use mr_testing::{around::around, pipeline};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 
 use mr_core::compile::{BuildCost, BuildWhen};
 use mr_core::requested::{Circumstance, Clock, Pacer};
 use mr_core::speed::{self, Entry, Record, Under, Verdict, What};
-use mr_core::{Component, Library, Options, Program};
+use mr_core::{Node, Library, Options, CompiledPipeline};
 
 const RENDERER: &str = "spine";
 /// The fewest runs a pool needs here.
@@ -46,32 +47,32 @@ impl Clock for Planted {
     }
 }
 
-/// The structure's first node of a technique with code in a native API for every function (its
+/// The pipeline's first node of a technique with code in a native API for every function (its
 /// calls go through the node object), and the library with it replaced under its own name by
 /// one whose calls cost [`Ticks::cost`] each.
 fn planted() -> (&'static str, Planting) {
     let lib = mr_parts::library();
-    let structure = structure(RENDERER);
-    let name = structure
-        .nodes
+    let pipeline = pipeline(RENDERER);
+    let name = pipeline
+        .instances
         .iter()
         .find_map(|n| {
-            let (name, make) = lib.listed(&n.component)?;
+            let (name, make) = lib.listed(&n.node)?;
             let c = make();
             let native = |f: &mr_core::FnDecl| f.apis.iter().any(|a| lib.apis().iter().any(|(n, d)| n == a && d.facts.native));
             (mr_core::meta::meaning(&lib, &c) == Some(mr_core::Meaning::Compared) && c.functions.iter().all(native)).then_some(*name)
         })
-        .expect("a technique in the structure");
+        .expect("a technique in the pipeline");
     let ticks = Arc::new(Ticks::default());
     let mut lib = mr_parts::library();
-    for (n, make) in lib.components_mut().iter_mut() {
+    for (n, make) in lib.nodes_mut().iter_mut() {
         if *n == name {
             let (original, ticks) = (make.clone(), ticks.clone());
-            *make = mr_core::component_maker(move || {
+            *make = mr_core::node_maker(move || {
                 let c = original();
                 let (new, ticks) = (c.new.clone(), ticks.clone());
                 // Every call costs `Ticks::cost` on the planted clock.
-                let new = mr_core::node_maker(move |k| {
+                let new = mr_core::instance_maker(move |k| {
                     let ticks = ticks.clone();
                     around(new(k), move |inner, f, io| {
                         ticks.now.fetch_add(ticks.cost.load(SeqCst), SeqCst);
@@ -79,7 +80,7 @@ fn planted() -> (&'static str, Planting) {
                         inner.call(f, io);
                     })
                 });
-                Component { new, ..c }
+                Node { new, ..c }
             });
         }
     }
@@ -108,7 +109,7 @@ fn rest(i: u64, r: Rest) -> u64 {
 /// What the run measures, as `time` says it.
 fn what(circumstance: &str) -> What {
     What {
-        program: speed::identity(&structure(RENDERER).to_string()),
+        compiled: speed::identity(&pipeline(RENDERER).to_string()),
         name: RENDERER.into(),
         knobs: String::new(),
         sizes: "the graph's own size".into(),
@@ -128,8 +129,8 @@ fn under(machine: &str) -> Under {
 /// frame.
 fn frame_times(planting: &Planting, cost: u64, r: Rest) -> (Vec<f64>, u64) {
     let Planting { lib, ticks } = planting;
-    let g = mr_testing::without(&structure(RENDERER), lib, mr_core::compile::SKIP_UNCHANGED.name);
-    let mut fed = Program::compile_with(&g, lib, Options { fuse: false, ..Options::default() }).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
+    let g = mr_testing::without(&pipeline(RENDERER), lib, mr_core::compile::SKIP_UNCHANGED.name);
+    let mut fed = CompiledPipeline::compile_with(&g, lib, Options { fuse: false, ..Options::default() }).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
     ticks.cost.store(cost, SeqCst);
     let circumstance = Circumstance { renderer: RENDERER.into(), size: "own".into(), name: "planted".into() };
     let mut pacer = Pacer::new(None, None, circumstance).unwrap();
@@ -139,7 +140,7 @@ fn frame_times(planting: &Planting, cost: u64, r: Rest) -> (Vec<f64>, u64) {
     let times = speed::timed(&mut pacer, &mut Planted(ticks.clone()), warm, frames, || {
         ticks.now.fetch_add(rest(i, r), SeqCst);
         i += 1;
-        fed.frame().map(|_| ()).map_err(|f| f.to_string())
+        fed.run_once().map(|_| ()).map_err(|f| f.to_string())
     })
     .unwrap();
     (times, ticks.calls.load(SeqCst) / (frames + warm) as u64)
@@ -155,7 +156,7 @@ fn run(record: &Record, lib: &Planting, cost: u64, r: Rest, circumstance: &str, 
     record.judge(frame_entry(frame_times(lib, cost, r).0, circumstance, machine), LEAST)
 }
 
-/// A slowed technique is caught, naming the structure, the measure, both values and the noise, and
+/// A slowed technique is caught, naming the pipeline, the measure, both values and the noise, and
 /// not recorded over the old; the unslowed one is the same; a slowing inside the noise is not
 /// caught; fewer runs than the least are unsettled; another machine's or circumstance's
 /// entries are not compared.

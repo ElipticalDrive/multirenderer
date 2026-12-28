@@ -4,15 +4,15 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::{
-    Component, Domain, DynNode, FnDecl, Io, KnobDecl, Merge, Out, Port, Read, Value, Write, asynchronous::Paused,
-    model::Access, structure::Structure,
+    Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Merge, Out, Port, Read, Value, Write, asynchronous::Paused,
+    model::Access, pipeline::Pipeline,
 };
 
 crate::parts! { Planted { Joins = "joins", Makes = "makes", Takes = "takes", Counts = "counts" } }
 
 struct List(Vec<u32>);
 
-/// What each planted node (its knob `log`) made or took, a list a run.
+/// What each planted node instance (its knob `log`) made or took, a list a run.
 type Logs = Arc<Mutex<[Vec<Vec<u32>>; 6]>>;
 
 /// The logs: the source's, the fast reader's, the slow one's and that of what reads it back.
@@ -42,7 +42,7 @@ fn list(name: &'static str, changes: bool) -> Port {
 /// Logs what it takes and hands it on; taking nothing, makes 1, 2, 3, ... one a run.
 struct Logged(Logs, usize, bool);
 
-impl DynNode for Logged {
+impl DynInstance for Logged {
     fn call(&mut self, _: usize, io: &mut Io) {
         let log = &mut self.0.lock().unwrap()[self.1];
         let value = if self.2 { io.input::<List>(0).0.clone() } else { vec![log.len() as u32 + 1] };
@@ -54,84 +54,85 @@ impl DynNode for Logged {
 /// Holds its readers in one section.
 struct Joins;
 
-impl DynNode for Joins {
+impl DynInstance for Joins {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.put(0, List(vec![]));
     }
 }
 
 fn library(logs: &Logs, changes: bool) -> Library {
-    let node = |inputs: Vec<Port>, new| {
+    let instance = |inputs: Vec<Port>, new| {
         let reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
         let writes = vec![Write::Output { port: 0, how: Out::One }];
-        Component {
+        Node {
             inputs,
             outputs: vec![list("out", changes)],
             functions: vec![FnDecl { reads, writes, apis: vec!["native"], pure: false, ..FnDecl::new("f", Domain::Once) }],
             knobs: vec![KnobDecl { name: "log", ..KnobDecl::NONE }],
-            ..Component::new("", new)
+            doc: "",
+            ..Node::new(new)
         }
     };
     let logged = |takes: bool| {
         let logs = logs.clone();
-        crate::node_maker(move |k| Box::new(Logged(logs.clone(), k.get("log") as usize, takes)))
+        crate::instance_maker(move |k| Box::new(Logged(logs.clone(), k.get("log") as usize, takes)))
     };
-    let makes = node(vec![], logged(false));
-    let takes = node(vec![list("in", changes)], logged(true));
-    let joins = node(["a", "b", "c"].map(|n| list(n, changes)).to_vec(), crate::node_maker(|_| Box::new(Joins)));
+    let makes = instance(vec![], logged(false));
+    let takes = instance(vec![list("in", changes)], logged(true));
+    let joins = instance(["a", "b", "c"].map(|n| list(n, changes)).to_vec(), crate::instance_maker(|_| Box::new(Joins)));
     let counted = {
         let logs = logs.clone();
-        crate::node_maker(move |k| Box::new(Counted(logs.clone(), k.get("log") as usize)))
+        crate::instance_maker(move |k| Box::new(Counted(logs.clone(), k.get("log") as usize)))
     };
-    let counts = node(vec![list("in", changes).reads_number()], counted);
+    let counts = instance(vec![list("in", changes).reads_number()], counted);
     let all = [("makes", makes), ("takes", takes), ("joins", joins), ("counts", counts)];
     let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
-    Library::new(all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect(), vec![], apis)
+    Library::new(all.into_iter().map(|(n, c)| (n, crate::node_maker(move || c.clone()))).collect(), vec![], apis)
 }
 
 /// The source `s` read by `slow`, a section `waiting` values may wait for, whose values the main
 /// section reads back; and, where `fast`, by the main section too. `s` is a section of its own or,
 /// where `main`, of the main one. The slow reader's edge is `observed` or not.
-fn compiled((main, fast, observed): (bool, bool, bool), waiting: f64, changes: bool) -> (Program, Logs) {
+fn compiled((main, fast, observed): (bool, bool, bool), waiting: f64, changes: bool) -> (CompiledPipeline, Logs) {
     let logs = Logs::default();
-    let structure = Structure::default();
-    let node = |component: Planted, name: &str, log: usize| structure.add(component).named(name).knob("log", log as f64);
-    let (s, slow, back) = (node(Planted::Makes, "s", S), node(Planted::Takes, "slow", SLOW), node(Planted::Takes, "back", BACK));
+    let pipeline = Pipeline::default();
+    let instance = |node: Planted, name: &str, log: usize| pipeline.add(node).named(name).knob("log", log as f64);
+    let (s, slow, back) = (instance(Planted::Makes, "s", S), instance(Planted::Takes, "slow", SLOW), instance(Planted::Takes, "back", BACK));
     let edge = slow.read("in", s.out("out")).asynchronous().knob("waiting", waiting);
     if observed {
         edge.observe("seen");
     }
     back.read("in", slow.out("out")).asynchronous();
-    let all = structure.add(Planted::Joins).named("all");
+    let all = pipeline.add(Planted::Joins).named("all");
     all.read("a", back.out("out"));
     if fast {
-        let reader = node(Planted::Takes, "fast", FAST);
+        let reader = instance(Planted::Takes, "fast", FAST);
         reader.read("in", s.out("out")).asynchronous();
         all.read("b", reader.out("out"));
     } else {
-        all.read("b", node(Planted::Makes, "beside", BESIDE).out("out"));
+        all.read("b", instance(Planted::Makes, "beside", BESIDE).out("out"));
     }
     match main {
         true => all.read("c", s.out("out")),
-        false => all.read("c", node(Planted::Makes, "another", ANOTHER).out("out")),
+        false => all.read("c", instance(Planted::Makes, "another", ANOTHER).out("out")),
     };
-    structure.output(all.out("out")).named("out");
-    (made(&structure, &logs, changes), logs)
+    pipeline.output(all.out("out")).named("out");
+    (made(&pipeline, &logs, changes), logs)
 }
 
-fn made(structure: &Structure, logs: &Logs, changes: bool) -> Program {
+fn made(pipeline: &Pipeline, logs: &Logs, changes: bool) -> CompiledPipeline {
     let options = Options { deterministic: true, merge: Merge::Off, ..Options::default() };
-    let g = structure.built().unwrap_or_else(|e| panic!("{e}"));
-    Program::compile_with(&g, &library(logs, changes), options).unwrap_or_else(|e| panic!("{e:?}"))
+    let g = pipeline.built().unwrap_or_else(|e| panic!("{e}"));
+    CompiledPipeline::compile_with(&g, &library(logs, changes), options).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-/// The section holding `node` starts no run until this is dropped.
-fn paused(p: &Program, node: &str) -> Paused {
-    let at = p.producers.iter().position(|s| s.has(node)).expect("a section of its own");
+/// The section holding `instance` starts no run until this is dropped.
+fn paused(p: &CompiledPipeline, instance: &str) -> Paused {
+    let at = p.producers.iter().position(|s| s.has(instance)).expect("a section of its own");
     Paused::new(&p.producers[at..=at])
 }
 
-fn ask(p: &mut Program, times: usize) {
+fn ask(p: &mut CompiledPipeline, times: usize) {
     (0..times).for_each(|_| drop(p.next_values().unwrap_or_else(|f| panic!("{f}"))));
 }
 
@@ -180,7 +181,7 @@ fn a_slow_reader_holds_nobody_up_and_what_it_misses_is_counted() {
 }
 
 /// A section with one reader makes as many values as may wait for it and no more, however often
-/// the program asks for others: the reader misses none. Observing its edge changes none of it.
+/// the pipeline asks for others: the reader misses none. Observing its edge changes none of it.
 #[test]
 fn a_single_reader_misses_nothing() {
     let cases = [(false, 1), (false, 3), (true, 1), (true, 3)];
@@ -207,7 +208,7 @@ fn a_single_reader_misses_nothing() {
 #[test]
 fn a_section_nobody_wants_a_value_of_stands_still() {
     let (mut p, logs) = compiled((false, true, false), 2.0, false);
-    let turns = |p: &Program| (0..20).for_each(|_| crate::asynchronous::round(&p.producers));
+    let turns = |p: &CompiledPipeline| (0..20).for_each(|_| crate::asynchronous::round(&p.producers));
     ask(&mut p, 1);
     turns(&p);
     let stands = runs(&logs);
@@ -218,21 +219,21 @@ fn a_section_nobody_wants_a_value_of_stands_still() {
     assert!(runs(&logs)[S] > stands[S] && runs(&logs)[SLOW] == stands[SLOW] + 1, "{stands:?}, then {:?}", runs(&logs));
 }
 
-/// A value of an output replaced before the program took it is counted as one of an edge is, under
-/// the node making it.
+/// A value of an output replaced before the pipeline took it is counted as one of an edge is, under
+/// the node instance making it.
 #[test]
 fn an_output_replaced_untaken_is_counted() {
     let logs = Logs::default();
-    let structure = Structure::default();
-    let s = structure.add(Planted::Makes).named("s").knob("log", S as f64);
-    let reader = structure.add(Planted::Takes).named("reader").knob("log", FAST as f64);
+    let pipeline = Pipeline::default();
+    let s = pipeline.add(Planted::Makes).named("s").knob("log", S as f64);
+    let reader = pipeline.add(Planted::Takes).named("reader").knob("log", FAST as f64);
     reader.read("in", s.out("out")).asynchronous();
-    structure.output(s.out("out")).named("s");
-    structure.output(reader.out("out")).named("read");
-    let mut p = made(&structure, &logs, false);
+    pipeline.output(s.out("out")).named("s");
+    pipeline.output(reader.out("out")).named("read");
+    let mut p = made(&pipeline, &logs, false);
     ask(&mut p, 1);
     (0..20).for_each(|_| crate::asynchronous::round(&p.producers));
-    // The reader took the first and wanted another, which took the place of the program's.
+    // The reader took the first and wanted another, which took the place of the pipeline's.
     assert_eq!((runs(&logs)[S], all_of(&logs, FAST)), (2, vec![1]));
     assert_eq!(p.replaced(), [("s".to_string(), 1)]);
     assert_eq!(p.next_values().unwrap()[0].words.to_vec(), [2]);
@@ -241,7 +242,7 @@ fn an_output_replaced_untaken_is_counted() {
 /// Logs the number of what it takes, first and last, and then the value; hands the value on.
 struct Counted(Logs, usize);
 
-impl DynNode for Counted {
+impl DynInstance for Counted {
     fn call(&mut self, _: usize, io: &mut Io) {
         let value = io.input::<List>(0).0.clone();
         let (first, last) = io.number(0).unwrap_or((0, 0));
@@ -260,18 +261,18 @@ fn a_state_is_held_under_one_number_and_changes_are_counted_once() {
     for changes in [false, true] {
         let logs = Logs::default();
         let lib = library(&logs, changes);
-        let structure = Structure::default();
-        let node = |component: Planted, name: &str, log: usize| structure.add(component).named(name).knob("log", log as f64);
-        let (s, slow, back) = (node(Planted::Makes, "s", S), node(Planted::Counts, "slow", SLOW), node(Planted::Takes, "back", BACK));
+        let pipeline = Pipeline::default();
+        let instance = |node: Planted, name: &str, log: usize| pipeline.add(node).named(name).knob("log", log as f64);
+        let (s, slow, back) = (instance(Planted::Makes, "s", S), instance(Planted::Counts, "slow", SLOW), instance(Planted::Takes, "back", BACK));
         slow.read("in", s.out("out")).asynchronous().knob("waiting", 3.0);
         back.read("in", slow.out("out")).asynchronous();
-        let all = structure.add(Planted::Joins).named("all");
+        let all = pipeline.add(Planted::Joins).named("all");
         all.read("a", back.out("out"));
-        all.read("b", node(Planted::Makes, "beside", BESIDE).out("out"));
-        all.read("c", node(Planted::Makes, "another", ANOTHER).out("out"));
-        structure.output(all.out("out")).named("out");
+        all.read("b", instance(Planted::Makes, "beside", BESIDE).out("out"));
+        all.read("c", instance(Planted::Makes, "another", ANOTHER).out("out"));
+        pipeline.output(all.out("out")).named("out");
         let options = Options { deterministic: true, merge: Merge::Off, ..Options::default() };
-        let mut p = Program::compile_with(&structure.built().unwrap(), &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = CompiledPipeline::compile_with(&pipeline.built().unwrap(), &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
         ask(&mut p, 3);
         let writer = paused(&p, "s");
         ask(&mut p, 1);

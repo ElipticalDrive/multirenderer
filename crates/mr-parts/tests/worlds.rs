@@ -2,31 +2,31 @@
 //! feeder refuses, naming the input and the worlds; with one, it is taken. The tests name their
 //! world (`mr_testing::tests_world`). Every world of the library (each
 //! directory under `worlds/`, gathered by the build script: a world added is shown with no edit
-//! here) runs through the one general program on the CPU, giving every output, with the
-//! features its value uses requested and those the program lacks left out, said by name (what an
+//! here) runs through the one general pipeline on the CPU, giving every output, with the
+//! features its value uses requested and those the pipeline lacks left out, said by name (what an
 //! edge carries to a device is tests/joints.rs').
-//! Transparency, which the general program lacks, runs through the program shading through
+//! Transparency, which the general pipeline lacks, runs through the pipeline shading through
 //! surfaces letting light through, on every world using it, with textures and without.
 //!
-//! A view asks for what the worlds fed use where it says nothing ([`Feeder::asked`]): a program
+//! A view asks for what the worlds fed use where it says nothing ([`Feeder::asked`]): a pipeline
 //! lacking one is refused, naming it, until its view says it does without.
-use mr_core::{BuiltStructure, Options, Program};
+use mr_core::{BuiltPipeline, Options, CompiledPipeline};
 use mr_parts::{Feeder, World};
 use mr_testing::{asking, set_field};
 
-/// The general program every world is shown by.
-const PROGRAM: &str = "spine";
+/// The general pipeline every world is shown by.
+const PIPELINE: &str = "spine";
 
-/// The frame size every world is shown at, and the frames.
+/// The image size every world is shown at, and the runs.
 const SIZE: [u32; 2] = [64, 40];
-const FRAMES: usize = 3;
+const RUNS: usize = 3;
 
 /// The tests' world (name, world).
 fn the_tests_world() -> (&'static str, World) {
     mr_parts::worlds().into_iter().find(|w| w.0 == mr_testing::tests_world()).unwrap()
 }
 
-/// The program's worlds and, first, one planted feeding what the tests' world feeds.
+/// The pipeline's worlds and, first, one planted feeding what the tests' world feeds.
 fn with_planted() -> Vec<(&'static str, World)> {
     let mut all = vec![("a_planted", World { doc: "planted", ..the_tests_world().1 })];
     all.extend(mr_parts::worlds());
@@ -34,7 +34,7 @@ fn with_planted() -> Vec<(&'static str, World)> {
 }
 
 fn inputs() -> Vec<(String, String)> {
-    mr_parts::inputs_of(&mr_testing::structure("spine"))
+    mr_parts::inputs_of(&mr_testing::pipeline("spine"))
 }
 
 #[test]
@@ -49,18 +49,18 @@ fn an_input_several_worlds_feed_is_refused_unless_one_is_chosen() {
     assert!(members.iter().all(|m| fed.world(m) == Some("a_planted")), "{members:?}");
 }
 
-/// A structure has one world input: a second is refused naming both, whoever reads it, and no
-/// structure sampled has one. Two views over one world, or two inputs of a type not saying so, are no
-/// such case.
+/// A pipeline has one world input: a second is refused naming both, whoever reads it, and no
+/// pipeline sampled has one. Two views over one world, or two inputs of a type not saying so, are
+/// no such case.
 #[test]
 fn a_second_world_input_is_refused_naming_both() {
     let second = |ty: &str| {
-        let mut g = mr_testing::structure("plain");
+        let mut g = mr_testing::pipeline("plain");
         let first = mr_testing::input_of(&g, ty).to_string();
         let more = g.inputs.iter().find(|i| i.name == first).unwrap().clone();
-        g.inputs.push(mr_core::structure::InputSpec { name: "second".into(), ..more });
+        g.inputs.push(mr_core::pipeline::InputSpec { name: "second".into(), ..more });
         // The last of the first's readers reads the second.
-        g.edges.iter_mut().rfind(|e| e.from.node == first).unwrap().from.node = "second".into();
+        g.edges.iter_mut().rfind(|e| e.from.instance == first).unwrap().from.instance = "second".into();
         (first, refusals(&g))
     };
     let (first, said) = second("world");
@@ -69,7 +69,7 @@ fn a_second_world_input_is_refused_naming_both() {
     let views = second("camera data").1;
     assert!(views.iter().all(|e| e.why != mr_core::Why::Twice), "{views:?}");
     let lib = mr_parts::library();
-    let worlds = |g: &BuiltStructure| g.inputs.iter().filter(|i| i.ty == "world").count();
+    let worlds = |g: &BuiltPipeline| g.inputs.iter().filter(|i| i.ty == "world").count();
     let most = (0..400).map(|seed| worlds(&mr_core::sample::sample(&lib, seed))).max();
     assert_eq!(most, Some(1));
 }
@@ -121,43 +121,43 @@ fn every_world_feeds_the_same_values_twice_and_something_first() {
     }
 }
 
-/// The words of the first output of each of [`FRAMES`] frames of `g` fed world `name` at
+/// The words of the first output of each of [`RUNS`] runs of `g` fed world `name` at
 /// `settings`, every output holding something; else why not.
-fn shown(name: &str, settings: &[(&str, f64)], g: &BuiltStructure) -> Result<Vec<Vec<u32>>, String> {
+fn shown(name: &str, settings: &[(&str, f64)], g: &BuiltPipeline) -> Result<Vec<Vec<u32>>, String> {
     let run = || -> Result<Vec<Vec<u32>>, String> {
         let options = Options::default();
-        let program = Program::compile_with(g, &mr_parts::library(), options).map_err(|e| mr_core::compile::said(&e))?;
-        let mut fed = mr_parts::Fed::with(program, name)?;
+        let compiled = CompiledPipeline::compile_with(g, &mr_parts::library(), options).map_err(|e| mr_core::compile::said(&e))?;
+        let mut fed = mr_parts::Fed::with(compiled, name)?;
         let input = mr_testing::world(g).to_string();
         for (setting, value) in settings {
             fed.feeder.set(&input, setting, *value)?;
         }
         mr_parts::set_size(&mut fed, SIZE)?;
-        let mut frames = vec![];
-        for f in 0..FRAMES {
-            let out = fed.frame().map_err(|e| format!("frame {f}: {e}"))?;
+        let mut all_runs = vec![];
+        for f in 0..RUNS {
+            let out = fed.run_once().map_err(|e| format!("run {f}: {e}"))?;
             if let Some(o) = out.iter().find(|o| o.words.is_empty()) {
-                return Err(format!("frame {f}: output `{}` holds nothing", o.name));
+                return Err(format!("run {f}: output `{}` holds nothing", o.name));
             }
-            frames.push(out[0].words.to_vec());
+            all_runs.push(out[0].words.to_vec());
         }
-        Ok(frames)
+        Ok(all_runs)
     };
     run().map_err(|e| format!("{name} at {settings:?}: {e}"))
 }
 
 /// Why [`shown`] gives nothing; `None`: it does.
-fn runs(name: &str, settings: &[(&str, f64)], g: &BuiltStructure) -> Option<String> {
+fn runs(name: &str, settings: &[(&str, f64)], g: &BuiltPipeline) -> Option<String> {
     shown(name, settings, g).err()
 }
 
 #[test]
-fn every_world_runs_through_the_general_program() {
-    let (g, all) = (mr_testing::unasked(PROGRAM), mr_parts::worlds());
-    let failed = mr_core::check::each_at_once(&all, |(name, world)| {
+fn every_world_runs_through_the_general_pipeline() {
+    let (g, all) = (mr_testing::unasked(PIPELINE), mr_parts::worlds());
+    let failed = mr_core::scoring::each_at_once(&all, |(name, world)| {
         let (g, left) = asking(&g, &world.features(world.small));
         if !left.is_empty() {
-            println!("{name}: {} left out, {PROGRAM} lacks it", left.join(", "));
+            println!("{name}: {} left out, {PIPELINE} lacks it", left.join(", "));
         }
         runs(name, world.small, &g)
     });
@@ -165,15 +165,15 @@ fn every_world_runs_through_the_general_program() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
-/// The first picture of a fed program that settled holds its world, its storage a section of its
+/// The first picture of a fed pipeline that settled holds its world, its storage a section of its
 /// own: it is the one every later picture shows, the world standing still, and shows more than one
 /// colour.
 #[test]
-fn the_first_settled_picture_of_a_fed_program_holds_its_world() {
+fn the_first_settled_picture_of_a_fed_pipeline_holds_its_world() {
     let options = Options { merge: mr_core::Merge::Off, ..Options::default() };
-    let mut g = mr_testing::structure(PROGRAM);
-    g.edges.iter_mut().filter(|e| e.from.node == "store").for_each(|e| e.timing = mr_core::structure::Timing::Asynchronous { knobs: vec![] });
-    let p = Program::compile_with(&g, &mr_parts::library(), options);
+    let mut g = mr_testing::pipeline(PIPELINE);
+    g.edges.iter_mut().filter(|e| e.from.instance == "store").for_each(|e| e.timing = mr_core::pipeline::Timing::Asynchronous { knobs: vec![] });
+    let p = CompiledPipeline::compile_with(&g, &mr_parts::library(), options);
     let mut p = mr_testing::fed(p.unwrap_or_else(|e| panic!("{e:?}")));
     mr_parts::set_size(&mut p, SIZE).unwrap();
     let mut picture = || {
@@ -182,12 +182,12 @@ fn the_first_settled_picture_of_a_fed_program_holds_its_world() {
     };
     let first = picture();
     assert!(first.chunks(3).any(|c| c != &first[..3]), "one colour: no world");
-    for later in 2..=FRAMES {
+    for later in 2..=RUNS {
         assert!(picture() == first, "picture {later} shows what the first did not");
     }
 }
 
-/// The program showing transparency, which [`PROGRAM`] lacks: shaded front to back through
+/// The pipeline showing transparency, which [`PIPELINE`] lacks: shaded front to back through
 /// surfaces letting light through.
 const THROUGH: &str = "spine-transparency";
 
@@ -195,7 +195,7 @@ const THROUGH: &str = "spine-transparency";
 /// code), at its small settings and at its defaults with cells edited; what else it uses that
 /// [`THROUGH`] lacks is left out, said by name (a lake's medium: reaches.rs shows it behind panes).
 #[test]
-fn every_world_using_transparency_runs_through_the_program_showing_it() {
+fn every_world_using_transparency_runs_through_the_pipeline_showing_it() {
     let _keep = mr_core::Keep::new();
     let g = mr_testing::unasked(THROUGH);
     let using: Vec<_> = mr_parts::worlds().into_iter().filter(|w| w.1.features(w.1.small).contains("transparency")).collect();
@@ -230,19 +230,19 @@ fn a_pane_without_textures_shows_what_is_behind_it() {
 }
 
 /// Every refusal of `g`, a device that cannot be opened here aside.
-fn refusals(g: &BuiltStructure) -> Vec<mr_core::Invalid> {
-    let mut why = Program::refused(g, &mr_parts::library(), Options::default());
+fn refusals(g: &BuiltPipeline) -> Vec<mr_core::Invalid> {
+    let mut why = CompiledPipeline::refused(g, &mr_parts::library(), Options::default());
     why.retain(|e| !mr_testing::unopened(std::slice::from_ref(e)));
     why
 }
 
 /// What the views of `g` ask for fed world `world` at its default settings.
-fn asked(g: &BuiltStructure, world: &str) -> mr_parts::Asked {
+fn asked(g: &BuiltPipeline, world: &str) -> mr_parts::Asked {
     Feeder::of_world(&mr_parts::inputs_asking(g, &mr_parts::library()), world).unwrap().asked(g, &mr_parts::library())
 }
 
-/// Every world fed to the general program, whose view says nothing of features: refused naming
-/// each the world uses that the program lacks, and only then; with each said 0 it is taken, and
+/// Every world fed to the general pipeline, whose view says nothing of features: refused naming
+/// each the world uses that the pipeline lacks, and only then; with each said 0 it is taken, and
 /// what was left out is named. What the view says is never changed.
 #[test]
 fn what_a_world_uses_is_asked_for_until_the_view_says_no() {
@@ -252,7 +252,7 @@ fn what_a_world_uses_is_asked_for_until_the_view_says_no() {
     for (world, w) in mr_parts::worlds() {
         let uses = w.features(&[]);
         let left = asking(&g, &uses).1;
-        let (made, said) = (asked(&g, world), refusals(&asked(&g, world).structure));
+        let (made, said) = (asked(&g, world), refusals(&asked(&g, world).pipeline));
         assert_eq!(said.is_empty(), left.is_empty(), "{world}: {left:?}, {said:?}");
         let mut off = g.clone();
         for f in &left {
@@ -264,7 +264,7 @@ fn what_a_world_uses_is_asked_for_until_the_view_says_no() {
         assert!(requested.len() == uses.len() && uses.iter().all(|f| requested.contains(f)), "{world}: {requested:?} of {uses:?}");
         let off = asked(&off, world);
         let out: Vec<&str> = off.left_out.iter().map(|l| l.1).collect();
-        assert!(refusals(&off.structure).is_empty() && out.len() == left.len() && left.iter().all(|f| out.contains(f)), "{world}: {out:?} of {left:?}");
+        assert!(refusals(&off.pipeline).is_empty() && out.len() == left.len() && left.iter().all(|f| out.contains(f)), "{world}: {out:?} of {left:?}");
         assert!(left.iter().all(|f| off.said().iter().any(|l| l.contains("left out") && l.contains(f))), "{:?}", off.said());
         lacking.extend(left);
     }
@@ -274,12 +274,12 @@ fn what_a_world_uses_is_asked_for_until_the_view_says_no() {
 /// A feature a view asks for or not stays as said, whatever the world uses.
 #[test]
 fn what_a_view_says_of_a_feature_is_never_changed() {
-    let mut g = mr_testing::unasked(PROGRAM);
+    let mut g = mr_testing::unasked(PIPELINE);
     let view = mr_testing::input_of(&g, "camera data").to_string();
     set_field(&mut g, &view, "lighting", Some(0.0));
     set_field(&mut g, &view, "textures", Some(1.0));
     let made = asked(&g, mr_testing::tests_world());
-    let of = |f: &str| made.structure.inputs.iter().find(|i| i.name == view).unwrap().fields.iter().filter(|g| g.0 == f).map(|g| g.1).collect::<Vec<_>>();
+    let of = |f: &str| made.pipeline.inputs.iter().find(|i| i.name == view).unwrap().fields.iter().filter(|g| g.0 == f).map(|g| g.1).collect::<Vec<_>>();
     assert_eq!((of("lighting"), of("textures"), of("transparency")), (vec![0.0], vec![1.0], vec![0.0]));
     assert_eq!(made.left_out, [(view, "lighting")]);
 }

@@ -5,7 +5,7 @@ What an [edge type](edge-types.md) states of dividing its data and of sending it
 ### T20, T21 A type splits its own data
 
 - An edge type controls the algorithms that split its data (owner, 2026-12-23) and may have several
-  (owner, 2026-12-24): splitting programs of its own, to provide more specialised units of work, as
+  (owner, 2026-12-24): splitting pipelines of its own, to provide more specialised units of work, as
   well as ways of executing on split types (owner, 2026-12-21). A type still exists as a unit of the
   library, at a lower level than before (owner, 2026-12-21).
 - A group of CPUs may stand in the place of one, a work group: the code running on its members is
@@ -28,7 +28,7 @@ What an [edge type](edge-types.md) states of dividing its data and of sending it
   scatter by the keys each hands, of equally near values the earlier grid's. A grid whose extent is
   read in pieces is refused by name (each member must size the same grid).
 - **◇** Splitting and joining are generic parts over any type that states its split; a node is
-  split across devices ([D13]) where its program says so ([D24]).
+  split across devices ([D13]) where its pipeline says so ([D24]).
 - Open: which split a node over a grid with no input in pieces takes where its output's type states
   several.
 
@@ -49,7 +49,7 @@ What an [edge type](edge-types.md) states of dividing its data and of sending it
 - A generic node takes any edge whose type provides a way, calls it, and shows that way's knobs as
   its own (owner, 2026-12-26). **◇** The node still knows nothing outside itself: it relies on the
   type's interface alone, as a split does.
-- **◇** A stream is bytes, so the program names the type to read back. The stream begins with its
+- **◇** A stream is bytes, so the pipeline names the type to read back. The stream begins with its
   type, its way and the way's parameters; one beginning with others than those asked for is a
   failure.
 - **◇** The one stored form by which values cross devices stays. It is the way every stored type has

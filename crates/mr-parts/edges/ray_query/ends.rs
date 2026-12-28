@@ -3,8 +3,8 @@
 //! one end out.
 use crate::planted::around;
 use crate::reach::Reach;
-use mr_core::check::{Sampling, check};
-use mr_core::{Cases, Component, Knobs, Meaning, Ray};
+use mr_core::scoring::{Sampling, check};
+use mr_core::{Cases, Node, Knobs, Meaning, Ray};
 
 use super::{CONTACTS, Finds, Hit, Members, Value};
 
@@ -23,11 +23,11 @@ impl Finds for Short {
 }
 
 /// `reference` as a technique leaving out `out`, its knobs at their defaults.
-fn planted(reference: Component, out: LeavesOut) -> Component {
+fn planted(reference: Node, out: LeavesOut) -> Node {
     let (new, knobs) = (reference.new.clone(), reference.knobs.iter().map(|k| (k.name, k.default_value())).collect::<Vec<_>>());
-    Component {
+    Node {
         doc: "Planted technique.",
-        new: mr_core::node_maker(move |k| {
+        new: mr_core::instance_maker(move |k| {
             around(new(&Knobs { values: knobs.clone(), ..k.clone() }), move |inner, f, io| {
                 inner.call(f, io);
                 if let Some(q) = io.take_written(Out::query) {
@@ -48,12 +48,12 @@ fn planted(reference: Component, out: LeavesOut) -> Component {
 
 /// The elements told apart from the reference's where the rays asked touch, and all compared
 /// there, of `reference` leaving out `out`.
-fn wrong(name: &str, reference: &Component, out: LeavesOut) -> (usize, usize) {
+fn wrong(name: &str, reference: &Node, out: LeavesOut) -> (usize, usize) {
     let mut lib = crate::library();
     let reference = reference.clone();
-    lib.components_mut().push(("planted_short", mr_core::component_maker(move || planted(reference.clone(), out))));
+    lib.nodes_mut().push(("planted_short", mr_core::node_maker(move || planted(reference.clone(), out))));
     let (mut wrong, mut all) = (0, 0);
-    for s in check(&lib, "planted_short", &Sampling { seeds: vec![1, 2], frames: 3, ways: 1 }) {
+    for s in check(&lib, "planted_short", &Sampling { seeds: vec![1, 2], runs: 3, ways: 1 }) {
         let i = s.outcome.as_ref().unwrap_or_else(|e| panic!("{s}: {e}"));
         if s.reference == name && s.regions.iter().any(|(_, r)| *r == CONTACTS.name) {
             (wrong, all) = (wrong + i.total - i.equal, all + i.total);
@@ -68,7 +68,7 @@ fn a_query_leaving_out_an_end_of_the_ray_is_found_whatever_it_asks() {
     let mut asked = 0;
     let mut unfound = vec![];
     for p in lib.made().parts.iter().filter(|p| p.meaning == Some(Meaning::Reference)) {
-        let c = &p.component;
+        let c = &p.node;
         if !c.outputs.first().is_some_and(|o| o.typed() == std::any::TypeId::of::<Value>()) {
             continue;
         }

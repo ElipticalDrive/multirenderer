@@ -5,9 +5,9 @@
 //! `$t.inner.u.get`, over a grid. On the CPU and in a unit on the GPU, every value equals.
 //! And a node giving one stored member alone (`duo`, its member `a`) is known, asked for its
 //! state, compared with its reference, and drawn into
-//! sampled structures as one giving a value of that member's type is.
+//! sampled pipelines as one giving a value of that member's type is.
 //! And a node reading two members, each in another member of the value (`tree`: `x.a` and
-//! `y.b`), is handed both, in its dynamic form, built and for its known answers.
+//! `y.b`), is handed both, in its dynamic code, built and for its known answers.
 use mr_testing::{stored_words, unopened};
 use std::any::{Any, TypeId};
 use std::sync::{
@@ -16,12 +16,12 @@ use std::sync::{
 };
 
 use mr_core::EdgeFn;
-use mr_core::check::{Sampling, Score, check};
-use mr_core::structure::{Part as _, Settings};
+use mr_core::scoring::{Sampling, Score, check};
+use mr_core::pipeline::{Part as _, Settings};
 use mr_core::{PortRole, picked};
-use mr_core::known::{self, Expect, Frame, Known, given};
+use mr_core::known::{self, Expect, KnownRun, Known, given};
 use mr_core::{
-    Access, Category, Component, Domain, DynNode, EdgeOf, FnDecl, BuiltStructure, InputOf,
+    Access, Category, Node, Domain, DynInstance, EdgeOf, FnDecl, BuiltPipeline, InputOf,
     InputRole, Io, KnobDecl, Library, MetaField, NodeType, Options, OutputOf, OutputRole, Parts,
     Port, Read, Stored, TypePart, Value, Write,
 };
@@ -87,14 +87,14 @@ fn list(name: &'static str) -> Port {
     planted::list(name, apis())
 }
 
-fn component(
+fn node(
     inputs: Vec<Port>,
     outputs: Vec<Port>,
     f: FnDecl,
-    new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static,
+    new: impl Fn(&mr_core::Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static,
     wgsl: &'static str,
-) -> Component {
-    planted::component(inputs, outputs, vec![f], new, "", wgsl, apis())
+) -> Node {
+    planted::node(inputs, outputs, vec![f], new, "", wgsl, apis())
 }
 
 fn of_a(k: u32) -> u32 {
@@ -108,7 +108,7 @@ fn of_u(k: u32) -> u32 {
 /// Gives each member held: `a` by [`of_a`], `inner.u` by [`of_u`].
 struct Give(Option<PortRole>, Option<PortRole>);
 
-impl DynNode for Give {
+impl DynInstance for Give {
     fn call(&mut self, _: usize, io: &mut Io) {
         if let Some(a) = self.0 {
             io.write(a, A(Arc::new(of_a)));
@@ -128,7 +128,7 @@ fn $self.out.inner.u.get(k: u32) -> u32 { return k * 3u + 5u; }
 $end
 ";
 
-fn give() -> Component {
+fn give() -> Node {
     let f = FnDecl {
         writes: vec![Out::out.write(mr_core::Out::Callable)],
         apis: vec![apis().0, apis().1],
@@ -136,15 +136,15 @@ fn give() -> Component {
     };
     let new = |k: &mr_core::Knobs| {
         let u = k.member_written(Out::out, "inner").and_then(|i| k.member_written(i, "u"));
-        Box::new(Give(k.member_written(Out::out, "a"), u)) as Box<dyn DynNode>
+        Box::new(Give(k.member_written(Out::out, "a"), u)) as Box<dyn DynInstance>
     };
-    component(vec![], vec![nest("out").gives("a").gives("inner.u")], f, new, GIVE_WGSL)
+    node(vec![], vec![nest("out").gives("a").gives("inner.u")], f, new, GIVE_WGSL)
 }
 
 /// Per index `k`: the member read at `k`, plus 100.
 struct Reader(PortRole, fn(&Value) -> &Get);
 
-impl DynNode for Reader {
+impl DynInstance for Reader {
     fn call(&mut self, _: usize, io: &mut Io) {
         let get = (self.1)(io.read_value(self.0).expect("its member given")).clone();
         io.write(Out::out, io.places().map(|px| get(px[0]) + 100).collect::<Vec<u32>>());
@@ -156,18 +156,18 @@ fn reader(
     at: fn(&mr_core::Knobs) -> Option<PortRole>,
     get: fn(&Value) -> &Get,
     wgsl: &'static str,
-) -> Component {
+) -> Node {
     let f = FnDecl {
         reads: vec![In::t.read(Access::Calls)],
         writes: vec![Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("read", Domain::Grid(In::size.extent(&planted::FLAT)))
     };
-    let new = move |k: &mr_core::Knobs| Box::new(Reader(at(k).expect("its member held"), get)) as Box<dyn DynNode>;
-    component(vec![list("size"), nest("t").reads(part)], vec![list("out")], f, new, wgsl)
+    let new = move |k: &mr_core::Knobs| Box::new(Reader(at(k).expect("its member held"), get)) as Box<dyn DynInstance>;
+    node(vec![list("size"), nest("t").reads(part)], vec![list("out")], f, new, wgsl)
 }
 
-fn read_a() -> Component {
+fn read_a() -> Node {
     reader(
         "a",
         |k| k.member_read(In::t, "a"),
@@ -176,7 +176,7 @@ fn read_a() -> Component {
     )
 }
 
-fn read_u() -> Component {
+fn read_u() -> Node {
     reader(
         "inner.u",
         |k| k.member_read(k.member_read(In::t, "inner")?, "u"),
@@ -187,17 +187,17 @@ fn read_u() -> Component {
 
 fn library() -> Library {
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([
-        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&[N, 1], apis()))),
-        (Planted::GiveNest.name(), mr_core::component_maker(give)),
-        (Planted::ReadA.name(), mr_core::component_maker(read_a)),
-        (Planted::ReadU.name(), mr_core::component_maker(read_u)),
+    lib.nodes_mut().extend([
+        (Planted::Size.name(), mr_core::node_maker(|| planted::size(&[N, 1], apis()))),
+        (Planted::GiveNest.name(), mr_core::node_maker(give)),
+        (Planted::ReadA.name(), mr_core::node_maker(read_a)),
+        (Planted::ReadU.name(), mr_core::node_maker(read_u)),
     ]);
     lib
 }
 
-/// The planted structure, its provider and readers in unit `gpu` if `gpu`; `readers` of them.
-fn structure(gpu: bool, readers: &[Planted]) -> BuiltStructure {
+/// The planted pipeline, its provider and readers in unit `gpu` if `gpu`; `readers` of them.
+fn pipeline(gpu: bool, readers: &[Planted]) -> BuiltPipeline {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
         let n = s.add(Planted::Size).named("n");
@@ -225,7 +225,7 @@ fn members_and_members_of_members_are_given_and_read_on_the_gpu_by_their_dotted_
         for readers in [&[a, u][..], &[a], &[u]] {
             let names: Vec<Planted> = readers.iter().map(|r| r.0).collect();
             let what = format!("{names:?} {}", if on_gpu { "on the gpu" } else { "on the cpu" });
-            let mut p = match mr_core::Program::compile(&structure(on_gpu, &names), &lib) {
+            let mut p = match mr_core::CompiledPipeline::compile(&pipeline(on_gpu, &names), &lib) {
                 Ok(p) => p,
                 Err(e) if on_gpu && unopened(&e) => {
                     eprintln!("SKIPPED on the GPU: {e:?}");
@@ -233,10 +233,10 @@ fn members_and_members_of_members_are_given_and_read_on_the_gpu_by_their_dotted_
                 }
                 Err(e) => panic!("{what}: {e:?}"),
             };
-            for frame in 0..2 {
+            for run in 0..2 {
                 let out = stored_words(&mut p);
                 for (r, f) in readers {
-                    assert_eq!(out[r.name()], want(*f), "{what}, frame {frame}");
+                    assert_eq!(out[r.name()], want(*f), "{what}, run {run}");
                 }
             }
         }
@@ -285,7 +285,7 @@ struct Up {
     ran: u32,
 }
 
-impl DynNode for Up {
+impl DynInstance for Up {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.ran += 1;
         let mut v = if self.generates { (0..9).map(|k| k * self.ran).collect() } else { io.read::<Listed>(In::r#in).0.clone() };
@@ -298,18 +298,18 @@ impl DynNode for Up {
 }
 
 fn answers() -> Vec<Known> {
-    let frame = |v: &[u32], w: &[u32]| Frame {
+    let run = |v: &[u32], w: &[u32]| KnownRun {
         inputs: vec![given(Listed(v.to_vec()))],
         expect: vec![Some(Expect::stored(Listed(w.to_vec())))],
     };
     vec![
-        Known { name: "two", at: vec![], frames: vec![frame(&[1, 5], &[2, 6])] },
-        Known { name: "one", at: vec![], frames: vec![frame(&[7], &[8])] },
+        Known { name: "two", at: vec![], runs: vec![run(&[1, 5], &[2, 6])] },
+        Known { name: "one", at: vec![], runs: vec![run(&[7], &[8])] },
     ]
 }
 
 /// The node [`Up`] adding `off` more, stating itself as `is`.
-fn up(is: &'static [(&'static str, &'static str)], off: u32) -> Component {
+fn up(is: &'static [(&'static str, &'static str)], off: u32) -> Node {
     let generates = is == [("is", "generator")];
     let inputs = if generates { vec![] } else { vec![duo("in").reads("a")] };
     let state = if generates { vec![Write::State] } else { vec![] };
@@ -319,11 +319,11 @@ fn up(is: &'static [(&'static str, &'static str)], off: u32) -> Component {
         apis: vec![apis().0],
         ..FnDecl::new("up", Domain::Once)
     };
-    Component {
+    Node {
         meta: is,
         tested: is.is_empty().then_some("up_reference"),
         known: if generates { mr_core::known_maker(mr_core::known::none) } else { mr_core::known_maker(answers) },
-        ..component(inputs, vec![duo("out").gives("a")], f, move |_| Box::new(Up { generates, off, ran: 0 }), "")
+        ..node(inputs, vec![duo("out").gives("a")], f, move |_| Box::new(Up { generates, off, ran: 0 }), "")
     }
 }
 
@@ -331,10 +331,10 @@ fn up(is: &'static [(&'static str, &'static str)], off: u32) -> Component {
 type Ports = Vec<(&'static str, EdgeOf)>;
 
 /// A planted node type known by `T`.
-fn planted_type<T: Any>(inputs: Ports, outputs: Ports, form: &'static [MetaField]) -> NodeType {
+fn planted_type<T: Any>(inputs: Ports, outputs: Ports, fields: &'static [MetaField]) -> NodeType {
     let inputs = inputs.into_iter().map(|(name, e)| InputOf::new(name, e)).collect();
     let outputs = outputs.into_iter().map(|(name, e)| OutputOf::new(name, e)).collect();
-    NodeType { doc: "planted", is: Some(TypeId::of::<T>()), inputs, outputs, form, ..Default::default() }
+    NodeType { doc: "planted", is: Some(TypeId::of::<T>()), inputs, outputs, fields, ..Default::default() }
 }
 
 fn duo_library() -> Library {
@@ -343,14 +343,14 @@ fn duo_library() -> Library {
     }
     let mut lib = mr_parts::library();
     lib.types_mut().extend([
-        ("planted_duo", (|| NodeType { form: &[MetaField::IS_SOURCE], ..ty::<Duo>(vec![]) }) as fn() -> NodeType),
+        ("planted_duo", (|| NodeType { fields: &[MetaField::IS_SOURCE], ..ty::<Duo>(vec![]) }) as fn() -> NodeType),
         ("planted_up", || ty::<Up>(vec![("in", EdgeOf::of::<Listed>())])),
     ]);
-    lib.components_mut().extend([
-        ("duo_values", mr_core::component_of::<Duo>(|| up(&[("is", "generator")], 0))),
-        ("up_reference", mr_core::component_of::<Up>(|| up(&[("is", "reference")], 0))),
-        ("up_right", mr_core::component_of::<Up>(|| up(UNSTATED, 0))),
-        ("up_wrong", mr_core::component_of::<Up>(|| up(UNSTATED, 3))),
+    lib.nodes_mut().extend([
+        ("duo_values", mr_core::node_of::<Duo>(|| up(&[("is", "generator")], 0))),
+        ("up_reference", mr_core::node_of::<Up>(|| up(&[("is", "reference")], 0))),
+        ("up_right", mr_core::node_of::<Up>(|| up(UNSTATED, 0))),
+        ("up_wrong", mr_core::node_of::<Up>(|| up(UNSTATED, 3))),
     ]);
     lib
 }
@@ -373,7 +373,7 @@ fn a_node_giving_one_stored_member_is_seen_to_read_its_state() {
     let why = known::undeclared_state_reads(&mr_parts::library(), &c, &known::known_reads(&c), &|_, _| None).expect_err("unsaid");
     assert!(why.contains("`out` differs"), "{why}");
     let mut c = up(UNSTATED, 0);
-    c.new = mr_core::node_maker(|k| {
+    c.new = mr_core::instance_maker(|k| {
         assert!(k.recompiled("precision").is_some(), "its member's knob reaches it");
         Box::new(Up { generates: false, off: 0, ran: 0 })
     });
@@ -385,7 +385,7 @@ fn a_node_giving_one_stored_member_is_seen_to_read_its_state() {
 #[test]
 fn a_technique_giving_one_stored_member_is_scored_against_its_reference() {
     let lib = duo_library();
-    let sampling = Sampling { seeds: vec![1, 2], frames: 3, ways: Sampling::WAYS };
+    let sampling = Sampling { seeds: vec![1, 2], runs: 3, ways: Sampling::WAYS };
     let fraction = |name: &str| {
         let scores = check(&lib, name, &sampling);
         assert!(!scores.is_empty(), "{name}: no score");
@@ -406,24 +406,24 @@ fn a_technique_giving_one_stored_member_is_scored_against_its_reference() {
 /// Nine times its seed, as the member's value (`MEMBER`) or as a list of words.
 struct Seeded<const MEMBER: bool>(u32);
 
-impl<const MEMBER: bool> DynNode for Seeded<MEMBER> {
+impl<const MEMBER: bool> DynInstance for Seeded<MEMBER> {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = vec![self.0; 9];
         if MEMBER { io.write(Out::out, Listed(v)) } else { io.write(Out::out, v) }
     }
 }
 
-fn seeded<const MEMBER: bool>() -> Component {
+fn seeded<const MEMBER: bool>() -> Node {
     let f = FnDecl {
         writes: vec![Write::Output { port: 0, how: mr_core::Out::Emit }],
         apis: vec![apis().0],
         ..FnDecl::new("seeded", Domain::Once)
     };
     let out = if MEMBER { listed("out") } else { list("out") };
-    Component {
+    Node {
         meta: &[("is", "generator")],
         knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which values", ..Default::default() }],
-        ..component(vec![], vec![out], f, |k| Box::new(Seeded::<MEMBER>(k.get("seed") as u32)), "")
+        ..node(vec![], vec![out], f, |k| Box::new(Seeded::<MEMBER>(k.get("seed") as u32)), "")
     }
 }
 
@@ -432,7 +432,7 @@ fn seeded<const MEMBER: bool>() -> Component {
 /// where it is not connected.
 struct Hinted(Option<u32>);
 
-impl DynNode for Hinted {
+impl DynInstance for Hinted {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = io.read::<Listed>(In::r#in).0.clone();
         let more = match self.0 {
@@ -444,7 +444,7 @@ impl DynNode for Hinted {
     }
 }
 
-fn hinted(is: &'static [(&'static str, &'static str)], hint: Option<u32>) -> Component {
+fn hinted(is: &'static [(&'static str, &'static str)], hint: Option<u32>) -> Node {
     let read = |input| Read::Input { input, how: Access::AtAny };
     let mut inputs = vec![listed("in").generators(&["seeded_member"])];
     if hint.is_some() {
@@ -456,7 +456,7 @@ fn hinted(is: &'static [(&'static str, &'static str)], hint: Option<u32>) -> Com
         apis: vec![apis().0],
         ..FnDecl::new("hinted", Domain::Once)
     };
-    Component {
+    Node {
         meta: is,
         tested: is.is_empty().then_some("hinted_reference"),
         known: match (is == REFERENCE, hint) {
@@ -464,14 +464,14 @@ fn hinted(is: &'static [(&'static str, &'static str)], hint: Option<u32>) -> Com
             (true, Some(_)) => mr_core::known_maker(unhinted),
             _ => mr_core::known_maker(mr_core::known::none),
         },
-        ..component(inputs, vec![listed("out")], f, move |_| Box::new(Hinted(hint)), "")
+        ..node(inputs, vec![listed("out")], f, move |_| Box::new(Hinted(hint)), "")
     }
 }
 
 /// The [`answers`] with no `hint` connected.
 fn unhinted() -> Vec<Known> {
     let mut all = answers();
-    all.iter_mut().flat_map(|k| &mut k.frames).for_each(|f| f.inputs.push(None));
+    all.iter_mut().flat_map(|k| &mut k.runs).for_each(|f| f.inputs.push(None));
     all
 }
 
@@ -480,10 +480,10 @@ const REFERENCE: &[(&str, &str)] = &[("is", "reference")];
 const UNSTATED: &[(&str, &str)] = &[];
 
 /// The planted library with the generators [`Hinted`] is fed by, its type naming the `hint` some
-/// components have.
+/// nodes have.
 fn hinted_library() -> Library {
     let mut lib = duo_library();
-    lib.components_mut().retain(|(name, _)| !name.starts_with("up_"));
+    lib.nodes_mut().retain(|(name, _)| !name.starts_with("up_"));
     let words = || planted_type::<Seeded<false>>(vec![], vec![("out", EdgeOf::of::<Vec<u32>>())], &[MetaField::IS_SOURCE]);
     lib.types_mut().push(("planted_words", words));
     mr_testing::retyped(&mut lib, "planted_up", || {
@@ -491,9 +491,9 @@ fn hinted_library() -> Library {
         ty.input_roles.push(InputOf::new("hint", EdgeOf::of::<Vec<u32>>()));
         ty
     });
-    lib.components_mut().extend([
-        ("seeded_member", mr_core::component_of::<Duo>(seeded::<true>)),
-        ("seeded_words", mr_core::component_of::<Seeded<false>>(seeded::<false>)),
+    lib.nodes_mut().extend([
+        ("seeded_member", mr_core::node_of::<Duo>(seeded::<true>)),
+        ("seeded_words", mr_core::node_of::<Seeded<false>>(seeded::<false>)),
     ]);
     lib
 }
@@ -504,14 +504,14 @@ fn hinted_library() -> Library {
 #[test]
 fn an_optional_input_the_reference_lacks_is_fed_to_the_checked_node_alone() {
     let mut lib = hinted_library();
-    lib.components_mut().extend([
-        ("hinted_reference", mr_core::component_of::<Up>(|| hinted(REFERENCE, None))),
-        ("hinted", mr_core::component_of::<Up>(|| hinted(UNSTATED, Some(0)))),
+    lib.nodes_mut().extend([
+        ("hinted_reference", mr_core::node_of::<Up>(|| hinted(REFERENCE, None))),
+        ("hinted", mr_core::node_of::<Up>(|| hinted(UNSTATED, Some(0)))),
     ]);
     let made = lib.made();
     let ty = |name| made.type_name(made.parts.iter().find(|p| p.name == name).expect("planted"));
     assert_eq!((ty("hinted"), ty("hinted_reference")), (Some("planted_up"), Some("planted_up")));
-    let scores = check(&lib, "hinted", &Sampling { seeds: vec![1, 2], frames: 2, ways: Sampling::WAYS });
+    let scores = check(&lib, "hinted", &Sampling { seeds: vec![1, 2], runs: 2, ways: Sampling::WAYS });
     assert!(!scores.is_empty(), "no score");
     for s in scores {
         let ideal = s.outcome.as_ref().unwrap_or_else(|e| panic!("{s}: {e}"));
@@ -519,7 +519,7 @@ fn an_optional_input_the_reference_lacks_is_fed_to_the_checked_node_alone() {
     }
 }
 
-/// An optional input nothing can feed fails the check, naming the component, the input and why each
+/// An optional input nothing can feed fails the check, naming the node, the input and why each
 /// generator its type lists does not: none given a value of the type, or none listed at all.
 /// Nothing is scored without it, unsaid.
 #[test]
@@ -535,11 +535,11 @@ fn an_optional_input_no_generator_feeds_fails_the_check() {
             c.inputs.iter_mut().filter(|p| p.name == "hint").for_each(|p| p.generators = generators);
             c
         };
-        lib.components_mut().extend([
-            ("hinted_reference", mr_core::component_of::<Up>(|| hinted(REFERENCE, None))),
-            ("hinted", mr_core::component_of::<Up>(starved)),
+        lib.nodes_mut().extend([
+            ("hinted_reference", mr_core::node_of::<Up>(|| hinted(REFERENCE, None))),
+            ("hinted", mr_core::node_of::<Up>(starved)),
         ]);
-        let scores = check(&lib, "hinted", &Sampling { seeds: vec![1], frames: 1, ways: Sampling::WAYS });
+        let scores = check(&lib, "hinted", &Sampling { seeds: vec![1], runs: 1, ways: Sampling::WAYS });
         assert!(!scores.is_empty(), "no score");
         for s in scores {
             let e = s.outcome.as_ref().expect_err("scored without its hint, unsaid");
@@ -548,14 +548,14 @@ fn an_optional_input_no_generator_feeds_fails_the_check() {
     }
 }
 
-/// So does one of a generator the component is fed by, however far back: it is named, with the input
+/// So does one of a generator the node is fed by, however far back: it is named, with the input
 /// and why nothing gives it. A generator lacking a value it needs is none of those feeding it, whatever
 /// else it lacks.
 #[test]
 fn an_optional_input_of_a_generator_nothing_feeds_fails_the_check() {
     const NONE: &[&str] = &[];
     const ITSELF: &[&str] = &["starved"];
-    // What feeds the component, the generators of the starved one's hint, whether it needs another
+    // What feeds the node, the generators of the starved one's hint, whether it needs another
     // input too that nothing feeds, and why the check fails, if it does.
     for (feeding, hints, needed, why) in [
         (&["starved"][..], NONE, false, Some("its type lists no generator")),
@@ -573,23 +573,23 @@ fn an_optional_input_of_a_generator_nothing_feeds_fails_the_check() {
         let reading = |inputs: Vec<Port>| {
             let mut c = seeded::<true>();
             c.functions[0].reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
-            Component { inputs, ..c }
+            Node { inputs, ..c }
         };
         let fed = move |is, hint| {
             let mut c = hinted(is, hint);
             c.inputs[0].generators = feeding;
             c
         };
-        lib.components_mut().extend([
-            ("starved", mr_core::component_of::<Duo>(move || {
+        lib.nodes_mut().extend([
+            ("starved", mr_core::node_of::<Duo>(move || {
                 let more = needed.then(|| list("more").generators(NONE));
                 reading([list("hint").generators(hints).optional()].into_iter().chain(more).collect())
             })),
-            ("over_starved", mr_core::component_of::<Duo>(move || reading(vec![listed("over").generators(ITSELF)]))),
-            ("hinted_reference", mr_core::component_of::<Up>(move || fed(REFERENCE, None))),
-            ("hinted", mr_core::component_of::<Up>(move || fed(UNSTATED, None))),
+            ("over_starved", mr_core::node_of::<Duo>(move || reading(vec![listed("over").generators(ITSELF)]))),
+            ("hinted_reference", mr_core::node_of::<Up>(move || fed(REFERENCE, None))),
+            ("hinted", mr_core::node_of::<Up>(move || fed(UNSTATED, None))),
         ]);
-        let scores = check(&lib, "hinted", &Sampling { seeds: vec![1], frames: 1, ways: Sampling::WAYS });
+        let scores = check(&lib, "hinted", &Sampling { seeds: vec![1], runs: 1, ways: Sampling::WAYS });
         assert!(!scores.is_empty(), "no score");
         for s in scores {
             match (why, &s.outcome) {
@@ -608,11 +608,11 @@ fn an_optional_input_of_a_generator_nothing_feeds_fails_the_check() {
 fn a_node_wrong_only_where_an_optional_input_is_not_connected_is_found() {
     for (reference, more) in [(None, 0), (None, 3), (Some(0), 0), (Some(0), 3)] {
         let mut lib = hinted_library();
-        lib.components_mut().extend([
-            ("hinted_reference", mr_core::component_of::<Up>(move || hinted(REFERENCE, reference))),
-            ("hinted", mr_core::component_of::<Up>(move || hinted(UNSTATED, Some(more)))),
+        lib.nodes_mut().extend([
+            ("hinted_reference", mr_core::node_of::<Up>(move || hinted(REFERENCE, reference))),
+            ("hinted", mr_core::node_of::<Up>(move || hinted(UNSTATED, Some(more)))),
         ]);
-        let scores = check(&lib, "hinted", &Sampling { seeds: vec![1, 2], frames: 2, ways: Sampling::WAYS });
+        let scores = check(&lib, "hinted", &Sampling { seeds: vec![1, 2], runs: 2, ways: Sampling::WAYS });
         assert_eq!(scores.len(), 1, "the way is no key of its own");
         let ideal = scores[0].outcome.as_ref().unwrap_or_else(|e| panic!("{}: {e}", scores[0]));
         let unfed = ideal.fed.iter().filter(|f| f.iter().any(|p| p == "hint: not connected")).count();
@@ -625,7 +625,7 @@ fn a_node_wrong_only_where_an_optional_input_is_not_connected_is_found() {
 /// The words of [`Seeded`] at its default seed, counting its runs.
 struct Counted(Arc<AtomicU32>);
 
-impl DynNode for Counted {
+impl DynInstance for Counted {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0.fetch_add(1, Ordering::Relaxed);
         io.write(Out::out, vec![1u32; 9]);
@@ -633,22 +633,22 @@ impl DynNode for Counted {
 }
 
 /// An edge into an optional input is never refused, though the type's reference takes that input:
-/// while a component lacking it stands there, put there by a setting, the edge is unread and its
-/// writer, read by nobody else, does not run; the structure and its text hold it, so that the
-/// component having the input, set again, reads it as before.
+/// while a node lacking it stands there, put there by a setting, the edge is unread and its
+/// writer, read by nobody else, does not run; the pipeline and its text hold it, so that the
+/// node having the input, set again, reads it as before.
 #[test]
-fn an_edge_into_an_optional_input_waits_unread_for_a_component_having_it() {
+fn an_edge_into_an_optional_input_waits_unread_for_a_node_having_it() {
     let runs = Arc::new(AtomicU32::new(0));
     let mut lib = hinted_library();
     let counted = runs.clone();
-    lib.components_mut().extend([
-        (Planted::MemberSource.name(), mr_core::component_maker(|| Component { meta: &[], ..seeded::<true>() })),
-        (Planted::WordsSource.name(), mr_core::component_maker(move || {
+    lib.nodes_mut().extend([
+        (Planted::MemberSource.name(), mr_core::node_maker(|| Node { meta: &[], ..seeded::<true>() })),
+        (Planted::WordsSource.name(), mr_core::node_maker(move || {
             let runs = counted.clone();
-            Component { meta: &[], new: Arc::new(move |_| Box::new(Counted(runs.clone()))), ..seeded::<false>() }
+            Node { meta: &[], new: Arc::new(move |_| Box::new(Counted(runs.clone()))), ..seeded::<false>() }
         })),
-        ("lacks_hint", mr_core::component_of::<Up>(|| hinted(UNSTATED, None))),
-        (Planted::TakesHint.name(), mr_core::component_of::<Up>(|| hinted(REFERENCE, Some(0)))),
+        ("lacks_hint", mr_core::node_of::<Up>(|| hinted(UNSTATED, None))),
+        (Planted::TakesHint.name(), mr_core::node_of::<Up>(|| hinted(REFERENCE, Some(0)))),
     ]);
     let first = built(|s| {
         let (member, words) = (s.add(Planted::MemberSource).named("member"), s.add(Planted::WordsSource).named("words"));
@@ -659,17 +659,17 @@ fn an_edge_into_an_optional_input_waits_unread_for_a_component_having_it() {
     });
     let mut g = first.clone();
     // One more where the hint is not given, two where it is.
-    for (component, each) in [("takes_hint", 3), ("lacks_hint", 2), ("takes_hint", 3)] {
-        let set = Settings::parse([format!("up={component}").as_str()]).unwrap();
+    for (node, each) in [("takes_hint", 3), ("lacks_hint", 2), ("takes_hint", 3)] {
+        let set = Settings::parse([format!("up={node}").as_str()]).unwrap();
         set.apply(&mut g, &lib, &[]).unwrap();
-        assert_eq!(g.edges, first.edges, "{component}");
-        assert_eq!(g.to_string(), first.to_string().replace("takes_hint", component));
+        assert_eq!(g.edges, first.edges, "{node}");
+        assert_eq!(g.to_string(), first.to_string().replace("takes_hint", node));
         let before = runs.load(Ordering::Relaxed);
-        let mut p = mr_core::Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{component}: {e:?}"));
+        let mut p = mr_core::CompiledPipeline::compile(&g, &lib).unwrap_or_else(|e| panic!("{node}: {e:?}"));
         let out = stored_words(&mut p);
-        assert_eq!(out.values().collect::<Vec<_>>(), [&vec![each; 9]], "{component}: {out:?}");
-        assert_eq!(runs.load(Ordering::Relaxed) > before, component == "takes_hint", "{component}");
-        assert_eq!(p.edges().iter().any(|e| e.edge.contains("up.hint")), component == "takes_hint", "{component}");
+        assert_eq!(out.values().collect::<Vec<_>>(), [&vec![each; 9]], "{node}: {out:?}");
+        assert_eq!(runs.load(Ordering::Relaxed) > before, node == "takes_hint", "{node}");
+        assert_eq!(p.edges().iter().any(|e| e.edge.contains("up.hint")), node == "takes_hint", "{node}");
     }
     assert_eq!(g, first);
 }
@@ -677,7 +677,7 @@ fn an_edge_into_an_optional_input_waits_unread_for_a_component_having_it() {
 /// Its input `a` less its input `b`, item by item; `a` the input of index `FIRST`.
 struct Apart<const FIRST: usize>;
 
-impl<const FIRST: usize> DynNode for Apart<FIRST> {
+impl<const FIRST: usize> DynInstance for Apart<FIRST> {
     fn call(&mut self, _: usize, io: &mut Io) {
         let less = |(a, b): (&u32, &u32)| a.wrapping_sub(*b);
         let v = io.read::<Listed>(In::a).0.iter().zip(&io.read::<Listed>(In::b).0).map(less).collect();
@@ -685,7 +685,7 @@ impl<const FIRST: usize> DynNode for Apart<FIRST> {
     }
 }
 
-fn apart<const FIRST: usize>(is: &'static [(&'static str, &'static str)]) -> Component {
+fn apart<const FIRST: usize>(is: &'static [(&'static str, &'static str)]) -> Node {
     let read = |input| Read::Input { input, how: Access::AtAny };
     let f = FnDecl {
         reads: vec![read(0), read(1)],
@@ -697,7 +697,7 @@ fn apart<const FIRST: usize>(is: &'static [(&'static str, &'static str)]) -> Com
         let answer = |name, a: &[u32], b: &[u32], out: &[u32]| Known {
             name,
             at: vec![],
-            frames: vec![Frame {
+            runs: vec![KnownRun {
                 inputs: vec![given(Listed(a.to_vec())), given(Listed(b.to_vec()))],
                 expect: vec![Some(Expect::stored(Listed(out.to_vec())))],
             }],
@@ -706,31 +706,31 @@ fn apart<const FIRST: usize>(is: &'static [(&'static str, &'static str)]) -> Com
     };
     let port = |name| listed(name).generators(&["seeded_member"]);
     let inputs = if FIRST == 0 { vec![port("a"), port("b")] } else { vec![port("b"), port("a")] };
-    Component {
+    Node {
         meta: is,
         tested: is.is_empty().then_some("apart_reference"),
         known: mr_core::known_maker(if FIRST == 0 { known } else { mr_core::known::none }),
-        ..component(inputs, vec![listed("out")], f, |_| Box::new(Apart::<FIRST>), "")
+        ..node(inputs, vec![listed("out")], f, |_| Box::new(Apart::<FIRST>), "")
     }
 }
 
-/// Two inputs of one edge type pair with the reference's by their names: a component listing
+/// Two inputs of one edge type pair with the reference's by their names: a node listing
 /// them in the other order is fed what the reference is, each value under its name.
 #[test]
 fn inputs_of_one_edge_type_pair_by_their_names_in_whatever_order() {
     let mut lib = duo_library();
-    lib.components_mut().retain(|(name, _)| !name.starts_with("up_"));
+    lib.nodes_mut().retain(|(name, _)| !name.starts_with("up_"));
     let ty = || {
         let port = |name| (name, EdgeOf::of::<Listed>());
         planted_type::<Apart<0>>(vec![port("a"), port("b")], vec![port("out")], &[MetaField::IS_COMPARED])
     };
     lib.types_mut().push(("planted_apart", ty));
-    lib.components_mut().extend([
-        ("seeded_member", mr_core::component_of::<Duo>(seeded::<true>)),
-        ("apart_reference", mr_core::component_of::<Apart<0>>(|| apart::<0>(&[("is", "reference")]))),
-        ("apart_other_order", mr_core::component_of::<Apart<0>>(|| apart::<1>(UNSTATED))),
+    lib.nodes_mut().extend([
+        ("seeded_member", mr_core::node_of::<Duo>(seeded::<true>)),
+        ("apart_reference", mr_core::node_of::<Apart<0>>(|| apart::<0>(&[("is", "reference")]))),
+        ("apart_other_order", mr_core::node_of::<Apart<0>>(|| apart::<1>(UNSTATED))),
     ]);
-    let scores = check(&lib, "apart_other_order", &Sampling { seeds: vec![1, 2], frames: 2, ways: Sampling::WAYS });
+    let scores = check(&lib, "apart_other_order", &Sampling { seeds: vec![1, 2], runs: 2, ways: Sampling::WAYS });
     assert!(!scores.is_empty(), "no score");
     for s in scores {
         let ideal = s.outcome.as_ref().unwrap_or_else(|e| panic!("{s}: {e}"));
@@ -740,7 +740,7 @@ fn inputs_of_one_edge_type_pair_by_their_names_in_whatever_order() {
 
 /// Each item of its first input, read as the member `a` of a `duo`, less that of its second, a
 /// value of that member's type, giving `out`.
-fn minus(out: Port) -> Component {
+fn minus(out: Port) -> Node {
     let read = |input| Read::Input { input, how: Access::AtOwn };
     let f = FnDecl {
         reads: vec![read(0), read(1)],
@@ -749,15 +749,15 @@ fn minus(out: Port) -> Component {
         ..FnDecl::new("less", In::a.items())
     };
     let known = || {
-        let frame = Frame {
+        let run = KnownRun {
             inputs: vec![given(Listed(vec![5, 9])), given(Listed(vec![1, 2]))],
             expect: vec![Some(Expect::stored(Listed(vec![4, 7])))],
         };
-        vec![Known { name: "two", at: vec![], frames: vec![frame] }]
+        vec![Known { name: "two", at: vec![], runs: vec![run] }]
     };
-    Component {
+    Node {
         known: mr_core::known_maker(known),
-        ..component(vec![duo("a").reads("a"), listed("b")], vec![out], f, |_| Box::new(Apart::<0>), "")
+        ..node(vec![duo("a").reads("a"), listed("b")], vec![out], f, |_| Box::new(Apart::<0>), "")
     }
 }
 
@@ -767,17 +767,17 @@ fn known_answers_hand_a_member_standing_as_an_input_at_that_input() {
     assert_eq!(known::trust(&minus(listed("out"))), Ok(1));
 }
 
-/// A node writes an output standing as one member at that output, known and in a program.
+/// A node writes an output standing as one member at that output, known and in a pipeline.
 #[test]
 fn a_node_writes_an_output_standing_as_one_member() {
     assert_eq!(known::trust(&minus(duo("out").gives("a"))), Ok(1));
-    // A node of a structure, no generator, giving the values one makes.
-    let source = |out, off| Component { meta: &[], outputs: vec![out], ..up(&[("is", "generator")], off) };
+    // A node of a pipeline, no generator, giving the values one makes.
+    let source = |out, off| Node { meta: &[], outputs: vec![out], ..up(&[("is", "generator")], off) };
     let mut lib = duo_library();
-    lib.components_mut().extend([
-        (Planted::Minus.name(), mr_core::component_maker(|| minus(duo("out").gives("a")))),
-        (Planted::More.name(), mr_core::component_maker(move || source(duo("out").gives("a"), 3))),
-        (Planted::Few.name(), mr_core::component_maker(move || source(listed("out"), 0))),
+    lib.nodes_mut().extend([
+        (Planted::Minus.name(), mr_core::node_maker(|| minus(duo("out").gives("a")))),
+        (Planted::More.name(), mr_core::node_maker(move || source(duo("out").gives("a"), 3))),
+        (Planted::Few.name(), mr_core::node_maker(move || source(listed("out"), 0))),
     ]);
     let g = built(|s| {
         let (more, few, minus) = (s.add(Planted::More), s.add(Planted::Few), s.add(Planted::Minus));
@@ -785,25 +785,25 @@ fn a_node_writes_an_output_standing_as_one_member() {
         minus.read(In::b, few.out(Out::out));
         s.output(minus.out(Out::out)).named("shown");
     });
-    let mut p = mr_core::Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
-    for frame in 0..2 {
-        assert_eq!(stored_words(&mut p)["shown.a"], [0, 0, 0, 0, 0, 0, 0, 0, 3], "frame {frame}");
+    let mut p = mr_core::CompiledPipeline::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    for run in 0..2 {
+        assert_eq!(stored_words(&mut p)["shown.a"], [0, 0, 0, 0, 0, 0, 0, 0, 3], "run {run}");
     }
 }
 
-/// A sampled structure starts at a component giving one stored member, whether drawn or named,
+/// A sampled pipeline starts at a node giving one stored member, whether drawn or named,
 /// shows it, and runs.
 #[test]
-fn a_sampled_structure_shows_an_output_standing_as_one_member() {
+fn a_sampled_pipeline_shows_an_output_standing_as_one_member() {
     use mr_core::sample::{Feeds, sample, sample_from};
     let mut lib = duo_library();
-    lib.components_mut().retain(|(name, _)| ["duo_values", "up_reference", "up_right"].contains(name));
+    lib.nodes_mut().retain(|(name, _)| ["duo_values", "up_reference", "up_right"].contains(name));
     let mut ran = 0;
     for seed in 0..20 {
         let from = sample_from(&lib, "up_right", seed).unwrap_or_else(|| panic!("seed {seed}: none grown from it"));
         for g in [sample(&lib, seed), from] {
             assert!(!g.outputs.is_empty(), "seed {seed}: it shows nothing:\n{g}");
-            let Ok(mut p) = mr_core::Program::compile(&g, &lib) else { continue };
+            let Ok(mut p) = mr_core::CompiledPipeline::compile(&g, &lib) else { continue };
             Feeds::new(&lib, &p, seed).and_then(|mut f| f.feed(&mut p)).unwrap_or_else(|e| panic!("seed {seed}: {e}\n{g}"));
             let shown = stored_words(&mut p);
             assert!(shown.keys().all(|n| n.ends_with("_out.a")) && shown.len() == g.outputs.len(), "seed {seed}: {:?}", shown.keys());
@@ -866,14 +866,14 @@ const BS: [u32; 3] = [4, 1, 6];
 /// Gives [`AS`] and [`BS`] at the outputs of its two members.
 struct Plant(PortRole, PortRole);
 
-impl DynNode for Plant {
+impl DynInstance for Plant {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(self.0, nested::A(AS.to_vec()));
         io.write(self.1, nested::B(BS.to_vec()));
     }
 }
 
-fn plant() -> Component {
+fn plant() -> Node {
     let f = FnDecl {
         writes: vec![Out::out.write(mr_core::Out::Emit)],
         apis: vec![apis().0],
@@ -881,54 +881,54 @@ fn plant() -> Component {
     };
     let new = |k: &mr_core::Knobs| {
         let leaf = |member, part| k.member_written(k.member_written(Out::out, member).expect("held"), part).expect("held");
-        Box::new(Plant(leaf("x", "a"), leaf("y", "b"))) as Box<dyn DynNode>
+        Box::new(Plant(leaf("x", "a"), leaf("y", "b"))) as Box<dyn DynInstance>
     };
-    component(vec![], vec![tree("out").gives("x.a").gives("y.b")], f, new, "")
+    node(vec![], vec![tree("out").gives("x.a").gives("y.b")], f, new, "")
 }
 
-fn ramp() -> Component {
-    let f = FnDecl { apis: vec![apis().0], ..planted::over_frame("ramp", vec![], Out::v, apis()) };
-    let c = component(vec![list("size")], vec![list("v")], f, |_| Box::new(planted::Ramp), "");
-    Component { code: vec![(apis().0, planted::RAMP)], ..c }
+fn ramp() -> Node {
+    let f = FnDecl { apis: vec![apis().0], ..planted::over_rows("ramp", vec![], Out::v, apis()) };
+    let c = node(vec![list("size")], vec![list("v")], f, |_| Box::new(planted::Ramp), "");
+    Node { code: vec![(apis().0, planted::RAMP)], ..c }
 }
 
 /// The node of [`nested::nested`].
-fn read_tree() -> Component {
+fn read_tree() -> Node {
     let read = |input, how| Read::Input { input, how };
     let f = FnDecl {
         reads: vec![read(1, Access::AtOwn), read(2, Access::AtAny)],
         apis: vec![apis().0],
-        ..planted::over_frame("nested", vec![], Out::out, apis())
+        ..planted::over_rows("nested", vec![], Out::out, apis())
     };
     let known = || {
         let lists = known::by_member(vec![("x.a", given(nested::A(vec![2, 9]))), ("y.b", given(nested::B(vec![4, 1])))]);
-        let frame = Frame {
+        let run = KnownRun {
             inputs: vec![given(vec![2u32, 1]), given(vec![5u32, 6]), lists],
             expect: vec![Some(Expect::stored(vec![40_205u32, 10_906]))],
         };
-        vec![Known { name: "two", at: vec![], frames: vec![frame] }]
+        vec![Known { name: "two", at: vec![], runs: vec![run] }]
     };
     let new = |k: &mr_core::Knobs| {
         let leaf = |member, part| k.member_read(k.member_read(In::t, member).expect("held"), part).expect("held");
-        Box::new(nested::Nested { a: leaf("x", "a"), b: leaf("y", "b") }) as Box<dyn DynNode>
+        Box::new(nested::Nested { a: leaf("x", "a"), b: leaf("y", "b") }) as Box<dyn DynInstance>
     };
     let inputs = vec![list("size"), list("v"), tree("t").reads("x.a").reads("y.b")];
-    Component {
+    Node {
         known: mr_core::known_maker(known),
         code: vec![(apis().0, nested::CODE)],
-        ..component(inputs, vec![list("out")], f, new, "")
+        ..node(inputs, vec![list("out")], f, new, "")
     }
 }
 
-/// The reader of two members in different members, its list fused into it or apart: two frames
+/// The reader of two members in different members, its list fused into it or apart: two runs
 /// give what is worked out here.
 fn reads_two_nested_members(fuse: bool) {
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([
-        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&TREE_SIZE, apis()))),
-        (Planted::Ramp.name(), mr_core::component_maker(ramp)),
-        (Planted::Plant.name(), mr_core::component_maker(plant)),
-        (Planted::ReadTree.name(), mr_core::component_maker(read_tree)),
+    lib.nodes_mut().extend([
+        (Planted::Size.name(), mr_core::node_maker(|| planted::size(&TREE_SIZE, apis()))),
+        (Planted::Ramp.name(), mr_core::node_maker(ramp)),
+        (Planted::Plant.name(), mr_core::node_maker(plant)),
+        (Planted::ReadTree.name(), mr_core::node_maker(read_tree)),
     ]);
     let g = built(|s| {
         let (size, ramp, plant) = (s.add(Planted::Size).named("size"), s.add(Planted::Ramp), s.add(Planted::Plant));
@@ -941,13 +941,13 @@ fn reads_two_nested_members(fuse: bool) {
         s.output(r.out(Out::out)).named("shown");
     });
     let wait = Options::default();
-    let mut p = mr_core::Program::compile_with(&g, &lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = mr_core::CompiledPipeline::compile_with(&g, &lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
     let made: Vec<&str> = p.builds().iter().map(|b| b.function.as_str()).collect();
     assert_eq!(made, if fuse { vec!["r.nested"] } else { vec![] });
     let at = |i: u32| (i * 7 + 3) % 61 + 100 * AS[i as usize % 2] + 10_000 * BS[i as usize % 3];
     let want: Vec<u32> = (0..TREE_SIZE[0] * TREE_SIZE[1]).map(at).collect();
-    for frame in 0..2 {
-        assert_eq!(stored_words(&mut p)["shown"], want, "frame {frame}");
+    for run in 0..2 {
+        assert_eq!(stored_words(&mut p)["shown"], want, "run {run}");
     }
 }
 
@@ -1025,7 +1025,7 @@ fn three_variant(held: mr_core::PartBits) -> Port {
 
 struct Threes(mr_core::PartBits);
 
-impl DynNode for Threes {
+impl DynInstance for Threes {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, Three { held: self.0, words: (0..5 * width(self.0) as u32).map(|k| 7 * k + 1).collect() });
     }
@@ -1047,11 +1047,11 @@ fn a_value_holding_two_of_three_parts_comes_back_from_its_split() {
     let held = |k: &mr_core::Knobs| THREE.iter().enumerate().filter(|(_, p)| k.gives(Out::out, p.name)).fold(0, |m, (b, _)| m | 1 << b);
     let mut lib = mr_parts::library();
     lib.types_mut().push(("planted_three", || planted_type::<Three>(vec![], vec![("out", EdgeOf::of::<Three>())], &[MetaField::IS_SOURCE])));
-    lib.components_mut().push((
+    lib.nodes_mut().push((
         "planted_threes",
-        mr_core::component_of::<Three>(move || Component { meta: &[("is", "generator")], ..component(vec![], vec![out()], f(), move |k| Box::new(Threes(held(k))), "") }),
+        mr_core::node_of::<Three>(move || Node { meta: &[("is", "generator")], ..node(vec![], vec![out()], f(), move |k| Box::new(Threes(held(k))), "") }),
     ));
-    let tried = mr_core::check::split_round_trips(&lib);
+    let tried = mr_core::scoring::split_round_trips(&lib);
     let (_, _, of) = tried.iter().find(|(n, ..)| *n == std::any::type_name::<Three>()).expect("the type's split tried");
     assert!(matches!(of, Ok(n) if *n > 0), "{of:?}");
 }
@@ -1063,7 +1063,7 @@ struct Counting<const OPEN: bool> {
     ran: u32,
 }
 
-impl<const OPEN: bool> DynNode for Counting<OPEN> {
+impl<const OPEN: bool> DynInstance for Counting<OPEN> {
     fn call(&mut self, f: usize, io: &mut Io) {
         self.ran += u32::from(f == 0);
         let v = [self.seed, self.ran];
@@ -1095,19 +1095,20 @@ fn counted<const OPEN: bool>(name: &'static str) -> Port {
     }
 }
 
-fn counting<const OPEN: bool>() -> Component {
+fn counting<const OPEN: bool>() -> Node {
     let f = FnDecl { reads: vec![Read::State], writes: vec![Write::State], apis: vec![apis().0], ..FnDecl::new("count", Domain::Once) };
     let write = |how| Write::Output { port: 0, how };
     let functions = match OPEN {
         true => vec![f.clone(), FnDecl { writes: vec![write(mr_core::Out::Callable)], ..FnDecl { name: "value", domain: Domain::Open, ..f } }],
         false => vec![FnDecl { writes: vec![Write::State, write(mr_core::Out::Emit)], ..f }],
     };
-    Component {
+    Node {
         meta: &[("is", "generator")],
         knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which values", ..Default::default() }],
         functions,
         outputs: vec![counted::<OPEN>("out")],
-        ..Component::new("A planted part.", mr_core::node_maker(|k| Box::new(Counting::<OPEN> { seed: k.get("seed") as u32, ran: 0 })))
+        doc: "A planted part.",
+        ..Node::new(mr_core::instance_maker(|k| Box::new(Counting::<OPEN> { seed: k.get("seed") as u32, ran: 0 })))
     }
 }
 
@@ -1116,7 +1117,7 @@ fn counting<const OPEN: bool>() -> Component {
 /// in place of the first two, or (the second) of the third.
 struct Since<const OPEN: bool>(Option<u32>, Option<u32>);
 
-impl<const OPEN: bool> DynNode for Since<OPEN> {
+impl<const OPEN: bool> DynInstance for Since<OPEN> {
     fn call(&mut self, _: usize, io: &mut Io) {
         let of = |input| {
             let v = io.read_value(input)?;
@@ -1132,7 +1133,7 @@ impl<const OPEN: bool> DynNode for Since<OPEN> {
 }
 
 /// [`Since`], its inputs optional if `spared`.
-fn since<const OPEN: bool>(is: &'static [(&'static str, &'static str)], spared: bool, gives: (Option<u32>, Option<u32>)) -> Component {
+fn since<const OPEN: bool>(is: &'static [(&'static str, &'static str)], spared: bool, gives: (Option<u32>, Option<u32>)) -> Node {
     let read = |input| Read::Input { input, how: if OPEN { Access::Calls } else { Access::AtAny } };
     let f = FnDecl {
         reads: vec![read(0), read(1)],
@@ -1146,16 +1147,16 @@ fn since<const OPEN: bool>(is: &'static [(&'static str, &'static str)], spared: 
         let answer = |name, now, before, out| Known {
             name,
             at: vec![],
-            frames: vec![Frame { inputs: vec![value(now), value(before)], expect: vec![Some(Expect::stored(Listed(vec![out])))] }],
+            runs: vec![KnownRun { inputs: vec![value(now), value(before)], expect: vec![Some(Expect::stored(Listed(vec![out])))] }],
         };
         vec![answer("one seed", [4, 9], [4, 7], 2), answer("two seeds", [4, 9], [5, 7], 1000)]
     };
-    Component {
+    Node {
         meta: is,
         tested: is.is_empty().then_some("since_reference"),
         known: mr_core::known_maker(if is == REFERENCE { known } else { mr_core::known::none }),
         own: if spared { mr_core::OwnFacts::default().before(In::before, In::now) } else { mr_core::OwnFacts::default() },
-        ..component(vec![port("now"), port("before")], vec![listed("out")], f, move |_| Box::new(Since::<OPEN>(gives.0, gives.1)), "")
+        ..node(vec![port("now"), port("before")], vec![listed("out")], f, move |_| Box::new(Since::<OPEN>(gives.0, gives.1)), "")
     }
 }
 
@@ -1171,7 +1172,7 @@ fn since_library<const OPEN: bool>(spared: bool, gives: (Option<u32>, Option<u32
             true => ty.input_roles = ["now", "before"].map(|n| InputOf::new(n, edge::<OPEN>())).to_vec(),
             false => ty.inputs = ["now", "before"].map(|n| InputOf::new(n, edge::<OPEN>())).to_vec(),
         }
-        // Of inputs not every component has, each component states it.
+        // Of inputs not every node has, each node states it.
         ty.before = if SPARED { vec![] } else { vec![("before", "now")] };
         ty
     }
@@ -1180,17 +1181,17 @@ fn since_library<const OPEN: bool>(spared: bool, gives: (Option<u32>, Option<u32
         ("planted_count", (|| planted_type::<Counting<OPEN>>(vec![], vec![("out", edge::<OPEN>())], &[MetaField::IS_SOURCE])) as fn() -> NodeType),
         ("planted_since", if spared { ty::<OPEN, true> } else { ty::<OPEN, false> }),
     ]);
-    lib.components_mut().extend([
-        ("counting", mr_core::component_of::<Counting<OPEN>>(counting::<OPEN>)),
-        ("since_reference", mr_core::component_of::<Since<OPEN>>(move || since::<OPEN>(REFERENCE, spared, (None, None)))),
-        ("since", mr_core::component_of::<Since<OPEN>>(move || since::<OPEN>(UNSTATED, spared, gives))),
+    lib.nodes_mut().extend([
+        ("counting", mr_core::node_of::<Counting<OPEN>>(counting::<OPEN>)),
+        ("since_reference", mr_core::node_of::<Since<OPEN>>(move || since::<OPEN>(REFERENCE, spared, (None, None)))),
+        ("since", mr_core::node_of::<Since<OPEN>>(move || since::<OPEN>(UNSTATED, spared, gives))),
     ]);
     lib
 }
 
 /// The equal values and all of them of the check of `since`, with what fed each way.
 fn since_scored(lib: &Library) -> (usize, usize, Vec<Vec<String>>) {
-    let scores = check(lib, "since", &Sampling { seeds: vec![1, 2], frames: 3, ways: Sampling::WAYS });
+    let scores = check(lib, "since", &Sampling { seeds: vec![1, 2], runs: 3, ways: Sampling::WAYS });
     assert!(!scores.is_empty(), "no score");
     scores.iter().fold((0, 0, vec![]), |(equal, total, mut fed), s| {
         let ideal = s.outcome.as_ref().unwrap_or_else(|e| panic!("{s}: {e}"));
@@ -1236,7 +1237,7 @@ fn a_value_of_before_is_fed_where_the_input_it_is_of_is_not_connected() {
 /// `beside` holds the case it is made with (0: right everywhere).
 struct Beside(u32);
 
-impl DynNode for Beside {
+impl DynInstance for Beside {
     fn call(&mut self, _: usize, io: &mut Io) {
         let [now, before] = [In::now, In::before].map(|input| io.read::<Vec<u32>>(input)[0]);
         let beside = io.read::<Listed>(In::beside).0[0];
@@ -1245,7 +1246,7 @@ impl DynNode for Beside {
     }
 }
 
-fn beside(is: &'static [(&'static str, &'static str)], wrong_at: u32) -> Component {
+fn beside(is: &'static [(&'static str, &'static str)], wrong_at: u32) -> Node {
     let read = |input| Read::Input { input, how: Access::AtAny };
     let f = FnDecl {
         reads: vec![read(0), read(1), read(2)],
@@ -1257,7 +1258,7 @@ fn beside(is: &'static [(&'static str, &'static str)], wrong_at: u32) -> Compone
         let answer = |name, now: u32, before: u32, beside: u32| Known {
             name,
             at: vec![],
-            frames: vec![Frame {
+            runs: vec![KnownRun {
                 inputs: vec![given(vec![now]), given(vec![before]), given(Listed(vec![beside]))],
                 expect: vec![Some(Expect::stored(vec![now, before, beside]))],
             }],
@@ -1265,12 +1266,17 @@ fn beside(is: &'static [(&'static str, &'static str)], wrong_at: u32) -> Compone
         vec![answer("one", 1, 2, 3), answer("two", 6, 5, 4)]
     };
     let words = |name| list(name).generators(&["picked_words"]);
-    Component {
+    Node {
         meta: is,
         tested: is.is_empty().then_some("beside_reference"),
         known: mr_core::known_maker(if is == REFERENCE { known } else { mr_core::known::none }),
-        ..component(vec![words("now"), words("before"), listed("beside").generators(&["picked_listed"])], vec![list("out")], f, move |_| Box::new(Beside(wrong_at)), "")
+        ..node(vec![words("now"), words("before"), listed("beside").generators(&["picked_listed"])], vec![list("out")], f, move |_| Box::new(Beside(wrong_at)), "")
     }
+}
+
+/// `n`, giving picked values, as what lies beside a generator's code says it.
+fn generator(doc: &'static str, n: Node) -> Node {
+    Node { doc, meta: &[("is", "generator")], ..n }
 }
 
 /// As many cases as a check has places, numbered from `first`, each giving what `of` makes of its number.
@@ -1279,8 +1285,9 @@ fn numbered<V>(first: u32, of: fn(u32) -> V) -> picked::Cases<V> {
 }
 
 /// Every case of a list is met by a run that is scored where an input is another's value of the
-/// run before: of the list of that other's type, of a third input's, and of the component's own,
-/// each as long as a list may be. A node wrong at one case alone scores less, whichever it is.
+/// run before: of the list of that other's type, of a third input's, and of the node's own,
+/// each as long as a list may be. A node instance wrong at one case alone scores less, whichever it
+/// is.
 #[test]
 fn every_picked_case_is_scored_where_an_input_is_anothers_value_of_before() {
     let give = || FnDecl { apis: vec![apis().0], ..picked::give(mr_core::Out::Emit) };
@@ -1296,11 +1303,11 @@ fn every_picked_case_is_scored_where_an_input_is_anothers_value_of_before() {
             }),
         ]);
         let words = |name| list(name).generators(&["picked_words"]);
-        lib.components_mut().extend([
-            ("picked_words", mr_core::component_of::<Counting<false>>(move || picked::component("Picked words.", words("out"), give(), 1.0, vec![], |_| numbered(1, |k| vec![k])))),
-            ("picked_listed", mr_core::component_of::<Duo>(move || picked::component("Picked lists.", listed("out"), give(), 1.0, vec![], |_| numbered(101, |k| Listed(vec![k]))))),
-            ("beside_reference", mr_core::component_of::<Beside>(|| beside(REFERENCE, 0))),
-            ("beside", mr_core::component_of::<Beside>(move || {
+        lib.nodes_mut().extend([
+            ("picked_words", mr_core::node_of::<Counting<false>>(move || generator("Picked words.", picked::node(words("out"), give(), 1.0, vec![], |_| numbered(1, |k| vec![k]))))),
+            ("picked_listed", mr_core::node_of::<Duo>(move || generator("Picked lists.", picked::node(listed("out"), give(), 1.0, vec![], |_| numbered(101, |k| Listed(vec![k])))))),
+            ("beside_reference", mr_core::node_of::<Beside>(|| beside(REFERENCE, 0))),
+            ("beside", mr_core::node_of::<Beside>(move || {
                 let mut c = beside(UNSTATED, wrong_at);
                 c.cases.own = vec![picked::OwnCases::of("now", words("out"), give(), numbered(201, |k| vec![k]))];
                 c

@@ -41,7 +41,7 @@ fn every_step_of_the_shipped_tour_parses_and_names_what_the_library_has() {
 }
 
 #[test]
-fn the_shipped_tour_done_for_the_user_ends_with_a_running_program_and_a_picture() {
+fn the_shipped_tour_done_for_the_user_ends_with_a_running_pipeline_and_a_picture() {
     let mut e = Editor::launched(Launch::TestThread);
     make(&mut e, &["tour"]);
     e.frame();
@@ -66,7 +66,7 @@ fn a_step_done_by_hand_lets_the_tour_go_on() {
     assert_eq!(at(&e), 0);
     make(&mut e, &["add-input v camera data"]);
     assert_eq!(at(&e), 1, "an input of the type the step asks for, under a name of its own");
-    make(&mut e, &["add-node c pinhole_camera"]);
+    make(&mut e, &["add-instance c pinhole_camera"]);
     assert_eq!(at(&e), 2);
     make(&mut e, &["tour back"]);
     assert_eq!(at(&e), 1);

@@ -1,4 +1,4 @@
-//! An image the program outside shows or saves: the codes of a display, red, green and blue, row
+//! An image the pipeline outside shows or saves: the codes of a display, red, green and blue, row
 //! by row from the top left; what is seen of a value before it is one; and the linear colour
 //! fields hold.
 use std::{fs, io, path::Path};
@@ -8,13 +8,14 @@ use crate::display::Display;
 /// Colour: the kind of information a colour of any form carries, declared once here with the
 /// colour types ([`mr_core::Category::carrying`]); the features changing what is seen concern it
 /// ([`crate::featured`]).
-pub const COLOUR: mr_core::Kind =
-    mr_core::Kind { name: "colour", doc: "what is seen at a place: red, green and blue, of any form" };
+pub const COLOUR: mr_core::InformationKind =
+    mr_core::InformationKind { name: "colour", doc: "what is seen at a place: red, green and blue, of any form" };
 
 /// A linear colour: red, green and blue in linear light, in the form colour leaves the renderer:
 /// linear and signed, 1.0 the full white of SDR, below zero a colour outside the primaries (kept),
 /// clipped above at 2^headroom by the shading and lighting that make it; the precision,
-/// bits after the point, is a floor its numbers exceed (no rounding in the structure). Held as the core's three numbers (`x`, `y`, `z` for red, green, blue), read as them by deref.
+/// bits after the point, is a floor its numbers exceed (no rounding in the pipeline). Held as the
+/// core's three numbers (`x`, `y`, `z` for red, green, blue), read as them by deref.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(transparent)]
 pub struct Rgb(pub mr_core::Vec3);
@@ -113,7 +114,7 @@ impl mr_core::Element for Rgb {
 }
 
 /// The largest headroom, in bits, code is compiled for : 16 times full white. A
-/// view stating more is refused when its structure is compiled, by the form of the colour.
+/// view stating more is refused when its pipeline is compiled, by the form of the colour.
 pub const HIGHEST: u32 = 4;
 
 /// The precision, in bits after the point, asked where nothing else is said.
@@ -134,7 +135,7 @@ impl Seen<'_> {
         Image { w: self.w, h: self.h, rgb: self.colours.map(|c| display.codes(white, c.0)).collect() }
     }
 
-    /// As the program's SDR display shows it, [`Display::SDR`] at the default white point.
+    /// As the pipeline's SDR display shows it, [`Display::SDR`] at the default white point.
     pub fn image(self) -> Image {
         self.on(&Display::SDR, crate::display::WHITE_POINT)
     }
@@ -150,7 +151,7 @@ pub struct Image<C = u8> {
 }
 
 impl Image {
-    /// Of linear colours, row by row, as the program's SDR display shows them ([`Seen::image`]).
+    /// Of linear colours, row by row, as the pipeline's SDR display shows them ([`Seen::image`]).
     pub fn of(w: u32, h: u32, colours: impl Iterator<Item = Rgb>) -> Image {
         Seen { w, h, colours: Box::new(colours) }.image()
     }

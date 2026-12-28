@@ -1,5 +1,5 @@
 //! A renderer source that does not compile: line 12 gives a number a text.
-use mr_core::structure::{Build, Structure};
+use mr_core::pipeline::{Build, Pipeline};
 
 /// The renderer.
 #[derive(Default)]
@@ -7,7 +7,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         s.input("world").named("world");
         let wrong: u32 = "a text";
         let _ = wrong;

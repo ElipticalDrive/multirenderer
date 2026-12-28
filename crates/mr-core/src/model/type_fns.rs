@@ -2,7 +2,7 @@
 //! offers.
 use super::*;
 
-/// A function of an edge type that only makes a structure faster (is this whole cube
+/// A function of an edge type that only makes a pipeline faster (is this whole cube
 /// empty?): optional, stated by the type with a default that is always right. A provider
 /// offers it or not ([`Port::offers`]); a reader's code is chosen at compile time from what its
 /// input offers ([`Use`]), never by a branch while running.

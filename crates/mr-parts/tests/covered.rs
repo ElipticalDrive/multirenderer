@@ -2,13 +2,13 @@
 //! function may be stated ([`WAYS`]: over what it runs, how it reads and writes, how it keeps
 //! state), by a technique or a reference, no generator and nothing planted; each API and each
 //! device's unit, by a technique with code for it; each feature of the view, by a technique
-//! taking an input only with it; each meaning a component may have; each timing of an edge, by a
-//! program kept. Held over what the parts declare: the last part showing one going is named here.
+//! taking an input only with it; each meaning a node may have; each timing of an edge, by a
+//! pipeline kept. Held over what the parts declare: the last part showing one going is named here.
 //! A way added to the model does not compile until it is named, nor pass until a part shows it.
 use std::collections::BTreeSet;
 
-use mr_core::structure::{Build, EdgeSpec, Timing};
-use mr_core::{Access, BuiltStructure, Combine, Component, Domain, FnDecl, Meaning, Out, Read, Receiver, Write};
+use mr_core::pipeline::{Build, EdgeSpec, Timing};
+use mr_core::{Access, BuiltPipeline, Combine, Node, Domain, FnDecl, Meaning, Out, Read, Receiver, Write};
 
 #[path = "../../../graphs/path-traced.rs"]
 mod path_traced;
@@ -30,8 +30,8 @@ const WAYS: &[&str] = &[
     "state folding changes in",
     "state made of a value given whole",
     "state that only chooses among samplings",
-    "state built up over frames",
-    "state asked of its node from elsewhere",
+    "state built up over runs",
+    "state asked of its node instance from elsewhere",
 ];
 
 /// The way `domain` is.
@@ -65,7 +65,7 @@ fn written(how: Out) -> Option<&'static str> {
 }
 
 /// The ways of keeping state that function `f` of `c` shows.
-fn kept(c: &Component, f: &FnDecl) -> Vec<&'static str> {
+fn kept(c: &Node, f: &FnDecl) -> Vec<&'static str> {
     if !f.writes_state() {
         return vec![];
     }
@@ -81,7 +81,7 @@ fn kept(c: &Component, f: &FnDecl) -> Vec<&'static str> {
 }
 
 /// The ways `c` shows.
-fn ways(c: &Component) -> Vec<&'static str> {
+fn ways(c: &Node) -> Vec<&'static str> {
     let mut ways = vec![];
     for f in &c.functions {
         ways.push(over(f.domain));
@@ -95,14 +95,14 @@ fn ways(c: &Component) -> Vec<&'static str> {
         }));
         ways.extend(kept(c, f));
     }
-    ways.extend(c.settles.map(|_| "state built up over frames"));
-    ways.extend(c.asks.as_ref().map(|_| "state asked of its node from elsewhere"));
+    ways.extend(c.settles.map(|_| "state built up over runs"));
+    ways.extend(c.asks.as_ref().map(|_| "state asked of its node instance from elsewhere"));
     ways
 }
 
 /// How edge `e` of `g` is timed: one marked nothing as the type its reader states is by default.
-fn timed(g: &BuiltStructure, e: &EdgeSpec) -> &'static str {
-    let reader = g.nodes.iter().find(|n| n.id == e.to.node).and_then(|n| mr_parts::library().component(&n.component));
+fn timed(g: &BuiltPipeline, e: &EdgeSpec) -> &'static str {
+    let reader = g.instances.iter().find(|n| n.id == e.to.instance).and_then(|n| mr_parts::library().node(&n.node));
     let at = |name: &str| e.to.port.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
     let modes = reader.and_then(|c| c.inputs.iter().find(|p| at(p.name)).and_then(|p| p.modes));
     match &e.timing {
@@ -118,7 +118,7 @@ fn timed(g: &BuiltStructure, e: &EdgeSpec) -> &'static str {
 fn the_library_shows_every_way_a_part_may_be() {
     let lib = mr_parts::library();
     let made = lib.made();
-    let of = |m: &[Meaning]| made.parts.iter().filter(|p| p.meaning.is_some_and(|n| m.contains(&n))).map(|p| &p.component).collect::<Vec<_>>();
+    let of = |m: &[Meaning]| made.parts.iter().filter(|p| p.meaning.is_some_and(|n| m.contains(&n))).map(|p| &p.node).collect::<Vec<_>>();
     let shown: BTreeSet<&str> = of(&[Meaning::Compared, Meaning::Reference]).into_iter().flat_map(ways).collect();
     let missing: Vec<_> = WAYS.iter().filter(|w| !shown.contains(*w)).collect();
     assert!(missing.is_empty(), "no part shows: {missing:?}");
@@ -128,25 +128,25 @@ fn the_library_shows_every_way_a_part_may_be() {
         assert!(techniques.iter().any(|c| c.functions.iter().any(|f| f.apis.contains(api))), "no technique has code for `{api}`");
     }
     for feature in mr_core::features::declared(&lib).keys() {
-        let takes = |c: &&&Component| c.inputs.iter().any(|p| p.exists_with().iter().chain(&p.read_with()).any(|f| f.name == *feature));
+        let takes = |c: &&&Node| c.inputs.iter().any(|p| p.exists_with().iter().chain(&p.read_with()).any(|f| f.name == *feature));
         assert!(techniques.iter().any(|c| takes(&c)), "no technique takes an input only with `{feature}`");
     }
-    let programs = mr_parts::programs().into_iter().map(|p| p.built().unwrap());
-    let graph = mr_parts::assembled(|s| path_traced::Renderer.build(s)).unwrap().structure;
-    let timings: BTreeSet<_> = programs.chain([graph]).flat_map(|g| g.edges.iter().map(|e| timed(&g, e)).collect::<Vec<_>>()).collect();
-    assert_eq!(timings.len(), 4, "the timings of edges programs have: {timings:?}");
+    let pipelines = mr_parts::pipelines().into_iter().map(|p| p.built().unwrap());
+    let graph = mr_parts::assembled(|s| path_traced::Renderer.build(s)).unwrap().pipeline;
+    let timings: BTreeSet<_> = pipelines.chain([graph]).flat_map(|g| g.edges.iter().map(|e| timed(&g, e)).collect::<Vec<_>>()).collect();
+    assert_eq!(timings.len(), 4, "the timings of edges pipelines have: {timings:?}");
 }
 
-/// Whatever a node type names, an input or an output that only some of its components have among
-/// them, one of its components has.
+/// Whatever a node type names, an input or an output that only some of its nodes have among
+/// them, one of its nodes has.
 #[test]
-fn each_port_a_node_type_names_is_had_by_a_component_of_it() {
+fn each_port_a_node_type_names_is_had_by_a_node_of_it() {
     let made = mr_parts::library().made();
     let mut had_by_none = vec![];
     for (name, ty) in &made.types {
-        let of: Vec<&Component> = made.of_type(name).map(|p| &p.component).collect();
+        let of: Vec<&Node> = made.of_type(name).map(|p| &p.node).collect();
         // An input's strategies bring inputs of their own.
-        let brought = |c: &Component, port: &str| c.inputs.iter().any(|p| match &p.receiver {
+        let brought = |c: &Node, port: &str| c.inputs.iter().any(|p| match &p.receiver {
             Some(Receiver::Strategies(all)) => all.iter().any(|s| s.inputs().any(|i| i.name == port)),
             _ => false,
         });

@@ -1,11 +1,11 @@
 //! Each edge type's own measure of difference, as the check's scores read it
-//! (`mr_core::check::Compared`). Names no part: the measured types are found through the
+//! (`mr_core::scoring::Compared`). Names no part: the measured types are found through the
 //! library's ports, and differences are planted word by word into an element of all zeros, so
 //! a float word is moved one rounding step (one more in its bits) and an integer word names
 //! another cell, material or count.
 use std::any::TypeId;
 
-use mr_core::check::{Compared, MISSING};
+use mr_core::scoring::{Compared, MISSING};
 use mr_core::{Stored, Value};
 
 /// Every stored type of the library that states a measure, once, with its name.
@@ -142,7 +142,7 @@ fn stored_types() -> Vec<(String, Stored)> {
     out
 }
 
-/// Every stored type states the fields of its element (so the program outside can name what
+/// Every stored type states the fields of its element (so the pipeline outside can name what
 /// an element holds): each lies inside the element's words, no two share a word or a name, and
 /// every word of the element is one of them; a type covering none or part of its words fails,
 /// named, so a new element type cannot forget them.

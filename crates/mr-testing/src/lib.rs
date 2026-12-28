@@ -1,4 +1,4 @@
-//! What the crates' tests share: the shipped renderers' structures, a program's frames at a size.
+//! What the crates' tests share: the shipped renderers' pipelines, a pipeline's runs at a size.
 
 // Not by its file's name, which is an edge type's too: a path through it would read as naming that.
 #[path = "contract.rs"]
@@ -18,13 +18,13 @@ pub mod scaled;
 use std::collections::BTreeSet;
 
 use mr_core::compile::{Output, Shared};
-use mr_core::structure::{
-    EdgeSpec, End, GateSpec, GroupSpec, INPUT_PORT, Input, InputSpec, Node, NodeSpec, PLACE, Part,
-    Placed, Settings, Structure, Timing, Unit,
+use mr_core::pipeline::{
+    EdgeSpec, End, GateSpec, GroupSpec, INPUT_PORT, Input, InputSpec, NodeInstance, InstanceSpec, PLACE, Part,
+    Placed, Settings, Pipeline, Timing, Unit,
 };
 use mr_core::{
-    Backend, Buf, Failure, BuiltStructure, InputValue, Invalid, Library, Options, OutputRole,
-    Program, compile::StoredOutput, Why,
+    Backend, Buf, Failure, BuiltPipeline, InputValue, Invalid, Library, Options, OutputRole,
+    CompiledPipeline, compile::StoredOutput, Why,
 };
 use mr_parts::{Fed, Feeder, image::Image};
 
@@ -33,92 +33,92 @@ mr_core::roles! {
     out { out, camera, colour, hits, query, share, volume }
 }
 
-/// The programs the tests state for themselves, beside the shipped ones: [`plain`].
+/// The pipelines the tests state for themselves, beside the shipped ones: [`plain`].
 fn own() -> [mr_parts::Written; 1] {
-    use mr_core::structure::Build;
-    [mr_parts::Written { name: "plain", text: include_str!("plain.rs"), program: |s| plain::Renderer.build(s) }]
+    use mr_core::pipeline::Build;
+    [mr_parts::Written { name: "plain", text: include_str!("plain.rs"), pipeline: |s| plain::Renderer.build(s) }]
 }
 
-/// The shipped renderer (`mr_parts::programs`) `name`, or the one of the tests' own of that name
-/// ([`own`]); also said as its program's file (`NAME.rs`): what code calls one whose bare name is
-/// a part's too, which only that part may say.
-pub fn program(name: &str) -> mr_parts::Written {
+/// The shipped renderer (`mr_parts::all_pipelines`) `name`, or the one of the tests' own of that
+/// name ([`own`]); also said as its pipeline's file (`NAME.rs`): what code calls one whose bare
+/// name is a part's too, which only that part may say.
+pub fn pipeline_code(name: &str) -> mr_parts::Written {
     let name = name.strip_suffix(".rs").unwrap_or(name);
     let own = own().into_iter().find(|p| p.name == name);
-    own.or_else(|| mr_parts::program(name)).unwrap_or_else(|| panic!("no renderer, shipped or the tests' own, is named {name}"))
+    own.or_else(|| mr_parts::pipeline(name)).unwrap_or_else(|| panic!("no renderer, shipped or the tests' own, is named {name}"))
 }
 
-/// The structures of the shipped renderers, by name, in its order.
-pub fn shipped() -> Vec<(String, BuiltStructure)> {
-    mr_parts::programs().iter().map(|p| (p.name.to_string(), structure(p.name))).collect()
+/// The pipelines of the shipped renderers, by name, in its order.
+pub fn shipped() -> Vec<(String, BuiltPipeline)> {
+    mr_parts::pipelines().iter().map(|p| (p.name.to_string(), pipeline(p.name))).collect()
 }
 
-/// [`shipped`], and after them the runs `set` says ([`structure`]: `NAME SETTING...`), each by
+/// [`shipped`], and after them the runs `set` says ([`pipeline`]: `NAME SETTING...`), each by
 /// those words.
-pub fn shipped_and(set: &[&str]) -> Vec<(String, BuiltStructure)> {
+pub fn shipped_and(set: &[&str]) -> Vec<(String, BuiltPipeline)> {
     let mut all = shipped();
-    all.extend(set.iter().map(|s| (s.to_string(), structure(s))));
+    all.extend(set.iter().map(|s| (s.to_string(), pipeline(s))));
     all
 }
 
 /// Whether `g`, made with the features its views request ([`mr_core::members::Through`]), has
 /// a node reading the part `part` (its last word, at any depth: `pictures` of
 /// `materials.pictures`) or a port of the stored type of that name.
-pub fn reads_part(lib: &Library, g: &BuiltStructure, part: &str) -> bool {
-    let Ok(mr_core::members::AsCompiled { structure: g, library: lib }) = mr_core::members::through(g, lib, mr_core::members::Through::Features) else { return false };
+pub fn reads_part(lib: &Library, g: &BuiltPipeline, part: &str) -> bool {
+    let Ok(mr_core::members::AsCompiled { pipeline: g, library: lib }) = mr_core::members::through(g, lib, mr_core::members::Through::Features) else { return false };
     let lib = &lib;
     let ty = mr_core::input::stored_type(lib, part).ok().map(|p| p.ty);
     g.edges.iter().any(|e| {
-        let Some(n) = g.nodes.iter().find(|n| n.id == e.to.node) else { return false };
-        let Some(c) = mr_core::parts::component(lib, &g, n) else { return false };
+        let Some(n) = g.instances.iter().find(|n| n.id == e.to.instance) else { return false };
+        let Some(c) = mr_core::parts::node(lib, &g, n) else { return false };
         c.inputs.iter().filter(|p| p.name == e.to.port).any(|p| {
             Some(p.ty) == ty || p.reads.iter().any(|r| r.0.rsplit('.').next() == Some(part))
         })
     })
 }
 
-/// The structure `program` builds, as a renderer's program does ([`Structure`]): how a test states
-/// its structure.
-pub fn built(program: impl FnOnce(&Structure)) -> BuiltStructure {
-    let s = Structure::default();
-    program(&s);
+/// The pipeline `pipeline_code` builds, as a renderer's pipeline's code does ([`Pipeline`]): how a
+/// test states its pipeline.
+pub fn built(pipeline_code: impl FnOnce(&Pipeline)) -> BuiltPipeline {
+    let s = Pipeline::default();
+    pipeline_code(&s);
     s.built().unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// [`built`], a knob's value also given as the name of one of its modes, as `lib`'s components
+/// [`built`], a knob's value also given as the name of one of its modes, as `lib`'s nodes
 /// declare them.
-pub fn built_in(lib: &Library, program: impl FnOnce(&Structure)) -> BuiltStructure {
-    let s = Structure::default();
-    program(&s);
+pub fn built_in(lib: &Library, pipeline_code: impl FnOnce(&Pipeline)) -> BuiltPipeline {
+    let s = Pipeline::default();
+    pipeline_code(&s);
     s.built_in(lib).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// `node` put in `unit`, where there is one.
-pub fn placed<'s, P: Placed<'s>>(node: P, unit: Option<Unit<'s>>) -> P {
+/// `instance` put in `unit`, where there is one.
+pub fn placed<'s, P: Placed<'s>>(instance: P, unit: Option<Unit<'s>>) -> P {
     P::over(match unit {
-        Some(k) => node.node().within(k),
-        None => node.node(),
+        Some(k) => instance.instance().within(k),
+        None => instance.instance(),
     })
 }
 
 /// Puts the nodes of `g` that `which` picks in a unit `gpu` of the device `gpu`, added to it
-/// where it has none, as the settings `NODE.place=gpu` put them ([`Settings`]).
-pub fn on_gpu(g: &mut BuiltStructure, which: impl Fn(&mr_core::structure::NodeSpec) -> bool) {
-    let words: Vec<String> = g.nodes.iter().filter(|n| which(n)).map(|n| format!("{}.{PLACE}=gpu", n.id)).collect();
-    let settings = Settings::parse(words.iter().map(String::as_str)).expect("settings of nodes by name");
+/// where it has none, as the settings `INSTANCE.place=gpu` put them ([`Settings`]).
+pub fn on_gpu(g: &mut BuiltPipeline, which: impl Fn(&mr_core::pipeline::InstanceSpec) -> bool) {
+    let words: Vec<String> = g.instances.iter().filter(|n| which(n)).map(|n| format!("{}.{PLACE}=gpu", n.id)).collect();
+    let settings = Settings::parse(words.iter().map(String::as_str)).expect("settings of node instances by name");
     settings.apply(g, &mr_parts::library(), &[]).unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// Puts on the device every node of `g` whose component has code for one ([`on_gpu`]); the others,
-/// which could not run there, stay.
-pub fn all_on_gpu(g: &mut BuiltStructure) {
+/// Puts on the device every node instance of `g` whose node has code for one ([`on_gpu`]); the
+/// others, which could not run there, stay.
+pub fn all_on_gpu(g: &mut BuiltPipeline) {
     let lib = mr_parts::library();
     let native = |api: &str| lib.apis().iter().any(|(n, d)| *n == api && d.facts.native);
-    on_gpu(g, |n| lib.component(&n.component).is_some_and(|c| c.code.iter().any(|(api, _)| !native(api))));
+    on_gpu(g, |n| lib.node(&n.node).is_some_and(|c| c.code.iter().any(|(api, _)| !native(api))));
 }
 
-/// The shipped node type `name`, naming a role `more` of an input too, of the edge type of its `like`: what a test's own component
-/// of it may have.
+/// The shipped node type `name`, naming a role `more` of an input too, of the edge type of its
+/// `like`: what a test's own node of it may have.
 pub fn naming(name: &str, more: &'static str, like: &str) -> mr_core::NodeType {
     let lib = mr_parts::library();
     let mut ty = lib.types().iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no node type `{name}`")).1();
@@ -127,9 +127,9 @@ pub fn naming(name: &str, more: &'static str, like: &str) -> mr_core::NodeType {
     ty
 }
 
-/// Puts `make` in the place of the component `name` of `lib`.
-pub fn remade(lib: &mut Library, name: &str, make: mr_core::MakeComponent) {
-    lib.components_mut().iter_mut().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no component `{name}`")).1 = make;
+/// Puts `make` in the place of the node `name` of `lib`.
+pub fn remade(lib: &mut Library, name: &str, make: mr_core::MakeNode) {
+    lib.nodes_mut().iter_mut().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no node `{name}`")).1 = make;
 }
 
 /// Puts `make` in the place of the node type `name` of `lib`.
@@ -137,30 +137,30 @@ pub fn retyped(lib: &mut Library, name: &str, make: mr_core::MakeNodeType) {
     lib.types_mut().iter_mut().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no node type `{name}`")).1 = make;
 }
 
-/// The node `id` of `component` as a structure holds one, no knob set, in the default unit.
-pub fn node_of(id: &str, component: &str) -> NodeSpec {
-    NodeSpec { id: id.into(), component: component.into(), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, choices: vec![], places: Default::default() }
+/// The node instance `id` of `node` as a pipeline holds one, no knob set, in the default unit.
+pub fn instance_of(id: &str, node: &str) -> InstanceSpec {
+    InstanceSpec { id: id.into(), node: node.into(), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, choices: vec![], places: Default::default() }
 }
 
-/// The edge `from -> to` ([`end`]) as a structure holds one, unmarked.
+/// The edge `from -> to` ([`end`]) as a pipeline holds one, unmarked.
 pub fn link(from: &str, to: &str) -> EdgeSpec {
     let (from, to) = (end(from), end(to));
     EdgeSpec { from, to, timing: Default::default(), gates: vec![], observe: None, places: Default::default() }
 }
 
-/// The input node `name` of type `ty` as a structure holds one, given `fields`.
-pub fn input_node(name: &str, ty: &str, fields: &[(&str, f64)]) -> InputSpec {
+/// The input node `name` of type `ty` as a pipeline holds one, given `fields`.
+pub fn input_instance(name: &str, ty: &str, fields: &[(&str, f64)]) -> InputSpec {
     InputSpec { name: name.into(), ty: ty.into(), fields: values(fields), knobs: vec![], places: Default::default() }
 }
 
-/// The group `name` of type `ty` as a structure holds one, given `members` by name, each an
+/// The group `name` of type `ty` as a pipeline holds one, given `members` by name, each an
 /// [`end`].
 pub fn group_of(name: &str, ty: &str, members: &[(&str, &str)]) -> GroupSpec {
     let members = members.iter().map(|(m, from)| (m.to_string(), end(from))).collect();
     GroupSpec { name: name.into(), ty: ty.into(), members, places: Default::default() }
 }
 
-/// A gate as a structure holds one, its `knobs` set.
+/// A gate as a pipeline holds one, its `knobs` set.
 pub fn gated(knobs: &[(&str, f64)]) -> GateSpec {
     GateSpec { knobs: values(knobs), ..Default::default() }
 }
@@ -169,12 +169,13 @@ fn values(set: &[(&str, f64)]) -> Vec<(String, f64)> {
     set.iter().map(|(n, v)| (n.to_string(), *v)).collect()
 }
 
-/// A structure stated as its data, so also one no program can state: `nodes` ([`node_of`]) and
+/// A pipeline stated as its data, so also one no pipeline's code can state: `instances`
+/// ([`instance_of`]) and
 /// `edges` ([`link`]), then `more` done to it.
-pub fn wired(nodes: &[(&str, &str)], edges: &[(&str, &str)], more: impl FnOnce(&mut BuiltStructure)) -> BuiltStructure {
-    let nodes = nodes.iter().map(|(id, component)| node_of(id, component)).collect();
+pub fn wired(instances: &[(&str, &str)], edges: &[(&str, &str)], more: impl FnOnce(&mut BuiltPipeline)) -> BuiltPipeline {
+    let instances = instances.iter().map(|(id, node)| instance_of(id, node)).collect();
     let edges = edges.iter().map(|(from, to)| link(from, to)).collect();
-    let mut g = BuiltStructure { nodes, edges, ..BuiltStructure::default() };
+    let mut g = BuiltPipeline { instances, edges, ..BuiltPipeline::default() };
     more(&mut g);
     g
 }
@@ -182,10 +183,10 @@ pub fn wired(nodes: &[(&str, &str)], edges: &[(&str, &str)], more: impl FnOnce(&
 /// The stages of a spine, wired: `cam` sees from `view`, `store` holds the world `cells`,
 /// `walk` casts `prim`'s rays through it and `shade` colours their hits, shown as `image`.
 pub fn spine<'s>(
-    s: &'s Structure, view: Input<'s>, cells: Input<'s>,
+    s: &'s Pipeline, view: Input<'s>, cells: Input<'s>,
     (cam, store, walk, prim, shade): (impl Placed<'s>, impl Placed<'s>, impl Placed<'s>, impl Placed<'s>, impl Placed<'s>),
 ) {
-    let (cam, store, walk, prim, shade) = (cam.node(), store.node(), walk.node(), prim.node(), shade.node());
+    let (cam, store, walk, prim, shade) = (cam.instance(), store.instance(), walk.instance(), prim.instance(), shade.instance());
     cam.read(In::view, view);
     store.read(In::changes, cells);
     walk.read(In::volume, store.out(Out::volume));
@@ -200,14 +201,14 @@ pub fn spine<'s>(
     s.output(shade.out(Out::colour)).named("image");
 }
 
-/// Hands the shading `shade` the share of each of `lights` seen from a point, as `component` (a
-/// node `share` in `unit`) finds them for the hits of `prim` among what `walk` answers.
+/// Hands the shading `shade` the share of each of `lights` seen from a point, as `node` (a
+/// node instance `share` in `unit`) finds them for the hits of `prim` among what `walk` answers.
 pub fn shared<'s>(
-    s: &'s Structure, component: impl Part, unit: Option<Unit<'s>>, view: Input<'s>, lights: impl Into<mr_core::structure::Output<'s>>,
+    s: &'s Pipeline, node: impl Part, unit: Option<Unit<'s>>, view: Input<'s>, lights: impl Into<mr_core::pipeline::Output<'s>>,
     (cam, walk, prim, shade): (impl Placed<'s>, impl Placed<'s>, impl Placed<'s>, impl Placed<'s>),
-) -> Node<'s> {
-    let (cam, walk, prim, shade) = (cam.node(), walk.node(), prim.node(), shade.node());
-    let share = placed(s.add(component).node().named("share"), unit);
+) -> NodeInstance<'s> {
+    let (cam, walk, prim, shade) = (cam.instance(), walk.instance(), prim.instance(), shade.instance());
+    let share = placed(s.add(node).instance().named("share"), unit);
     share.read(In::hits, prim.out(Out::hits));
     share.read(In::view, view);
     share.read(In::camera, cam.out(Out::camera));
@@ -217,13 +218,13 @@ pub fn shared<'s>(
     share
 }
 
-/// The node `id` of `g`, to change.
-pub fn node_mut<'g>(g: &'g mut BuiltStructure, id: &str) -> &'g mut NodeSpec {
-    g.nodes.iter_mut().find(|n| n.id == id).unwrap_or_else(|| panic!("no node {id}"))
+/// The node instance `id` of `g`, to change.
+pub fn instance_mut<'g>(g: &'g mut BuiltPipeline, id: &str) -> &'g mut InstanceSpec {
+    g.instances.iter_mut().find(|n| n.id == id).unwrap_or_else(|| panic!("no node instance {id}"))
 }
 
 /// Gives the input node `input` of `g` the field `field` at `value`, or takes it away (`None`).
-pub fn set_field(g: &mut BuiltStructure, input: &str, field: &str, value: Option<f64>) {
+pub fn set_field(g: &mut BuiltPipeline, input: &str, field: &str, value: Option<f64>) {
     let found = g.inputs.iter_mut().find(|i| i.name == input);
     let fields = &mut found.unwrap_or_else(|| panic!("no input node {input}")).fields;
     fields.retain(|f| f.0 != field);
@@ -232,12 +233,12 @@ pub fn set_field(g: &mut BuiltStructure, input: &str, field: &str, value: Option
 
 /// `g`, of `lib`, the knob `knob` of the system itself ([`mr_core::of_system`]) off at its views;
 /// where it has no view, given one nothing reads, which has it as any.
-pub fn without(g: &BuiltStructure, lib: &Library, knob: &str) -> BuiltStructure {
+pub fn without(g: &BuiltPipeline, lib: &Library, knob: &str) -> BuiltPipeline {
     let types = mr_core::input::stored_types(lib);
     let views: Vec<&String> = types.iter().filter(|(_, p)| p.parts.as_ref().is_some_and(|p| !p.stated.is_empty())).map(|t| &t.0).collect();
     let mut out = g.clone();
     if !out.inputs.iter().any(|i| views.contains(&&i.ty)) {
-        out.inputs.push(input_node("the asking view", views.first().expect("a type of views"), &[]));
+        out.inputs.push(input_instance("the asking view", views.first().expect("a type of views"), &[]));
     }
     for i in out.inputs.iter_mut().filter(|i| views.contains(&&i.ty)) {
         i.fields.retain(|f| f.0 != knob);
@@ -246,37 +247,37 @@ pub fn without(g: &BuiltStructure, lib: &Library, knob: &str) -> BuiltStructure 
     out
 }
 
-/// The end `at` of a structure: `node.port`, or an input node or a group by its name alone.
+/// The end `at` of a pipeline: `instance.port`, or an input node or a group by its name alone.
 pub fn end(at: &str) -> End {
-    let (node, port) = at.split_once('.').unwrap_or((at, INPUT_PORT));
-    End { node: node.into(), port: port.into() }
+    let (instance, port) = at.split_once('.').unwrap_or((at, INPUT_PORT));
+    End { instance: instance.into(), port: port.into() }
 }
 
 /// Gives `g` (a shipped renderer's, say) the output `name`, showing `at` ([`end`]).
-pub fn show(g: &mut BuiltStructure, name: &str, at: &str) {
+pub fn show(g: &mut BuiltPipeline, name: &str, at: &str) {
     g.outputs.push((name.into(), end(at)));
 }
 
 /// The edge `from -> to` ([`end`]) of `g`, to mark or change.
-pub fn edge_mut<'g>(g: &'g mut BuiltStructure, from: &str, to: &str) -> &'g mut EdgeSpec {
+pub fn edge_mut<'g>(g: &'g mut BuiltPipeline, from: &str, to: &str) -> &'g mut EdgeSpec {
     let (a, b) = (end(from), end(to));
     let found = g.edges.iter_mut().find(|e| e.from == a && e.to == b);
     found.unwrap_or_else(|| panic!("no edge {from} -> {to}"))
 }
 
-/// The structure of the renderer `name` ([`program`]); said `NAME SETTING...` (as the editor's
+/// The pipeline of the renderer `name` ([`pipeline_code`]); said `NAME SETTING...` (as the editor's
 /// `open` takes it), given those settings ([`Settings`]), its views asking for what the tests' world uses
 /// and it supports where they say nothing ([`asking`]).
-pub fn structure(name: &str) -> BuiltStructure {
+pub fn pipeline(name: &str) -> BuiltPipeline {
     asking(&unasked(name), &world_uses()).0
 }
 
-/// [`structure`] as its program and the settings say it, nothing asked for beyond.
-pub fn unasked(name: &str) -> BuiltStructure {
+/// [`pipeline`] as its pipeline and the settings say it, nothing asked for beyond.
+pub fn unasked(name: &str) -> BuiltPipeline {
     let mut words = name.split_whitespace();
     let at = words.next().unwrap_or_else(|| panic!("no renderer named in `{name}`"));
     let settings = Settings::parse(words).unwrap_or_else(|e| panic!("{name}: {e}"));
-    program(at).built_with(&settings).unwrap_or_else(|e| panic!("{name}: {e}"))
+    pipeline_code(at).built_with(&settings).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 /// The features the tests' world uses, at its default settings.
@@ -287,9 +288,9 @@ pub fn world_uses() -> BTreeSet<&'static str> {
 
 /// `g` with every feature its views say nothing of said: asked for (1) where `uses` holds it and
 /// every output it concerns supports it, else not (0); and the features `uses` holds that some
-/// output lacks. (Whoever runs a program asks for all its world uses and is refused where one is
-/// lacking, [`Feeder::asked`]: a test of many structures under one world leaves those out.)
-pub fn asking(g: &BuiltStructure, uses: &BTreeSet<&'static str>) -> (BuiltStructure, Vec<&'static str>) {
+/// output lacks. (Whoever runs a pipeline asks for all its world uses and is refused where one is
+/// lacking, [`Feeder::asked`]: a test of many pipelines under one world leaves those out.)
+pub fn asking(g: &BuiltPipeline, uses: &BTreeSet<&'static str>) -> (BuiltPipeline, Vec<&'static str>) {
     let lib = mr_parts::library();
     let (_, outputs) = mr_core::features::apply(g, &lib).unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
     let lacks = |f: &str| outputs.iter().any(|o| o.unsupported.contains(&f)) || !outputs.iter().any(|o| o.supported.contains(&f));
@@ -323,77 +324,77 @@ pub fn feeder(inputs: &[(String, String)]) -> Feeder {
     Feeder::of_world(inputs, tests_world()).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// `program` fed the tests' world at its default settings.
-pub fn fed(program: Program) -> Fed {
-    Fed::with(program, tests_world()).unwrap_or_else(|e| panic!("{e}"))
+/// `pipeline_code` fed the tests' world at its default settings.
+pub fn fed(pipeline_code: CompiledPipeline) -> Fed {
+    Fed::with(pipeline_code, tests_world()).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// The first frame of `p` made of everything it is fed
-/// ([`Program::settled_values`]): what a node makes of a world comes over an asynchronous edge, so a frame
-/// not waiting for it may show the world without it.
+/// The first run of `p` made of everything it is fed
+/// ([`CompiledPipeline::settled_values`]): what a node makes of a world comes over an asynchronous
+/// edge, so a run not waiting for it may show the world without it.
 pub fn first_settled(p: &mut Fed) -> Vec<Output> {
     p.settled().unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// Whether edge `k` of `g` carries what may cross asynchronously alone, as a world does: marked
 /// late or synchronous it is refused, which is asserted here.
-pub fn only_asynchronous(lib: &Library, g: &BuiltStructure, k: usize) -> bool {
+pub fn only_asynchronous(lib: &Library, g: &BuiltPipeline, k: usize) -> bool {
     let to = &g.edges[k].to;
-    let port = g.nodes.iter().find(|n| n.id == to.node).and_then(|n| lib.component(&n.component));
+    let port = g.instances.iter().find(|n| n.id == to.instance).and_then(|n| lib.node(&n.node));
     let port = port.and_then(|c| c.inputs.into_iter().find(|p| p.name == to.port));
     let only = port.and_then(|p| p.modes).is_some_and(|m| !m.takes(false));
     for (timing, mark) in [(Timing::Late, "late"), (Timing::InRun { fuse: None, said: true }, "synchronous")].into_iter().filter(|_| only) {
         let mut marked = g.clone();
         marked.edges[k].timing = timing;
         let edge = format!("{} -> {}", g.edges[k].from, to);
-        let refused = Program::refused(&marked, lib, Options::default());
+        let refused = CompiledPipeline::refused(&marked, lib, Options::default());
         assert!(refused.iter().any(|e| e.why == Why::TypeMismatch && e.reason.contains(mark)), "{edge} marked {mark}: {refused:?}");
     }
     only
 }
 
-/// `g` showing, in its first frame, its world before any value of it: what the readers of the
+/// `g` showing, in its first run, its world before any value of it: what the readers of the
 /// changes `world` gives make of them is read late.
-pub fn before_its_world(g: &BuiltStructure, world: &str) -> BuiltStructure {
+pub fn before_its_world(g: &BuiltPipeline, world: &str) -> BuiltPipeline {
     let mut late = g.clone();
-    let takes = |node: &str| g.edges.iter().any(|e| e.from.node == world && e.to.node == node && e.to.port.starts_with("changes"));
-    late.edges.iter_mut().filter(|e| takes(&e.from.node)).for_each(|e| e.timing = Timing::Late);
+    let takes = |instance: &str| g.edges.iter().any(|e| e.from.instance == world && e.to.instance == instance && e.to.port.starts_with("changes"));
+    late.edges.iter_mut().filter(|e| takes(&e.from.instance)).for_each(|e| e.timing = Timing::Late);
     late
 }
 
-/// A program whose frames feed the worlds of its input nodes first: a [`Fed`] by its feeder,
-/// a bare [`Program`] by the tests' world at its default settings, a value refused ignored (a failed
-/// program refuses every value; its frame says why).
-pub trait Framed {
-    /// The program.
-    fn program(&mut self) -> &mut Program;
-    /// One frame, the worlds fed first.
+/// A pipeline whose runs feed the worlds of its input nodes first: a [`Fed`] by its feeder,
+/// a bare [`CompiledPipeline`] by the tests' world at its default settings, a value refused ignored
+/// (a failed pipeline refuses every value; its run says why).
+pub trait FedRuns {
+    /// The pipeline.
+    fn compiled(&mut self) -> &mut CompiledPipeline;
+    /// One run, the worlds fed first.
     fn outputs(&mut self) -> Result<Vec<Output>, Failure>;
-    /// One frame, the worlds fed first and gone through the program's sections
-    /// ([`Program::settled_values`]): what the structure shows of the values fed so far, whatever the pace
-    /// of its sections.
+    /// One run, the worlds fed first and gone through the pipeline's sections
+    /// ([`CompiledPipeline::settled_values`]): what the pipeline shows of the values fed so far,
+    /// whatever the pace of its sections.
     fn settled(&mut self) -> Result<Vec<Output>, Failure>;
-    /// One frame's words of every output, the worlds fed first.
+    /// One run's words of every output, the worlds fed first.
     fn stored(&mut self) -> Result<Vec<StoredOutput>, Failure>;
 }
 
-impl Framed for Fed {
-    fn program(&mut self) -> &mut Program {
-        &mut self.program
+impl FedRuns for Fed {
+    fn compiled(&mut self) -> &mut CompiledPipeline {
+        &mut self.compiled
     }
     fn outputs(&mut self) -> Result<Vec<Output>, Failure> {
-        self.frame()
+        self.run_once()
     }
     fn settled(&mut self) -> Result<Vec<Output>, Failure> {
-        self.frame_settled()
+        self.run_settled()
     }
     fn stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
-        self.frame_stored()
+        self.run_stored()
     }
 }
 
-impl Framed for Program {
-    fn program(&mut self) -> &mut Program {
+impl FedRuns for CompiledPipeline {
+    fn compiled(&mut self) -> &mut CompiledPipeline {
         self
     }
     fn outputs(&mut self) -> Result<Vec<Output>, Failure> {
@@ -410,39 +411,39 @@ impl Framed for Program {
     }
 }
 
-/// One frame of `p` at the frame size `s` (its size inputs set first): every output.
-pub fn outputs_at(p: &mut impl Framed, s: [u32; 2]) -> Result<Vec<Output>, Failure> {
-    // A failed program refuses inputs; its frame says why.
-    let _ = mr_parts::set_size(p.program(), s);
+/// One run of `p` at the image size `s` (its size inputs set first): every output.
+pub fn outputs_at(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<Output>, Failure> {
+    // A failed pipeline refuses inputs; its run says why.
+    let _ = mr_parts::set_size(p.compiled(), s);
     p.outputs()
 }
 
-/// One frame of `p` at the frame size `s` (its size inputs set first): the outputs an observer
+/// One run of `p` at the image size `s` (its size inputs set first): the outputs an observer
 /// shows, as images.
-pub fn frame(p: &mut impl Framed, s: [u32; 2]) -> Result<Vec<(String, Image)>, Failure> {
+pub fn run_at(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<(String, Image)>, Failure> {
     outputs_at(p, s).map(|o| mr_parts::images(&o, Some(s)))
 }
 
-/// [`outputs_at`], settled ([`Framed::settled`]).
-pub fn settled_at(p: &mut impl Framed, s: [u32; 2]) -> Result<Vec<Output>, Failure> {
-    let _ = mr_parts::set_size(p.program(), s);
+/// [`outputs_at`], settled ([`FedRuns::settled`]).
+pub fn settled_at(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<Output>, Failure> {
+    let _ = mr_parts::set_size(p.compiled(), s);
     p.settled()
 }
 
-/// [`frame`], settled ([`Framed::settled`]).
-pub fn settled_frame(p: &mut impl Framed, s: [u32; 2]) -> Result<Vec<(String, Image)>, Failure> {
+/// [`run`], settled ([`FedRuns::settled`]).
+pub fn settled_run(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<(String, Image)>, Failure> {
     settled_at(p, s).map(|o| mr_parts::images(&o, Some(s)))
 }
 
-/// One frame of `p` at the frame size `s` (its size inputs set first): every output's words.
-pub fn frame_stored(p: &mut impl Framed, s: [u32; 2]) -> Result<Vec<StoredOutput>, Failure> {
-    let _ = mr_parts::set_size(p.program(), s);
+/// One run of `p` at the image size `s` (its size inputs set first): every output's words.
+pub fn run_stored(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<StoredOutput>, Failure> {
+    let _ = mr_parts::set_size(p.compiled(), s);
     p.stored()
 }
 
-/// The frame size `s` given to the camera data of structure `g`, and the whole world to its world
-/// inputs at their default settings, as a program compiled anew is given first.
-pub fn sized(g: &BuiltStructure, s: [u32; 2]) -> Vec<InputValue> {
+/// The image size `s` given to the camera data of pipeline `g`, and the whole world to its world
+/// inputs at their default settings, as a pipeline's code compiled anew is given first.
+pub fn sized(g: &BuiltPipeline, s: [u32; 2]) -> Vec<InputValue> {
     // An input of a type of members is fed as the members its readers read, as compiled.
     let mut all = mr_parts::sized(g, s).unwrap();
     all.extend(feeder(&mr_parts::inputs_of(g)).values(&[]));
@@ -450,7 +451,7 @@ pub fn sized(g: &BuiltStructure, s: [u32; 2]) -> Vec<InputValue> {
 }
 
 /// The memory `shared` names, opened by its API's back end on the first device this process
-/// reaches, as another program would.
+/// reaches, as another pipeline would.
 pub fn opened(shared: &Shared) -> Result<Opened, String> {
     let library = mr_parts::library();
     let (_, api) = library.apis().iter().find(|(n, _)| *n == shared.api).expect("an API of the library");
@@ -474,34 +475,34 @@ impl Opened {
     }
 }
 
-/// Whether every reason a structure failed to compile is a device that cannot be opened here: the
-/// structure is not wrong, the machine lacks what it asks.
+/// Whether every reason a pipeline failed to compile is a device that cannot be opened here: the
+/// pipeline is not wrong, the machine lacks what it asks.
 pub fn unopened(e: &[Invalid]) -> bool {
     mr_core::compile::unreachable(e)
 }
 
 /// `g` compiled with `lib` and `options`; `None` where its devices cannot be opened here.
-pub fn compiled(g: &BuiltStructure, lib: &Library, options: Options) -> Option<Result<Program, Vec<Invalid>>> {
-    match Program::compile_with(g, lib, options) {
+pub fn compiled(g: &BuiltPipeline, lib: &Library, options: Options) -> Option<Result<CompiledPipeline, Vec<Invalid>>> {
+    match CompiledPipeline::compile_with(g, lib, options) {
         Err(e) if unopened(&e) => None,
         made => Some(made),
     }
 }
 
 /// `g` compiled with `lib` and `options`; `None` where its devices cannot be opened here, a
-/// panic with the reasons and the structure where it is refused.
-pub fn made(g: &BuiltStructure, lib: &Library, options: Options) -> Option<Program> {
+/// panic with the reasons and the pipeline where it is refused.
+pub fn made(g: &BuiltPipeline, lib: &Library, options: Options) -> Option<CompiledPipeline> {
     compiled(g, lib, options).map(|m| m.unwrap_or_else(|e| panic!("{}\n{g}", mr_core::compile::said(&e))))
 }
 
-/// Each of `structures` (by name) compiled and run for three frames, the tests' world it is fed
-/// changing every frame: whether it ran (else its devices cannot be opened here), or what failed: a
-/// frame, or an output missing or holding nothing.
-pub fn run_changing(structures: &[(String, BuiltStructure)]) -> Vec<Result<bool, String>> {
-    const FRAMES: usize = 3;
+/// Each of `pipelines` (by name) compiled and run three times, the tests' world it is fed
+/// changing every run: whether it ran (else its devices cannot be opened here), or what failed: a
+/// run, or an output missing or holding nothing.
+pub fn run_changing(pipelines: &[(String, BuiltPipeline)]) -> Vec<Result<bool, String>> {
+    const RUNS: usize = 3;
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
-    mr_core::check::each_at_once(structures, |(name, g)| -> Result<bool, String> {
+    mr_core::scoring::each_at_once(pipelines, |(name, g)| -> Result<bool, String> {
         let wait = Options::default();
         let Some(made) = compiled(g, &lib, wait) else {
             println!("{name}: its devices cannot be opened here");
@@ -511,35 +512,35 @@ pub fn run_changing(structures: &[(String, BuiltStructure)]) -> Vec<Result<bool,
         if fed.feeder.feeds("world") {
             fed.feeder.set("world", "edits", 24.0)?;
         }
-        for f in 0..FRAMES {
-            let out = frame_stored(&mut fed, [64, 40]).map_err(|e| format!("{name}, frame {f}: {e}"))?;
+        for f in 0..RUNS {
+            let out = run_stored(&mut fed, [64, 40]).map_err(|e| format!("{name}, run {f}: {e}"))?;
             if out.len() != g.outputs.len() || out.iter().any(|o| o.1.is_empty()) {
-                return Err(format!("{name}, frame {f}: an output is missing or holds nothing"));
+                return Err(format!("{name}, run {f}: an output is missing or holds nothing"));
             }
         }
         Ok(true)
     })
 }
 
-/// The pairs of `structures` (by name) that are one structure: the same nodes, by name and node
-/// type, joined by the same edges with the same marks, whatever components run them, where, and
+/// The pairs of `pipelines` (by name) that are one pipeline: the same node instances, by name and
+/// node type, joined by the same edges with the same marks, whatever nodes run them, where, and
 /// at what knobs and fields.
-pub fn same_structures(structures: &[(String, BuiltStructure)]) -> Vec<String> {
+pub fn same_pipelines(pipelines: &[(String, BuiltPipeline)]) -> Vec<String> {
     let lib = mr_parts::library();
     let made = lib.made();
     let mut stands = std::collections::BTreeMap::new();
     let mut same = vec![];
-    for (name, g) in structures {
-        let of = |component: &str| made.part(component).and_then(|c| made.type_name(c)).unwrap_or_else(|| panic!("{name}: `{component}` is of no type"));
-        let mut nodes: Vec<(String, String)> = g.nodes.iter().map(|n| (n.id.clone(), of(&n.component).to_string())).collect();
-        nodes.extend(g.inputs.iter().map(|i| (i.name.clone(), i.ty.clone())));
-        nodes.extend(g.groups.iter().map(|x| (x.name.clone(), x.ty.clone())));
+    for (name, g) in pipelines {
+        let of = |node: &str| made.part(node).and_then(|c| made.type_name(c)).unwrap_or_else(|| panic!("{name}: `{node}` is of no type"));
+        let mut instances: Vec<(String, String)> = g.instances.iter().map(|n| (n.id.clone(), of(&n.node).to_string())).collect();
+        instances.extend(g.inputs.iter().map(|i| (i.name.clone(), i.ty.clone())));
+        instances.extend(g.groups.iter().map(|x| (x.name.clone(), x.ty.clone())));
         let mut edges: Vec<_> = g.edges.iter().map(|e| (e.from.to_string(), e.to.to_string(), Some((e.timing.word(), e.timing.fuse() == Some(false))))).collect();
         edges.extend(g.outputs.iter().map(|(name, from)| (from.to_string(), name.clone(), None)));
         edges.extend(g.groups.iter().flat_map(|x| x.members.iter().map(|(m, from)| (from.to_string(), format!("{}.{m}", x.name), None))));
-        nodes.sort();
+        instances.sort();
         edges.sort();
-        if let Some(other) = stands.insert((nodes, edges), name) {
+        if let Some(other) = stands.insert((instances, edges), name) {
             same.push(format!("{other} and {name}"));
         }
     }
@@ -552,24 +553,24 @@ pub fn words<C: FromIterator<(String, Vec<u32>)>>(out: Vec<StoredOutput>) -> C {
     out.into_iter().map(|(n, w, _)| (n, w.to_vec())).collect()
 }
 
-/// Each output's words of one frame of `p` ([`Program::next_stored`]), by name.
-pub fn stored_words(p: &mut Program) -> std::collections::HashMap<String, Vec<u32>> {
+/// Each output's words of one run of `p` ([`CompiledPipeline::next_stored`]), by name.
+pub fn stored_words(p: &mut CompiledPipeline) -> std::collections::HashMap<String, Vec<u32>> {
     words(p.next_stored().unwrap_or_else(|f| panic!("{f}")))
 }
 
-/// Each output's words of one frame of `p` ([`Program::next_values`]), sorted by name.
-pub fn sorted_words(p: &mut Program) -> Vec<(String, Vec<u32>)> {
+/// Each output's words of one run of `p` ([`CompiledPipeline::next_values`]), sorted by name.
+pub fn sorted_words(p: &mut CompiledPipeline) -> Vec<(String, Vec<u32>)> {
     let values = p.next_values().unwrap_or_else(|e| panic!("{e}"));
     let mut out: Vec<_> = values.into_iter().map(|o| (o.name, o.words.to_vec())).collect();
     out.sort();
     out
 }
 
-/// The nodes whose outputs feed `node`, in the order of the structure's edges, each once.
-pub fn feeders<'a>(g: &'a BuiltStructure, node: &str) -> Vec<&'a mr_core::structure::NodeSpec> {
-    let mut found: Vec<&mr_core::structure::NodeSpec> = Vec::new();
-    for e in g.edges.iter().filter(|e| e.to.node == node) {
-        if let Some(n) = g.nodes.iter().find(|n| n.id == e.from.node)
+/// The nodes whose outputs feed `instance`, in the order of the pipeline's edges, each once.
+pub fn feeders<'a>(g: &'a BuiltPipeline, instance: &str) -> Vec<&'a mr_core::pipeline::InstanceSpec> {
+    let mut found: Vec<&mr_core::pipeline::InstanceSpec> = Vec::new();
+    for e in g.edges.iter().filter(|e| e.to.instance == instance) {
+        if let Some(n) = g.instances.iter().find(|n| n.id == e.from.instance)
             && !found.iter().any(|f| f.id == n.id)
         {
             found.push(n);
@@ -578,19 +579,19 @@ pub fn feeders<'a>(g: &'a BuiltStructure, node: &str) -> Vec<&'a mr_core::struct
     found
 }
 
-/// The node the structure's one output shows.
-pub fn shown(g: &BuiltStructure) -> &mr_core::structure::NodeSpec {
+/// The node the pipeline's one output shows.
+pub fn shown(g: &BuiltPipeline) -> &mr_core::pipeline::InstanceSpec {
     assert_eq!(g.outputs.len(), 1, "one output");
-    g.nodes.iter().find(|n| n.id == g.outputs[0].1.node).expect("a node shown")
+    g.instances.iter().find(|n| n.id == g.outputs[0].1.instance).expect("a node instance shown")
 }
 
-/// The rays of a spine-shaped structure: going down from the node the output shows by each node's
+/// The rays of a spine-shaped pipeline: going down from the node the output shows by each node's
 /// first feeder, the first node fed by two nodes (the camera and the walk).
-pub fn rays(g: &BuiltStructure) -> &mr_core::structure::NodeSpec {
+pub fn rays(g: &BuiltPipeline) -> &mr_core::pipeline::InstanceSpec {
     let mut at = shown(g);
     loop {
         let fed = feeders(g, &at.id);
-        assert!(!fed.is_empty(), "rays fed by two nodes below the shown one");
+        assert!(!fed.is_empty(), "rays fed by two node instances below the shown one");
         if fed.len() >= 2 {
             return at;
         }
@@ -598,16 +599,16 @@ pub fn rays(g: &BuiltStructure) -> &mr_core::structure::NodeSpec {
     }
 }
 
-/// The walk of a spine-shaped structure: the rays' feeder that is itself fed by a node.
-pub fn walk(g: &BuiltStructure) -> &mr_core::structure::NodeSpec {
+/// The walk of a spine-shaped pipeline: the rays' feeder that is itself fed by a node.
+pub fn walk(g: &BuiltPipeline) -> &mr_core::pipeline::InstanceSpec {
     feeders(g, &rays(g).id)
         .into_iter()
         .find(|n| !feeders(g, &n.id).is_empty())
         .expect("a walk feeding the rays")
 }
 
-/// The unfed feeder (the camera) of a spine-shaped structure: the rays' feeder that nothing feeds.
-pub fn unfed(g: &BuiltStructure) -> &mr_core::structure::NodeSpec {
+/// The unfed feeder (the camera) of a spine-shaped pipeline: the rays' feeder that nothing feeds.
+pub fn unfed(g: &BuiltPipeline) -> &mr_core::pipeline::InstanceSpec {
     feeders(g, &rays(g).id)
         .into_iter()
         .find(|n| feeders(g, &n.id).is_empty())
@@ -623,21 +624,21 @@ pub fn other_values(k: &mr_core::KnobDecl) -> Vec<f64> {
     }
 }
 
-/// The storage of a spine-shaped structure: the feeder of the walk.
-pub fn storage(g: &BuiltStructure) -> &mr_core::structure::NodeSpec {
+/// The storage of a spine-shaped pipeline: the feeder of the walk.
+pub fn storage(g: &BuiltPipeline) -> &mr_core::pipeline::InstanceSpec {
     feeders(g, &walk(g).id).into_iter().next().expect("a storage feeding the walk")
 }
 
-/// Of the storages that may stand for the one of a spine-shaped structure (techniques of its node
+/// Of the storages that may stand for the one of a spine-shaped pipeline (techniques of its node
 /// type whose open functions run in every API of `apis`), the first offering its optional function
 /// `function` and the first not: what a test of the choice the compiler makes needs, however
 /// many there are.
-pub fn storages_with_and_without(lib: &Library, g: &BuiltStructure, function: &str, apis: &[&str]) -> [&'static str; 2] {
+pub fn storages_with_and_without(lib: &Library, g: &BuiltPipeline, function: &str, apis: &[&str]) -> [&'static str; 2] {
     let made = lib.made();
-    let ty = made.type_name(made.part(&storage(g).component).expect("listed")).expect("typed");
+    let ty = made.type_name(made.part(&storage(g).node).expect("listed")).expect("typed");
     [true, false].map(|offered| {
-        let fits = |p: &&mr_core::meta::Part| {
-            let c = &p.component;
+        let fits = |p: &&mr_core::meta::MadeNode| {
+            let c = &p.node;
             p.meaning == Some(mr_core::Meaning::Compared)
                 && c.functions.iter().filter(|f| f.domain == mr_core::Domain::Open).all(|f| apis.iter().all(|a| f.apis.contains(a)))
                 && c.outputs.iter().any(|o| o.offers.contains(&function)) == offered
@@ -647,27 +648,28 @@ pub fn storages_with_and_without(lib: &Library, g: &BuiltStructure, function: &s
 }
 
 /// The input of the type `ty` (the only one): found by its type where the type says it.
-pub fn input_of<'a>(g: &'a BuiltStructure, ty: &str) -> &'a str {
+pub fn input_of<'a>(g: &'a BuiltPipeline, ty: &str) -> &'a str {
     let mut all = g.inputs.iter().filter(|i| i.ty == ty);
     let input = all.next().unwrap_or_else(|| panic!("an input of type `{ty}`"));
     assert!(all.next().is_none(), "one input of type `{ty}`");
     &input.name
 }
 
-/// The world input of a structure: the input of the world's type.
-pub fn world(g: &BuiltStructure) -> &str {
+/// The world input of a pipeline: the input of the world's type.
+pub fn world(g: &BuiltPipeline) -> &str {
     input_of(g, "world")
 }
 
-/// The edge from a port of node `from` into one of node `to` (the only one between them).
-pub fn edge_between<'a>(g: &'a BuiltStructure, from: &str, to: &str) -> &'a mr_core::structure::EdgeSpec {
-    let mut all = g.edges.iter().filter(|e| e.from.node == from && e.to.node == to);
+/// The edge from a port of node instance `from` into one of node instance `to` (the only one
+/// between them).
+pub fn edge_between<'a>(g: &'a BuiltPipeline, from: &str, to: &str) -> &'a mr_core::pipeline::EdgeSpec {
+    let mut all = g.edges.iter().filter(|e| e.from.instance == from && e.to.instance == to);
     let edge = all.next().unwrap_or_else(|| panic!("an edge from `{from}` to `{to}`"));
     assert!(all.next().is_none(), "one edge from `{from}` to `{to}`");
     edge
 }
 
-/// The `count` hits in `words`, a structure output's (which holds every part its type states), as
+/// The `count` hits in `words`, a pipeline output's (which holds every part its type states), as
 /// eight words each: t, the cell, the orientation and the material; the words of parts stated
 /// after the orientation (a planted one) dropped.
 pub fn hits8(words: &[u32], count: usize) -> Vec<[u32; 8]> {
@@ -680,7 +682,7 @@ pub fn hits8(words: &[u32], count: usize) -> Vec<[u32; 8]> {
 /// build (its native form sound): that API, the library planted and the library with it mended.
 pub fn unbuildable(lib: &Library, name: &str) -> (&'static str, Library, Library) {
     let native = |a: &str| lib.apis().iter().any(|(n, d)| *n == a && d.facts.native);
-    let c = lib.component(name).expect("listed");
+    let c = lib.node(name).expect("listed");
     let api = c.code.iter().map(|(a, _)| *a).find(|a| !native(a)).expect("code for an API not native");
     let mut broken = c.clone();
     for (a, code) in broken.code.iter_mut().filter(|(a, _)| *a == api) {
@@ -689,10 +691,10 @@ pub fn unbuildable(lib: &Library, name: &str) -> (&'static str, Library, Library
     (api, with(lib, name, broken), with(lib, name, c))
 }
 
-/// `lib` with component `name` replaced by `c`.
-fn with(lib: &Library, name: &str, c: mr_core::Component) -> Library {
+/// `lib` with node `name` replaced by `c`.
+fn with(lib: &Library, name: &str, c: mr_core::Node) -> Library {
     let mut l = lib.clone();
-    remade(&mut l, name, mr_core::component_maker(move || c.clone()));
+    remade(&mut l, name, mr_core::node_maker(move || c.clone()));
     l
 }
 
@@ -726,15 +728,15 @@ pub fn unbuildable_branch(lib: &Library) -> Branch {
         .iter()
         .filter(|p| p.meaning == Some(mr_core::Meaning::Compared))
         .find_map(|p| {
-            let c = &p.component;
+            let c = &p.node;
             let (api, code) = c.code.iter().copied().find(|(a, _)| !native(a))?;
             choices(code).into_iter().find_map(|(line, input, name)| {
                 let ty = c.inputs.iter().find(|i| i.name == input)?.ty;
-                let gives = |q: &mr_core::meta::Part, offering: bool| {
+                let gives = |q: &mr_core::meta::MadeNode, offering: bool| {
                     q.name != p.name
-                        && lib.has_code(&q.component, api)
-                        && q.component.outputs.iter().any(|o| o.ty == ty)
-                        && q.component.outputs.iter().filter(|o| o.ty == ty).any(|o| o.offers.contains(&name)) == offering
+                        && lib.has_code(&q.node, api)
+                        && q.node.outputs.iter().any(|o| o.ty == ty)
+                        && q.node.outputs.iter().filter(|o| o.ty == ty).any(|o| o.offers.contains(&name)) == offering
                 };
                 let offering = made.parts.iter().find(|q| gives(q, true))?.name;
                 let plain = made.parts.iter().find(|q| gives(q, false))?.name;
@@ -767,9 +769,9 @@ pub struct Branch {
     /// A part giving that type without offering it.
     pub plain: &'static str,
     /// The technique with the chosen branch made not to build.
-    pub broken: mr_core::Component,
+    pub broken: mr_core::Node,
     /// The technique as it is.
-    pub mended: mr_core::Component,
+    pub mended: mr_core::Node,
 }
 
 impl Branch {
@@ -783,10 +785,10 @@ impl Branch {
         }
         let mut l = with(lib, self.name, c);
         let ty = self.ty;
-        l.components_mut().retain(|(n, m)| *n == self.offering || *n == self.plain || *n == self.name || !m().outputs.iter().any(|o| o.ty == ty));
-        for (_, m) in l.components_mut().iter_mut().filter(|(n, _)| order.contains(n)) {
-            let made = mr_core::Component { meta: &[("is", "generator")], tested: None, ..m() };
-            *m = mr_core::component_maker(move || made.clone());
+        l.nodes_mut().retain(|(n, m)| *n == self.offering || *n == self.plain || *n == self.name || !m().outputs.iter().any(|o| o.ty == ty));
+        for (_, m) in l.nodes_mut().iter_mut().filter(|(n, _)| order.contains(n)) {
+            let made = mr_core::Node { meta: &[("is", "generator")], tested: None, ..m() };
+            *m = mr_core::node_maker(move || made.clone());
         }
         l
     }
@@ -794,10 +796,10 @@ impl Branch {
 
 /// `c`, its node where `stale` says, given its knobs (as a native node chooses its code by them),
 /// giving each output of a function the value it gave at the call of it before (stale; at its
-/// first call, that of a second call): wrong wherever what it reads changes between frames.
-fn stale_where(c: &mr_core::Component, stale: impl Fn(&mr_core::Knobs) -> bool + Send + Sync + 'static) -> mr_core::Component {
+/// first call, that of a second call): wrong wherever what it reads changes between runs.
+fn stale_where(c: &mr_core::Node, stale: impl Fn(&mr_core::Knobs) -> bool + Send + Sync + 'static) -> mr_core::Node {
     let (new, outputs) = (c.new.clone(), c.outputs.iter().map(mr_core::Port::role).collect::<Vec<_>>());
-    let new = mr_core::node_maker(move |k| {
+    let new = mr_core::instance_maker(move |k| {
         if !stale(k) {
             return new(k);
         }
@@ -819,13 +821,13 @@ fn stale_where(c: &mr_core::Component, stale: impl Fn(&mr_core::Knobs) -> bool +
             }
         })
     });
-    mr_core::Component { new, ..c.clone() }
+    mr_core::Node { new, ..c.clone() }
 }
 
 /// The APIs `c` is placed in that are native.
-fn native_places(lib: &Library, c: &mr_core::Component) -> Vec<&'static str> {
+fn native_places(lib: &Library, c: &mr_core::Node) -> Vec<&'static str> {
     let native = |a: &str| lib.apis().iter().any(|(n, d)| *n == a && d.facts.native);
-    mr_core::check::placements(lib, c).into_iter().map(|q| q.api).filter(|a| native(a)).collect()
+    mr_core::scoring::placements(lib, c).into_iter().map(|q| q.api).filter(|a| native(a)).collect()
 }
 
 /// Planted: the library's first technique (compared with a reference) placed in a native API
@@ -838,13 +840,13 @@ pub fn stale_branch(lib: &Library) -> Branch {
         .iter()
         .filter(|p| p.meaning == Some(mr_core::Meaning::Compared))
         .find_map(|p| {
-            let c = &p.component;
+            let c = &p.node;
             let api = *native_places(lib, c).first()?;
             c.inputs.iter().find_map(|input| {
                 // Only what the input uses is offered to it ([`mr_core::Knobs::offers`]).
                 let used = |n: &&str| input.uses.iter().any(|(u, _)| u == n);
-                let of_type = |q: &mr_core::meta::Part| q.component.outputs.iter().filter(|o| o.ty == input.ty).flat_map(|o| o.offers.clone()).filter(used).collect::<Vec<_>>();
-                let gives = |q: &&mr_core::meta::Part| q.name != p.name && lib.has_code(&q.component, api) && q.component.outputs.iter().any(|o| o.ty == input.ty);
+                let of_type = |q: &mr_core::meta::MadeNode| q.node.outputs.iter().filter(|o| o.ty == input.ty).flat_map(|o| o.offers.clone()).filter(used).collect::<Vec<_>>();
+                let gives = |q: &&mr_core::meta::MadeNode| q.name != p.name && lib.has_code(&q.node, api) && q.node.outputs.iter().any(|o| o.ty == input.ty);
                 let (offering, name) = made.parts.iter().filter(gives).find_map(|q| of_type(q).first().map(|&n| (q.name, n)))?;
                 let plain = made.parts.iter().filter(gives).find(|q| !of_type(q).contains(&name))?.name;
                 let from = input.role();
@@ -863,10 +865,10 @@ pub fn stale_unheld(lib: &Library) -> Unheld {
     let made = lib.made();
     made.parts
         .iter()
-        .filter(|p| p.meaning == Some(mr_core::Meaning::Compared) && !p.component.inputs.is_empty())
-        .filter(|p| p.component.functions.iter().all(|f| f.domain != mr_core::Domain::Open))
+        .filter(|p| p.meaning == Some(mr_core::Meaning::Compared) && !p.node.inputs.is_empty())
+        .filter(|p| p.node.functions.iter().all(|f| f.domain != mr_core::Domain::Open))
         .find_map(|p| {
-            let c = &p.component;
+            let c = &p.node;
             let api = *native_places(lib, c).first()?;
             let port = c.outputs.iter().find(|o| o.parts.as_ref().is_some_and(|t| !t.parts.is_empty()))?;
             let part = port.parts.as_ref()?.parts[0].name;
@@ -888,9 +890,9 @@ pub struct Unheld {
     /// The part it chooses by.
     pub part: &'static str,
     /// The technique made stale where the output does not hold the part.
-    pub broken: mr_core::Component,
+    pub broken: mr_core::Node,
     /// The technique as it is.
-    pub mended: mr_core::Component,
+    pub mended: mr_core::Node,
 }
 
 impl Unheld {
@@ -904,7 +906,7 @@ impl Unheld {
 /// offers no placement (an open function runs where its callers do: no API has code for all of
 /// them).
 pub fn unplaceable(lib: &Library, name: &str) -> Library {
-    let mut c = lib.component(name).expect("listed");
+    let mut c = lib.node(name).expect("listed");
     c.functions.push(mr_core::FnDecl { pure: false, ..mr_core::FnDecl::new("planted_nowhere", mr_core::Domain::Open) });
     with(lib, name, c)
 }
@@ -927,12 +929,12 @@ pub fn unopenable(lib: &Library) -> (&'static str, mr_core::ApiDecl) {
 }
 
 /// Planted: an API `another` as native as the one the system runs in and on the same device, which
-/// no component names.
+/// no node names.
 pub fn another_native(lib: &Library) -> (&'static str, mr_core::ApiDecl) {
     struct Calls;
     impl Backend for Calls {
-        fn call(&self, node: &mut dyn mr_core::DynNode, f: usize, io: &mut mr_core::Io) {
-            node.call(f, io);
+        fn call(&self, instance: &mut dyn mr_core::DynInstance, f: usize, io: &mut mr_core::Io) {
+            instance.call(f, io);
         }
     }
     let (_, system) = lib.system().expect("an API the system runs in").0;
@@ -955,9 +957,9 @@ fn beside_the_system() -> Vec<mr_core::Reach> {
     vec![mr_core::Reach { device, host: false }]
 }
 
-/// Component `make` with the code it has for API `from` as its code for `to` too.
-fn alias(make: mr_core::MakeComponent, from: &'static str, to: &'static str) -> mr_core::MakeComponent {
-    mr_core::component_maker(move || {
+/// Node `make` with the code it has for API `from` as its code for `to` too.
+fn alias(make: mr_core::MakeNode, from: &'static str, to: &'static str) -> mr_core::MakeNode {
+    mr_core::node_maker(move || {
         let mut c = make();
         if let Some(&(_, x)) = c.code.iter().find(|(a, _)| *a == from) {
             c.code.push((to, x));
@@ -1005,32 +1007,32 @@ pub fn twice() -> (Library, &'static str, &'static str) {
     let from = mr_parts::planted::apis(&lib).1;
     let decl = lib.apis().iter().find(|(n, _)| *n == from).expect("listed").1.clone();
     let to: &'static str = Box::leak(format!("{from}-again").into_boxed_str());
-    for c in lib.components_mut().iter_mut() {
+    for c in lib.nodes_mut().iter_mut() {
         c.1 = alias(c.1.clone(), from, to);
     }
     lib.apis_mut().push((to, decl));
     (lib, from, to)
 }
 
-/// Faults, each a structure (of names no other has) with the kind and the place of every refusal of
-/// it, are refused alone as they say, and all in one structure as each is alone: none hides another or says
-/// more beside it. No code of any is made.
-pub fn refused_beside_each_other(lib: &Library, faults: &[(BuiltStructure, &[(Why, &str)])]) {
-    let said = |g: &BuiltStructure| -> Vec<Invalid> {
-        let mut said = Program::refused(g, lib, Options::default());
+/// Faults, each a pipeline (of names no other has) with the kind and the place of every refusal of
+/// it, are refused alone as they say, and all in one pipeline as each is alone: none hides another
+/// or says more beside it. No code of any is made.
+pub fn refused_beside_each_other(lib: &Library, faults: &[(BuiltPipeline, &[(Why, &str)])]) {
+    let said = |g: &BuiltPipeline| -> Vec<Invalid> {
+        let mut said = CompiledPipeline::refused(g, lib, Options::default());
         said.sort_by_key(ToString::to_string);
         said
     };
-    let (mut alone, mut all) = (vec![], BuiltStructure::default());
+    let (mut alone, mut all) = (vec![], BuiltPipeline::default());
     for (g, stated) in faults {
         let own = said(g);
         let as_stated = own.len() == stated.len() && stated.iter().all(|s| own.iter().any(|e| e == s));
         assert!(as_stated, "{g}{stated:?}: {own:#?}");
         alone.extend(own);
-        let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, .. } = g.clone();
+        let BuiltPipeline { topology, inputs, instances, groups, edges, outputs, .. } = g.clone();
         all.topology.units.extend(topology.units);
         all.inputs.extend(inputs);
-        all.nodes.extend(nodes);
+        all.instances.extend(instances);
         all.groups.extend(groups);
         all.edges.extend(edges);
         all.outputs.extend(outputs);
@@ -1043,8 +1045,8 @@ pub fn refused_beside_each_other(lib: &Library, faults: &[(BuiltStructure, &[(Wh
 struct Formless;
 
 /// Planted: a node type `planted_formless` giving [`Formless`], its form left as `Default` gives
-/// it (empty), and a component `planted_unformed` of it, sound and naming no reference, beside
-/// `lib`'s: the type's name, the component's, the library planted, and the library with the type's
+/// it (empty), and a node `planted_unformed` of it, sound and naming no reference, beside
+/// `lib`'s: the type's name, the node's, the library planted, and the library with the type's
 /// form stated (a field `is` offering `reference`).
 pub fn formless(lib: &Library) -> (&'static str, &'static str, Library, Library) {
     fn ty() -> mr_core::NodeType {
@@ -1056,38 +1058,38 @@ pub fn formless(lib: &Library) -> (&'static str, &'static str, Library, Library)
         }
     }
     fn stated() -> mr_core::NodeType {
-        mr_core::NodeType { form: &[mr_core::MetaField::IS_REFERENCE], ..ty() }
+        mr_core::NodeType { fields: &[mr_core::MetaField::IS_REFERENCE], ..ty() }
     }
     let native = mr_parts::planted::apis(lib).0;
-    let component = || {
-        let new = mr_core::node_maker(|_| -> Box<dyn mr_core::DynNode> { panic!("planted: never made") });
+    let node = || {
+        let new = mr_core::instance_maker(|_| -> Box<dyn mr_core::DynInstance> { panic!("planted: never made") });
         let give = mr_core::FnDecl {
             writes: vec![Out::out.write(mr_core::Out::One)],
             apis: vec![native],
             ..mr_core::FnDecl::new("give", mr_core::Domain::Once)
         };
         let outputs = vec![mr_core::Port::of::<Formless>("out").modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())];
-        let c = mr_core::Component { outputs, functions: vec![give], ..mr_core::Component::new("planted", new) };
-        mr_core::component_of::<Formless>(move || c.clone())
+        let c = mr_core::Node { outputs, functions: vec![give], doc: "planted", ..mr_core::Node::new(new) };
+        mr_core::node_of::<Formless>(move || c.clone())
     };
-    let with = |t: mr_core::MakeNodeType, c: mr_core::MakeComponent| {
+    let with = |t: mr_core::MakeNodeType, c: mr_core::MakeNode| {
         let mut l = lib.clone();
         l.types_mut().push(("planted_formless", t));
-        l.components_mut().push(("planted_unformed", c));
+        l.nodes_mut().push(("planted_unformed", c));
         l
     };
-    ("planted_formless", "planted_unformed", with(ty, component()), with(stated, component()))
+    ("planted_formless", "planted_unformed", with(ty, node()), with(stated, node()))
 }
 
-/// The structure `g` with a node `post` of `component` of `lib` behind its first output: its
-/// carried input from that output, each other input from the structure's input of its type; its
-/// output the structure's, under the same name.
-pub fn behind_the_output(lib: &Library, g: &BuiltStructure, component: &str) -> BuiltStructure {
-    let c = lib.component(component).unwrap();
+/// The pipeline `g` with a node instance `post` of `node` of `lib` behind its first output: its
+/// carried input from that output, each other input from the pipeline's input of its type; its
+/// output the pipeline's, under the same name.
+pub fn behind_the_output(lib: &Library, g: &BuiltPipeline, node: &str) -> BuiltPipeline {
+    let c = lib.node(node).unwrap();
     let out = &c.outputs[0];
     let mut made = g.clone();
     let (name, shown) = g.outputs[0].clone();
-    made.nodes.push(node_of("post", component));
+    made.instances.push(instance_of("post", node));
     let mut feed = |from: End, port: &str| {
         let mut edge = link("post", &format!("post.{port}"));
         edge.from = from;
@@ -1103,45 +1105,45 @@ pub fn behind_the_output(lib: &Library, g: &BuiltStructure, component: &str) -> 
 }
 
 /// The difference `g` on its devices is allowed from itself on others, in rounding steps: the
-/// largest bound its components state ([`mr_core::Loss::bound_on`], at any value) for the device
-/// each node runs on (its unit's devices, else the CPU); 0, exact, where none states one.
-pub fn rounding_bound(lib: &Library, g: &BuiltStructure) -> u64 {
-    let devices = |n: &mr_core::structure::NodeSpec| -> Vec<&str> {
+/// largest bound its nodes state ([`mr_core::Loss::bound_on`], at any value) for the device
+/// each node instance runs on (its unit's devices, else the CPU); 0, exact, where none states one.
+pub fn rounding_bound(lib: &Library, g: &BuiltPipeline) -> u64 {
+    let devices = |n: &mr_core::pipeline::InstanceSpec| -> Vec<&str> {
         match &n.unit {
             Some(k) => g.topology.unit(k).map_or(vec![], |u| u.devices.iter().map(String::as_str).collect()),
             None => vec!["cpu"],
         }
     };
-    let bound = |n: &mr_core::structure::NodeSpec| {
-        let loss = lib.component(&n.component)?.loss;
+    let bound = |n: &mr_core::pipeline::InstanceSpec| {
+        let loss = lib.node(&n.node)?.loss;
         devices(n).into_iter().filter_map(|d| loss.bound_on(d)).max()
     };
-    g.nodes.iter().filter_map(bound).max().unwrap_or(0)
+    g.instances.iter().filter_map(bound).max().unwrap_or(0)
 }
 
-/// The tests' world chosen for every input of `g` it feeds: (input, world), as the program
-/// around a structure says which world feeds an input.
-pub fn worlds_chosen(g: &BuiltStructure) -> Vec<(String, String)> {
+/// The tests' world chosen for every input of `g` it feeds: (input, world), as the pipeline's code
+/// around a pipeline says which world feeds an input.
+pub fn worlds_chosen(g: &BuiltPipeline) -> Vec<(String, String)> {
     let fed = feeder(&mr_parts::inputs_of(g));
     g.inputs.iter().filter(|i| fed.feeds(&i.name)).map(|i| (i.name.clone(), tests_world().to_string())).collect()
 }
 
-/// What feeds an input node of a structure: the input node, the generator, its knobs (the others at
+/// What feeds an input node of a pipeline: the input node, the generator, its knobs (the others at
 /// their defaults).
 pub type FedBy<'a> = (&'a str, &'a str, &'a [(&'a str, f64)]);
 
-/// `structure` with the input nodes `by` names fed from outside, each by the output of its type of a
-/// generator of `lib`. Compiled by [`Program::compile_fed`].
-pub fn fed_by(lib: &Library, structure: &BuiltStructure, by: &[FedBy]) -> mr_core::feed::Generated {
-    let mut fed = mr_core::feed::Generated::new(structure.clone());
+/// `pipeline` with the input nodes `by` names fed from outside, each by the output of its type of a
+/// generator of `lib`. Compiled by [`CompiledPipeline::compile_fed`].
+pub fn fed_by(lib: &Library, pipeline: &BuiltPipeline, by: &[FedBy]) -> mr_core::feed::Generated {
+    let mut fed = mr_core::feed::Generated::new(pipeline.clone());
     for &(input, generator, knobs) in by {
-        let node = fed.structure.inputs.iter().find(|i| i.name == input).unwrap_or_else(|| panic!("no input node `{input}`"));
-        let ty = mr_core::input::stored_type(lib, &node.ty).unwrap_or_else(|e| panic!("{e}")).ty;
-        let made = lib.component(generator).unwrap_or_else(|| panic!("no component `{generator}`"));
-        let out = made.outputs.iter().find(|o| o.typed() == ty).unwrap_or_else(|| panic!("`{generator}` gives no `{}`", node.ty));
+        let instance = fed.pipeline.inputs.iter().find(|i| i.name == input).unwrap_or_else(|| panic!("no input node `{input}`"));
+        let ty = mr_core::input::stored_type(lib, &instance.ty).unwrap_or_else(|e| panic!("{e}")).ty;
+        let made = lib.node(generator).unwrap_or_else(|| panic!("no node `{generator}`"));
+        let out = made.outputs.iter().find(|o| o.typed() == ty).unwrap_or_else(|| panic!("`{generator}` gives no `{}`", instance.ty));
         // Joined, the generator stands in the input node's place, so under its name.
         fed.feeds.push((input.into(), end(&format!("{input}.{}", out.name))));
-        fed.node(NodeSpec { knobs: values(knobs), ..node_of(input, generator) }, true);
+        fed.instance(InstanceSpec { knobs: values(knobs), ..instance_of(input, generator) }, true);
     }
     fed
 }
@@ -1153,25 +1155,25 @@ pub fn fusing_backend(lib: &mr_core::Library) -> Result<Box<dyn mr_core::Backend
     (decl.open)(on)
 }
 
-/// `g` with each `(node, knob, value)` set: a knob of the node of that id, else a field of the
+/// `g` with each `(instance, knob, value)` set: a knob of the node of that id, else a field of the
 /// input node of that name; one naming neither is left out.
-pub fn knobbed(g: &BuiltStructure, knobs: &[(&str, &str, f64)]) -> BuiltStructure {
+pub fn knobbed(g: &BuiltPipeline, knobs: &[(&str, &str, f64)]) -> BuiltPipeline {
     let mut g = g.clone();
-    for &(node, knob, value) in knobs {
-        if let Some(n) = g.nodes.iter_mut().find(|n| n.id == node) {
+    for &(instance, knob, value) in knobs {
+        if let Some(n) = g.instances.iter_mut().find(|n| n.id == instance) {
             n.knobs.push((knob.into(), value));
-        } else if let Some(i) = g.inputs.iter_mut().find(|i| i.name == node) {
+        } else if let Some(i) = g.inputs.iter_mut().find(|i| i.name == instance) {
             i.fields.push((knob.into(), value));
         }
     }
     g
 }
 
-/// `count` frames of the output `image` of `g` at the frame size `s`, fed the tests' world, each
+/// `count` runs of the output `image` of `g` at the image size `s`, fed the tests' world, each
 /// `(input, setting, value)` of `settings` set first on the input the feeder feeds; `None` where
 /// a device `g` needs cannot be opened.
-pub fn images(g: &BuiltStructure, settings: &[(&str, &str, f64)], s: [u32; 2], count: usize) -> Option<Vec<Image>> {
-    let mut p = match Program::compile(g, &mr_parts::library()).map(fed) {
+pub fn images(g: &BuiltPipeline, settings: &[(&str, &str, f64)], s: [u32; 2], count: usize) -> Option<Vec<Image>> {
+    let mut p = match CompiledPipeline::compile(g, &mr_parts::library()).map(fed) {
         Ok(p) => p,
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");
@@ -1184,11 +1186,12 @@ pub fn images(g: &BuiltStructure, settings: &[(&str, &str, f64)], s: [u32; 2], c
             p.feeder.set(input, setting, value).unwrap();
         }
     }
-    Some((0..count).map(|_| frame(&mut p, s).unwrap().into_iter().find(|(n, _)| n == "image").unwrap().1).collect())
+    Some((0..count).map(|_| run_at(&mut p, s).unwrap().into_iter().find(|(n, _)| n == "image").unwrap().1).collect())
 }
 
 /// Values that must arrive together, for a test whose outputs are of no type of members:
-/// outputs in no group are made apart, each at its own pace ([`mr_core::Program::next_values`]).
+/// outputs in no group are made apart, each at its own pace
+/// ([`mr_core::CompiledPipeline::next_values`]).
 struct Together;
 
 /// The name of the type [`together`] adds.
@@ -1197,15 +1200,15 @@ pub const TOGETHER: &str = "outputs together";
 /// `g` with its outputs made one group, read by one output `o`, so they arrive together, as
 /// output `o.NAME` each (the members named as the outputs were); and `lib` holding its type
 /// `outputs together` (one per library: its members those outputs, each of the type its output
-/// shows), stated by a component `together` reading it, never made.
-pub fn together(g: &mut BuiltStructure, lib: &mut Library) {
+/// shows), stated by a node `together` reading it, never made.
+pub fn together(g: &mut BuiltPipeline, lib: &mut Library) {
     use mr_core::{Category, Parts, Port, TypePart};
     let port = |e: &End| -> Port {
-        if let Some(i) = g.inputs.iter().find(|i| i.name == e.node) {
+        if let Some(i) = g.inputs.iter().find(|i| i.name == e.instance) {
             return mr_core::input::stored_type(lib, &i.ty).unwrap_or_else(|e| panic!("{e}"));
         }
-        let node = g.nodes.iter().find(|n| n.id == e.node).unwrap_or_else(|| panic!("no node `{}`", e.node));
-        let c = lib.component(&node.component).unwrap_or_else(|| panic!("no component `{}`", node.component));
+        let instance = g.instances.iter().find(|n| n.id == e.instance).unwrap_or_else(|| panic!("no node instance `{}`", e.instance));
+        let c = lib.node(&instance.node).unwrap_or_else(|| panic!("no node `{}`", instance.node));
         c.outputs.into_iter().find(|p| p.name == e.port).unwrap_or_else(|| panic!("no output `{e}`"))
     };
     let ports: Vec<Port> = g.outputs.iter().map(|(_, e)| Port { name: "", ..port(e) }).collect();
@@ -1217,14 +1220,14 @@ pub fn together(g: &mut BuiltStructure, lib: &mut Library) {
         false => bare(),
     };
     let whole = Port { name: "in", ..bare() }.parts(Parts { parts, variant: mr_core::variant(variant), stated: &[], members: true, input_knobs: &[] });
-    let component = move || {
-        let never = |_: &mr_core::Knobs| -> Box<dyn mr_core::DynNode> { unreachable!("the type's holder is never made") };
-        mr_core::Component { inputs: vec![whole.clone()], ..mr_core::Component::new("Holds the type of values arriving together.", mr_core::node_maker(never)) }
+    let node = move || {
+        let never = |_: &mr_core::Knobs| -> Box<dyn mr_core::DynInstance> { unreachable!("the type's holder is never made") };
+        mr_core::Node { inputs: vec![whole.clone()], doc: "Holds the type of values arriving together.", ..mr_core::Node::new(mr_core::instance_maker(never)) }
     };
-    lib.components_mut().push(("together", mr_core::component_maker(component)));
+    lib.nodes_mut().push(("together", mr_core::node_maker(node)));
     let members = std::mem::take(&mut g.outputs);
     g.groups.push(GroupSpec { name: "together".into(), ty: TOGETHER.into(), members, places: Default::default() });
-    g.outputs = vec![("o".into(), End { node: "together".into(), port: INPUT_PORT.into() })];
+    g.outputs = vec![("o".into(), End { instance: "together".into(), port: INPUT_PORT.into() })];
 }
 
 /// The binary `multirenderer` the test build made (`cargo test --workspace` builds it with the

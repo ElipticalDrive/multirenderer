@@ -1,11 +1,11 @@
 //! Pictures from PNG files (the decoder's own forms are its unit tests). The world of textured blocks takes three pictures from files of its folder `pictures/`: this
 //! file states them and makes them again (`MR_MAKE_PICTURES=1`); else it checks the files are
-//! as stated. Their middles, seen straight on its block of material 3 through the real structures,
-//! show the files' texels on CPU, GPU and by the types' references. Names no part: the structures
+//! as stated. Their middles, seen straight on its block of material 3 through the real pipelines,
+//! show the files' texels on CPU, GPU and by the types' references. Names no part: the pipelines
 //! do.
 use std::path::PathBuf;
 
-use mr_core::BuiltStructure;
+use mr_core::BuiltPipeline;
 use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_testing::{built, placed, spine};
@@ -105,7 +105,7 @@ fn the_world_s_picture_files_are_as_stated_here() {
     }
 }
 
-// ---- The world's pictures through the structures.
+// ---- The world's pictures through the pipelines.
 
 const SIDE: u32 = 33;
 const MIDDLE: u32 = SIDE / 2;
@@ -117,7 +117,7 @@ fn world() -> &'static str {
 
 /// The world seen from `eye` looking at `at`, shaded with its pictures: primary rays over the
 /// dda, or (`reference`) the reference rays, walk and shading; on the GPU when `gpu`.
-fn scene(eye: [f32; 3], at: [f32; 3], reference: bool, gpu: bool) -> BuiltStructure {
+fn scene(eye: [f32; 3], at: [f32; 3], reference: bool, gpu: bool) -> BuiltPipeline {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
         let mut view = s.input("camera data").named("view").field("w", f64::from(SIDE)).field("h", f64::from(SIDE));
@@ -139,7 +139,7 @@ fn scene(eye: [f32; 3], at: [f32; 3], reference: bool, gpu: bool) -> BuiltStruct
 }
 
 /// The image `g` shows, the world fed; `None` where the device does not open.
-fn image(g: &BuiltStructure) -> Option<Vec<[f32; 3]>> {
+fn image(g: &BuiltPipeline) -> Option<Vec<[f32; 3]>> {
     let fed = |p| Fed::with(p, world()).unwrap_or_else(|e| panic!("{e}"));
     recorded::image(g, [SIDE, SIDE], fed).map(|s| s.0)
 }

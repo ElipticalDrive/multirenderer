@@ -9,12 +9,12 @@ use mr_parts::parts::{QuerySamples, TrianglesQuery};
 
 const SIZE: [u32; 2] = [32, 32];
 
-/// A frame's seed, mesh (ten words a triangle) and hits (eight words each).
-type Frame = (u32, Vec<[u32; 10]>, Vec<[u32; 8]>);
+/// A run's seed, mesh (ten words a triangle) and hits (eight words each).
+type Run = (u32, Vec<[u32; 10]>, Vec<[u32; 8]>);
 
-/// Seeds 1 to 3, four frames each, of a touching mesh asked by the triangle query along the
-/// probe's aimed rays: the meshes and the hits, by frame; `None` where the device does not open.
-fn run(gpu: bool) -> Option<Vec<Frame>> {
+/// Seeds 1 to 3, four runs each, of a touching mesh asked by the triangle query along the
+/// probe's aimed rays: the meshes and the hits, by run; `None` where the device does not open.
+fn run(gpu: bool) -> Option<Vec<Run>> {
     let mut out = vec![];
     for seed in 1..=3u32 {
         let g = built(|s| {
@@ -32,14 +32,14 @@ fn run(gpu: bool) -> Option<Vec<Frame>> {
         });
         let lib = mr_parts::library();
         let g = fed_by(&lib, &g, &[("m", "random_triangles", &[("count", 24.0), ("touch", 1.0), ("seed", f64::from(seed))])]);
-        let p = match mr_core::Program::compile_fed(&g, &lib, Default::default()) {
+        let p = match mr_core::CompiledPipeline::compile_fed(&g, &lib, Default::default()) {
             Err(e) if mr_testing::unopened(&e) => return None,
             made => made,
         };
         let mut p = mr_testing::fed(p.unwrap_or_else(|e| panic!("{e:?}")));
         for _ in 0..4 {
-            let frame = mr_testing::outputs_at(&mut p, SIZE).unwrap_or_else(|e| panic!("{e}"));
-            let words = |n: &str| frame.iter().find(|o| o.name == n).unwrap().words.clone();
+            let one_run = mr_testing::outputs_at(&mut p, SIZE).unwrap_or_else(|e| panic!("{e}"));
+            let words = |n: &str| one_run.iter().find(|o| o.name == n).unwrap().words.clone();
             let (mesh, hits) = (words("m"), words("h"));
             // An output holds every part its producer gives: the corners and material lead each
             // of its 24 triangles.
@@ -53,9 +53,9 @@ fn run(gpu: bool) -> Option<Vec<Frame>> {
 #[test]
 fn every_hit_and_miss_through_edges_and_corners_is_exact_on_every_api() {
     for gpu in [false, true] {
-        let Some(frames) = run(gpu) else { continue };
+        let Some(runs) = run(gpu) else { continue };
         let mut wrong = vec![];
-        for (seed, mesh, hits) in frames {
+        for (seed, mesh, hits) in runs {
             for (i, h) in hits.iter().enumerate() {
                 let ray = mr_parts::random::ray(i as u32, seed, 12, true);
                 let nearer = |a: (i128, i128), b: (i128, i128)| {

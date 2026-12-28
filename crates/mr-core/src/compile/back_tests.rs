@@ -1,13 +1,13 @@
-//! What is said over an edge both ways where its source is a node: planted numbers whose receivers
-//! say back how many they want, in a type of its own, so nothing of a world is in it.
+//! What is said over an edge both ways where its source is a node instance: planted numbers whose
+//! receivers say back how many they want, in a type of its own, so nothing of a world is in it.
 use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::{
-    Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Port, Read, Value, Write,
+    Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Out, Port, Read, Value, Write,
     members::{Through, through},
     model::Access,
-    structure::{BuiltStructure, Structure},
+    pipeline::{BuiltPipeline, Pipeline},
 };
 
 crate::parts! {
@@ -41,7 +41,7 @@ type Heard = Arc<Mutex<Vec<Option<Vec<u32>>>>>;
 /// Gives the number of its run and says it, keeping what it hears.
 struct Source(Heard);
 
-impl DynNode for Source {
+impl DynInstance for Source {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut heard = self.0.lock().unwrap();
         heard.push(io.value(0).map(|v| v.downcast_ref::<Said>().expect("what is said").0.clone()));
@@ -57,7 +57,7 @@ impl DynNode for Source {
 /// knob, where it says anything.
 struct Receives(u32, bool, u32);
 
-impl DynNode for Receives {
+impl DynInstance for Receives {
     fn call(&mut self, _: usize, io: &mut Io) {
         let took = io.input::<List>(0).0.clone();
         self.2 += 1;
@@ -69,11 +69,11 @@ impl DynNode for Receives {
     }
 }
 
-/// Gives the number of its run, and by a function of its own, reading that number of its node and no
-/// state, says it: a function that runs apart from the other.
+/// Gives the number of its run, and by a function of its own, reading that number of its node
+/// instance and no state, says it: a function that runs apart from the other.
 struct Halves(u32);
 
-impl DynNode for Halves {
+impl DynInstance for Halves {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
             self.0 += 1;
@@ -84,23 +84,24 @@ impl DynNode for Halves {
     }
 }
 
-fn halves() -> Component {
+fn halves() -> Node {
     let f = |reads, writes, name| FnDecl { reads, writes, apis: vec!["native"], pure: false, ..FnDecl::new(name, Domain::Once) };
     let put = |port| Write::Output { port, how: Out::One };
-    Component {
+    Node {
         inputs: vec![wish("wanted").hears("out"), list("seen").passive().reads_own(crate::PortRole::of("out"))],
         outputs: vec![list("out"), wish("told").says("out")],
         functions: vec![
             f(vec![Read::Input { input: 0, how: Access::AtAny }, Read::State], vec![put(0), Write::State], "count"),
             f(vec![Read::Input { input: 1, how: Access::AtAny }], vec![put(1)], "tell"),
         ],
-        ..Component::new("", crate::node_maker(|_| Box::new(Halves(0))))
+        doc: "",
+        ..Node::new(crate::instance_maker(|_| Box::new(Halves(0))))
     }
 }
 
 struct Joins;
 
-impl DynNode for Joins {
+impl DynInstance for Joins {
     fn call(&mut self, _: usize, io: &mut Io) {
         let all = [0, 1].map(|i| io.input::<List>(i).0.clone()).concat();
         io.put(0, List(all));
@@ -108,45 +109,46 @@ impl DynNode for Joins {
 }
 
 fn library(heard: &Heard) -> Library {
-    let node = |inputs: Vec<Port>, outputs: Vec<Port>, new| {
+    let instance = |inputs: Vec<Port>, outputs: Vec<Port>, new| {
         let reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
         let writes = (0..outputs.len()).map(|port| Write::Output { port, how: Out::One }).collect();
-        Component {
+        Node {
             inputs,
             outputs,
             functions: vec![FnDecl { reads, writes, apis: vec!["native"], pure: false, ..FnDecl::new("f", Domain::Once) }],
             knobs: vec![KnobDecl { name: "wants", ..KnobDecl::NONE }],
-            ..Component::new("", new)
+            doc: "",
+            ..Node::new(new)
         }
     };
-    let receives = |says: bool| crate::node_maker(move |k| Box::new(Receives(k.get("wants") as u32, says, 0)));
+    let receives = |says: bool| crate::instance_maker(move |k| Box::new(Receives(k.get("wants") as u32, says, 0)));
     let heard = heard.clone();
-    let source = crate::node_maker(move |_| Box::new(Source(heard.clone())));
+    let source = crate::instance_maker(move |_| Box::new(Source(heard.clone())));
     let takes = |name| list(name);
     let all = [
-        ("source", node(vec![wish("wanted").hears("out")], vec![list("out"), wish("told").says("out")], source)),
-        ("asks", node(vec![takes("in").strategies([strategy("some")]), wish("told").hears("in")], vec![list("out"), wish("wish").says("in")], receives(true))),
-        ("all", Component {
+        ("source", instance(vec![wish("wanted").hears("out")], vec![list("out"), wish("told").says("out")], source)),
+        ("asks", instance(vec![takes("in").strategies([strategy("some")]), wish("told").hears("in")], vec![list("out"), wish("wish").says("in")], receives(true))),
+        ("all", Node {
             asks: Some(Arc::new(|c| c)),
-            ..node(vec![takes("in").strategies([strategy("all").idle()]), wish("told").hears("in")], vec![list("out")], receives(false))
+            ..instance(vec![takes("in").strategies([strategy("all").idle()]), wish("told").hears("in")], vec![list("out")], receives(false))
         }),
-        ("passive", node(vec![takes("in").passive(), wish("told").hears("in")], vec![list("out")], receives(false))),
+        ("passive", instance(vec![takes("in").passive(), wish("told").hears("in")], vec![list("out")], receives(false))),
         ("halves", halves()),
-        ("joins", node(vec![list("a").passive(), list("b").passive()], vec![list("out")], crate::node_maker(|_| Box::new(Joins)))),
+        ("joins", instance(vec![list("a").passive(), list("b").passive()], vec![list("out")], crate::instance_maker(|_| Box::new(Joins)))),
     ];
     let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
-    Library::new(all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect(), vec![], apis)
+    Library::new(all.into_iter().map(|(n, c)| (n, crate::node_maker(move || c.clone()))).collect(), vec![], apis)
 }
 
-/// A strategy of the name, which its node's own function is.
+/// A strategy of the name, which its node instance's own function is.
 fn strategy(name: &'static str) -> crate::Choice {
     crate::Choice::new::<Receives>(crate::strategy::STRATEGY, name, &[], ())
 }
 
-/// The source read by two receivers of the components `kinds`, the first wanting 3 and the second 5,
+/// The source read by two receivers of the nodes `kinds`, the first wanting 3 and the second 5,
 /// the first's edge asynchronous or not; what both give joined.
-fn read_by(kinds: [Kind; 2], asynchronous: bool) -> BuiltStructure {
-    let s = Structure::default();
+fn read_by(kinds: [Kind; 2], asynchronous: bool) -> BuiltPipeline {
+    let s = Pipeline::default();
     let source = s.add(Kind::Source).named("s");
     let all = s.add(Kind::Joins).named("both");
     for (kind, name, to, wants) in [(kinds[0], "one", "a", 3.0), (kinds[1], "two", "b", 5.0)] {
@@ -161,14 +163,14 @@ fn read_by(kinds: [Kind; 2], asynchronous: bool) -> BuiltStructure {
     s.built().unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// What the receivers of a node's edge say reaches it in the run after, that of two as one; what the
-/// node says reaches each with the value it is said of. A passive reader says nothing and hears
-/// nothing, and does not stand in the way of the other.
+/// What the receivers of a node instance's edge say reaches it in the run after, that of two as
+/// one; what the node instance says reaches each with the value it is said of. A passive reader
+/// says nothing and hears nothing, and does not stand in the way of the other.
 #[test]
 fn what_receivers_say_reaches_the_node_writing_their_edge_in_the_run_after() {
     for (kinds, wants) in [([Kind::Asks, Kind::Asks], &[3, 5][..]), ([Kind::Asks, Kind::Passive], &[3])] {
         let heard = Heard::default();
-        let mut p = Program::compile(&read_by(kinds, false), &library(&heard)).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = CompiledPipeline::compile(&read_by(kinds, false), &library(&heard)).unwrap_or_else(|e| panic!("{e:?}"));
         for run in 1..=4 {
             let out = p.next_values().unwrap_or_else(|f| panic!("{f}"));
             assert_eq!(out.len(), 1, "what is said is no output: {out:?}");
@@ -180,12 +182,12 @@ fn what_receivers_say_reaches_the_node_writing_their_edge_in_the_run_after() {
     }
 }
 
-/// Where one receiver with strategies says nothing it wants all, so all is wanted: the structure is
-/// compiled as the program stated it, and so is one nobody of which says anything.
+/// Where one receiver with strategies says nothing it wants all, so all is wanted: the pipeline is
+/// compiled as the compiled pipeline stated it, and so is one nobody of which says anything.
 #[test]
 fn where_one_receiver_wants_all_nothing_is_said_over_its_edge() {
     let lib = library(&Heard::default());
-    let made = |kinds, stage| through(&read_by(kinds, false), &lib, stage).unwrap_or_else(|e| panic!("{e:?}")).structure;
+    let made = |kinds, stage| through(&read_by(kinds, false), &lib, stage).unwrap_or_else(|e| panic!("{e:?}")).pipeline;
     for kinds in [[Kind::Asks, Kind::All], [Kind::All, Kind::All], [Kind::Passive, Kind::All], [Kind::Passive, Kind::Passive]] {
         assert_eq!(made(kinds, Through::Back), made(kinds, Through::Members), "{kinds:?}");
     }
@@ -194,8 +196,8 @@ fn where_one_receiver_wants_all_nothing_is_said_over_its_edge() {
 
 /// The source read by the receivers `one` and, where `both`, `two`, over asynchronous edges; each
 /// `apart`, a section of its own, or of the one asked for.
-fn read_apart(both: bool, apart: bool) -> BuiltStructure {
-    let s = Structure::default();
+fn read_apart(both: bool, apart: bool) -> BuiltPipeline {
+    let s = Pipeline::default();
     let source = s.add(Kind::Source).named("s");
     let all = s.add(Kind::Joins).named("both");
     let read = |name: &str, wants: f64, to: &[&'static str]| {
@@ -218,18 +220,18 @@ fn read_apart(both: bool, apart: bool) -> BuiltStructure {
     s.built().unwrap_or_else(|e| panic!("{e}"))
 }
 
-fn deterministic(g: &BuiltStructure, heard: &Heard) -> Program {
+fn deterministic(g: &BuiltPipeline, heard: &Heard) -> CompiledPipeline {
     let options = Options { deterministic: true, merge: crate::Merge::Off, ..Options::default() };
-    Program::compile_with(g, &library(heard), options).unwrap_or_else(|e| panic!("{e:?}"))
+    CompiledPipeline::compile_with(g, &library(heard), options).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-/// The section of node `node` starts no run until this is dropped.
-fn paused(p: &Program, node: &str) -> crate::asynchronous::Paused {
-    let at = p.producers.iter().position(|s| s.has(node)).expect("a section of its own");
+/// The section of node instance `instance` starts no run until this is dropped.
+fn paused(p: &CompiledPipeline, instance: &str) -> crate::asynchronous::Paused {
+    let at = p.producers.iter().position(|s| s.has(instance)).expect("a section of its own");
     crate::asynchronous::Paused::new(&p.producers[at..=at])
 }
 
-fn ask(p: &mut Program, times: usize) -> Vec<Vec<u32>> {
+fn ask(p: &mut CompiledPipeline, times: usize) -> Vec<Vec<u32>> {
     (0..times).map(|_| p.next_values().unwrap_or_else(|f| panic!("{f}"))[0].words.to_vec()).collect()
 }
 
@@ -299,9 +301,9 @@ fn a_receiver_begun_again_or_switched_off_leaves_nothing_it_said_in_force() {
     let hold = paused(&p, "s");
     ask(&mut p, 2);
     let runs = heard.lock().unwrap().len();
-    p.take_structure(&read_apart(false, false));
+    p.take_pipeline(&read_apart(false, false));
     p.finish_builds();
-    p.took_structure().expect("compiled").unwrap();
+    p.took_pipeline().expect("compiled").unwrap();
     drop(hold);
     ask(&mut p, 6);
     let since = heard.lock().unwrap()[runs..].to_vec();
@@ -320,11 +322,11 @@ fn a_receiver_in_another_s_place_and_its_source_do_not_wait_for_each_other() {
     ask(&mut p, 6);
     let mut other = g.clone();
     let renamed = |id: &mut String| if id == "one" { *id = "another".into() };
-    other.nodes.iter_mut().for_each(|n| renamed(&mut n.id));
-    other.edges.iter_mut().for_each(|e| [&mut e.from, &mut e.to].into_iter().for_each(|end| renamed(&mut end.node)));
-    p.take_structure(&other);
+    other.instances.iter_mut().for_each(|n| renamed(&mut n.id));
+    other.edges.iter_mut().for_each(|e| [&mut e.from, &mut e.to].into_iter().for_each(|end| renamed(&mut end.instance)));
+    p.take_pipeline(&other);
     p.finish_builds();
-    p.took_structure().expect("compiled").unwrap();
+    p.took_pipeline().expect("compiled").unwrap();
     let runs = heard.lock().unwrap().len();
     let given = ask(&mut p, 8);
     assert!(given.last().is_some_and(|g| g.len() == 4), "the receiver takes what the source gives: {given:?}");
@@ -338,7 +340,7 @@ fn a_receiver_in_another_s_place_and_its_source_do_not_wait_for_each_other() {
 #[test]
 fn what_a_function_apart_says_of_its_node_s_value_crosses_with_it() {
     let mut g = read_apart(true, true);
-    g.nodes.iter_mut().find(|n| n.id == "s").unwrap().component = "halves".into();
+    g.instances.iter_mut().find(|n| n.id == "s").unwrap().node = "halves".into();
     let mut p = deterministic(&g, &Heard::default());
     assert_eq!(p.producers.iter().filter(|p| p.has("s") || p.holds_functions("s")).count(), 1, "one part writes both");
     let given = ask(&mut p, 12).concat();
@@ -351,12 +353,12 @@ fn what_a_function_apart_says_of_its_node_s_value_crosses_with_it() {
 #[test]
 fn what_is_said_over_a_gated_edge_is_refused_by_name() {
     let mut g = read_by([Kind::Asks, Kind::Asks], false);
-    let refused = |g: &BuiltStructure| -> Vec<(String, String)> {
+    let refused = |g: &BuiltPipeline| -> Vec<(String, String)> {
         let of_kind = |e: Invalid| (e.why == Why::NotBuilt).then_some((e.at, e.reason));
-        Program::refused(g, &library(&Heard::default()), Options::default()).into_iter().filter_map(of_kind).collect()
+        CompiledPipeline::refused(g, &library(&Heard::default()), Options::default()).into_iter().filter_map(of_kind).collect()
     };
     assert_eq!(refused(&g), []);
-    g.edges.iter_mut().find(|e| e.to.node == "one").unwrap().gates.push(Default::default());
+    g.edges.iter_mut().find(|e| e.to.instance == "one").unwrap().gates.push(Default::default());
     let over = refused(&g);
     assert!(matches!(&over[..], [(at, why)] if at.starts_with("s.out -> one.in") && why.contains("by `one` over a gated edge: not built")), "{over:?}");
 }
@@ -367,7 +369,7 @@ fn what_is_said_over_a_gated_edge_is_refused_by_name() {
 #[test]
 fn an_input_read_at_its_own_pace_hears_and_is_heard_with_its_values() {
     for asynchronous in [false, true] {
-        let s = Structure::default();
+        let s = Pipeline::default();
         let input = s.input(&list("").category_name()).named("given");
         let (one, joins) = (s.add(Kind::Asks).named("one").knob("wants", 3.0), s.add(Kind::Joins).named("both"));
         let edge = one.read("in", input);
@@ -393,13 +395,14 @@ fn an_input_read_at_its_own_pace_hears_and_is_heard_with_its_values() {
     }
 }
 
-/// What the source of an input node tells of its values goes wherever the program wires it: to an
-/// input of its type of a node that asks for nothing, reading another value, and to an output node;
-/// whether or not anybody wants less than all. The program written out builds the same.
+/// What the source of an input node tells of its values goes wherever the pipeline wires it: to an
+/// input of its type of a node instance that asks for nothing, reading another value, and to an
+/// output node; whether or not anybody wants less than all. The pipeline written out builds the
+/// same.
 #[test]
 fn what_an_input_s_source_tells_is_wired_as_any_output() {
     for asks in [false, true] {
-        let s = Structure::default();
+        let s = Pipeline::default();
         let input = s.input(&list("").category_name()).named("given");
         let (reads, other) = (s.add(if asks { Kind::Asks } else { Kind::Passive }).named("reads"), s.add(Kind::Passive).named("other"));
         let count = s.add(Kind::Halves).named("count");
@@ -429,13 +432,13 @@ fn what_an_input_s_source_tells_is_wired_as_any_output() {
 /// What is told of an input node whose type is not answered back is refused by name, once.
 #[test]
 fn what_is_told_of_a_type_not_answered_back_is_refused() {
-    let s = Structure::default();
+    let s = Pipeline::default();
     let input = s.input(&wish("").category_name()).named("given");
     let reads = s.add(Kind::Passive).named("reads");
     reads.read("in", s.input(&list("").category_name()).named("numbers"));
     reads.read("told", input.told());
     s.output(reads.out("out")).named("out");
-    let refused = Program::compile(&s.built().unwrap(), &library(&Heard::default())).err().expect("refused");
+    let refused = CompiledPipeline::compile(&s.built().unwrap(), &library(&Heard::default())).err().expect("refused");
     assert!(matches!(&refused[..], [one] if one.why == Why::Unknown && one.at == "given.told" && one.reason.contains("not answered back")), "{refused:?}");
 }
 
@@ -465,7 +468,7 @@ fn seen<'a>(ends: &'a Seen, what: &str, so: impl Fn(&Ends) -> bool) -> std::sync
 /// The source of [`Ends`] (`true`), giving the number of its run, or the receiver.
 struct Planted(Seen, bool);
 
-impl DynNode for Planted {
+impl DynInstance for Planted {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut ends = self.0.0.lock().unwrap();
         if self.1 {
@@ -497,13 +500,13 @@ enum Is {
 
 /// A source and its receiver, a section each, joined asynchronously both ways, read
 /// asynchronously by the section asked for as `is` says.
-fn ends_joined(is: Is) -> (BuiltStructure, Library, Seen) {
+fn ends_joined(is: Is) -> (BuiltPipeline, Library, Seen) {
     let ends = Seen::default();
     let mut lib = library(&Heard::default());
     let mut made = [("ends_source", "source", true), ("ends_receiver", "asks", false)].map(|(name, like, source)| {
         let of = ends.clone();
-        let Component { inputs, outputs, functions, .. } = lib.component(like).expect("planted");
-        (name, Component { inputs, outputs, functions, ..Component::new("", crate::node_maker(move |_| Box::new(Planted(of.clone(), source)))) })
+        let Node { inputs, outputs, functions, .. } = lib.node(like).expect("planted");
+        (name, Node { inputs, outputs, functions, doc: "", ..Node::new(crate::instance_maker(move |_| Box::new(Planted(of.clone(), source)))) })
     });
     // The receiver goes by nothing it is told.
     made[1].1.inputs.truncate(1);
@@ -515,8 +518,8 @@ fn ends_joined(is: Is) -> (BuiltStructure, Library, Seen) {
         lib.apis_mut().push(("far api", api));
         made[1].1.functions[0].apis = vec!["far api"];
     }
-    lib.components_mut().extend(made.map(|(name, c)| (name, crate::component_maker(move || c.clone()))));
-    let s = Structure::default();
+    lib.nodes_mut().extend(made.map(|(name, c)| (name, crate::node_maker(move || c.clone()))));
+    let s = Pipeline::default();
     let (source, one, joins) = (s.add(Kind::EndsSource).named("s"), s.add(Kind::EndsReceiver), s.add(Kind::Joins).named("both"));
     let one = if is == Is::Unread { one.within(s.unit(&["far"]).named("u")) } else { one }.named("one");
     one.read("in", source.out("out")).asynchronous();
@@ -538,19 +541,19 @@ fn unmerged(deterministic: bool) -> Options {
     Options { deterministic, narrow_after: 0, merge: crate::Merge::Off, ..Options::default() }
 }
 
-/// A program of [`ends_joined`].
-fn both_ways(deterministic: bool, is: Is) -> (Program, Seen) {
-    let (structure, lib, ends) = ends_joined(is);
-    let p = Program::compile_with(&structure, &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
+/// A pipeline of [`ends_joined`].
+fn both_ways(deterministic: bool, is: Is) -> (CompiledPipeline, Seen) {
+    let (pipeline, lib, ends) = ends_joined(is);
+    let p = CompiledPipeline::compile_with(&pipeline, &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
     (p, ends)
 }
 
 /// The planted node type `name` states its function pure.
 fn made_pure(lib: &mut Library, name: &str) {
-    let mut planted = lib.component(name).expect("planted");
+    let mut planted = lib.node(name).expect("planted");
     planted.functions[0].pure = true;
-    let made = lib.components_mut().iter_mut().find(|c| c.0 == name).expect("planted");
-    made.1 = crate::component_maker(move || planted.clone());
+    let made = lib.nodes_mut().iter_mut().find(|c| c.0 == name).expect("planted");
+    made.1 = crate::node_maker(move || planted.clone());
 }
 
 /// How many runs the source and the receiver made.
@@ -560,7 +563,7 @@ fn made(ends: &Seen) -> (usize, usize) {
 }
 
 /// Waits until no section runs or is about to.
-fn stands(p: &Program) {
+fn stands(p: &CompiledPipeline) {
     let began = std::time::Instant::now();
     while !p.settled() {
         assert!(began.elapsed().as_secs() < 20, "the sections drive each other");
@@ -584,7 +587,7 @@ fn hearing_what_is_wanted_makes_nobody_say_it_again() {
 
 /// The receiver held in a run it took a value in, saying `says` as it goes on, the source having
 /// made the value it may be ahead by meanwhile; how many runs each made by then.
-fn said_after_the_source_ran(p: &mut Program, ends: &Seen, says: u32) -> (usize, usize) {
+fn said_after_the_source_ran(p: &mut CompiledPipeline, ends: &Seen, says: u32) -> (usize, usize) {
     stands(p);
     let (source, receiver) = made(ends);
     ends.0.lock().unwrap().held = true;
@@ -611,7 +614,7 @@ fn what_is_wanted_is_sent_once_from_the_moment_it_is_heard() {
     assert!(edge.replaces, "said of an edge whose source runs for what it hears: {}", edge.edge);
     // The first may have been heard before or after the value to be ahead by was made.
     stands(&p);
-    let replaced = |p: &Program| p.replaced().iter().map(|r| r.1).sum::<u64>();
+    let replaced = |p: &CompiledPipeline| p.replaced().iter().map(|r| r.1).sum::<u64>();
     let before = replaced(&p);
     let (source, receiver) = said_after_the_source_ran(&mut p, &ends, 8);
     drop(seen(&ends, "the source runs for what it hears", |e| e.heard.last().is_some_and(|h| *h == [8])));
@@ -650,7 +653,7 @@ fn a_source_starting_over_is_told_again_what_is_wanted() {
     let (mut p, ends) = both_ways(true, Is::Read);
     ends.0.lock().unwrap().says = 7;
     ask(&mut p, 3);
-    let turns = |p: &Program| (0..20).for_each(|_| crate::asynchronous::round(&p.producers));
+    let turns = |p: &CompiledPipeline| (0..20).for_each(|_| crate::asynchronous::round(&p.producers));
     turns(&p);
     let before = made(&ends).0;
     assert_eq!(ends.0.lock().unwrap().heard.iter().filter(|h| **h == [7]).count(), 1, "heard once, however often it is said");
@@ -663,9 +666,9 @@ fn a_source_starting_over_is_told_again_what_is_wanted() {
 /// last stands where that source hears it.
 #[test]
 fn a_source_starting_over_is_told_again_by_a_receiver_that_stands() {
-    let (structure, mut lib, ends) = ends_joined(Is::Read);
+    let (pipeline, mut lib, ends) = ends_joined(Is::Read);
     made_pure(&mut lib, "ends_receiver");
-    let mut p = Program::compile_with(&structure, &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&pipeline, &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
     ends.0.lock().unwrap().says = 7;
     ask(&mut p, 1);
     drop(seen(&ends, "the first heard", |e| e.heard.iter().any(|h| *h == [7])));
@@ -689,23 +692,23 @@ fn a_source_starting_over_is_told_again_by_a_receiver_that_stands() {
     assert_eq!(e.took[last as usize - 1], [e.heard.len() as u32], "shown is what was made of the source's last");
 }
 
-/// A source begun while the program runs, a section of its own from then on, is told as one there
+/// A source begun while the pipeline runs, a section of its own from then on, is told as one there
 /// from the start: it runs for what it hears.
 #[test]
 fn a_source_begun_in_a_switch_runs_for_what_it_hears() {
-    let (structure, lib, ends) = ends_joined(Is::Read);
+    let (pipeline, lib, ends) = ends_joined(Is::Read);
     ends.0.lock().unwrap().says = 7;
-    let s = Structure::default();
+    let s = Pipeline::default();
     let (other, joins) = (s.add(Kind::Source), s.add(Kind::Joins).named("both"));
     joins.read("a", other.out("out")).asynchronous();
     joins.read("b", other.out("out")).asynchronous();
     s.output(joins.out("out")).named("out");
     let before = s.built().unwrap_or_else(|e| panic!("{e}"));
-    let mut p = Program::compile_with(&before, &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&before, &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
     ask(&mut p, 2);
-    p.take_structure(&structure);
+    p.take_pipeline(&pipeline);
     p.finish_builds();
-    assert_eq!(p.took_structure(), Some(Ok(())));
+    assert_eq!(p.took_pipeline(), Some(Ok(())));
     ask(&mut p, 1);
     drop(seen(&ends, "the first heard", |e| e.heard.iter().any(|h| *h == [7])));
     let (source, receiver) = said_after_the_source_ran(&mut p, &ends, 8);
@@ -720,11 +723,11 @@ fn a_source_begun_in_a_switch_runs_for_what_it_hears() {
 #[test]
 fn hearing_a_receiver_nobody_reads_does_not_run_it() {
     for (is, pure) in [(Is::Unread, false), (Is::ReadApart, false), (Is::Unread, true), (Is::ReadApart, true)] {
-        let (structure, mut lib, ends) = ends_joined(is);
+        let (pipeline, mut lib, ends) = ends_joined(is);
         if pure {
             made_pure(&mut lib, "ends_receiver");
         }
-        let mut p = Program::compile_with(&structure, &lib, unmerged(true)).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = CompiledPipeline::compile_with(&pipeline, &lib, unmerged(true)).unwrap_or_else(|e| panic!("{e:?}"));
         if is == Is::ReadApart {
             ask(&mut p, 3);
             assert!(made(&ends).1 > 0, "read, it runs");
@@ -739,12 +742,12 @@ fn hearing_a_receiver_nobody_reads_does_not_run_it() {
     }
 }
 
-// ---- A source outside the structure, a task of the scheduler.
+// ---- A source outside the pipeline, a task of the scheduler.
 
 /// A planted source and the receiver of its input node, as a test sees and holds them.
 #[derive(Default)]
 struct Planting {
-    /// The round under way: the run of the program asked for, by number.
+    /// The round under way: the run of the pipeline asked for, by number.
     round: u32,
     /// What the receiver says from its next run on.
     says: u32,
@@ -781,7 +784,7 @@ impl crate::asking::Source for Latched {
 /// Takes what is given and what it is told with it, and says what the test has it say.
 struct Wishes(Planting1);
 
-impl DynNode for Wishes {
+impl DynInstance for Wishes {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut s = self.0.lock().unwrap();
         let took = io.value(0).map_or(vec![], |v| v.downcast_ref::<List>().expect("a list").0.clone());
@@ -795,29 +798,29 @@ impl DynNode for Wishes {
     }
 }
 
-/// A program of one receiver of the input node `given`, as the test holds the receiver; free,
+/// A pipeline of one receiver of the input node `given`, as the test holds the receiver; free,
 /// what its source is to give is there from the start.
-fn wishing(deterministic: bool) -> (Program, Planting1) {
+fn wishing(deterministic: bool) -> (CompiledPipeline, Planting1) {
     let planting = Arc::new(Mutex::new(Planting { says: 7, clock: 1, open: !deterministic, ..Planting::default() }));
     let mut lib = library(&Heard::default());
-    let Component { inputs, outputs, mut functions, .. } = lib.component("asks").expect("planted");
+    let Node { inputs, outputs, mut functions, .. } = lib.node("asks").expect("planted");
     // What it took is its state: started over, its input node is to be given again.
     functions[0].reads.push(Read::State);
     functions[0].writes.push(Write::State);
     let of = planting.clone();
-    let wishes = Component { inputs, outputs, functions, ..Component::new("", crate::node_maker(move |_| Box::new(Wishes(of.clone())))) };
-    lib.components_mut().extend([("wishes", crate::component_maker(move || wishes.clone()))]);
-    let s = Structure::default();
+    let wishes = Node { inputs, outputs, functions, doc: "", ..Node::new(crate::instance_maker(move |_| Box::new(Wishes(of.clone())))) };
+    lib.nodes_mut().extend([("wishes", crate::node_maker(move || wishes.clone()))]);
+    let s = Pipeline::default();
     let one = s.add(Kind::Wishes).named("one");
     one.read("in", s.input(&list("").category_name()).named("given"));
     s.output(one.out("out")).named("out");
-    let p = Program::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = CompiledPipeline::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
     (p, planting)
 }
 
 /// [`wishing`], the source of its input node [`Latched`]: the two as the test holds them, and what
 /// rouses the source.
-fn sourced(deterministic: bool) -> (Program, Planting1, Arc<crate::asking::Sourced>) {
+fn sourced(deterministic: bool) -> (CompiledPipeline, Planting1, Arc<crate::asking::Sourced>) {
     let (mut p, planting) = wishing(deterministic);
     let source = p.source("given", Box::new(Latched(planting.clone()))).unwrap();
     (p, planting, source)
@@ -896,8 +899,8 @@ fn a_source_runs_while_its_request_is_unanswered_under_every_order() {
     }
 }
 
-/// A source answers between two runs of its program and while none is asked for: what its
-/// receiver said in a run it hears with no run asked, and what it gives for it waits, the program
+/// A source answers between two runs of its pipeline and while none is asked for: what its
+/// receiver said in a run it hears with no run asked, and what it gives for it waits, the pipeline
 /// not settled, until the next run takes it.
 #[test]
 fn a_source_answers_between_two_pictures_and_while_none_is_asked() {
@@ -915,7 +918,7 @@ fn a_source_answers_between_two_pictures_and_while_none_is_asked() {
     assert_eq!(planting.lock().unwrap().trace.len(), 4, "the answer taken, and nobody asked again");
 }
 
-/// A source whose readers' state started over is told so, once, and the program names its input
+/// A source whose readers' state started over is told so, once, and the pipeline names its input
 /// node to nobody else: what the source gives then is all they hold.
 #[test]
 fn a_source_is_told_that_its_readers_begin_over() {
@@ -930,7 +933,7 @@ fn a_source_is_told_that_its_readers_begin_over() {
     assert_eq!(s.trace[4..], ["4: asked 2 [7] anew", "4: took [1] told [2]"], "{:?}", s.trace);
 }
 
-/// What is asked of an input node whose source is in another process stands at the program and
+/// What is asked of an input node whose source is in another process stands at the pipeline and
 /// crosses when whoever holds the connection asks, once per request, no run asked for; what the
 /// source gave arrives the same way and waits for the next run.
 #[test]
@@ -962,10 +965,10 @@ impl crate::asking::Source for Gives {
     }
 }
 
-/// A program of one reader of the input node `given`, in a section of its own where `apart`, its
+/// A pipeline of one reader of the input node `given`, in a section of its own where `apart`, its
 /// output given twice; and the source of the input node, [`Gives`] 5.
-fn given_by_a_source(deterministic: bool, apart: bool) -> (Program, Arc<crate::asking::Sourced>) {
-    let s = Structure::default();
+fn given_by_a_source(deterministic: bool, apart: bool) -> (CompiledPipeline, Arc<crate::asking::Sourced>) {
+    let s = Pipeline::default();
     let one = s.add(Kind::Passive).named("one");
     one.read("in", s.input(&list("").category_name()).named("given"));
     let both = s.add(Kind::Joins).named("both");
@@ -977,15 +980,15 @@ fn given_by_a_source(deterministic: bool, apart: bool) -> (Program, Arc<crate::a
     }
     s.output(both.out("out")).named("out");
     let built = s.built().unwrap_or_else(|e| panic!("{e}"));
-    let mut p = Program::compile_with(&built, &library(&Heard::default()), unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&built, &library(&Heard::default()), unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
     let source = p.source("given", Box::new(Gives(5))).unwrap();
     (p, source)
 }
 
-/// A program that settled shows in its first run what its sources gave, made by a section between:
+/// A pipeline that settled shows in its first run what its sources gave, made by a section between:
 /// that run is still to come, so it says it is not settled until then.
 #[test]
-fn the_first_run_of_a_settled_program_holds_what_its_sources_gave() {
+fn the_first_run_of_a_settled_pipeline_holds_what_its_sources_gave() {
     for apart in [false, true] {
         let (mut p, _source) = given_by_a_source(false, apart);
         p.settle();
@@ -1029,21 +1032,21 @@ fn what_a_source_gives_while_it_is_waited_for_is_taken_with_the_rest() {
     }
 }
 
-/// A program whose section started over what a source fills, as a value made otherwise arrived
+/// A pipeline whose section started over what a source fills, as a value made otherwise arrived
 /// there, is not settled until the source was told and gave again: also where every section is
 /// done by then.
 #[test]
-fn a_program_is_not_settled_while_a_source_is_to_be_told_that_a_section_began_over() {
+fn a_pipeline_is_not_settled_while_a_source_is_to_be_told_that_a_section_began_over() {
     let mut lib = library(&Heard::default());
-    let mut keeps = lib.component("joins").expect("planted");
+    let mut keeps = lib.node("joins").expect("planted");
     keeps.functions[0].reads.push(Read::State);
     keeps.functions[0].writes.push(Write::State);
-    let other = lib.component("passive").expect("planted");
-    let made = [("keeps", keeps), ("other", other)].map(|(n, c)| (n, crate::component_maker(move || c.clone())));
-    lib.components_mut().extend(made);
-    let with = |component: Kind| {
-        let s = Structure::default();
-        let of = s.add(component).named("of");
+    let other = lib.node("passive").expect("planted");
+    let made = [("keeps", keeps), ("other", other)].map(|(n, c)| (n, crate::node_maker(move || c.clone())));
+    lib.nodes_mut().extend(made);
+    let with = |node: Kind| {
+        let s = Pipeline::default();
+        let of = s.add(node).named("of");
         of.read("in", s.input(&list("").category_name()).named("beside"));
         let keeps = s.add(Kind::Keeps).named("keeps");
         keeps.read("a", s.input(&list("").category_name()).named("given"));
@@ -1053,11 +1056,11 @@ fn a_program_is_not_settled_while_a_source_is_to_be_told_that_a_section_began_ov
         s.output(shows.out("out")).named("out");
         s.built().unwrap_or_else(|e| panic!("{e}"))
     };
-    let mut p = Program::compile_with(&with(Kind::Passive), &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&with(Kind::Passive), &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
     let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let _source = p.source("given", Box::new(GivesLate(Arc::default(), 0, told.clone()))).unwrap();
     let told = || told.load(std::sync::atomic::Ordering::SeqCst);
-    let quiet = |p: &Program| {
+    let quiet = |p: &CompiledPipeline| {
         while !crate::asynchronous::settled(&p.producers) {
             std::thread::yield_now();
         }
@@ -1066,7 +1069,7 @@ fn a_program_is_not_settled_while_a_source_is_to_be_told_that_a_section_began_ov
         ask(&mut p, 1);
         quiet(&p);
     }
-    p.take_structure(&with(Kind::Other));
+    p.take_pipeline(&with(Kind::Other));
     let began = std::time::Instant::now();
     let before = loop {
         let before = told();
@@ -1098,11 +1101,11 @@ fn a_value_set_by_hand_stands_after_what_the_source_gave_before() {
     }
 }
 
-/// A dropped program's scheduler, and with it every thread of it, is gone, whatever hears what is
+/// A dropped pipeline's scheduler, and with it every thread of it, is gone, whatever hears what is
 /// asked in it: a section, or a source whose maker still holds it and rouses it on.
 #[test]
-fn nothing_that_hears_what_is_asked_keeps_a_dropped_program_s_threads() {
-    let gone = |p: Program, what: &str| {
+fn nothing_that_hears_what_is_asked_keeps_a_dropped_pipeline_s_threads() {
+    let gone = |p: CompiledPipeline, what: &str| {
         let scheduler = Arc::downgrade(&p.scheduler);
         drop(p);
         // A step under way ends first.
@@ -1131,16 +1134,16 @@ impl crate::asking::Source for GivesWanted {
     }
 }
 
-/// A program of a section saying it wants 7 of a source, [`GivesWanted`], and `between` more, each
+/// A pipeline of a section saying it wants 7 of a source, [`GivesWanted`], and `between` more, each
 /// reading the one before over an asynchronous edge, the last read by the picture.
-fn wanting_through(between: usize, deterministic: bool) -> (Program, Planting1, Arc<crate::asking::Sourced>) {
+fn wanting_through(between: usize, deterministic: bool) -> (CompiledPipeline, Planting1, Arc<crate::asking::Sourced>) {
     let planting = Arc::new(Mutex::new(Planting { says: 7, ..Planting::default() }));
     let mut lib = library(&Heard::default());
-    let Component { inputs, outputs, functions, .. } = lib.component("asks").expect("planted");
+    let Node { inputs, outputs, functions, .. } = lib.node("asks").expect("planted");
     let of = planting.clone();
-    let wishes = Component { inputs, outputs, functions, ..Component::new("", crate::node_maker(move |_| Box::new(Wishes(of.clone())))) };
-    lib.components_mut().extend([("wishes", crate::component_maker(move || wishes.clone()))]);
-    let s = Structure::default();
+    let wishes = Node { inputs, outputs, functions, doc: "", ..Node::new(crate::instance_maker(move |_| Box::new(Wishes(of.clone())))) };
+    lib.nodes_mut().extend([("wishes", crate::node_maker(move || wishes.clone()))]);
+    let s = Pipeline::default();
     let mut last = s.add(Kind::Wishes).named("one");
     last.read("in", s.input(&list("").category_name()).named("given"));
     for k in 0..between {
@@ -1151,14 +1154,14 @@ fn wanting_through(between: usize, deterministic: bool) -> (Program, Planting1, 
     let shows = s.add(Kind::Passive).named("shows");
     shows.read("in", last.out("out")).asynchronous();
     s.output(shows.out("out")).named("out");
-    let mut p = Program::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
     let source = p.source("given", Box::new(GivesWanted)).unwrap();
     (p, planting, source)
 }
 
 /// Of a chain of sections the first of which says what it wants, what that made before it was
 /// answered waits in the queues, and each run moves it on by one: runs settled before and after
-/// give nothing, then what was given while nothing was wanted. The program says of each that it is
+/// give nothing, then what was given while nothing was wanted. The pipeline says of each that it is
 /// not made of everything given, of the first made of the answer that it is, and of every one
 /// after, though each section always makes a next value.
 #[test]
@@ -1177,7 +1180,7 @@ fn a_run_is_made_of_everything_given_once_the_answer_went_through_every_section(
     }
 }
 
-/// So at the sections' own pace: the first run of a settled program shows what was made before the
+/// So at the sections' own pace: the first run of a settled pipeline shows what was made before the
 /// answer, and what asks for one made of everything given has the answer.
 #[test]
 fn a_picture_to_be_trusted_is_made_of_the_answer_to_what_was_wanted() {
@@ -1195,13 +1198,13 @@ fn a_picture_to_be_trusted_is_made_of_the_answer_to_what_was_wanted() {
     }
 }
 
-/// A program each run of which wants something else is never made of everything given: whoever
+/// A pipeline each run of which wants something else is never made of everything given: whoever
 /// waits is told so, in the time it gave.
 #[test]
-fn a_program_that_never_comes_to_rest_is_not_passed_for_settled() {
+fn a_pipeline_that_never_comes_to_rest_is_not_passed_for_settled() {
     for deterministic in [true, false] {
         let (mut p, planting, _source) = wanting_through(1, deterministic);
-        let run = |p: &mut Program| {
+        let run = |p: &mut CompiledPipeline| {
             planting.lock().unwrap().says += 1;
             p.next_values()
         };

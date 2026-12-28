@@ -75,12 +75,12 @@ impl Way for Runs {
 
 #[cfg(test)]
 mod tests {
-    use mr_core::{Options, Program, Stream, Structure};
+    use mr_core::{Options, CompiledPipeline, Stream, Pipeline};
 
     use super::*;
 
     /// A slab of cells, z the fastest: its runs are far shorter than its cells, along that axis
-    /// alone, and a program reads the changes back from an input node holding the bytes.
+    /// alone, and a pipeline reads the changes back from an input node holding the bytes.
     #[test]
     fn a_slab_is_written_as_few_runs_and_read_back_from_an_input() {
         let cells = (0..4).flat_map(|x| (0..100).map(move |z| Change { cell: [x, -3, z], material: 1 + x as u16 }));
@@ -96,11 +96,11 @@ mod tests {
         assert!(bytes[2] * 20 < bytes[0] && bytes[1] > 20 * bytes[2], "{bytes:?}");
 
         let lib = crate::library();
-        let s = Structure::default();
-        let read = s.add(mr_core::structure::generic::Read).of("world changes").knob("axis", "z").knob("way", "runs");
+        let s = Pipeline::default();
+        let read = s.add(mr_core::pipeline::generic::Read).of("world changes").knob("axis", "z").knob("way", "runs");
         read.stream(s.input("raw stream").named("file"));
         s.output(read.value).named("o");
-        let mut p = Program::compile_with(&s.built_in(&lib).unwrap(), &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = CompiledPipeline::compile_with(&s.built_in(&lib).unwrap(), &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
         let element = p.input_element("file").unwrap().clone();
         p.set_input("file", &element, z.words()).unwrap();
         assert_eq!(p.next_stored().unwrap().remove(0).1.to_vec(), (port.stored.unwrap().upload)(&value));

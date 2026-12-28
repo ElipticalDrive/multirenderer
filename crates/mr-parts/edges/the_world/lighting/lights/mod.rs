@@ -1,10 +1,10 @@
-//! A world's lights, as the world ideally looks, once a frame: a list of any number of lights,
-//! each of a kind ([`Kind`]): a point light (a place and its diameter, 0 a point), a direction
+//! A world's lights, as the world ideally looks, once a run: a list of any number of lights,
+//! each of a kind ([`LightKind`]): a point light (a place and its diameter, 0 a point), a direction
 //! light (the unit direction toward it, the same from every point, and its angular size: the
 //! angle its disc spans, 0 a point at infinity), an area light (a parallelogram: its centre and the
 //! two half-edges from it) and an ambient light (uniform and without direction). Each states its
 //! colour and its intensity apart; their product, made in one place ([`Light::strength`]), is its
-//! strength: a factor per colour component of a face's colour where the light falls square on (1:
+//! strength: a factor per colour node of a face's colour where the light falls square on (1:
 //! the colour as it is), an ambient light's on every face alike; a point's and an area's are those
 //! at distance 1, falling off with the square of the distance.
 //!
@@ -61,7 +61,7 @@ impl ElementPart for Cast {
 /// A light's kind, its first word.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u32)]
-pub enum Kind {
+pub enum LightKind {
     /// At `at`, shining every way, seen from any point as a disc `size` across.
     #[default]
     Point = 0,
@@ -73,11 +73,11 @@ pub enum Kind {
     Ambient = 3,
 }
 
-/// One light: what [`Kind`] says of `at`, `size`, `u` and `v`, its colour, its intensity and its
-/// texture.
+/// One light: what [`LightKind`] says of `at`, `size`, `u` and `v`, its colour, its intensity and
+/// its texture.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Light {
-    pub kind: Kind,
+    pub kind: LightKind,
     /// A point's place, a direction light's unit direction toward it, an area's centre (others: 0).
     pub at: Vec3,
     /// Its colour (r, g, b).
@@ -98,28 +98,28 @@ pub struct Light {
 impl Light {
     /// A direction light toward unit `d`, `size` radians across.
     pub const fn direction(d: Vec3, colour: Vec3, intensity: f32, size: f32) -> Light {
-        Light { kind: Kind::Direction, at: d, size, ..Light::ambient(colour, intensity) }
+        Light { kind: LightKind::Direction, at: d, size, ..Light::ambient(colour, intensity) }
     }
 
     /// A point light at `at`, of diameter 0.
     pub const fn point(at: Vec3, colour: Vec3, intensity: f32) -> Light {
-        Light { kind: Kind::Point, at, ..Light::ambient(colour, intensity) }
+        Light { kind: LightKind::Point, at, ..Light::ambient(colour, intensity) }
     }
 
     /// An area light about `at`, its half-edges `u` and `v`.
     pub const fn area(at: Vec3, colour: Vec3, intensity: f32, u: Vec3, v: Vec3) -> Light {
-        Light { kind: Kind::Area, at, u, v, ..Light::ambient(colour, intensity) }
+        Light { kind: LightKind::Area, at, u, v, ..Light::ambient(colour, intensity) }
     }
 
     /// A light falling on everything alike.
     pub const fn ambient(colour: Vec3, intensity: f32) -> Light {
         let none = [0.0; 3];
-        Light { kind: Kind::Ambient, at: none, colour, intensity, size: 0.0, u: none, v: none, texture: 0, facing: none }
+        Light { kind: LightKind::Ambient, at: none, colour, intensity, size: 0.0, u: none, v: none, texture: 0, facing: none }
     }
 
     /// This light, a point one, `diameter` across.
     pub const fn wide(self, diameter: f32) -> Light {
-        assert!(matches!(self.kind, Kind::Point), "a diameter is a point light's");
+        assert!(matches!(self.kind, LightKind::Point), "a diameter is a point light's");
         Light { size: diameter, ..self }
     }
 
@@ -130,7 +130,7 @@ impl Light {
         Light { texture: number + 1, facing, ..self }
     }
 
-    /// Its strength per colour component: its colour times its intensity, each product an f32 one.
+    /// Its strength per colour node: its colour times its intensity, each product an f32 one.
     #[inline]
     pub fn strength(&self) -> Vec3 {
         self.colour.map(|c| c * self.intensity)
@@ -140,7 +140,7 @@ impl Light {
     /// ambient one (WGSL `light_placed`).
     #[inline]
     pub const fn placed(&self) -> bool {
-        !matches!(self.kind, Kind::Ambient)
+        !matches!(self.kind, LightKind::Ambient)
     }
 }
 
@@ -148,7 +148,7 @@ impl Light {
 pub type Value = list::Value<Light>;
 
 /// `d` scaled to length 1 (each step an f32 one: the root of the sum of squares, then a
-/// quotient per component).
+/// quotient per node).
 pub fn unit(d: Vec3) -> Vec3 {
     let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     d.map(|c| c / len)
@@ -163,7 +163,7 @@ fn offset(l: &Light, p: [f32; 3]) -> (Vec3, f32) {
 /// The unit direction from `p` toward the light (an area's centre); of an ambient one none, 0.
 pub(crate) fn toward(l: &Light, p: [f32; 3]) -> Vec3 {
     match l.kind {
-        Kind::Direction | Kind::Ambient => l.at,
+        LightKind::Direction | LightKind::Ambient => l.at,
         _ => {
             let (o, len) = offset(l, p);
             o.map(|c| c / len)
@@ -176,8 +176,8 @@ pub(crate) fn toward(l: &Light, p: [f32; 3]) -> Vec3 {
 /// ambient one: 0).
 pub fn reach(l: &Light, p: [f32; 3], far: f32) -> f32 {
     match l.kind {
-        Kind::Direction => far,
-        Kind::Ambient => 0.0,
+        LightKind::Direction => far,
+        LightKind::Ambient => 0.0,
         _ => offset(l, p).1,
     }
 }
@@ -186,7 +186,7 @@ pub fn reach(l: &Light, p: [f32; 3], far: f32) -> f32 {
 /// else its own over the squared distance.
 fn falling(l: &Light, p: [f32; 3]) -> Vec3 {
     match l.kind {
-        Kind::Direction | Kind::Ambient => l.strength(),
+        LightKind::Direction | LightKind::Ambient => l.strength(),
         _ => {
             let (_, len) = offset(l, p);
             let sq = len * len;
@@ -227,7 +227,7 @@ fn folded([x, y]: [f32; 2]) -> [f32; 2] {
     [(1.0 - y.abs()) * sign(x), (1.0 - x.abs()) * sign(y)]
 }
 
-/// A light's texture of `side` by `side` texels, for a program making one: each texel what `shine`
+/// A light's texture of `side` by `side` texels, for a pipeline making one: each texel what `shine`
 /// gives of the unit direction through its middle, its parts along the two axes across the light's
 /// `facing` and along it ([`coordinates`]'s x, y and z).
 pub fn sphere(side: u32, shine: impl Fn(Vec3) -> Vec3) -> Picture {
@@ -301,14 +301,14 @@ impl Kept {
 /// How far a ray towards a direction light goes, in units of its direction: the view's knob
 /// `light_reach` reaching a node made with `k` (WGSL: `$knob.light_reach`).
 pub fn far(k: &mr_core::Knobs) -> f32 {
-    k.recompiled("light_reach").expect("a view reaches every node casting rays towards the lights") as f32
+    k.recompiled("light_reach").expect("a view reaches every node instance casting rays towards the lights") as f32
 }
 
 /// The strength from which on a light counts at a point: 2^-n, n the view's knob
 /// `faintest_light` reaching a node made with `k`, held only to the powers an `f32` writes in full (WGSL: `$self.counts`,
 /// [`counts_wgsl!`]).
 pub fn faintest(k: &mr_core::Knobs) -> f32 {
-    let stops = k.recompiled("faintest_light").expect("a view reaches every node lit by the lights");
+    let stops = k.recompiled("faintest_light").expect("a view reaches every node instance lit by the lights");
     f32::from_bits(((127 - (stops as i32).clamp(-127, 126)) as u32) << 23)
 }
 
@@ -360,19 +360,19 @@ pub fn ambient(first: Vec3, weight: Vec3, list: &[Light], faintest: f32) -> Vec3
 /// zero.
 pub fn extent(l: &Light, p: [f32; 3]) -> (Vec3, Vec3) {
     match l.kind {
-        Kind::Direction => {
+        LightKind::Direction => {
             let r = (l.size * 0.5).tan();
             let (u, v) = basis(l.at);
             (u.map(|c| c * r), v.map(|c| c * r))
         }
-        Kind::Point if l.size > 0.0 => {
+        LightKind::Point if l.size > 0.0 => {
             let (o, len) = offset(l, p);
             let (u, v) = basis(o.map(|c| c / len));
             let r = l.size * 0.5 / len;
             (u.map(|c| c * r), v.map(|c| c * r))
         }
-        Kind::Point | Kind::Ambient => ([0.0; 3], [0.0; 3]),
-        Kind::Area => {
+        LightKind::Point | LightKind::Ambient => ([0.0; 3], [0.0; 3]),
+        LightKind::Area => {
             let len = offset(l, p).1;
             (l.u.map(|c| c / len), l.v.map(|c| c / len))
         }
@@ -384,13 +384,13 @@ pub fn extent(l: &Light, p: [f32; 3]) -> (Vec3, Vec3) {
 pub fn radius(l: &Light) -> f32 {
     let length = |a: Vec3| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
     match l.kind {
-        Kind::Direction => length(extent(l, [0.0; 3]).0),
-        Kind::Point => l.size * 0.5,
-        Kind::Area => {
+        LightKind::Direction => length(extent(l, [0.0; 3]).0),
+        LightKind::Point => l.size * 0.5,
+        LightKind::Area => {
             let corner = |s: f32| length([0, 1, 2].map(|k| l.u[k] + s * l.v[k]));
             corner(1.0).max(corner(-1.0))
         }
-        Kind::Ambient => 0.0,
+        LightKind::Ambient => 0.0,
     }
 }
 
@@ -410,9 +410,9 @@ pub enum Shape {
 /// The shape of `l`'s places.
 pub fn shape(l: &Light) -> Shape {
     match l.kind {
-        Kind::Ambient => Shape::Point,
-        Kind::Direction | Kind::Point => Shape::Disc,
-        Kind::Area => Shape::Square,
+        LightKind::Ambient => Shape::Point,
+        LightKind::Direction | LightKind::Point => Shape::Disc,
+        LightKind::Area => Shape::Square,
     }
 }
 
@@ -677,8 +677,8 @@ const KINDS: DataCheck = DataCheck::of::<Value>("kinds", |_, words| {
         let l = Light::read(w);
         let wrong = match w[0] {
             4.. => format!("is of kind {}, which there is not", w[0]),
-            _ if l.kind == Kind::Direction && l.at == [0.0; 3] => "shines from a direction and states none".into(),
-            _ if l.kind == Kind::Ambient && l.texture != 0 => "is ambient and names a texture".into(),
+            _ if l.kind == LightKind::Direction && l.at == [0.0; 3] => "shines from a direction and states none".into(),
+            _ if l.kind == LightKind::Ambient && l.texture != 0 => "is ambient and names a texture".into(),
             _ if l.texture != 0 && l.facing == [0.0; 3] => "names a texture and no direction its middle shines along".into(),
             _ => return None,
         };
@@ -711,10 +711,10 @@ impl Element for Light {
         let f = |i: usize| f32::from_bits(w[i]);
         let v = |i: usize| [f(i), f(i + 1), f(i + 2)];
         let kind = match w[0] {
-            1 => Kind::Direction,
-            2 => Kind::Area,
-            3 => Kind::Ambient,
-            _ => Kind::Point,
+            1 => LightKind::Direction,
+            2 => LightKind::Area,
+            3 => LightKind::Ambient,
+            _ => LightKind::Point,
         };
         Light { kind, at: v(1), colour: v(4), intensity: f(7), size: f(8), u: v(9), v: v(12), texture: w[15], facing: v(16) }
     }
@@ -785,7 +785,7 @@ pub fn feed<W: crate::edges::the_world::Own>(values: &[f64]) -> crate::Feed {
 pub(crate) fn uses() -> crate::Uses {
     let features = |words: &[u32]| -> Vec<&'static str> {
         let all: Vec<Light> = words.as_chunks::<{ Light::WORDS }>().0.iter().map(|w| Light::read(w)).collect();
-        let sized = all.iter().any(|l| l.size > 0.0 || l.kind == Kind::Area);
+        let sized = all.iter().any(|l| l.size > 0.0 || l.kind == LightKind::Area);
         let textured = all.iter().any(|l| l.texture != 0);
         sized.then_some(EXTENT.name).into_iter().chain(textured.then_some(LIGHT_TEXTURES.name)).collect()
     };
@@ -833,7 +833,7 @@ mod tests {
             let list = fed("lighting.lights");
             let (lights, rest) = list.as_chunks::<{ Light::WORDS }>();
             assert!(rest.is_empty());
-            let ambient = lights.iter().map(|w| Light::read(w)).filter(|l| l.kind == Kind::Ambient);
+            let ambient = lights.iter().map(|w| Light::read(w)).filter(|l| l.kind == LightKind::Ambient);
             assert!(matches!(ambient.collect::<Vec<_>>()[..], [l] if l.strength().iter().any(|&c| c > 0.0)), "{name}");
         }
     }
@@ -885,7 +885,7 @@ mod tests {
         assert_eq!((toward(&d, p), reach(&d, p, 7.0), strength(&d, p, None), extent(&d, p)), ([0.0, 1.0, 0.0], 7.0, [0.5; 3], ([0.0; 3], [0.0; 3])));
         let s = Light::point([1.0, 2.0, 0.0], [1.0; 3], 4.0);
         assert_eq!((toward(&s, p), reach(&s, p, 1.0), strength(&s, p, None), extent(&s, p)), ([0.0, 1.0, 0.0], 2.0, [1.0; 3], ([0.0; 3], [0.0; 3])));
-        let a = Light { kind: Kind::Area, u: [0.5, 0.0, 0.0], v: [0.0, 0.0, 1.0], ..s };
+        let a = Light { kind: LightKind::Area, u: [0.5, 0.0, 0.0], v: [0.0, 0.0, 1.0], ..s };
         assert_eq!(extent(&a, p), ([0.25, 0.0, 0.0], [0.0, 0.0, 0.5]));
         let wide = Light { size: 0.5, ..d };
         let (u, v) = extent(&wide, p);

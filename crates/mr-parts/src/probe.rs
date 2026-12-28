@@ -2,12 +2,12 @@
 //! the whole set (where all is empty), aimed at a random point inside it; the nearest element
 //! the ray meets, ties broken by the elements' tie keys, gives the sample. An edge type whose
 //! elements a ray can meet implements [`Meet`] (in Rust; probes run on the CPU), and its probe
-//! is [`component`] given its ports, how a value becomes the elements met and how the samples,
+//! is [`node`] given its ports, how a value becomes the elements met and how the samples,
 //! row by row, become the output's value.
 use std::any::Any;
 
 use mr_core::{
-    Access, Component, Domain, DynNode, FnDecl, InputRole, Io, Out, OutputRole, Port, PortRole,
+    Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, Out, OutputRole, Port, PortRole,
 };
 
 
@@ -167,7 +167,7 @@ pub fn samples<E: Meet>(set: &[E], at: impl Iterator<Item = u32>, seed: u32) -> 
     .collect()
 }
 
-struct Node<V, E: Meet, W> {
+struct NodeInstance<V, E: Meet, W> {
     seed: u32,
     /// The input of what it probes, the output of the samples.
     set: PortRole,
@@ -176,7 +176,7 @@ struct Node<V, E: Meet, W> {
     value: fn(Vec<E::Hit>) -> W,
 }
 
-impl<V: Any, E: Meet + 'static, W: Any + Send + Sync> DynNode for Node<V, E, W> {
+impl<V: Any, E: Meet + 'static, W: Any + Send + Sync> DynInstance for NodeInstance<V, E, W> {
     fn call(&mut self, _: usize, io: &mut Io) {
         let set = (self.elements)(io.read::<V>(self.set));
         let out = (self.value)(samples(&set, io.indices(), self.seed));
@@ -188,16 +188,15 @@ impl<V: Any, E: Meet + 'static, W: Any + Send + Sync> DynNode for Node<V, E, W> 
 /// a ray meets of a value; one sample per sample of `view` (`shape` gives the grid of its
 /// words), `value` makes them the value `W` of the port `samples`; knob `seed`,
 /// `seed` its default, chooses the rays.
-pub fn component<V: Any, E: Meet + 'static, W: Any + Send + Sync>(
-    doc: &'static str,
+pub fn node<V: Any, E: Meet + 'static, W: Any + Send + Sync>(
     [set, view, samples]: [Port; 3],
     (shape, api): (&'static mr_core::Shape, &'static str),
     seed: f64,
     elements: fn(&V) -> Vec<E>,
     value: fn(Vec<E::Hit>) -> W,
-) -> Component {
+) -> Node {
     let (from, to) = (set.role(), samples.role());
-    Component {
+    Node {
         knobs: vec![crate::setting::seed(seed, "which rays")],
         functions: vec![FnDecl {
             reads: vec![set.role().read(Access::AtAny)],
@@ -207,14 +206,10 @@ pub fn component<V: Any, E: Meet + 'static, W: Any + Send + Sync>(
         }],
         inputs: vec![set, view],
         outputs: vec![samples],
-        meta: &[("is", "probe")],
         probes: Some(0),
-        ..Component::new(
-            doc,
-            mr_core::node_maker(move |k| {
-                Box::new(Node { seed: k.get("seed") as u32, set: from, samples: to, elements, value })
-            }),
-        )
+        ..Node::new(mr_core::instance_maker(move |k| {
+            Box::new(NodeInstance { seed: k.get("seed") as u32, set: from, samples: to, elements, value })
+        }))
     }
 }
 
@@ -260,9 +255,8 @@ mod tests {
         assert!(two.contains(&1) && two.contains(&6));
         // The indices asked for are those of the whole grid.
         assert_eq!(samples(&[Ball([0.5; 3])], 16..32, 1), one[16..32]);
-        // Its probe is a component with the ports given and a knob for the rays.
-        let c = component(
-            "planted",
+        // Its probe is a node with the ports given and a knob for the rays.
+        let c = node(
             [Port::of::<Vec<[f32; 3]>>("balls"), Port::of::<u32>("view"), Port::of::<Vec<u32>>("hits")],
             (&EIGHT, "planted_api"),
             1.0,

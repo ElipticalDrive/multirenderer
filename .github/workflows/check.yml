@@ -1,6 +1,6 @@
 # scripts/check.py on every push: builds, clippy and tests (the binding tests among them)
 # without warnings, and the Windows cross-checks. The toolchain is the one
-# `rust-toolchain.toml` pins (rustup installs it, with its components and targets). Mesa's
+# `rust-toolchain.toml` pins (rustup installs it, with its nodes and targets). Mesa's
 # software Vulkan driver (lavapipe) stands in for a GPU, so the GPU placements are tested.
 name: check
 on:
@@ -60,7 +60,7 @@ jobs:
           # 4 tests each.
           MR_CHECK_SHARD: "4"
           # check_all (the one test of references holding the library) closes its devices and
-          # trims the heap after every 4 components: lavapipe holds memory per open device.
+          # trims the heap after every 4 nodes: lavapipe holds memory per open device.
           MR_CHECK_SPAN: "4"
           # What a check holds while it works (~1 GB on lavapipe) closing devices cannot give
           # back: each_at_once runs one item at a time. Measured (B266): one at a time, share 1

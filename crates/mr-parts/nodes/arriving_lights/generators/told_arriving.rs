@@ -1,0 +1,69 @@
+//! The light arriving from other surfaces, told by a plain function of the point, the orientation
+//! and the pixel, for the checks of its readers: each of them moves the answer, so a reader handing
+//! on another is told apart. Red, green and blue by the axes x, y and z: 1/2, plus 1/8 of the
+//! orientation there, plus 1/16 of how far the point lies there from the middle of its cell; blue
+//! plus the pixel's column's last two bits in 64ths; all plus 1/64 of how far the view's eye lies
+//! past a whole x (so it moves with the runs). It moves slowly with the point, which a device
+//! rounds otherwise.
+use crate::edges::{
+    arriving_light::{self, Arriving},
+    camera_data::View,
+    light_share, ray_query,
+};
+use crate::nodes::arriving_lights;
+use crate::nodes::arriving_lights::{In, Out};
+use mr_core::{Access, Node, DynInstance, FnDecl, InputRole, Io, Role};
+
+const WGSL: &str = "
+fn $self.arriving.arriving(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> vec3<f32> {
+    let off = abs(p - floor(p) - vec3<f32>(0.5));
+    let c = vec3<f32>(0.5) + n * 0.125 + off * 0.0625 + vec3<f32>(fract($any.view(0u).x) * 0.015625);
+    return vec3<f32>(c.x, c.y, c.z + f32(px.x & 3u) * 0.015625);
+}
+";
+
+/// The same natively: the eye's share.
+pub struct Told(f32);
+
+impl Arriving for Told {
+    #[inline]
+    fn arriving(&self, p: [f32; 3], n: [f32; 3], px: [u32; 2]) -> [f32; 3] {
+        let [r, g, b] = [0, 1, 2].map(|k| 0.5 + n[k] * 0.125 + (p[k] - p[k].floor() - 0.5).abs() * 0.0625 + self.0);
+        [r, g, b + (px[0] & 3) as f32 * 0.015625]
+    }
+}
+
+pub struct NodeInstance;
+
+/// Its light, for scalar code built together and its node's own `call` alike.
+#[inline]
+pub fn arriving(_: &NodeInstance, view: &View) -> Told {
+    let x = view.eye[0];
+    Told((x - x.floor()) * 0.015625)
+}
+
+impl DynInstance for NodeInstance {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let told = arriving(self, io.read(In::view));
+        arriving_light::put(io, Out::arriving, told);
+    }
+}
+
+pub fn node() -> Node {
+    let told = arriving_lights::functions(vec!["scalar", "wgsl"]).pop().expect("the open function");
+    // It brings nothing with a feature: no pictures, no textures of the lights, no hit's place in
+    // the texture map, the shares one number.
+    let mut inputs = arriving_lights::ports();
+    inputs.retain(|p| ![In::pictures, In::transmission, In::light_textures].iter().any(|role| role.name() == p.name));
+    for plain in [ray_query::port(In::query), light_share::port(In::share)] {
+        let at = inputs.iter().position(|p| p.name == plain.name).expect("an input of every node of the type");
+        inputs[at] = plain;
+    }
+    Node {
+        inputs,
+        outputs: vec![arriving_lights::arriving()],
+        functions: vec![FnDecl { reads: vec![In::view.read(Access::AtAny)], ..told }],
+        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{arriving}"))],
+        ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
+    }
+}

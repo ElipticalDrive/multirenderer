@@ -1,4 +1,4 @@
-//! A camera: once per frame, gives the ray through any pixel of the frame, and its footprint
+//! A camera: once per run, gives the ray through any pixel of the image, and its footprint
 //! ([`Cone`]): how wide the ray is where it starts and how much wider it grows per unit of
 //! distance, each camera stating its own two numbers. A reader of the footprint takes it from the
 //! hit (the part `footprint` of hits, given by whoever casts the ray), never from the camera data.
@@ -20,7 +20,7 @@ pub use crate::sides::EDGE;
 use crate::through::Through;
 
 pub trait Camera {
-    /// The ray through the centre of pixel `px` (x right, y down from the top left) of a frame
+    /// The ray through the centre of pixel `px` (x right, y down from the top left) of a run
     /// `screen` wide and high, with its footprint ([`Cone`]: the camera's own two numbers).
     fn ray(&self, px: [u32; 2], screen: [u32; 2]) -> Cast;
     /// Optional, only for speed: pixels `[x0, y0, x1, y1)` holding every pixel whose ray can
@@ -29,9 +29,9 @@ pub trait Camera {
         let _ = points;
         [0, 0, screen[0], screen[1]]
     }
-    /// Where on a frame `screen` wide and high the camera sees `p`: the frame position of the
+    /// Where on an image `screen` wide and high the camera sees `p`: the image position of the
     /// ray through `p`, pixel (i, j)'s centre at (i, j), so that `p` belongs to pixel
-    /// (floor(x + 0.5), floor(y + 0.5)); a position outside the frame is given as it is. `None`
+    /// (floor(x + 0.5), floor(y + 0.5)); a position outside the run is given as it is. `None`
     /// where no ray of the camera passes through `p`.
     ///
     /// The default, right to the pixel for any camera and slow (it asks every pixel's ray),
@@ -107,7 +107,7 @@ impl<T: Camera + ?Sized> Camera for Arc<T> {
     }
 }
 
-/// Its dynamic form: each call counted.
+/// Its dynamic code: each call counted.
 impl<T: Camera> Camera for Indirect<T> {
     fn ray(&self, px: [u32; 2], screen: [u32; 2]) -> Cast {
         self.tick();
@@ -128,13 +128,13 @@ impl<T: Camera> Camera for Indirect<T> {
 }
 
 /// Hands `value`, a provider's own camera (what its element function makes), over on output
-/// `port` as its dynamic form.
+/// `port` as its dynamic code.
 #[inline]
 pub fn give<T: Camera + Send + Sync + 'static>(io: &mut mr_core::Io, port: impl OutputRole, value: T) {
     io.write::<Value>(port, crate::indirect::shared(value, io.open_calls()));
 }
 
-/// The camera carried, as its dynamic form (scalar code calling it at run time).
+/// The camera carried, as its dynamic code (scalar code calling it at run time).
 #[inline]
 pub fn open(v: &Value) -> &(dyn Camera + Send + Sync) {
     &**v
@@ -152,11 +152,11 @@ const FUNCTIONS: &[EdgeFn] = &[
 /// A port carrying a camera.
 ///
 /// Its empty value sees nothing ([`Nowhere`]): whatever is asked of it, a reader finds what it
-/// finds of a true camera with nothing in view, never a place on the frame.
+/// finds of a true camera with nothing in view, never a place on the run.
 pub fn port(role: impl Role) -> Port {
     Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back().category(Category::new(
         "cameras",
-        "Once a frame, the ray through any point of the frame.",
+        "Once a run, the ray through any point of the image.",
     )).code("scalar", concat!(module_path!(), "::{open}")).functions(FUNCTIONS).empty(mr_core::Empty {
         native: || Box::new(Arc::new(Nowhere) as Value),
         code: &[(
@@ -225,7 +225,7 @@ pub const fn level(knob: &'static str) -> Region {
     Region { name: "level", ty: std::any::TypeId::of::<Value>, takes: Takes::Knob(knob), test: is_level }
 }
 
-/// Tested at two sizes of frame, square and wide.
+/// Tested at two sizes of image, square and wide.
 fn is_level(v: &mr_core::Value, in_plane: f64) -> bool {
     let cam = v.downcast_ref::<Value>().expect("a camera");
     [[32, 32], [7, 3]].into_iter().all(|s: [u32; 2]| (0..s[0]).all(|c| off_plane(&column(&**cam, c, s), in_plane as f32).is_none()))
@@ -234,16 +234,16 @@ fn is_level(v: &mr_core::Value, in_plane: f64) -> bool {
 /// The answers to [`EDGE`] of a technique casting the camera's rays as they are given: in scalar
 /// code they are rounded as the reference's; a GPU rounds them otherwise, so one meeting an edge
 /// falls on either side of it.
-pub(crate) const AS_ROUNDED: [Keeps; 2] = [Keeps { case: "edge", mode: "cast", apis: &["scalar"] }, Keeps { case: "edge", mode: "any", apis: &["wgsl"] }];
+pub(crate) const AS_ROUNDED: [Keeps; 2] = [Keeps { case: "ray_through_cell_edge", mode: "side_as_rounded", apis: &["scalar"] }, Keeps { case: "ray_through_cell_edge", mode: "either_side", apis: &["wgsl"] }];
 
 /// The same of a technique with scalar code alone.
-pub(crate) const AS_CAST: Keeps = Keeps { case: "edge", mode: "cast", apis: &[] };
+pub(crate) const AS_CAST: Keeps = Keeps { case: "ray_through_cell_edge", mode: "side_as_rounded", apis: &[] };
 
-/// Cameras whose middle column of a frame of odd width runs exactly in the plane between two
+/// Cameras whose middle column of an image of odd width runs exactly in the plane between two
 /// layers of cells along x: its rays meet faces on edges they share.
 pub(crate) const BETWEEN: Region = Region { name: "between", ty: std::any::TypeId::of::<Value>, takes: Takes::Nothing, test: between };
 
-/// Tested at two sizes of frame, square and wide.
+/// Tested at two sizes of image, square and wide.
 fn between(v: &mr_core::Value, _: f64) -> bool {
     let cam = v.downcast_ref::<Value>().expect("a camera");
     [[33, 33], [7, 3]].into_iter().all(|s: [u32; 2]| column(&**cam, s[0] / 2, s).iter().all(|r| r.origin[0] == r.origin[0].floor() && r.dir[0] == 0.0))
@@ -304,7 +304,7 @@ impl Element for Sample {
     });
 }
 
-/// The pinhole camera, shared by the components giving one.
+/// The pinhole camera, shared by the nodes giving one.
 pub struct Pinhole {
     pub eye: Vec3,
     pub forward: Vec3,
@@ -318,7 +318,7 @@ pub struct Pinhole {
 
 impl Camera for Pinhole {
     /// Its footprint: no width at the eye, spreading by a pixel's height at unit distance in
-    /// front of it (`2 tan(fov / 2)` over the frame's height in pixels).
+    /// front of it (`2 tan(fov / 2)` over the image's height in pixels).
     fn ray(&self, px: [u32; 2], screen: [u32; 2]) -> Cast {
         Cast { ray: self.through(px, screen), cone: Cone { width: 0.0, spread: 2.0 * self.half / screen[1].max(1) as f32 } }
     }
@@ -348,7 +348,7 @@ impl Camera for Pinhole {
         let y = (1.0 + self.shift - math::dot(d, self.up) / z / self.half) / 2.0 * h - 0.5;
         Some([x, y])
     }
-    /// The formula of [`Pinhole::through`] times the frame's height, neither divided nor made
+    /// The formula of [`Pinhole::through`] times the image's height, neither divided nor made
     /// length 1.
     fn exact(&self, px: [u32; 2], screen: [u32; 2]) -> Option<Through> {
         let ([x, y], [w, h]) = (px.map(f64::from), screen.map(f64::from));
@@ -359,7 +359,7 @@ impl Camera for Pinhole {
     }
 }
 
-/// A pinhole camera in WGSL (the code of a component giving a [`Pinhole`] as its words, see
+/// A pinhole camera in WGSL (the code of a node giving a [`Pinhole`] as its words, see
 /// [`Pinhole::words`]); its one binding holds eye, forward, right, up, tan(fov / 2) and the shift.
 pub const PINHOLE_WGSL: &str = "
 @group(0) @binding($bind.0) var<storage, read_write> $self.p: array<f32, 14>;
@@ -369,7 +369,7 @@ fn $self.camera.ray(px: vec2<u32>, screen: vec2<u32>) -> Ray {
     let right = vec3<f32>($self.p[6], $self.p[7], $self.p[8]);
     let up = vec3<f32>($self.p[9], $self.p[10], $self.p[11]);
     let half = $self.p[12];
-    // From the frame's middle, exact, and divided last: however a division rounds, the middle
+    // From the image's middle, exact, and divided last: however a division rounds, the middle
     // stays 0.
     let u = (f32(px.x) * 2.0 + 1.0 - f32(screen.x)) / f32(screen.y) * half;
     let v = ((f32(screen.y) - 1.0 - f32(px.y) * 2.0) / f32(screen.y) + $self.p[13]) * half;
@@ -410,8 +410,8 @@ fn $self.camera.bounds(lo: vec3<f32>, hi: vec3<f32>, screen: vec2<u32>) -> vec4<
 ";
 
 impl Pinhole {
-    /// The ray through the centre of pixel `px` of a frame `screen` wide and high, by the formula
-    /// of [`PINHOLE_WGSL`]: from the frame's middle, exact, and divided last.
+    /// The ray through the centre of pixel `px` of an image `screen` wide and high, by the formula
+    /// of [`PINHOLE_WGSL`]: from the image's middle, exact, and divided last.
     fn through(&self, px: [u32; 2], screen: [u32; 2]) -> Ray {
         let (w, h) = (screen[0] as f32, screen[1] as f32);
         let u = (px[0] as f32 * 2.0 + 1.0 - w) / h * self.half;
@@ -439,7 +439,7 @@ impl Pinhole {
 }
 
 /// The axes of a camera looking from `eye` at `target` (y up): forward, right and up, found in
-/// `f64` and rounded once (once a frame; the rays stay `f32`). Looking along an axis of the cells
+/// `f64` and rounded once (once a run; the rays stay `f32`). Looking along an axis of the cells
 /// they are unit vectors exactly.
 pub fn axes(eye: Vec3, target: Vec3) -> [Vec3; 3] {
     type V = [f64; 3];
@@ -451,21 +451,21 @@ pub fn axes(eye: Vec3, target: Vec3) -> [Vec3; 3] {
     [f32s(forward), f32s(right), f32s(cross(right, forward))]
 }
 
-/// The WGSL of a component's `aim` of the camera data (its input `view`) into its binding
+/// The WGSL of a node's `aim` of the camera data (its input `view`) into its binding
 /// `$self.p`: eye, forward, right and up in `p[0..12]`, the axes by the formula of [`axes`] in
 /// `f32`, WGSL having no `f64`; then `$rest`, WGSL of `pose` (the camera data) storing the camera's
-/// own words. Once a frame. Holds `fn $self.unit(v)` (`v`, not 0, made length 1) and the functions
+/// own words. Once a run. Holds `fn $self.unit(v)` (`v`, not 0, made length 1) and the functions
 /// of `divide_wgsl!()` and `root_wgsl!("$self.")` ([`crate::divide`]).
 ///
 /// Looking along an axis of the cells they are the unit vectors [`axes`] gives, exactly, on every
 /// device. WGSL's `+`, `-` and `*` give a result `f32` holds as it is, and one it does not as
 /// either neighbour; its `/` and `sqrt` promise not even the first, so `divide` and `root`, made
-/// of integers, stand for them. Of one component alone that is not 0, `v` over its largest is
+/// of integers, stand for them. Of one coordinate alone that is not 0, `v` over its largest is
 /// 0s and a 1 of its sign, the sum of squares 1, its root 1: `f32` holds every step, however the
 /// difference of target and eye was rounded. (Squared as it is, that difference would be rounded,
 /// and its root might be its neighbour.)
 ///
-/// For every other pose they are those of [`axes`] but for rounding: a component is off by a few
+/// For every other pose they are those of [`axes`] but for rounding: a node is off by a few
 /// roundings of its own size (the difference, the quotients by the largest and by the length, and
 /// half of the squares' and their sum's), as no step subtracts numbers near each other once the
 /// eye is subtracted. A camera's stated loss holds this together with its rays' own rounding.
@@ -499,8 +499,8 @@ fn $self.aim() {
 }
 pub(crate) use aim_wgsl;
 
-/// The WGSL bounds of a camera that does not bound what it sees: the whole frame (always right).
-macro_rules! whole_frame_wgsl {
+/// The WGSL bounds of a camera that does not bound what it sees: the whole image (always right).
+macro_rules! whole_image_wgsl {
     () => {
         "fn $self.camera.bounds(lo: vec3<f32>, hi: vec3<f32>, screen: vec2<u32>) -> vec4<u32> {
     return vec4<u32>(0u, 0u, screen);
@@ -508,7 +508,7 @@ macro_rules! whole_frame_wgsl {
 "
     };
 }
-pub(crate) use whole_frame_wgsl;
+pub(crate) use whole_image_wgsl;
 
 /// For known answers: a camera of given rays, one per pixel, row by row, each sampling at a
 /// point.
@@ -525,7 +525,7 @@ impl Camera for Rays {
 
 /// For tests of a camera: the distance between its rays through pixel `px` and the one below
 /// it, `d` along the first, and the width the first's footprint states there ([`Cone::at`]), of
-/// a frame `screen` large.
+/// an image `screen` large.
 #[cfg(test)]
 pub(crate) fn widths<C: Camera + ?Sized>(camera: &C, px: [u32; 2], screen: [u32; 2], d: f64) -> (f64, f64) {
     let (a, b) = (camera.ray(px, screen), camera.ray([px[0], px[1] + 1], screen));
@@ -536,7 +536,7 @@ pub(crate) fn widths<C: Camera + ?Sized>(camera: &C, px: [u32; 2], screen: [u32;
     (len([0, 1, 2].map(|k| p[k] - q[k])), a.cone.at(d))
 }
 
-/// For tests of a camera: its footprint, at the middle of a frame 33 pixels square looking aslant,
+/// For tests of a camera: its footprint, at the middle of an image 33 pixels square looking aslant,
 /// is as wide as its rays are apart, 10 and 1000 away; the width 1000 away over the one 10 away is
 /// `grows` (100: in proportion to the distance; 1: as wide).
 #[cfg(test)]
@@ -549,7 +549,7 @@ pub(crate) fn footprint_holds<C: Camera + ?Sized>(camera: &C, grows: f64) {
     assert!((far.1 / near.1 - grows).abs() < 1e-6 * grows, "{} wide 10 away, {} 1000 away", near.1, far.1);
 }
 
-/// For tests of a camera: of frames 33 pixels square and 7 by 3, a point of any pixel's ray,
+/// For tests of a camera: of images 33 pixels square and 7 by 3, a point of any pixel's ray,
 /// half, 10 or 1000 along it, is seen at that pixel's centre.
 #[cfg(test)]
 pub(crate) fn pixel_holds<C: Camera + ?Sized>(camera: &C) {
@@ -566,6 +566,10 @@ pub(crate) fn pixel_holds<C: Camera + ?Sized>(camera: &C) {
             }
         }
     }
+}
+
+pub fn edge_type() -> crate::EdgeType {
+    crate::EdgeType::of(port).grid_of::<Sample>()
 }
 
 #[cfg(test)]
@@ -586,7 +590,7 @@ mod tests {
     }
 
     /// Looking along an axis of the cells, from the middle of a cell and however far the target:
-    /// the axes are unit vectors exactly, and the rays on the frame's diagonals, as far across as
+    /// the axes are unit vectors exactly, and the rays on the image's diagonals, as far across as
     /// up, meet the edges of cells the diagonals pass through without rounding.
     #[test]
     fn a_pinhole_looking_along_an_axis_has_unit_axes_and_meets_edges_exactly() {
@@ -630,7 +634,7 @@ mod tests {
         };
         let step = math::UNIT_STEP as f32;
         // One step apart near 1 and near 0, however many rounding steps of its own the small
-        // component has: one step.
+        // node has: one step.
         assert_eq!(steps([1.0 - step, 0.0, 0.0], [1.0, 0.0, 0.0]), Some(1));
         assert_eq!(steps([0.5, 0.0, 0.5], [0.5, step, 0.5]), Some(1));
         assert_eq!(steps([0.5, 1e-9, 0.5], [0.5, 2e-9, 0.5]), Some(1));
@@ -704,15 +708,3 @@ mod tests {
         assert!(absolute <= 3.0, "{absolute}");
     }
 }
-
-pub fn edge_type() -> crate::EdgeType {
-    crate::EdgeType::of(port).grid_of::<Sample>()
-}
-
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/camera.rs"));
-}
-

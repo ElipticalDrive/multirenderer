@@ -1,0 +1,6 @@
+{
+  "does": "Reference: each channel to last + weight · (colour - last), in f64.",
+  "job": {
+    "rejection": "none"
+  }
+}

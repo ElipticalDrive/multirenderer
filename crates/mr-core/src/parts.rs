@@ -1,24 +1,24 @@
 //! Parts of a type given on demand ([`Parts`]): which parts each edge's value holds, traced
 //! from what its readers read.
 //!
-//! An input states the parts of its type its node reads ([`Port::reads`]), always or only with
-//! one of the node's own features on, or only while its input nodes say so
+//! An input states the parts of its type its node instance reads ([`Port::reads`]), always or only
+//! with one of the node instance's own features on, or only while its input nodes say so
 //! ([`Port::reads_while`]: a feature requested, a knob needing recompilation above a value or at
 //! most one); an output carrying an input whose type states parts ([`Port::carries`]: its own type, or another stating parts of the same names, as a field of
 //! hits carries the query it asks) passes the demand on it to that input, part by name, but for
-//! the parts it gives itself; a structure output or an observed edge asks every part of what it
+//! the parts it gives itself; a pipeline output or an observed edge asks every part of what it
 //! shows. A part asked asks the parts of the same value it needs ([`crate::TypePart::needs`]),
 //! on every edge that holds it. An output gives the parts it states it gives ([`Port::gives`](field@Port::gives))
 //! and those it carries, and its type gives those that follow from what every value holds
 //! ([`crate::Follows`]) where it does neither, held only where a reader reads them (never for
 //! what is only shown): a part held and not given is its
-//! type's value of none, and a reader reading it (itself or through carrying nodes) bound to an
-//! output not giving it is refused. An input node gives on demand as any component: its
+//! type's value of none, and a reader reading it (itself or through carrying node instances) bound
+//! to an output not giving it is refused. An input node gives on demand as any node: its
 //! caller's value is of the element held. A value read by several readers is one value: its
 //! output is asked what any of them reads, and its edges all hold that. An input starting as
 //! another ([`Port::starts_as`](fn@Port::starts_as)) and that one are asked alike, both being
 //! bound, so what the one starts as is of its element. Edges late, asynchronous, iterated or gated
-//! carry the demand as any other: it is traced over the structure's edges before anything is cut or
+//! carry the demand as any other: it is traced over the pipeline's edges before anything is cut or
 //! stood on them.
 //!
 //! Each port of such a type is then declared as the type holding the parts its value holds
@@ -30,7 +30,7 @@
 //!
 //! A type may also state parts its input nodes request by their knobs
 //! ([`Parts::stated`](field@Parts::stated): features requested with the value where it enters
-//! the structure, `input view : TYPE PART=1`). Those flow the other way, in the same sets and
+//! the pipeline, `input view : TYPE PART=1`). Those flow the other way, in the same sets and
 //! variants: an edge holds what its input node states, carried forward through every output
 //! carrying an input holding them, never what a reader reads; a reader reading one reads it
 //! only where it is held, and a feature a node's ports exist only with that names such a part
@@ -40,8 +40,8 @@
 //! different sets of them (it is made one way, never copied for it).
 use std::collections::HashMap;
 
-use crate::structure::{End, BuiltStructure, INPUT_PORT, NodeSpec};
-use crate::{Component, Invalid, Knobs, Library, PartBits, Parts, Port, Why};
+use crate::pipeline::{End, BuiltPipeline, INPUT_PORT, InstanceSpec};
+use crate::{Node, Invalid, Knobs, Library, PartBits, Parts, Port, Why};
 
 /// What one node's ports hold: per input and per output (by name), the bits of the parts held
 /// ([`crate::Parts::bits`]); a port not listed holds none.
@@ -73,7 +73,7 @@ impl Held {
 
 /// `decl` with each port of a type stating parts declared as the type holding what `held`
 /// says it holds.
-pub fn declared(mut decl: Component, held: &Held) -> Component {
+pub fn declared(mut decl: Node, held: &Held) -> Node {
     for p in &mut decl.inputs {
         *p = p.holding(held.input(p.name));
     }
@@ -84,13 +84,13 @@ pub fn declared(mut decl: Component, held: &Held) -> Component {
     decl
 }
 
-/// The component of node `spec` of `structure`, its ports holding the parts traced for it.
-pub fn component(lib: &Library, structure: &BuiltStructure, spec: &NodeSpec) -> Option<Component> {
-    lib.component(&spec.component).map(|c| declared(c, &structure.held(&spec.id)))
+/// The node of node instance `spec` of `pipeline`, its ports holding the parts traced for it.
+pub fn node(lib: &Library, pipeline: &BuiltPipeline, spec: &InstanceSpec) -> Option<Node> {
+    lib.node(&spec.node).map(|c| declared(c, &pipeline.held(&spec.id)))
 }
 
 /// `knobs` given `decl`'s inputs and what its ports hold ([`Knobs::held_in`], [`Knobs::held_out`]).
-pub fn knobs(mut knobs: Knobs, decl: &Component, held: &Held) -> Knobs {
+pub fn knobs(mut knobs: Knobs, decl: &Node, held: &Held) -> Knobs {
     knobs.inputs = decl.inputs.iter().map(|p| p.name).collect();
     knobs.outputs = decl.outputs.iter().map(|p| p.name).collect();
     knobs.held_in = decl.inputs.iter().enumerate().flat_map(|(i, p)| names(p, held.input(p.name)).into_iter().map(move |n| (i, n))).collect();
@@ -137,34 +137,34 @@ fn by_name(from: &Port, to: &Port, bits: PartBits) -> PartBits {
 /// An input or an output: a node (input nodes, then groups, after the others) and the port's index.
 type At = (usize, usize);
 
-/// A structure's nodes and their ports (inputs, outputs), the input nodes and then the groups
-/// ([`crate::groups`]: each its one whole value) after the others; none
-/// of an unknown component or type.
+/// A pipeline's node instances and their ports (inputs, outputs), the input nodes and then the
+/// groups ([`crate::groups`]: each its one whole value) after the others; none
+/// of an unknown node or type.
 struct Table<'g> {
-    structure: &'g BuiltStructure,
+    pipeline: &'g BuiltPipeline,
     ids: Vec<&'g String>,
     ports: Vec<Option<(Vec<Port>, Vec<Port>)>>,
 }
 
 impl<'g> Table<'g> {
-    fn of(structure: &'g BuiltStructure, lib: &Library) -> Table<'g> {
-        let ids = structure.nodes.iter().map(|n| &n.id).chain(structure.inputs.iter().map(|i| &i.name));
-        let ids = ids.chain(structure.groups.iter().map(|g| &g.name)).collect();
+    fn of(pipeline: &'g BuiltPipeline, lib: &Library) -> Table<'g> {
+        let ids = pipeline.instances.iter().map(|n| &n.id).chain(pipeline.inputs.iter().map(|i| &i.name));
+        let ids = ids.chain(pipeline.groups.iter().map(|g| &g.name)).collect();
         // A port of a type of members stands as the members a turn before found held
         // ([`crate::members::traced`]): the parts of each are traced in this turn.
-        let expanded = |mut c: Component, id: &str| {
-            crate::members::expand(&mut c, &structure.held(id));
+        let expanded = |mut c: Node, id: &str| {
+            crate::members::expand(&mut c, &pipeline.held(id));
             (c.inputs, c.outputs)
         };
         let mut ports: Vec<Option<(Vec<Port>, Vec<Port>)>> =
-            structure.nodes.iter().map(|n| lib.component(&n.component).map(|c| expanded(c, &n.id))).collect();
+            pipeline.instances.iter().map(|n| lib.node(&n.node).map(|c| expanded(c, &n.id))).collect();
         let given = |ty: &str| crate::input::stored_type(lib, ty).ok().map(|port| (vec![], vec![port]));
-        ports.extend(structure.inputs.iter().map(|i| given(&i.ty)));
-        ports.extend(structure.groups.iter().map(|g| given(&g.ty)));
-        Table { structure, ids, ports }
+        ports.extend(pipeline.inputs.iter().map(|i| given(&i.ty)));
+        ports.extend(pipeline.groups.iter().map(|g| given(&g.ty)));
+        Table { pipeline, ids, ports }
     }
     fn at(&self, e: &End) -> Option<usize> {
-        self.ids.iter().position(|id| **id == e.node)
+        self.ids.iter().position(|id| **id == e.instance)
     }
     fn output_at(&self, e: &End) -> Option<At> {
         let n = self.at(e)?;
@@ -183,10 +183,10 @@ impl<'g> Table<'g> {
     /// Edges between ports of one type stating parts, as (source output, reader input); none of those
     /// refused already.
     fn edges(&self) -> Vec<(At, At)> {
-        self.structure
+        self.pipeline
             .edges
             .iter()
-            .filter(|e| !self.structure.refused.contains(&e.to))
+            .filter(|e| !self.pipeline.refused.contains(&e.to))
             .filter_map(|e| Some((self.output_at(&e.from)?, self.input_at(&e.to)?)))
             .filter(|&(o, i)| self.out_port(o).parts.is_some() && self.out_port(o).ty == self.in_port(i).ty)
             .collect()
@@ -195,12 +195,12 @@ impl<'g> Table<'g> {
     /// depth ([`crate::members`]), none refused already: the output, the member that is or holds
     /// what the input takes, and the input.
     fn taking(&self) -> Vec<(At, PartBits, &'g End)> {
-        let taking = |e: &'g crate::structure::EdgeSpec| {
+        let taking = |e: &'g crate::pipeline::EdgeSpec| {
             let (o, i) = (self.output_at(&e.from)?, self.input_at(&e.to)?);
             let from = self.out_port(o);
             Some((o, from.parts.as_ref()?.bits([from.taken_by(self.in_port(i))?]), &e.to))
         };
-        self.structure.edges.iter().filter(|e| !self.structure.refused.contains(&e.to)).filter_map(taking).collect()
+        self.pipeline.edges.iter().filter(|e| !self.pipeline.refused.contains(&e.to)).filter_map(taking).collect()
     }
     /// Carried inputs: per output, the inputs stating parts it carries.
     fn carried(&self) -> Vec<(At, At)> {
@@ -243,8 +243,8 @@ impl<'g> Table<'g> {
         let starting = self.starting(&edges);
         let mut errors = vec![];
         let mut out: HashMap<At, PartBits> = HashMap::new();
-        let first = self.structure.nodes.len();
-        for (k, spec) in self.structure.inputs.iter().enumerate() {
+        let first = self.pipeline.instances.len();
+        for (k, spec) in self.pipeline.inputs.iter().enumerate() {
             let Some(parts) = self.ports[first + k].as_ref().and_then(|p| p.1[0].parts.as_ref()) else { continue };
             let mut bits = 0;
             for (name, v) in spec.fields.iter().filter(|(f, _)| parts.stated.contains(&f.as_str())) {
@@ -259,7 +259,7 @@ impl<'g> Table<'g> {
             }
         }
         // A generator's output states what the input node it feeds would.
-        for (end, fields) in &self.structure.stated {
+        for (end, fields) in &self.pipeline.stated {
             let Some(o) = self.output_at(end) else { continue };
             let Some(parts) = self.out_port(o).parts.as_ref() else { continue };
             let bits = parts.bits(fields.iter().filter(|(f, v)| *v == 1.0 && parts.stated.contains(&f.as_str())).map(|(f, _)| f.as_str()));
@@ -295,7 +295,7 @@ impl<'g> Table<'g> {
                 break;
             }
         }
-        for (n, spec) in self.structure.nodes.iter().enumerate() {
+        for (n, spec) in self.pipeline.instances.iter().enumerate() {
             let mut bound: Vec<(At, PartBits)> = edges.iter().filter(|(_, i)| i.0 == n && mask(self.in_port(*i)) != 0).map(|&(_, i)| (i, held_in.get(&i).copied().unwrap_or(0))).collect();
             bound.sort();
             bound.dedup();
@@ -308,7 +308,7 @@ impl<'g> Table<'g> {
                     errors.push(Invalid::new(
                         Why::Conflict,
                         &spec.id,
-                        format!("its inputs of one type hold different sets of the features stated: {} and {}; a node is made one way", said(a, x), said(b, y)),
+                        format!("its inputs of one type hold different sets of the features stated: {} and {}; a node instance is made one way", said(a, x), said(b, y)),
                     ));
                     break;
                 }
@@ -324,7 +324,7 @@ type Values = Vec<(&'static str, f64)>;
 
 impl Table<'_> {
     /// The knobs needing recompilation ([`crate::InputKnob::recompiles`]) of each input node,
-    /// and at its default of each value of such a type made by a node inside the structure,
+    /// and at its default of each value of such a type made by a node inside the pipeline,
     /// carried forward as [`Table::stated`] carries features: per node, each knob reaching its
     /// inputs once with its value; and the refusals of a node two values of one knob reach (a
     /// node is made one way).
@@ -332,9 +332,9 @@ impl Table<'_> {
         let own = |p: &Port, name: &str| p.stored.is_some_and(|s| s.input_knobs.iter().any(|k| k.recompiles && k.knob.name == name));
         let (edges, carried) = (self.edges(), self.carried());
         let starting = self.starting(&edges);
-        let first = self.structure.nodes.len();
+        let first = self.pipeline.instances.len();
         let mut out: HashMap<At, Values> = HashMap::new();
-        for (k, spec) in self.structure.inputs.iter().enumerate() {
+        for (k, spec) in self.pipeline.inputs.iter().enumerate() {
             let Some(port) = self.ports[first + k].as_ref().map(|p| &p.1[0]) else { continue };
             let all = crate::input::knobs(port, &spec.fields);
             let said: Values = all.into_iter().filter(|(k, _)| k.recompiles).map(|(k, v)| (k.knob.name, v)).collect();
@@ -342,10 +342,10 @@ impl Table<'_> {
                 out.insert((first + k, 0), said);
             }
         }
-        // A value made inside the structure says nothing of its type's knobs: each at its default,
-        // as an input node leaving it unsaid (in a check's structure at its value in the checks); a
+        // A value made inside the pipeline says nothing of its type's knobs: each at its default,
+        // as an input node leaving it unsaid (in a check's pipeline at its value in the checks); a
         // carrier hands on what reached it instead.
-        let unsaid_at = |k: &crate::InputKnob| if self.structure.checked { k.checked() } else { k.knob.default_value() };
+        let unsaid_at = |k: &crate::InputKnob| if self.pipeline.checked { k.checked() } else { k.knob.default_value() };
         for (n, ports) in self.ports.iter().enumerate().take(first) {
             let Some(ports) = ports.as_ref().map(|p| &p.1) else { continue };
             for (j, port) in ports.iter().enumerate().filter(|(j, _)| !carried.iter().any(|&(o, _)| o == (n, *j))) {
@@ -385,11 +385,11 @@ impl Table<'_> {
                 break;
             }
         }
-        let mut per_node: HashMap<usize, Values> = HashMap::new();
+        let mut per_instance: HashMap<usize, Values> = HashMap::new();
         for ((n, _), values) in held_in.into_iter().filter(|((n, _), v)| *n < first && !v.is_empty()) {
-            add(per_node.entry(n).or_default(), &values, None, n, &mut twice);
+            add(per_instance.entry(n).or_default(), &values, None, n, &mut twice);
         }
-        for v in per_node.values_mut() {
+        for v in per_instance.values_mut() {
             v.sort_by(|a, b| a.0.cmp(b.0));
         }
         // The smaller value first, whichever was met first: the refusal reads the same each time.
@@ -400,38 +400,39 @@ impl Table<'_> {
         twice.dedup_by(|a, b| (a.0, a.1) == (b.0, b.1));
         let errors = twice
             .into_iter()
-            .map(|(n, k, w, v)| Invalid::new(Why::Conflict, self.ids[n], format!("two values of the knob `{k}` reach it, {w} and {v}; a node is made one way")))
+            .map(|(n, k, w, v)| Invalid::new(Why::Conflict, self.ids[n], format!("two values of the knob `{k}` reach it, {w} and {v}; a node instance is made one way")))
             .collect();
-        (per_node, errors)
+        (per_instance, errors)
     }
 }
 
-/// The refusals of the parts the input nodes of `structure` state that no reader reads (itself or
-/// through the nodes passing the value on): a pipeline is never asked for what it lacks. Asked of the
-/// structure as given, a reader another feature turned off leaves out ([`crate::features`]) among its
-/// readers. None where a node is of no known component, said elsewhere: what it reads is unknown.
-pub(crate) fn unsupported(structure: &BuiltStructure, lib: &Library) -> Vec<Invalid> {
-    let t = Table::of(structure, lib);
-    let first = structure.nodes.len();
+/// The refusals of the parts the input nodes of `pipeline` state that no reader reads (itself or
+/// through the node instances passing the value on): a pipeline is never asked for what it lacks.
+/// Asked of the pipeline as given, a reader another feature turned off leaves out
+/// ([`crate::features`]) among its readers. None where a node instance is of no known node, said
+/// elsewhere: what it reads is unknown.
+pub(crate) fn unsupported(pipeline: &BuiltPipeline, lib: &Library) -> Vec<Invalid> {
+    let t = Table::of(pipeline, lib);
+    let first = pipeline.instances.len();
     if t.ports[..first].iter().any(Option::is_none) {
         return vec![];
     }
     let (out, read, _) = t.stated_and_read();
     let of = |at: At| out.get(&at).copied().unwrap_or(0) & !read.get(&at).copied().unwrap_or(0);
-    let lacking = structure.inputs.iter().enumerate().map(|(k, spec)| (spec, (first + k, 0))).filter(|&(_, at)| of(at) != 0);
-    let refusal = |(spec, at): (&crate::structure::InputSpec, At)| {
+    let lacking = pipeline.inputs.iter().enumerate().map(|(k, spec)| (spec, (first + k, 0))).filter(|&(_, at)| of(at) != 0);
+    let refusal = |(spec, at): (&crate::pipeline::InputSpec, At)| {
         let requested: Vec<String> = names(t.out_port(at), of(at)).iter().map(|n| format!("`{n}`")).collect();
-        let why = "which none of its readers supports (none reads it, itself or through the nodes passing the value on)";
+        let why = "which none of its readers supports (none reads it, itself or through the node instances passing the value on)";
         Invalid::new(Why::Unsupported, &spec.name, format!("requests {}, {why}", requested.join(", ")))
     };
     lacking.map(refusal).collect()
 }
 
-/// What the input nodes of `structure` state ([`Parts::stated`](field@Parts::stated)), carried
+/// What the input nodes of `pipeline` state ([`Parts::stated`](field@Parts::stated)), carried
 /// forward: per node, the bits of the stated parts its ports hold; and the refusals of what
 /// they state (see [`apply`]).
-pub fn stated(structure: &BuiltStructure, lib: &Library) -> (HashMap<String, Held>, Vec<Invalid>) {
-    let t = Table::of(structure, lib);
+pub fn stated(pipeline: &BuiltPipeline, lib: &Library) -> (HashMap<String, Held>, Vec<Invalid>) {
+    let t = Table::of(pipeline, lib);
     let (out, errors) = t.stated();
     let mut held: HashMap<String, Held> = HashMap::new();
     for (o, i) in t.edges() {
@@ -446,18 +447,18 @@ pub fn stated(structure: &BuiltStructure, lib: &Library) -> (HashMap<String, Hel
     (held, errors)
 }
 
-/// `structure` with what each node's ports hold
-/// ([`BuiltStructure::held`](field@BuiltStructure::held)) traced from its readers, its structure
+/// `pipeline` with what each node's ports hold
+/// ([`BuiltPipeline::held`](field@BuiltPipeline::held)) traced from its readers, its pipeline
 /// outputs and its observed edges. Run after [`crate::features::apply`]: a part read only with a
 /// feature is read where the node is made with it.
-pub fn apply(structure: &BuiltStructure, lib: &Library) -> Result<BuiltStructure, Vec<Invalid>> {
-    crate::compile::unrefused(gathered(structure, lib))
+pub fn apply(pipeline: &BuiltPipeline, lib: &Library) -> Result<BuiltPipeline, Vec<Invalid>> {
+    crate::compile::unrefused(gathered(pipeline, lib))
 }
 
 /// [`apply`], and what is refused, the checks after it going on: the input of an edge refused
-/// holds nothing and is marked ([`BuiltStructure::refused`](field@BuiltStructure::refused)).
-pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStructure, Vec<Invalid>) {
-    let t = Table::of(structure, lib);
+/// holds nothing and is marked ([`BuiltPipeline::refused`](field@BuiltPipeline::refused)).
+pub(crate) fn gathered(pipeline: &BuiltPipeline, lib: &Library) -> (BuiltPipeline, Vec<Invalid>) {
+    let t = Table::of(pipeline, lib);
     let (ids, ports) = (&t.ids, &t.ports);
     let output_at = |e: &End| t.output_at(e);
     let input_at = |e: &End| t.input_at(e);
@@ -478,7 +479,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
     let mut reads: HashMap<(usize, usize), PartBits> = HashMap::new();
     for (n, p) in ports.iter().enumerate() {
         let Some((inputs, _)) = p else { continue };
-        let without = structure.without(ids[n]);
+        let without = pipeline.without(ids[n]);
         for (i, p) in inputs.iter().enumerate() {
             let Some(parts) = &p.parts else { continue };
             let said = |part: &str| p.only_while.iter().filter(|(q, _)| *q == part).all(|(_, all)| all.iter().all(|s| says(n, s)));
@@ -489,15 +490,15 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
     let mut asked_in = reads.clone();
     let mut asked_out: HashMap<(usize, usize), PartBits> = HashMap::new();
     let all = |p: &Port| p.parts.as_ref().map_or(0, Parts::all);
-    for (name, end) in &structure.outputs {
+    for (name, end) in &pipeline.outputs {
         if let Some(o) = output_at(end) {
             let port = out_port(o);
-            let some = structure.asked.iter().find(|(n, _)| n == name);
+            let some = pipeline.asked.iter().find(|(n, _)| n == name);
             let bits = some.map(|(_, parts)| port.parts.as_ref().map_or(0, |p| p.bits(parts.iter().map(String::as_str))));
             *asked_out.entry(o).or_default() |= closed(port, bits.unwrap_or_else(|| all(port))) & !stated(port);
         }
     }
-    for e in structure.edges.iter().filter(|e| e.observe.is_some()) {
+    for e in pipeline.edges.iter().filter(|e| e.observe.is_some()) {
         if let Some(o) = output_at(&e.from) {
             *asked_out.entry(o).or_default() |= all(out_port(o)) & !stated(out_port(o));
         }
@@ -506,9 +507,9 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
     // What must be given (read, beside what is only shown), traced alike.
     let mut need_in = reads.clone();
     let mut need_out: HashMap<(usize, usize), PartBits> = HashMap::new();
-    // A value the rest of a program gives holds what it holds there, whoever reads it here.
-    for (name, parts) in structure.given.iter().flatten() {
-        let Some(o) = output_at(&End { node: name.clone(), port: INPUT_PORT.into() }) else { continue };
+    // A value the rest of a pipeline gives holds what it holds there, whoever reads it here.
+    for (name, parts) in pipeline.given.iter().flatten() {
+        let Some(o) = output_at(&End { instance: name.clone(), port: INPUT_PORT.into() }) else { continue };
         let bits = out_port(o).parts.as_ref().map_or(0, |p| p.bits(parts.iter().map(String::as_str))) & !stated(out_port(o));
         *asked_out.entry(o).or_default() |= bits;
         *need_out.entry(o).or_default() |= bits;
@@ -573,13 +574,13 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
     // What each output gives: the parts it states it gives, those its type gives itself
     // ([`crate::Follows`]) and those it carries; an input node, whatever its caller gives; a
     // group, the members it was given.
-    let group = |n: usize| n.checked_sub(structure.nodes.len() + structure.inputs.len()).map(|g| &structure.groups[g]);
+    let group = |n: usize| n.checked_sub(pipeline.instances.len() + pipeline.inputs.len()).map(|g| &pipeline.groups[g]);
     let gives = |(n, p): (usize, usize)| {
         let port = out_port((n, p));
         if let Some(g) = group(n) {
             return port.parts.as_ref().map_or(0, |parts| parts.bits(g.members.iter().map(|m| m.0.as_str())));
         }
-        if n >= structure.nodes.len() {
+        if n >= pipeline.instances.len() {
             return all(port);
         }
         let carries = carried.iter().filter(|(o, _)| *o == (n, p)).map(|&(_, i)| by_name(in_port(i), port, all(in_port(i))));
@@ -601,7 +602,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
     // What an input holds: what its edge brings; of a type of members, the members asked of it
     // alone (each a value of its own), every one its edge brings where the edge is observed.
     let observed = |o: (usize, usize), i: (usize, usize)| {
-        structure.edges.iter().any(|e| e.observe.is_some() && output_at(&e.from) == Some(o) && input_at(&e.to) == Some(i))
+        pipeline.edges.iter().any(|e| e.observe.is_some() && output_at(&e.from) == Some(o) && input_at(&e.to) == Some(i))
     };
     let mut given: HashMap<(usize, usize), PartBits> = HashMap::new();
     let mut refused_at: Vec<End> = vec![];
@@ -622,13 +623,13 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
     for (&(n, i), &r) in &reads {
         let port = in_port((n, i));
         let has = given.get(&(n, i)).copied().unwrap_or(0);
-        let bound = structure.edges.iter().find(|e| e.to.node == *ids[n] && e.to.port == port.name);
-        // A source of no known component or of another type is refused for that, not for the parts.
-        let typed = |e: &&crate::structure::EdgeSpec| output_at(&e.from).is_some_and(|o| out_port(o).ty == port.ty);
+        let bound = pipeline.edges.iter().find(|e| e.to.instance == *ids[n] && e.to.port == port.name);
+        // A source of no known node or of another type is refused for that, not for the parts.
+        let typed = |e: &&crate::pipeline::EdgeSpec| output_at(&e.from).is_some_and(|o| out_port(o).ty == port.ty);
         if let Some(e) = bound
             && r & !has != 0
             && typed(&e)
-            && !structure.refused.contains(&e.to)
+            && !pipeline.refused.contains(&e.to)
             && output_at(&e.from).is_none_or(|o| group(o.0).is_none())
         {
             refused_at.push(e.to.clone());
@@ -639,7 +640,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
                     "reads the part(s) {} of {}, which `{}` does not give on demand (its port states no parts)",
                     names(port, r & !has).join(", "),
                     port.category_name(),
-                    e.from.node
+                    e.from.instance
                 ),
             ));
         }
@@ -651,7 +652,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
         let lacking = need_in.get(&i).copied().unwrap_or(0) & !gives(o);
         if lacking != 0 {
             let (port, read) = (in_port(i), reads.get(&i).copied().unwrap_or(0) & lacking != 0);
-            let e = structure.edges.iter().find(|e| output_at(&e.from) == Some(o) && input_at(&e.to) == Some(i)).expect("an edge");
+            let e = pipeline.edges.iter().find(|e| output_at(&e.from) == Some(o) && input_at(&e.to) == Some(i)).expect("an edge");
             let how = if read { "reads" } else { "carries to a reader" };
             refused_at.push(e.to.clone());
             let why = if group(o.0).is_some() { Why::Unfit } else { Why::PartsNotGiven };
@@ -662,7 +663,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
                     "{how} the part(s) {} of {}, which `{}` {}",
                     names(port, lacking).join(", "),
                     port.category_name(),
-                    e.from.node,
+                    e.from.instance,
                     match group(o.0) {
                         Some(_) => "is not given (a group gives the members it states)",
                         None => "does not give on demand (its port does not state it gives them)",
@@ -675,7 +676,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
     // A recompiling knob reaching a node of the name of a knob of its own: `$knob.NAME` in its
     // code would be either; refused, not one silently chosen.
     for (&n, values) in &knobs {
-        let Some(c) = lib.component(&structure.nodes[n].component) else { continue };
+        let Some(c) = lib.node(&pipeline.instances[n].node) else { continue };
         for (k, _) in values.iter().filter(|(k, _)| c.knobs.iter().any(|d| d.name == *k)) {
             let declares = |p: &&Port| p.stored.is_some_and(|s| s.input_knobs.iter().any(|d| d.recompiles && d.knob.name == *k));
             let by: Vec<String> = ports[n].iter().flat_map(|p| &p.0).filter(declares).map(|p| format!("`{}` ({})", p.name, p.category_name())).collect();
@@ -685,7 +686,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
                 format!(
                     "the knob `{k}` needing recompilation reaches it by its input(s) {}, and `{}` has a knob `{k}` of its own; `$knob.{k}` would be either",
                     by.join(", "),
-                    structure.nodes[n].component
+                    pipeline.instances[n].node
                 ),
             ));
         }
@@ -694,11 +695,11 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
         held[n].knobs = k;
     }
     for (h, id) in held.iter_mut().zip(ids) {
-        h.inputs.retain(|(p, _)| !refused_at.iter().any(|e| e.node == **id && e.port == *p));
+        h.inputs.retain(|(p, _)| !refused_at.iter().any(|e| e.instance == **id && e.port == *p));
         h.inputs.sort();
         h.outputs.sort();
     }
-    let mut out = structure.clone();
+    let mut out = pipeline.clone();
     out.held = ids.iter().zip(held).filter(|(_, h)| *h != Held::default()).map(|(id, h)| ((*id).clone(), h)).collect();
     out.refused.extend(refused_at);
     (out, errors)

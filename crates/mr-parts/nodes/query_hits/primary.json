@@ -1,0 +1,4 @@
+{
+  "does": "The first hit along the camera's ray through each pixel.",
+  "reference": "references/pixel_rays"
+}

@@ -2,10 +2,10 @@
 //! as those of the library's kinds in mr-parts' `tests/contract.rs` (`mr_testing::kinds`).
 //! `scripts/contract.py KIND` prints a kind of either.
 use mr_editor::{explain, script, ui::{keys, panes::Pane}};
-use mr_testing::kinds::{By::*, Held::*, Kind, Seen, Thing, astray, blind, broken, rule, says};
+use mr_testing::kinds::{By::*, Held::*, ThingKind, Seen, Thing, astray, blind, broken, rule, says};
 
 /// The table: every kind of the editor's.
-const KINDS: &[Kind] = &[PANE, COMMAND, GESTURE, MARK];
+const KINDS: &[ThingKind] = &[PANE, COMMAND, GESTURE, MARK];
 
 #[test]
 fn everything_keeps_its_kinds_contract() {
@@ -27,7 +27,7 @@ fn the_table_points_at_what_exists() {
 
 /// The editor's kinds are found in its own tables, none in a library.
 fn nothing() -> Seen {
-    Seen { library: mr_core::Library::new(vec![], vec![], vec![]), worlds: vec![], structures: vec![] }
+    Seen { library: mr_core::Library::new(vec![], vec![], vec![]), worlds: vec![], pipelines: vec![] }
 }
 
 /// `Ok` where no other of `all` than the `at`th is called `name`.
@@ -51,7 +51,7 @@ fn commands() -> impl Iterator<Item = &'static str> {
     script::COMMANDS.iter().map(|c| c.0)
 }
 
-const PANE: Kind = Kind {
+const PANE: ThingKind = ThingKind {
     name: "pane",
     ty: "mr_editor::ui::panes::About",
     dir: "",
@@ -67,7 +67,7 @@ const PANE: Kind = Kind {
     ],
 };
 
-const COMMAND: Kind = Kind {
+const COMMAND: ThingKind = ThingKind {
     name: "command",
     ty: "mr_editor::script::COMMANDS",
     dir: "",
@@ -80,11 +80,11 @@ const COMMAND: Kind = Kind {
         }),
         says("a script says it as the documentation shows it", Author, Test("editor::the_script_parses_every_command_it_documents")),
         says("the documentation has its arguments and what it does", Author, Test("editor::the_document_names_every_pane_key_and_command")),
-        says("one editing the program changes what it says and is undone whole", Author, Test("editor::every_edit_is_exact_and_undone")),
+        says("one editing the pipeline changes what it says and is undone whole", Author, Test("editor::every_edit_is_exact_and_undone")),
     ],
 };
 
-const GESTURE: Kind = Kind {
+const GESTURE: ThingKind = ThingKind {
     name: "gesture",
     ty: "mr_editor::ui::keys::Gesture",
     dir: "",
@@ -102,7 +102,7 @@ const GESTURE: Kind = Kind {
     ],
 };
 
-const MARK: Kind = Kind {
+const MARK: ThingKind = ThingKind {
     name: "mark",
     ty: "mr_editor::explain::Mark",
     dir: "",

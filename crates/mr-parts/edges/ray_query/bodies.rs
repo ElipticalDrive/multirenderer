@@ -13,7 +13,7 @@ use super::{Exit, Full, Hit, panes::leaving};
 /// `media_reach` reaching a node made with `k` (WGSL: `$knob.media_reach`). A stretch ends there,
 /// whether the ray meets something beyond it or nothing.
 pub(crate) fn far(k: &mr_core::Knobs) -> f32 {
-    k.recompiled("media_reach").expect("a view reaches every node following a ray through media") as f32
+    k.recompiled("media_reach").expect("a view reaches every node instance following a ray through media") as f32
 }
 
 /// A ray's way through bodies and the space between them, in t from its origin.

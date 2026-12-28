@@ -3,8 +3,8 @@
 use std::sync::{Arc, Mutex};
 
 use mr_core::{
-    Access, BuiltStructure, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io,
-    Isolated, KnobDecl, Knobs, Library, Options, OutputRole, Port, Program, Renderer, Structure,
+    Access, BuiltPipeline, Choice, Node, Domain, DynInstance, FnDecl, InputRole, Io,
+    Isolated, KnobDecl, Knobs, Library, Options, OutputRole, Port, CompiledPipeline, RendererThread, Pipeline,
     members::{Through, through},
 };
 
@@ -55,7 +55,7 @@ impl Source for Listens {
 /// the serial it was told with them.
 struct Picky(i32, i32, bool);
 
-impl DynNode for Picky {
+impl DynInstance for Picky {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.1 += 1;
         let told = io.read_value(In::told).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state());
@@ -80,7 +80,7 @@ fn wanted(at: i32, run: i32) -> ([i32; 3], [i32; 3]) {
 /// The library with planted `picky`, `greedy` (the same, wanting all, so saying nothing) and `both`
 /// (what two gave, end to end).
 fn asking() -> Library {
-    let part = |inputs: Vec<Port>, outputs: Vec<Port>, new: fn(&Knobs) -> Box<dyn DynNode>| Component {
+    let part = |inputs: Vec<Port>, outputs: Vec<Port>, new: fn(&Knobs) -> Box<dyn DynInstance>| Node {
         functions: vec![FnDecl {
             reads: inputs.iter().map(|p| p.role().read(Access::AtAny)).collect(),
             writes: outputs.iter().map(|p| p.role().write(mr_core::Out::One)).collect(),
@@ -91,17 +91,18 @@ fn asking() -> Library {
         inputs,
         outputs,
         knobs: vec![KnobDecl { name: "at", ..KnobDecl::NONE }],
-        ..Component::new("A planted node.", mr_core::node_maker(new))
+        doc: "A planted node instance.",
+        ..Node::new(mr_core::instance_maker(new))
     };
     let inputs = |strategy: Choice| vec![super::port(In::changes).reads("volume").strategies([strategy]), world_state::port(In::told).hears("changes")];
     let wish = world_state::port(Out::wish).says("changes");
     let all = [
         ("picky", part(inputs(strategy("some")), vec![numbers("out"), wish], |k| Box::new(Picky(k.get("at") as i32, 0, true)))),
-        ("greedy", Component { asks: Some(Arc::new(|c| c)), ..part(inputs(strategy("all").idle()), vec![numbers("out")], |k| Box::new(Picky(k.get("at") as i32, 0, false))) }),
+        ("greedy", Node { asks: Some(Arc::new(|c| c)), ..part(inputs(strategy("all").idle()), vec![numbers("out")], |k| Box::new(Picky(k.get("at") as i32, 0, false))) }),
         ("both", part(vec![numbers("a"), numbers("b")], vec![numbers("out")], |_| Box::new(Both))),
     ];
     let mut lib = crate::library();
-    lib.components_mut().extend(all.map(|(n, c)| (n, mr_core::component_maker(move || c.clone()))));
+    lib.nodes_mut().extend(all.map(|(n, c)| (n, mr_core::node_maker(move || c.clone()))));
     lib
 }
 
@@ -111,19 +112,19 @@ fn strategy(name: &'static str) -> Choice {
 
 struct Both;
 
-impl DynNode for Both {
+impl DynInstance for Both {
     fn call(&mut self, _: usize, io: &mut Io) {
         let all = [In::a, In::b].map(|role| io.read::<Vec<u32>>(role).clone()).concat();
         io.write(Out::out, all);
     }
 }
 
-/// The input node of the world's changes, as the program holds it: a member of the world.
+/// The input node of the world's changes, as the pipeline holds it: a member of the world.
 const VOLUME: &str = "world.volume";
 
-/// Two receivers of the components `kinds` reading the changes of one input node of the world.
-fn asked_by(kinds: [Planted; 2]) -> BuiltStructure {
-    let s = Structure::default();
+/// Two receivers of the nodes `kinds` reading the changes of one input node of the world.
+fn asked_by(kinds: [Planted; 2]) -> BuiltPipeline {
+    let s = Pipeline::default();
     let world = s.input(&super::port(mr_core::PortRole::UNNAMED).category_name()).named("world");
     let both = s.add(Planted::Both).named("both");
     for (k, (kind, to)) in kinds.into_iter().zip([In::a, In::b]).enumerate() {
@@ -137,7 +138,7 @@ fn asked_by(kinds: [Planted; 2]) -> BuiltStructure {
 
 /// What the receivers of a world want in one run its source hears before the value of the next,
 /// that of both, and after the last run with no run asked; what it says with a value reaches both
-/// in the run of that value. The program run here, asked for no output, and run by a renderer,
+/// in the run of that value. The pipeline run here, asked for no output, and run by a renderer,
 /// alike; where one receiver wants all, the source hears nothing.
 #[test]
 fn a_wish_reaches_the_supplier_in_the_next_run() {
@@ -151,7 +152,7 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
         // Each reader's cell and the serial it was told with it.
         let given = |run: u32| if kinds[1] == Planted::Picky { [run; 4] } else { [run, 0, run, 0] };
         if how == "renderer" {
-            let r = Renderer::start("asking", move || Program::compile(&g, &asking()));
+            let r = RendererThread::start("asking", move || CompiledPipeline::compile(&g, &asking()));
             for k in 1..=RUNS {
                 feeder.carry(true, |answers| r.carry(answers).wait().ok()).unwrap();
                 let shot = r.shoot_with(vec![], vec![], true).wait().unwrap();
@@ -161,7 +162,7 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
             feeder.carry(false, |answers| r.carry(answers).wait().ok()).unwrap();
         } else {
             let options = Options::default();
-            let mut p = Program::compile_with(&g, &asking(), options).unwrap_or_else(|e| panic!("{e:?}"));
+            let mut p = CompiledPipeline::compile_with(&g, &asking(), options).unwrap_or_else(|e| panic!("{e:?}"));
             if how == "nothing asked for" {
                 p.want_outputs(Some(&[])).unwrap();
             }
@@ -169,7 +170,7 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
                 feeder.feed(&mut p).unwrap();
                 let out = p.next_values().unwrap();
                 match how {
-                    "program" => assert_eq!(out[0].words[..], given(k as u32), "{kinds:?}, run {k}"),
+                    "pipeline" => assert_eq!(out[0].words[..], given(k as u32), "{kinds:?}, run {k}"),
                     _ => assert_eq!(out.len(), 0),
                 }
             }
@@ -177,7 +178,7 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
         }
         std::mem::take(&mut *log.lock().unwrap())
     };
-    for how in ["program", "nothing asked for", "renderer"] {
+    for how in ["pipeline", "nothing asked for", "renderer"] {
         let mut log = run([Planted::Picky, Planted::Picky], how);
         assert!(matches!(log.pop(), Some(Line::Heard(_))), "{how}: heard after the last run, none asked");
         let boxes = |run: i32| Line::Heard(vec![wanted(0, run), wanted(10, run)]);
@@ -191,7 +192,7 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
 /// Gives one cell a run and tells the run's number; keeps the states it hears.
 struct Hears(Arc<Mutex<Vec<world_state::State>>>, u32);
 
-impl DynNode for Hears {
+impl DynInstance for Hears {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.1 += 1;
         if let Some(state) = io.read_value(In::asked).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state()) {
@@ -209,7 +210,7 @@ impl DynNode for Hears {
 fn a_receiver_begun_again_is_heard_though_it_counts_from_less() {
     let log = Arc::<Mutex<Vec<world_state::State>>>::default();
     let of = log.clone();
-    let source = Component {
+    let source = Node {
         inputs: vec![world_state::port(In::asked).hears("given")],
         outputs: vec![super::port(Out::given).gives("volume"), world_state::port(Out::said).says("given")],
         functions: vec![FnDecl {
@@ -219,18 +220,19 @@ fn a_receiver_begun_again_is_heard_though_it_counts_from_less() {
             pure: false,
             ..FnDecl::new("give", Domain::Once)
         }],
-        ..Component::new("A planted source.", mr_core::node_maker(move |_| Box::new(Hears(of.clone(), 0))))
+        doc: "A planted source.",
+        ..Node::new(mr_core::instance_maker(move |_| Box::new(Hears(of.clone(), 0))))
     };
     let mut lib = asking();
-    lib.components_mut().push(("hears", mr_core::component_maker(move || source.clone())));
-    let s = Structure::default();
+    lib.nodes_mut().push(("hears", mr_core::node_maker(move || source.clone())));
+    let s = Pipeline::default();
     let reader = s.add(Planted::Picky).named("one");
     reader.read(In::changes, s.add(Planted::Hears).named("source").out(Out::given)).asynchronous();
     s.output(reader.out(Out::out)).named("out");
     let g = s.assembled(lib).unwrap_or_else(|e| panic!("{e}"));
     let options = Options { deterministic: true, ..Options::default() };
-    let mut p = Program::compile_with(&g.structure, &g.library, options).unwrap_or_else(|e| panic!("{e:?}"));
-    let run = |p: &mut Program, times: usize| (0..times).for_each(|_| _ = p.next_values().unwrap_or_else(|e| panic!("{e}")));
+    let mut p = CompiledPipeline::compile_with(&g.pipeline, &g.library, options).unwrap_or_else(|e| panic!("{e:?}"));
+    let run = |p: &mut CompiledPipeline, times: usize| (0..times).for_each(|_| _ = p.next_values().unwrap_or_else(|e| panic!("{e}")));
     // Which box each state heard wants, and its number.
     let heard = || log.lock().unwrap().iter().map(|s| (s.entries[0].lo[0], s.serial)).collect::<Vec<_>>();
     run(&mut p, 6);
@@ -249,12 +251,12 @@ fn a_receiver_begun_again_is_heard_though_it_counts_from_less() {
     assert!(since.iter().all(|h| h.0 == 10), "none from before: {since:?}");
 }
 
-/// Of receivers wanting less than all, their structure is compiled with what carries it: the input
+/// Of receivers wanting less than all, their pipeline is compiled with what carries it: the input
 /// node beside theirs. Of any wanting all it is compiled as stated.
 #[test]
-fn only_what_is_wanted_less_than_whole_adds_to_a_structure() {
+fn only_what_is_wanted_less_than_whole_adds_to_a_pipeline() {
     let adds = |kinds: [Planted; 2]| {
-        let made = |stage| through(&asked_by(kinds), &asking(), stage).unwrap_or_else(|e| panic!("{e:?}")).structure;
+        let made = |stage| through(&asked_by(kinds), &asking(), stage).unwrap_or_else(|e| panic!("{e:?}")).pipeline;
         let after = made(Through::Back);
         assert_eq!(after == made(Through::Members), !after.inputs.iter().any(|i| i.name == mr_core::asking::told(VOLUME)), "{kinds:?}");
         after.inputs.len()

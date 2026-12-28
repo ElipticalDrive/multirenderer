@@ -1,36 +1,37 @@
-//! What data an edge refers to, and where a node is given different data for inputs expected to be
-//! of the same ([`NodeType::same`](field@crate::NodeType::same)).
+//! What data an edge refers to, and where a node instance is given different data for inputs
+//! expected to be of the same ([`NodeType::same`](field@crate::NodeType::same)).
 //!
 //! The identity of a value is a line of descent: the most recent place, going backwards, where its
 //! data was split into copies, what that was split from in turn, back to the input nodes it
-//! entered at. It is followed over the structure's edges from the inputs an output's data comes
+//! entered at. It is followed over the pipeline's edges from the inputs an output's data comes
 //! from, stated once per node type ([`NodeType::data_of`]); when a value arrives (late, iterated,
 //! asynchronous, over a gate) plays no part. An output passes identity on where a function writing
-//! it reads one of those inputs and does not itself write state; else its node begins a new one,
-//! the same for all its outputs that do ([`passes_on`]). So two walks over one storage give the
-//! same data, a walk keeping a table and still asking its storage among them, and two storages of
-//! one world two copies of it. An output of several inputs has the lines of them all. An input
-//! node of a type of members has no identity, each member read has its own.
+//! it reads one of those inputs and does not itself write state; else its node instance begins a
+//! new one, the same for all its outputs that do ([`passes_on`]). So two walks over one storage
+//! give the same data, a walk keeping a table and still asking its storage among them, and two
+//! storages of one world two copies of it. An output of several inputs has the lines of them all.
+//! An input node of a type of members has no identity, each member read has its own.
 //!
 //! Two inputs are of the same data where each line of either is a line of the other, or that line
 //! gone on: what is made from a storage agrees with it and with what the storage was made from; a
-//! second storage does not, nor a value something else is joined into. Where a node's inputs do
-//! not agree is told ([`Apart`]), never refused: the node works on what it is given.
+//! second storage does not, nor a value something else is joined into. Where a node instance's
+//! inputs do not agree is told ([`Apart`]), never refused: the node instance works on what it is
+//! given.
 //!
-//! Each is found by walks back over the structure, never by listing its paths, whose number may
-//! double with every node.
+//! Each is found by walks back over the pipeline, never by listing its paths, whose number may
+//! double with every node instance.
 use std::collections::{HashMap, HashSet};
 
-use crate::structure::{BuiltStructure, EdgeSpec, End};
-use crate::{Component, Library, NodeType, Read, Write};
+use crate::pipeline::{BuiltPipeline, EdgeSpec, End};
+use crate::{Node, Library, NodeType, Read, Write};
 
 crate::wire::wired! {
-    /// Two inputs of a node expected to be of the same data and given what nothing guarantees to
-    /// be.
+    /// Two inputs of a node instance expected to be of the same data and given what nothing
+    /// guarantees to be.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Apart {
-        /// The node.
-        pub node: String,
+        /// The node instance.
+        pub instance: String,
         /// One input.
         pub one: Given,
         /// The other.
@@ -47,7 +48,7 @@ crate::wire::wired! {
     pub struct Given {
         /// The input.
         pub input: String,
-        /// The nodes and input nodes at which its data's lines began last.
+        /// The node instances and input nodes at which its data's lines began last.
         pub of: Vec<String>,
         /// The features the other input's value supports and this one's does not, of those that
         /// concern what this input carries.
@@ -59,7 +60,7 @@ impl std::fmt::Display for Apart {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let named = |names: &[String]| crate::features::named(names.iter().map(String::as_str));
         let (one, other) = (&self.one, &self.other);
-        write!(f, "node `{}` expects its inputs `{}` and `{}` to be of the same data, and nothing guarantees it: ", self.node, one.input, other.input)?;
+        write!(f, "node instance `{}` expects its inputs `{}` and `{}` to be of the same data, and nothing guarantees it: ", self.instance, one.input, other.input)?;
         write!(f, "`{}` is of {}, `{}` of {}", one.input, named(&one.of), other.input, named(&other.of))?;
         match &self.parted[..] {
             [] => write!(f, ", and their lines share nothing")?,
@@ -74,7 +75,7 @@ impl std::fmt::Display for Apart {
 
 /// Whether output `port` of `c`, its data that of the inputs `of`, passes their identity on: a
 /// function writing it reads one of them and does not itself write state.
-pub fn passes_on(c: &Component, port: usize, of: &[&str]) -> bool {
+pub fn passes_on(c: &Node, port: usize, of: &[&str]) -> bool {
     let is_of = |input: usize| c.inputs.get(input).is_some_and(|p| of.iter().any(|o| enters(p.name, o)));
     let asks = |r: &Read| matches!(r, Read::Input { input, .. } if is_of(*input));
     let writes = |w: &Write| matches!(w, Write::Output { port: p, .. } if *p == port);
@@ -86,38 +87,39 @@ pub(crate) fn enters(end: &str, input: &str) -> bool {
     end.strip_prefix(input).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
-/// Every pair of inputs of a node of `structure` expected to be of the same data that is not, in the
-/// order of the nodes. What the structure is refused for is passed over, no refusal told.
-pub fn apart(structure: &BuiltStructure, lib: &Library) -> Vec<Apart> {
-    let staged = crate::compile::stages(structure, lib, &[]);
-    apart_in((structure, lib), &staged.traced, &staged.lib)
+/// Every pair of inputs of a node instance of `pipeline` expected to be of the same data that is
+/// not, in the order of the node instances. What the pipeline is refused for is passed over, no
+/// refusal told.
+pub fn apart(pipeline: &BuiltPipeline, lib: &Library) -> Vec<Apart> {
+    let staged = crate::compile::stages(pipeline, lib, &[]);
+    apart_in((pipeline, lib), &staged.traced, &staged.lib)
 }
 
-/// [`apart`] of the structure and library `given`, through the compiler's stages `traced`, made of
-/// parts of `lib` ([`crate::compile::stages`]). None in a far machine's part of a program: what
+/// [`apart`] of the pipeline and library `given`, through the compiler's stages `traced`, made of
+/// parts of `lib` ([`crate::compile::stages`]). None in a far machine's part of a pipeline: what
 /// enters it was told of with the whole.
-pub(crate) fn apart_in(given: (&BuiltStructure, &Library), traced: &BuiltStructure, lib: &Library) -> Vec<Apart> {
+pub(crate) fn apart_in(given: (&BuiltPipeline, &Library), traced: &BuiltPipeline, lib: &Library) -> Vec<Apart> {
     if traced.given.is_some() {
         return vec![];
     }
     let made = lib.made();
-    let mut nodes = HashMap::new();
-    for n in &traced.nodes {
-        if let Some(c) = lib.component(&n.component) {
+    let mut instances = HashMap::new();
+    for n in &traced.instances {
+        if let Some(c) = lib.node(&n.node) {
             let ty = made.type_at(&c).map(|t| &made.types[t].1);
-            nodes.insert(n.id.as_str(), At { component: c, ty, into: vec![] });
+            instances.insert(n.id.as_str(), At { node: c, ty, into: vec![] });
         }
     }
     for e in &traced.edges {
-        if let Some(at) = nodes.get_mut(e.to.node.as_str()) {
+        if let Some(at) = instances.get_mut(e.to.instance.as_str()) {
             at.into.push(e);
         }
     }
-    let mut lines = Lines { nodes: &nodes, places: vec![], at: HashMap::new(), from: vec![] };
+    let mut lines = Lines { instances: &instances, places: vec![], at: HashMap::new(), from: vec![] };
     let mut out = vec![];
-    for n in &traced.nodes {
-        let Some((at, ty)) = nodes.get(n.id.as_str()).and_then(|at| Some((at, at.ty?))) else { continue };
-        for group in at.component.same(ty) {
+    for n in &traced.instances {
+        let Some((at, ty)) = instances.get(n.id.as_str()).and_then(|at| Some((at, at.ty?))) else { continue };
+        for group in at.node.same(ty) {
             let given: Vec<_> = group.iter().map(|i| (*i, lines.of_inputs(at, &[i]))).filter(|g| !g.1.is_empty()).collect();
             for (k, (a, of_a)) in given.iter().enumerate() {
                 for (b, of_b) in &given[k + 1..] {
@@ -126,7 +128,7 @@ pub(crate) fn apart_in(given: (&BuiltStructure, &Library), traced: &BuiltStructu
                     }
                     let side = |input: &str, of: &[usize]| Given { input: input.into(), of: lines.named(of), lacks: vec![] };
                     out.push(Apart {
-                        node: n.id.clone(),
+                        instance: n.id.clone(),
                         one: side(a, of_a),
                         other: side(b, of_b),
                         parted: lines.named(&lines.parted(of_a, of_b)),
@@ -141,16 +143,16 @@ pub(crate) fn apart_in(given: (&BuiltStructure, &Library), traced: &BuiltStructu
     out
 }
 
-/// A node, its type and the edges into it.
+/// A node instance, its type and the edges into it.
 struct At<'g> {
-    component: Component,
+    node: Node,
     ty: Option<&'g NodeType>,
     into: Vec<&'g EdgeSpec>,
 }
 
-/// The places at which identities begin, as found: nodes and input nodes, by index.
+/// The places at which identities begin, as found: node instances and input nodes, by index.
 struct Lines<'g> {
-    nodes: &'g HashMap<&'g str, At<'g>>,
+    instances: &'g HashMap<&'g str, At<'g>>,
     places: Vec<&'g str>,
     at: HashMap<&'g str, usize>,
     /// Per place, those its data's lines began at last before it: none where it entered.
@@ -164,10 +166,10 @@ impl<'g> Lines<'g> {
         let heads = self.heads(entering(at, inputs));
         // Each place found is asked once what it is of, which may find more.
         while let Some(&place) = self.places.get(self.from.len()) {
-            let before = self.nodes.get(place).map_or(vec![], |at| {
-                let begun = at.component.outputs.iter().enumerate().filter_map(|(p, o)| {
+            let before = self.instances.get(place).map_or(vec![], |at| {
+                let begun = at.node.outputs.iter().enumerate().filter_map(|(p, o)| {
                     let of = at.data_of(o.name)?;
-                    (!passes_on(&at.component, p, &of)).then_some(of)
+                    (!passes_on(&at.node, p, &of)).then_some(of)
                 });
                 begun.flat_map(|of| entering(at, &of)).collect()
             });
@@ -178,24 +180,25 @@ impl<'g> Lines<'g> {
     }
 
     /// The places at which the lines of what the outputs `ends` give began last: those outputs'
-    /// nodes, or where a node passes identity on, those of what its data comes from.
+    /// node instances, or where a node instance passes identity on, those of what its data comes
+    /// from.
     fn heads(&mut self, ends: Vec<&'g End>) -> Vec<usize> {
         let (mut todo, mut seen, mut heads) = (ends, HashSet::new(), vec![]);
         while let Some(end) = todo.pop() {
-            if !seen.insert((&end.node, &end.port)) {
+            if !seen.insert((&end.instance, &end.port)) {
                 continue;
             }
-            let node = self.nodes.get(end.node.as_str());
-            let passed = node.and_then(|at| {
-                let port = at.component.outputs.iter().position(|o| o.name == end.port)?;
+            let instance = self.instances.get(end.instance.as_str());
+            let passed = instance.and_then(|at| {
+                let port = at.node.outputs.iter().position(|o| o.name == end.port)?;
                 let of = at.data_of(&end.port)?;
-                passes_on(&at.component, port, &of).then(|| entering(at, &of))
+                passes_on(&at.node, port, &of).then(|| entering(at, &of))
             });
             match passed {
                 Some(ends) => todo.extend(ends),
                 None => {
-                    let place = *self.at.entry(&end.node).or_insert_with(|| {
-                        self.places.push(&end.node);
+                    let place = *self.at.entry(&end.instance).or_insert_with(|| {
+                        self.places.push(&end.instance);
                         self.places.len() - 1
                     });
                     if !heads.contains(&place) {
@@ -258,8 +261,8 @@ impl At<'_> {
     /// The inputs the data of output `output` comes from; none where its type states none though it
     /// has several ([`NodeType::data_of`]): what it gives is its own.
     fn data_of(&self, output: &str) -> Option<Vec<&'static str>> {
-        match (self.ty, &self.component.inputs[..]) {
-            (Some(t), _) => self.component.data_of(t, output),
+        match (self.ty, &self.node.inputs[..]) {
+            (Some(t), _) => self.node.data_of(t, output),
             // Of no type (a part of the system's, a split or a join), it is of the one it takes.
             (None, [one]) => Some(vec![one.name]),
             (None, _) => None,

@@ -1,7 +1,7 @@
 //! Values every part may share: small vector helpers and rays. None of these
 //! is an edge type; edge types are built from them.
 
-/// Three `f32` components: a position or a direction.
+/// Three `f32` nodes: a position or a direction.
 pub type Vec3 = [f32; 3];
 
 /// The sum, componentwise.
@@ -65,13 +65,13 @@ pub fn rounding_steps(a: f32, b: f32) -> u64 {
     ordered(a).abs_diff(ordered(b)) as u64
 }
 
-/// The step a unit vector is measured in: 2^-24, the rounding step of its largest component. A
-/// component near 0 has finer steps of its own, but it is a sum of products rounded in steps of
+/// The step a unit vector is measured in: 2^-24, the rounding step of its largest coordinate. A
+/// coordinate near 0 has finer steps of its own, but it is a sum of products rounded in steps of
 /// the largest, so its own steps say nothing of the vector's error.
 pub const UNIT_STEP: f64 = 1.0 / 16_777_216.0;
 
 /// How far apart two unit vectors are, in whole steps of [`UNIT_STEP`]: the most of the three
-/// components' differences (each exact in f64), rounded up (so never 0 for different values),
+/// coordinates' differences (each exact in f64), rounded up (so never 0 for different values),
 /// saturating.
 pub fn unit_steps(a: &Vec3, b: &Vec3) -> u64 {
     (0..3)
@@ -103,7 +103,7 @@ impl crate::Element for Vec3 {
     fn read(w: &[u32]) -> Self {
         [0, 1, 2].map(|i| f32::from_bits(w[i]))
     }
-    /// Per component, its rounding steps.
+    /// Per node, its rounding steps.
     const MEASURE: Option<fn(&Self, &Self) -> Vec<crate::Difference>> = Some(|a, b| {
         ["x", "y", "z"]
             .into_iter()

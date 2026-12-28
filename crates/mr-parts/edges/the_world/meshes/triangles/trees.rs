@@ -1,6 +1,6 @@
 //! The trees a ray walks over a mesh's triangles ([`crate::tree_mesh`]), by family: the
-//! triangles as the items a walk meets ([`Items`]), and per family of trees (one node layout
-//! and walk) its walk in WGSL and its query for scalar code, as [`Family`] a component built by
+//! triangles as the items a walk meets ([`Items`]), and per family of trees (one node instance
+//! layout and walk) its walk in WGSL and its query for scalar code, as [`Family`] a node built by
 //! the shared body is given.
 use super::{Triangle, Value, meet::meet};
 use crate::tree_mesh::{Corners, Items, Meets};

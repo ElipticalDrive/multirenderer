@@ -1,8 +1,8 @@
-//! The slices of a divided test (`mr_core::check::slice_of`): the shares' slices of any number
+//! The slices of a divided test (`mr_core::scoring::slice_of`): the shares' slices of any number
 //! of items are disjoint and together every item, the items of one key never split; unset,
 //! one share holds all.
 
-use mr_core::check::slice_of;
+use mr_core::scoring::slice_of;
 
 fn slices<K: PartialEq>(keys: &[K], n: usize) -> Vec<Vec<usize>> {
     (0..n).map(|k| slice_of(keys, Some((k, n)))).collect()
@@ -47,7 +47,7 @@ fn the_items_of_one_key_are_never_split() {
 
 #[test]
 fn a_whole_run_asserts_a_count_at_once() {
-    use mr_core::check::{part, whole_count};
+    use mr_core::scoring::{part, whole_count};
     if part().is_some() {
         return;
     }

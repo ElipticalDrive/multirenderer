@@ -4,10 +4,10 @@ use crate::edges::probe_edge::ProbeValue;
 use mr_core::MetaField;
 
 mr_core::node_type! {
-    ProbeLaid: "Gives the probe value, its nodes lying in its directory.";
+    ProbeLaid: "Gives the probe value, its node instances lying in its directory.";
     takes {}
     gives { value: ProbeValue }
-    form: &[
+    fields: &[
         MetaField::IS_COMPARED,
         MetaField { name: "made", doc: "How its value is made.", subtype: true, ..MetaField::NONE },
     ],

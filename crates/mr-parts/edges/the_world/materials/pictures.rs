@@ -36,7 +36,7 @@
 //! of a datum is read as an image's is; what its red, green and blue mean is the reader's.
 //!
 //! Textures exist only with the feature [`TEXTURES`]: a port reading them exists only with it,
-//! and an output whose structure feeds none does not use it.
+//! and an output whose pipeline feeds none does not use it.
 //!
 //! The stored form, one word per item (WGSL `PictureWord { w: u32 }`): the number of materials
 //! `M`; the table of mappings, per material and face ten items: the texture's number plus one
@@ -541,7 +541,7 @@ pub fn feed<P: Pictured>(_: &[f64]) -> crate::Feed {
 
 /// A picture from the bytes of a PNG file: its size and texels, rows from the top. Read: 8 bits
 /// or fewer per sample, grey, grey with alpha, RGB, RGBA or a palette (of an animation, its first
-/// frame). The samples are taken as sRGB whatever the file says of its colour space, and made
+/// run). The samples are taken as sRGB whatever the file says of its colour space, and made
 /// linear, red, green and blue 0 to 1 for what a white light shows as white, as a material's
 /// colour and a picture made in code are; grey is the same in all three. Alpha is dropped: a
 /// picture is opaque, a texel its colour however transparent the file has it. Anything else
@@ -826,7 +826,7 @@ pub(crate) fn count(words: &[u32]) -> usize {
 }
 
 /// A port carrying a world's textures, whatever the features (a reader taking them only with
-/// [`TEXTURES`] states so on its own port, optional: left unconnected, the structure does not use
+/// [`TEXTURES`] states so on its own port, optional: left unconnected, the pipeline does not use
 /// textures); stored, one word per item; its WGSL readers given `ray_query_side`.
 pub fn port(role: impl Role) -> Port {
     crate::edges::the_world::stated(Port::of::<Value>(role.name()), None).category(Category::new(

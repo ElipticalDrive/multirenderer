@@ -1,20 +1,21 @@
-//! Nodes the system makes: the empty value of a type, a stored value that crossed or arrived.
+//! Node instances the system makes: the empty value of a type, a stored value that crossed or
+//! arrived.
 
-use crate::{Component, DynNode, FnDecl, Io, Knobs, Library, Port, model::{Domain, Need, Out, Write}};
-use super::nodes::{Making, Object};
+use crate::{Node, DynInstance, FnDecl, Io, Knobs, Library, Port, model::{Domain, Need, Out, Write}};
+use super::node_instances::{Making, Object};
 
-/// A node made only by the system and never called natively: what native code needs of it,
+/// A node instance made only by the system and never called natively: what native code needs of it,
 /// the system gives without it.
 struct NotCalled;
 
-impl DynNode for NotCalled {
+impl DynInstance for NotCalled {
     fn call(&mut self, _: usize, _: &mut Io) {
-        unreachable!("the system gives this node's value itself")
+        unreachable!("the system gives this node instance's value itself")
     }
 }
 
-/// Their [`crate::Component::new`]: the system makes its nodes' objects itself.
-fn made_by_the_system(_: &Knobs) -> Box<dyn DynNode> {
+/// Their [`crate::Node::new`]: the system makes its node instances' objects itself.
+fn made_by_the_system(_: &Knobs) -> Box<dyn DynInstance> {
     Box::new(NotCalled)
 }
 
@@ -26,7 +27,7 @@ struct Carried {
     words: Vec<u32>,
 }
 
-impl DynNode for Carried {
+impl DynInstance for Carried {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = self.port.stored.expect("a carried value is stored");
         let whole = self.words.len() - self.words.len() % stored.words.max(1);
@@ -46,46 +47,48 @@ impl DynNode for Carried {
     }
 }
 
-/// The system's node with one output `out` and one function writing it, `function`.
-pub(super) fn system_component(doc: &'static str, out: Port, function: FnDecl, code: Vec<(&'static str, &'static str)>) -> Component {
-    Component {
+/// The system's node instance with one output `out` and one function writing it, `function`.
+pub(super) fn system_node(doc: &'static str, out: Port, function: FnDecl, code: Vec<(&'static str, &'static str)>) -> Node {
+    Node {
         outputs: vec![Port { need: Need::Always, within: vec![], ..out }],
         functions: vec![function],
         code,
-        ..Component::new(doc, crate::node_maker(made_by_the_system))
+        doc,
+        ..Node::new(crate::instance_maker(made_by_the_system))
     }
 }
 
-/// Makes the node giving a stored value that crossed or arrived ([`Carried`]) as node `id`, of
-/// the type of `port`, run where node `beside` runs (the gate or arriving node, any native
-/// API); returns it. Its one function, once a run, writes the value whole.
-pub(super) fn carried_node(m: &mut Making, id: String, port: Port, beside: usize) -> usize {
+/// Makes the node instance giving a stored value that crossed or arrived ([`Carried`]) as node
+/// instance `id`, of the type of `port`, run where node instance `beside` runs (the gate or
+/// arriving node instance, any native API); returns it. Its one function, once a run, writes the
+/// value whole.
+pub(super) fn carried_instance(m: &mut Making, id: String, port: Port, beside: usize) -> usize {
     let give = FnDecl {
         writes: vec![Write::Output { port: 0, how: Out::One }],
         apis: m.lib.native_apis(),
         pure: false,
         ..FnDecl::new("give", Domain::Once)
     };
-    let decl = system_component("Gives a stored value open functions read, as it crossed or arrived.", port.clone().handed_on(), give, vec![]);
+    let decl = system_node("Gives a stored value open functions read, as it crossed or arrived.", port.clone().handed_on(), give, vec![]);
     m.add((id, ""), decl, Knobs::default(), Object::Made(Box::new(Carried { port, words: vec![] })), m.exec[beside].clone())
 }
 
-/// Makes the node of the empty value of the type of `port` (which states one) for `slot`, run
-/// where node `beside` runs, and records it ([`Making::empty`]); once per slot.
+/// Makes the node instance of the empty value of the type of `port` (which states one) for `slot`,
+/// run where node instance `beside` runs, and records it ([`Making::empty`]); once per slot.
 pub(super) fn empty_for(m: &mut Making, slot: usize, port: &Port, beside: usize) {
     let Some(value) = port.empty else { return };
     if m.empty.contains_key(&slot) {
         return;
     }
-    let decl = empty_node(port, value, m.lib);
+    let decl = empty_instance(port, value, m.lib);
     let z = m.add((format!("the empty {}", port.category_name()), ""), decl, Knobs::default(), Object::Made(Box::new(NotCalled)), m.exec[beside].clone());
     m.empty.insert(slot, z);
 }
 
-/// The system's node of the empty value of the type of `port` (stated as `empty`): one open
-/// function writing an output named `value`, its code the type's, for every native API and
+/// The system's node instance of the empty value of the type of `port` (stated as `empty`): one
+/// open function writing an output named `value`, its code the type's, for every native API and
 /// every API the type states code for.
-fn empty_node(port: &Port, empty: crate::Empty, lib: &Library) -> Component {
+fn empty_instance(port: &Port, empty: crate::Empty, lib: &Library) -> Node {
     let mut apis = lib.native_apis();
     for &(a, _) in empty.code {
         if !apis.contains(&a) {
@@ -98,5 +101,5 @@ fn empty_node(port: &Port, empty: crate::Empty, lib: &Library) -> Component {
         ..FnDecl::new("empty", Domain::Open)
     };
     let out = Port { name: "value", offers: empty.offers.to_vec(), ..port.clone() };
-    system_component("The empty value of a type of open functions.", out, function, empty.code.to_vec())
+    system_node("The empty value of a type of open functions.", out, function, empty.code.to_vec())
 }

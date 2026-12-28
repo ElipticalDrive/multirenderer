@@ -1,6 +1,6 @@
-//! What a program is made of, beside the lines of its source that make it: each node, input,
-//! output and unit at the line whose call makes it, several calls of one line one under the other,
-//! in a row of its own (its component, its time and errors, what it reads, who reads it, its
+//! What a pipeline is made of, beside the lines of its source that make it: each node instance,
+//! input, output and unit at the line whose call makes it, several calls of one line one under the
+//! other, in a row of its own (its node, its time and errors, what it reads, who reads it, its
 //! knobs); what one call makes several times (a loop) side by side under their count, more than a
 //! few folded into it with their time and errors; the one selected in full, its knobs, placement and edges changed and observed there. Each
 //! change is the command every other pane gives. What no line of the source makes is listed above
@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use egui::{CollapsingHeader, Color32, Id, Label, Pos2, Rect, Response, RichText, ScrollArea, Sense, Shape, Stroke, TextEdit, Ui, UiBuilder, ViewportId, Vec2};
 use mr_core::{
     KnobDecl,
-    structure::{EdgeSpec, End, NodeSpec, ProgramKnob},
+    pipeline::{EdgeSpec, End, InstanceSpec, PipelineKnob},
 };
 
 use super::{type_colour, hint::{self, Under}, inspector, keys::{self, At, On}, knobs, lines};
@@ -18,10 +18,10 @@ use crate::{
     boundary::{self, Change},
     choose::Choice,
     command::{Ask, Command, Of, Which},
-    describe::{self, NodeAbout, PortAbout},
+    describe::{self, InstanceAbout, PortAbout},
     doc::{EdgeId, Edit, Item, Made},
     editor::{Editor, Open},
-    cost::{self, NodeCost},
+    cost::{self, InstanceCost},
     explain::{self, BUILDING, FOLDED, INFORMATION, Key, OBSERVED, OPEN, OPENED, Pointed, READERS, READS, ROUNDS, UNCHANGED, WARNING, look},
     gesture,
     ui::tip::Tip,
@@ -37,7 +37,7 @@ const FEW: usize = 4;
 /// The least width of one of several side by side: as many stand in a row as have it.
 const CELL: f32 = 150.0;
 
-/// What is kept of one program's column.
+/// What is kept of one pipeline's column.
 #[derive(Default)]
 pub(super) struct Beside {
     /// How tall each entry was drawn last, in a row or in full.
@@ -60,12 +60,12 @@ pub(super) struct Did {
     pub go: Option<u32>,
 }
 
-/// The program drawn, and what its last frames say of each node.
+/// The pipeline drawn, and what its last frames say of each node.
 struct Seen<'a> {
     editor: &'a Editor,
     open: &'a Open,
     ran: Vec<(String, usize)>,
-    costs: Vec<(String, NodeCost)>,
+    costs: Vec<(String, InstanceCost)>,
     /// The size of the entries' words.
     size: f32,
     /// What is drawn in full ([`whole`]).
@@ -83,7 +83,7 @@ struct How {
 
 /// The switch of the measuring of each node's time.
 pub(super) fn cost_switch(ui: &mut Ui, timed: bool) -> Option<Command> {
-    let about = format!("each node's share of the frame's measured time, with its milliseconds, averaged over the last {} frames; while on, the run measures the time of each function (the option time functions)", cost::WINDOW);
+    let about = format!("each node instance's share of the frame's measured time, with its milliseconds, averaged over the last {} frames; while on, the run measures the time of each function (the option time functions)", cost::WINDOW);
     ui.selectable_label(timed, "🔥 cost").tip(about).clicked().then(|| boundary::timed(!timed))
 }
 
@@ -127,9 +127,9 @@ impl Seen<'_> {
 
     /// The node or input node an end is at.
     fn at(&self, end: &End) -> Item {
-        match self.open.doc.graph().inputs.iter().any(|i| i.name == end.node) {
-            true => Item::Input(end.node.clone()),
-            false => Item::Node(end.node.clone()),
+        match self.open.doc.graph().inputs.iter().any(|i| i.name == end.instance) {
+            true => Item::Input(end.instance.clone()),
+            false => Item::NodeInstance(end.instance.clone()),
         }
     }
 
@@ -164,7 +164,7 @@ impl Seen<'_> {
     /// it ran.
     fn ran(&self, id: &str) -> Vec<(Key, String)> {
         let g = self.open.doc.graph();
-        let here = |f: &String| describe::places(g, f).iter().any(|p| matches!(p, describe::Place::Item(Item::Node(n), _) if n == id));
+        let here = |f: &String| describe::places(g, f).iter().any(|p| matches!(p, describe::Place::Item(Item::NodeInstance(n), _) if n == id));
         let building = self.open.session.building().iter().any(here).then(|| (Key::Building, BUILDING.to_string()));
         let ran = self.ran.iter().find(|r| r.0 == id).and_then(|r| match r.1 {
             0 => Some((Key::Unchanged, UNCHANGED.to_string())),
@@ -179,12 +179,12 @@ impl Seen<'_> {
     /// are given.
     fn joined(&self, made: &Item) -> [Vec<Item>; 2] {
         let g = self.open.doc.graph();
-        let (Item::Node(id) | Item::Input(id) | Item::Output(id)) = made else { return Default::default() };
+        let (Item::NodeInstance(id) | Item::Input(id) | Item::Output(id)) = made else { return Default::default() };
         let output = matches!(made, Item::Output(_));
-        let reads = g.edges.iter().filter(|e| !output && e.to.node == *id).flat_map(|e| g.sources(&e.from)).map(|from| self.at(&from));
+        let reads = g.edges.iter().filter(|e| !output && e.to.instance == *id).flat_map(|e| g.sources(&e.from)).map(|from| self.at(&from));
         let shown = g.outputs.iter().filter(|o| output && o.0 == *id).flat_map(|o| g.sources(&o.1)).map(|from| self.at(&from));
-        let readers = g.edges.iter().filter(|e| !output && g.sources(&e.from).iter().any(|from| from.node == *id)).map(|e| Item::Node(e.to.node.clone()));
-        let outputs = g.outputs.iter().filter(|o| !output && g.sources(&o.1).iter().any(|from| from.node == *id)).map(|o| Item::Output(o.0.clone()));
+        let readers = g.edges.iter().filter(|e| !output && g.sources(&e.from).iter().any(|from| from.instance == *id)).map(|e| Item::NodeInstance(e.to.instance.clone()));
+        let outputs = g.outputs.iter().filter(|o| !output && g.sources(&o.1).iter().any(|from| from.instance == *id)).map(|o| Item::Output(o.0.clone()));
         let once = |all: Vec<Item>| all.into_iter().fold(vec![], |mut out, i| {
             if !out.contains(&i) {
                 out.push(i);
@@ -228,11 +228,11 @@ impl Seen<'_> {
     /// A port and what is bound to it.
     fn port(&self, ui: &mut Ui, id: &str, p: &PortAbout, input: bool, did: &mut Did) {
         let g = self.open.doc.graph();
-        let here = |e: &End| e.node == id && e.port == p.name;
+        let here = |e: &End| e.instance == id && e.port == p.name;
         ui.horizontal_wrapped(|ui| {
             self.weak(ui, if input { READS } else { READERS });
             let ty = p.ty.as_deref();
-            let end = End { node: id.into(), port: p.name.clone() };
+            let end = End { instance: id.into(), port: p.name.clone() };
             let r = self.link(ui, self.words(&p.name).color(type_colour(ty)), ty.unwrap_or("type not known"));
             if r.hovered() {
                 hint::mark(ui, On::Lines, Under::at(&[At::Port], end.to_string()));
@@ -258,7 +258,7 @@ impl Seen<'_> {
     }
 
     /// Where a node runs: its unit, API and devices as asked for, each chosen here.
-    fn placed(&self, ui: &mut Ui, n: &NodeSpec, full: bool, by_hand: Option<&str>, did: &mut Did) {
+    fn placed(&self, ui: &mut Ui, n: &InstanceSpec, full: bool, by_hand: Option<&str>, did: &mut Did) {
         let id = || n.id.clone();
         if full || n.unit.is_some() {
             let unit = format!("unit {} {OPEN}", n.unit.as_deref().unwrap_or("default"));
@@ -282,7 +282,7 @@ impl Seen<'_> {
         self.weak(ui, format!("{file}:{}", place.line)).tip(place.to_string());
     }
 
-    /// The row of a knob of the program's own, `name`: one set has the program run again.
+    /// The row of a knob of the pipeline's own, `name`: one set has the pipeline run again.
     fn own_knob(&self, ui: &mut Ui, name: &str, did: &mut Did) {
         let doc = &self.open.doc;
         let Some(own) = doc.graph().knobs.named(name) else { return };
@@ -294,17 +294,17 @@ impl Seen<'_> {
         }
     }
 
-    /// The rows of the knobs every one of `nodes` has: set on one row, a knob is set on each, one
-    /// edit.
-    fn knobs_of_all(&self, ui: &mut Ui, id: Id, nodes: &[&NodeSpec], faults: &[String], did: &mut Did) {
+    /// The rows of the knobs every one of `instances` has: set on one row, a knob is set on each,
+    /// one edit.
+    fn knobs_of_all(&self, ui: &mut Ui, id: Id, instances: &[&InstanceSpec], faults: &[String], did: &mut Did) {
         let graph = self.open.doc.graph();
-        let abouts: Vec<_> = nodes.iter().map(|n| self.open.doc.library().of_node(graph, n)).collect();
+        let abouts: Vec<_> = instances.iter().map(|n| self.open.doc.library().of_instance(graph, n)).collect();
         let declared: Vec<&[KnobDecl]> = abouts.iter().map(|a| a.as_ref().map_or(&[][..], |c| &c.knobs)).collect();
         for d in declared.first().copied().unwrap_or_default() {
             let theirs: Option<Vec<&KnobDecl>> = declared.iter().map(|of| of.iter().find(|k| k.name == d.name)).collect();
             let Some(theirs) = theirs else { continue };
-            let value = |(n, d): (&&NodeSpec, &&KnobDecl)| n.knobs.iter().rev().find(|k| k.0 == d.name).map_or(d.default_value(), |k| k.1);
-            let values: Vec<f64> = nodes.iter().zip(&theirs).map(value).collect();
+            let value = |(n, d): (&&InstanceSpec, &&KnobDecl)| n.knobs.iter().rev().find(|k| k.0 == d.name).map_or(d.default_value(), |k| k.1);
+            let values: Vec<f64> = instances.iter().zip(&theirs).map(value).collect();
             let mine = format!("`{}`", d.name);
             let refused: Vec<String> = faults.iter().filter(|r| r.contains("knob") && r.contains(&mine)).cloned().collect();
             let differ = values.iter().any(|v| *v != values[0]);
@@ -316,15 +316,15 @@ impl Seen<'_> {
             };
             if let Some(to) = knobs::row(ui, id.with(d.name), &row) {
                 let value = to.value();
-                let each = nodes.iter().map(|n| Edit::SetKnob { id: n.id.clone(), knob: d.name.into(), value });
+                let each = instances.iter().map(|n| Edit::SetKnob { id: n.id.clone(), knob: d.name.into(), value });
                 did.commands.push(Command::Edit(Which::Id(self.open.id), Edit::Several(each.collect())));
             }
         }
     }
 
     /// Each knob of a node and its value, in words: bright where it is not at its default.
-    fn knobs(&self, ui: &mut Ui, n: &NodeSpec, about: &NodeAbout) {
-        let declared = about.component.as_ref().map_or(&[][..], |c| &c.knobs);
+    fn knobs(&self, ui: &mut Ui, n: &InstanceSpec, about: &InstanceAbout) {
+        let declared = about.node.as_ref().map_or(&[][..], |c| &c.knobs);
         for d in declared {
             let value = n.knobs.iter().rev().find(|k| k.0 == d.name).map_or(d.default_value(), |k| k.1);
             let said = d.modes.iter().find(|m| m.value == value).map_or_else(|| number(value), |m| m.name.into());
@@ -341,9 +341,9 @@ fn whole(selected: &[Item]) -> Option<Item> {
     if let Some(one) = others.next() {
         return others.next().is_none().then(|| one.clone());
     }
-    let mut to = selected.iter().filter_map(|i| if let Item::Edge(e) = i { Some(&e.to.node) } else { None });
+    let mut to = selected.iter().filter_map(|i| if let Item::Edge(e) = i { Some(&e.to.instance) } else { None });
     let first = to.next()?;
-    to.all(|n| n == first).then(|| Item::Node(first.clone()))
+    to.all(|n| n == first).then(|| Item::NodeInstance(first.clone()))
 }
 
 /// `add` drawn, on the ground of what is selected where it is `picked`.
@@ -360,7 +360,7 @@ fn ground(ui: &mut Ui, picked: bool, add: impl FnOnce(&mut Ui)) {
 impl Beside {
     /// `item` is to be named anew where it stands.
     pub fn rename(&mut self, item: Item) {
-        let (Item::Node(n) | Item::Input(n) | Item::Output(n)) = &item else { return };
+        let (Item::NodeInstance(n) | Item::Input(n) | Item::Output(n)) = &item else { return };
         self.renaming = Some((item.clone(), n.clone(), false));
     }
 
@@ -468,7 +468,7 @@ impl Beside {
             faults.truncate(FEW);
             faults.push(format!("and {more} more"));
         }
-        let nodes: Vec<&NodeSpec> = made.iter().filter_map(|m| if let Made::Item(Item::Node(id)) = m { g.nodes.iter().find(|n| n.id == *id) } else { None }).collect();
+        let instances: Vec<&InstanceSpec> = made.iter().filter_map(|m| if let Made::Item(Item::NodeInstance(id)) = m { g.instances.iter().find(|n| n.id == *id) } else { None }).collect();
         let all = seen.picked(made);
         ground(ui, all, |ui| {
             ui.horizontal(|ui| {
@@ -487,15 +487,15 @@ impl Beside {
                     let items = made.iter().filter_map(|m| if let Made::Item(i) = m { Some(i.clone()) } else { None }).collect();
                     did.commands.push(Command::Pick { items, add: false });
                 }
-                if let Some(n) = nodes.first() {
-                    let one = nodes.iter().all(|m| m.component == n.component);
-                    seen.weak(ui, if one { n.component.as_str() } else { "several components" });
+                if let Some(n) = instances.first() {
+                    let one = instances.iter().all(|m| m.node == n.node);
+                    seen.weak(ui, if one { n.node.as_str() } else { "several nodes" });
                 }
                 if let Some(why) = open.doc.by_hand(first) {
                     seen.by_hand(ui, first, &why, did);
                 }
-                let ids: Vec<&String> = made.iter().filter_map(|m| if let Made::Item(Item::Node(id) | Item::Input(id) | Item::Output(id)) = m { Some(id) } else { None }).collect();
-                let cost = NodeCost::sum(ids.iter().filter_map(|id| seen.costs.iter().find(|c| c.0 == **id)).map(|c| c.1));
+                let ids: Vec<&String> = made.iter().filter_map(|m| if let Made::Item(Item::NodeInstance(id) | Item::Input(id) | Item::Output(id)) = m { Some(id) } else { None }).collect();
+                let cost = InstanceCost::sum(ids.iter().filter_map(|id| seen.costs.iter().find(|c| c.0 == **id)).map(|c| c.1));
                 // Being built, as any of them is; what the last frame ran, as it is of all.
                 let ran: Vec<_> = ids.iter().map(|id| seen.ran(id)).collect();
                 let marks = ran.iter().flatten().fold(vec![], |mut out: Vec<&(Key, String)>, m| {
@@ -513,10 +513,10 @@ impl Beside {
                 let id = ui.id().with(("several", format!("{first:?}")));
                 ui.indent(id, |ui| {
                     inspector::said(ui, &faults);
-                    // How many there are, where a knob of the program's own counts them.
-                    let made_by = |k: &&ProgramKnob| made.iter().all(|m| matches!(m, Made::Item(Item::Node(id) | Item::Input(id)) if k.makes.contains(id)));
+                    // How many there are, where a knob of the pipeline's own counts them.
+                    let made_by = |k: &&PipelineKnob| made.iter().all(|m| matches!(m, Made::Item(Item::NodeInstance(id) | Item::Input(id)) if k.makes.contains(id)));
                     g.knobs.0.iter().filter(made_by).for_each(|k| seen.own_knob(ui, k.decl.name, did));
-                    seen.knobs_of_all(ui, id, &nodes, &faults, did);
+                    seen.knobs_of_all(ui, id, &instances, &faults, did);
                 });
             }
         });
@@ -575,13 +575,13 @@ impl Beside {
                 Made::Unit(name) => _ = seen.weak(ui, format!("unit {name}")),
                 Made::Knob(_) => {}
             }
-            let node = |id: &str| g.nodes.iter().find(|n| n.id == id);
+            let instance = |id: &str| g.instances.iter().find(|n| n.id == id);
             match made {
-                Made::Item(Item::Node(n)) => {
-                    let Some(n) = node(n) else { return };
-                    let about = seen.open.doc.library().node(g, n);
-                    let colour = if about.component.is_some() { knobs::BRIGHT } else { look(Key::Unknown).words };
-                    seen.pick(ui, seen.words(format!("{} {OPEN}", n.component)).color(colour), Choice::Component { id: n.id.clone() }, by_hand, did);
+                Made::Item(Item::NodeInstance(n)) => {
+                    let Some(n) = instance(n) else { return };
+                    let about = seen.open.doc.library().instance(g, n);
+                    let colour = if about.node.is_some() { knobs::BRIGHT } else { look(Key::Unknown).words };
+                    seen.pick(ui, seen.words(format!("{} {OPEN}", n.node)).color(colour), Choice::Node { id: n.id.clone() }, by_hand, did);
                 }
                 Made::Item(Item::Input(name)) => {
                     let ty = g.inputs.iter().find(|i| i.name == *name).map(|i| i.ty.as_str());
@@ -608,7 +608,7 @@ impl Beside {
             if let Some(why) = by_hand.filter(|_| !cell) {
                 seen.by_hand(ui, made, why, did);
             }
-            if let Made::Item(Item::Node(id) | Item::Input(id) | Item::Output(id)) = made {
+            if let Made::Item(Item::NodeInstance(id) | Item::Input(id) | Item::Output(id)) = made {
                 seen.ran(id).into_iter().for_each(|(mark, w)| _ = ui.add(Label::new(seen.words(w).color(look(mark).words)).extend()));
             }
             if full {
@@ -623,16 +623,16 @@ impl Beside {
                     seen.weak(ui, *mark);
                 }
                 for i in joined {
-                    let (Item::Node(name) | Item::Input(name) | Item::Output(name)) = &i else { continue };
+                    let (Item::NodeInstance(name) | Item::Input(name) | Item::Output(name)) = &i else { continue };
                     seen.goes(ui, seen.words(name), i.clone(), did);
                 }
             }
-            if let Item::Node(id) = item && let Some(n) = node(id) {
+            if let Item::NodeInstance(id) = item && let Some(n) = instance(id) {
                 if cell {
                     ui.end_row();
                 }
                 seen.placed(ui, n, false, by_hand, did);
-                seen.knobs(ui, n, &seen.open.doc.library().node(g, n));
+                seen.knobs(ui, n, &seen.open.doc.library().instance(g, n));
             }
         };
         let head = if cell { ui.horizontal_wrapped(row) } else { ui.horizontal(row) };
@@ -641,7 +641,7 @@ impl Beside {
         }
         if let Made::Item(item) = made && ui.rect_contains_pointer(head.response.rect) {
             super::explain::point(ui, Some(Pointed::Item(item.clone())));
-            if let Item::Node(name) | Item::Input(name) | Item::Output(name) = item {
+            if let Item::NodeInstance(name) | Item::Input(name) | Item::Output(name) = item {
                 hint::mark(ui, On::Lines, Under::at(&[At::Name], name));
             }
         }
@@ -658,7 +658,7 @@ impl Beside {
     /// An item's name, a click selecting it, its menu at the other button; or the field it is
     /// named anew in.
     fn name(&mut self, seen: &Seen, item: &Item, ui: &mut Ui, did: &mut Did) {
-        let (Item::Node(name) | Item::Input(name) | Item::Output(name)) = item else { return };
+        let (Item::NodeInstance(name) | Item::Input(name) | Item::Output(name)) = item else { return };
         if let Some((_, typed, drawn)) = self.renaming.as_mut().filter(|r| r.0 == *item) {
             let r = ui.add(TextEdit::singleline(typed).desired_width(120.0).margin(Vec2::ZERO));
             if !std::mem::replace(drawn, true) {
@@ -688,9 +688,9 @@ impl Beside {
     fn full(&self, seen: &Seen, item: &Item, id: Id, faults: Vec<String>, by_hand: Option<&str>, ui: &mut Ui, did: &mut Did) {
         let (g, open) = (seen.open.doc.graph(), seen.open);
         match item {
-            Item::Node(name) => {
-                let Some(n) = g.nodes.iter().find(|n| n.id == *name) else { return };
-                let about = seen.open.doc.library().node(g, n);
+            Item::NodeInstance(name) => {
+                let Some(n) = g.instances.iter().find(|n| n.id == *name) else { return };
+                let about = seen.open.doc.library().instance(g, n);
                 inspector::said(ui, &faults);
                 for told in explain::information(open, item) {
                     ui.add(Label::new(seen.words(told).color(look(Key::Apart).words)).wrap());
@@ -704,7 +704,7 @@ impl Beside {
                 });
                 about.inputs.iter().for_each(|p| seen.port(ui, name, p, true, did));
                 about.outputs.iter().for_each(|p| seen.port(ui, name, p, false, did));
-                let declared = about.component.as_ref().map_or(&[][..], |c| &c.knobs);
+                let declared = about.node.as_ref().map_or(&[][..], |c| &c.knobs);
                 if let Some((knob, value)) = inspector::rows(ui, id, declared, &n.knobs, &faults, &|_| true) {
                     did.commands.push(Command::Edit(Which::Id(open.id), Edit::SetKnob { id: name.clone(), knob, value }));
                 }
@@ -713,7 +713,7 @@ impl Beside {
                 let Some(i) = g.inputs.iter().find(|i| i.name == *name) else { return };
                 let (rows, rest) = inspector::input(seen.editor, open, i, faults);
                 inspector::said(ui, &rest);
-                for e in g.edges.iter().filter(|e| g.sources(&e.from).iter().any(|from| from.node == *name)) {
+                for e in g.edges.iter().filter(|e| g.sources(&e.from).iter().any(|from| from.instance == *name)) {
                     ui.horizontal_wrapped(|ui| {
                         seen.weak(ui, READERS);
                         seen.edge(ui, e, std::slice::from_ref(&e.to), did);

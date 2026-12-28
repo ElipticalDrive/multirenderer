@@ -18,7 +18,7 @@ use mr_editor::{
 };
 use std::time::Duration;
 
-use mr_core::BuiltStructure;
+use mr_core::BuiltPipeline;
 use mr_editor::boundary::Around;
 
 pub const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -101,15 +101,15 @@ pub struct Hand {
     pub pictures: Vec<(egui::TextureId, Rect)>,
     pub size: Vec2,
     pub cursor: egui::CursorIcon,
-    /// The program's file (shared, or the test's own: written anew at its start).
+    /// The pipeline's file (shared, or the test's own: written anew at its start).
     pub file: PathBuf,
-    /// The directory of a file of the test's own, held as long as the program: the last field, so
+    /// The directory of a file of the test's own, held as long as the pipeline: the last field, so
     /// dropped after it.
     pub own: Option<Scratch>,
 }
 
 impl Hand {
-    /// With the source of a shipped program open (shared: [`source`]), after `script`'s
+    /// With the source of a shipped pipeline open (shared: [`source`]), after `script`'s
     /// commands.
     pub fn new(graph: &str, script: &str) -> Hand {
         Hand::of(source(graph).into(), graph, script)
@@ -117,22 +117,22 @@ impl Hand {
 
     /// [`Hand::new`], the source changed first (shared too: [`shared`]).
     pub fn changed(graph: &str, change: impl Fn(String) -> String, script: &str) -> Hand {
-        let file = shared(&format!("{graph}-changed-"), &change(program_text(graph).into()));
+        let file = shared(&format!("{graph}-changed-"), &change(pipeline_text(graph).into()));
         Hand::of(file.into(), graph, script)
     }
 
     /// [`Hand::changed`], in a file of the test's own ([`own_dir`]).
     pub fn own_changed(graph: &str, change: impl Fn(String) -> String, script: &str) -> Hand {
         let file = own_dir().file(&format!("{graph}.rs"));
-        fs::write(&file, change(program_text(graph).into())).unwrap();
+        fs::write(&file, change(pipeline_text(graph).into())).unwrap();
         let mut h = Hand::of(file.to_path_buf(), graph, script);
         h.own = Some(file);
         h
     }
 
     fn of(file: PathBuf, graph: &str, script: &str) -> Hand {
-        // One every shipped program gives all it uses of: its view says nothing beyond its own.
-        let fed = !world_lines(&mr_testing::structure(graph)).is_empty();
+        // One every shipped pipeline gives all it uses of: its view says nothing beyond its own.
+        let fed = !world_lines(&mr_testing::pipeline(graph)).is_empty();
         let worlds = if fed { "world forest\n" } else { "" };
         let steps = script::parse(&format!("{worlds}{script}")).unwrap();
         let app = App::new(&[file.to_string_lossy().into_owned()], Some(Script::new(steps)), Launch::TestThread);
@@ -176,8 +176,8 @@ impl Hand {
         out.drop_without_applying_deltas();
     }
 
-    /// `n` frames, then more until every program is made and nothing is built: what stands
-    /// beside the lines changes when a program lands, so a place read before it is not where the
+    /// `n` frames, then more until every pipeline is made and nothing is built: what stands
+    /// beside the lines changes when a pipeline lands, so a place read before it is not where the
     /// pointer finds the thing after.
     pub fn frames(&mut self, n: usize) {
         (0..n).for_each(|_| self.frame(vec![]));
@@ -191,14 +191,14 @@ impl Hand {
         }
     }
 
-    /// Every program is made, nothing is built, and each has its tile's size.
+    /// Every pipeline is made, nothing is built, and each has its tile's size.
     pub fn at_rest(&self) -> bool {
         let graphs = &self.app.editor.graphs;
         let states = graphs.iter().map(|o| o.session.state());
         self.app.editor.compiled() && !graphs.iter().any(|o| o.session.resizing()) && !states.into_iter().any(|s| matches!(s, State::Building | State::Compiling { .. }))
     }
 
-    /// Until every program is made and nothing is built.
+    /// Until every pipeline is made and nothing is built.
     pub fn settle(&mut self) {
         self.frames(3);
         self.frames(8);
@@ -236,7 +236,7 @@ impl Hand {
 
     /// The name of `item` (a node, an input, an output) beside the line that makes it.
     pub fn named(&self, item: &Item) -> Rect {
-        let (Item::Node(name) | Item::Input(name) | Item::Output(name)) = item else { panic!("{item:?} has no name") };
+        let (Item::NodeInstance(name) | Item::Input(name) | Item::Output(name)) = item else { panic!("{item:?} has no name") };
         let line = self.app.editor.shown().unwrap().doc.line_of(&Made::Item(item.clone())).unwrap_or_else(|| panic!("no line makes {item:?}; said: {:?}", self.app.editor.log.iter().map(|l| &l.text).collect::<Vec<_>>()));
         let from = self.band(line).min;
         // The row's first words, or after a mark: left of any other row's readers of that name.
@@ -244,16 +244,16 @@ impl Hand {
         there.map(|t| t.1).min_by(|a, b| a.left().total_cmp(&b.left())).unwrap_or_else(|| panic!("no name of {item:?} beside line {line}"))
     }
 
-    /// The name of `node` beside its line.
-    pub fn node(&self, node: &str) -> Pos2 {
-        self.named(&Item::Node(node.into())).center()
+    /// The name of `instance` beside its line.
+    pub fn instance(&self, instance: &str) -> Pos2 {
+        self.named(&Item::NodeInstance(instance.into())).center()
     }
 
-    /// `words` in what is shown under the row of `node`, the one selected.
-    pub fn under(&self, node: &str, words: &str) -> Rect {
-        let row = self.named(&Item::Node(node.into()));
+    /// `words` in what is shown under the row of `instance`, the one selected.
+    pub fn under(&self, instance: &str, words: &str) -> Rect {
+        let row = self.named(&Item::NodeInstance(instance.into()));
         let below = self.clipped.iter().filter(|t| t.0 == words && t.1.top() >= row.bottom() - 2.0 && t.1.left() >= row.left() && t.2.contains(t.1.left_center()));
-        below.map(|t| t.1).min_by(|a, b| a.top().total_cmp(&b.top())).unwrap_or_else(|| panic!("no `{words}` under {node}: {:?}", self.texts.iter().map(|t| &t.0).collect::<Vec<_>>()))
+        below.map(|t| t.1).min_by(|a, b| a.top().total_cmp(&b.top())).unwrap_or_else(|| panic!("no `{words}` under {instance}: {:?}", self.texts.iter().map(|t| &t.0).collect::<Vec<_>>()))
     }
 
     /// The row of `item` beside its line, as far as the window goes to the right, a mark before its
@@ -355,18 +355,18 @@ impl Hand {
         self.app.editor.shown().unwrap().doc.text()
     }
 
-    pub fn graph(&self) -> mr_core::BuiltStructure {
+    pub fn graph(&self) -> mr_core::BuiltPipeline {
         self.app.editor.shown().unwrap().doc.graph().clone()
     }
 
-    /// The component of `node`.
-    pub fn component(&self, node: &str) -> String {
-        self.graph().nodes.iter().find(|n| n.id == node).unwrap().component.clone()
+    /// The node of `instance`.
+    pub fn node(&self, instance: &str) -> String {
+        self.graph().instances.iter().find(|n| n.id == instance).unwrap().node.clone()
     }
 
     /// The first edge from `from`.
-    pub fn edge_from(&self, from: &str) -> mr_core::structure::EdgeSpec {
-        self.graph().edges.iter().find(|e| e.from.node == from).unwrap().clone()
+    pub fn edge_from(&self, from: &str) -> mr_core::pipeline::EdgeSpec {
+        self.graph().edges.iter().find(|e| e.from.instance == from).unwrap().clone()
     }
 
     pub fn selected(&self) -> Vec<Item> {
@@ -378,10 +378,10 @@ impl Hand {
     }
 }
 
-/// The source of the program `name` ([`program_text`]) in a file every test shares (written
+/// The source of the pipeline `name` ([`pipeline_text`]) in a file every test shares (written
 /// where it differs): a document edited as it is, no copy made first; its host is built once for all. A test that saves takes a file of its own ([`own_source`]).
 pub fn source(name: &str) -> String {
-    shared(&format!("{name}-"), program_text(name))
+    shared(&format!("{name}-"), pipeline_text(name))
 }
 
 /// A directory of the test's own (numbered by its thread's name, the test's): the same test run
@@ -412,41 +412,42 @@ impl Replaced for str {
     }
 }
 
-/// Whether the devices the shipped program `name` asks for open here; said where they do not.
+/// Whether the devices the shipped pipeline `name` asks for open here; said where they do not.
 pub fn opens(name: &str) -> bool {
-    let made = mr_testing::compiled(&mr_testing::structure(name), &mr_parts::library(), mr_core::Options::default());
+    let made = mr_testing::compiled(&mr_testing::pipeline(name), &mr_parts::library(), mr_core::Options::default());
     if made.is_none() {
         eprintln!("SKIPPED: {name}: its devices cannot be opened here");
     }
     made.is_some()
 }
 
-/// The text of the source of program `name`, shipped or the tests' own ([`mr_testing::program`]).
-pub fn program_text(name: &str) -> &'static str {
-    mr_testing::program(name).text
+/// The text of the source of pipeline `name`, shipped or the tests' own
+/// ([`mr_testing::pipeline_code`]).
+pub fn pipeline_text(name: &str) -> &'static str {
+    mr_testing::pipeline_code(name).text
 }
 
 /// [`source_of`], in a file of the test's own ([`own_dir`]): one it may save into.
-pub fn own_source_of(g: &BuiltStructure) -> Scratch {
+pub fn own_source_of(g: &BuiltPipeline) -> Scratch {
     let file = own_dir().file("made.rs");
     fs::write(&file, made_text(g)).unwrap();
     file
 }
 
-/// A program's source building `g`, written by the editor's own edits into a new program's
+/// A pipeline's source building `g`, written by the editor's own edits into a new pipeline's
 /// (no host built for it), in a file every test shares.
-pub fn source_of(g: &BuiltStructure) -> String {
+pub fn source_of(g: &BuiltPipeline) -> String {
     shared("made-", &made_text(g))
 }
 
-/// The text of a program building `g`, made by the editor's edits ([`source_of`]).
-pub fn made_text(g: &BuiltStructure) -> String {
+/// The text of a pipeline building `g`, made by the editor's edits ([`source_of`]).
+pub fn made_text(g: &BuiltPipeline) -> String {
     made(g).text()
 }
 
-/// A new program's source (no host built for it) into which the editor's own edits put `g`, in
+/// A new pipeline's source (no host built for it) into which the editor's own edits put `g`, in
 /// a file of its own.
-pub fn made(g: &BuiltStructure) -> mr_editor::doc::Document {
+pub fn made(g: &BuiltPipeline) -> mr_editor::doc::Document {
     // Read whole as it is opened; the edits after are made in memory.
     let file = Scratch::new("making").file("made.rs");
     fs::write(&file, mr_editor::doc::NEW).unwrap();
@@ -476,27 +477,27 @@ pub fn shared(stem: &str, text: &str) -> String {
 
 /// The shipped renderers, by name.
 pub fn shipped() -> Vec<PathBuf> {
-    let all: Vec<PathBuf> = mr_parts::programs().iter().map(|p| p.name.into()).collect();
+    let all: Vec<PathBuf> = mr_parts::pipelines().iter().map(|p| p.name.into()).collect();
     assert!(!all.is_empty());
     all
 }
 
 
-/// What the program around `g` says: the tests' world feeds its inputs.
-pub fn chosen(g: &BuiltStructure) -> Around {
+/// What the pipeline around `g` says: the tests' world feeds its inputs.
+pub fn chosen(g: &BuiltPipeline) -> Around {
     Around { world: mr_testing::worlds_chosen(g).first().map(|c| c.1.clone()), ..Around::default() }
 }
 
 
-/// The editor's lines choosing the tests' world for the inputs of program `g`.
-pub fn world_lines(g: &mr_core::BuiltStructure) -> Vec<String> {
+/// The editor's lines choosing the tests' world for the inputs of pipeline `g`.
+pub fn world_lines(g: &mr_core::BuiltPipeline) -> Vec<String> {
     mr_testing::worlds_chosen(g).iter().take(1).map(|(_, w)| format!("world {w}")).collect()
 }
 
-/// The editor's lines for the shipped program `name`: the tests' world chosen for its inputs, what
-/// that world uses and the program lacks said not to be asked for first.
+/// The editor's lines for the shipped pipeline `name`: the tests' world chosen for its inputs, what
+/// that world uses and the pipeline lacks said not to be asked for first.
 pub fn shipped_lines(name: &str) -> Vec<String> {
-    let g = mr_testing::structure(name);
+    let g = mr_testing::pipeline(name);
     let uses = mr_testing::world_uses();
     let off = g.inputs.iter().flat_map(|i| i.fields.iter().map(move |f| (&i.name, f)));
     let off = off.filter(|(_, f)| f.1 == 0.0 && uses.contains(f.0.as_str())).map(|(i, f)| format!("input-field {i} {} 0", f.0));
@@ -555,7 +556,7 @@ pub fn until(s: &mut Session, drive: &Drive, what: &str, done: impl Fn(&Session)
     said
 }
 
-/// Goes on, the frames of every open program shown in a tile of `size`, until `done`; a test
+/// Goes on, the frames of every open pipeline shown in a tile of `size`, until `done`; a test
 /// waiting over ten minutes fails saying what it waited for, the shown session's state and the
 /// log.
 pub fn until_shown(e: &mut mr_editor::editor::Editor, size: [u32; 2], what: &str, done: impl Fn(&mr_editor::editor::Editor) -> bool) {
@@ -576,13 +577,13 @@ pub fn until_shown(e: &mut mr_editor::editor::Editor, size: [u32; 2], what: &str
 /// The library, its pinhole camera refusing an eye farther along x than its knob `reach` says.
 pub fn near_only() -> mr_core::Library {
     let mut lib = mr_parts::library();
-    let mut c = lib.component("pinhole_camera").expect("a camera");
+    let mut c = lib.node("pinhole_camera").expect("a camera");
     c.knobs.push(mr_core::KnobDecl { name: "reach", default: Some(1000.0), doc: "planted", ..mr_core::KnobDecl::NONE });
     c.functions.iter_mut().for_each(|f| f.apis = vec!["scalar"]);
     c.code = vec![];
     let (new, from, view) = (c.new.clone(), c.inputs[0].role(), c.inputs[0].stored.expect("a view is stored"));
     let x = view.fields.iter().find(|f| f.name == "x").expect("where the eye is").word;
-    c.new = mr_core::node_maker(move |k| {
+    c.new = mr_core::instance_maker(move |k| {
         let reach = k.get("reach");
         mr_testing::around::around(new(k), move |inner, function, io| {
             if f64::from(f32::from_bits((view.upload)(io.read_value(from).expect("a view"))[x])) > reach {
@@ -591,11 +592,11 @@ pub fn near_only() -> mr_core::Library {
             inner.call(function, io);
         })
     });
-    mr_testing::remade(&mut lib, "pinhole_camera", mr_core::component_maker(move || c.clone()));
+    mr_testing::remade(&mut lib, "pinhole_camera", mr_core::node_maker(move || c.clone()));
     lib
 }
 
-/// The program shown by `e` run of the library [`near_only`].
+/// The pipeline shown by `e` run of the library [`near_only`].
 pub fn run_near_only(e: &mut mr_editor::editor::Editor) {
     run_of(e, near_only());
 }
@@ -608,21 +609,21 @@ const ON_THE_GPU: [&str; 7] = ["cam", "store", "walk", "prim", "share", "opennes
 pub fn holding(text: String) -> String {
     let gpu = "        let gpu = s.unit(&[\"gpu\"]).named(\"gpu\");\n        let view = ";
     let changed = text.replaced("        let view = ", gpu).replaced(".field(\"h\", 200)", ".field(\"h\", 200).field(\"occlusion\", 1)");
-    let on = |text: String, node: &&str| text.replaced(&format!(".named(\"{node}\")"), &format!(".named(\"{node}\").within(gpu)"));
+    let on = |text: String, instance: &&str| text.replaced(&format!(".named(\"{instance}\")"), &format!(".named(\"{instance}\").within(gpu)"));
     ON_THE_GPU.iter().fold(changed, on)
 }
 
 /// The line changing the knob of [`holding`].
 pub const HELD_KNOB: &str = "knob openness reach 8";
 
-/// Whether the program of [`holding`] opens here.
+/// Whether the pipeline of [`holding`] opens here.
 pub fn holding_opens() -> bool {
     opens(&format!("spine view.occlusion=1 {}", ON_THE_GPU.map(|n| format!("{n}.place=gpu")).join(" ")))
 }
 
-/// The program shown by `e` run of the library `lib`.
+/// The pipeline shown by `e` run of the library `lib`.
 pub fn run_of(e: &mut mr_editor::editor::Editor, lib: mr_core::Library) {
-    let (pose, id) = (e.pose, e.shown().expect("a program shown").id);
+    let (pose, id) = (e.pose, e.shown().expect("a pipeline shown").id);
     let open = e.graphs.iter_mut().find(|o| o.id == id).expect("it is open");
     let drive = mr_editor::session::Drive { pose: pose.as_ref(), launch: mr_editor::session::Launch::TestThread, ..Default::default() };
     open.session = mr_editor::session::Session::with_library("near", open.doc.graph(), lib, open.doc.around(), &drive, e.leaving.clone());
@@ -633,7 +634,7 @@ pub fn far_off(pose: mr_parts::flown::Pose) -> mr_parts::flown::Pose {
     mr_parts::flown::Pose { eye: [2000.0, pose.eye[1], pose.eye[2]], ..pose }
 }
 
-/// The text of the program `discover`, its discoverer given the volume of a second storage beside
+/// The text of the pipeline `discover`, its discoverer given the volume of a second storage beside
 /// the walk of the first.
 pub fn two_storages(text: String) -> String {
     text

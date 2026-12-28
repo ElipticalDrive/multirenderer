@@ -1,4 +1,4 @@
-//! The window's UI: a toolbar, the view of the running programs, the shown program's text and
+//! The window's UI: a toolbar, the view of the running pipelines, the shown pipeline's text and
 //! state, the status, the library, the log. It reads the editor and pushes commands; it changes nothing itself.
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
@@ -53,17 +53,17 @@ pub struct Ui {
     picker: picker::Picker,
     library: library::Library,
     menu: menu::Menu,
-    /// The text being edited, per open program.
+    /// The text being edited, per open pipeline.
     texts: HashMap<u64, text::Text>,
-    /// The tiles' pictures, by program and output.
+    /// The tiles' pictures, by pipeline and output.
     pictures: HashMap<(u64, String), viewport::Picture>,
     /// The tile being saved.
     saving: Option<viewport::Saving>,
-    /// Where the programs with no file are to be saved, asked before closing.
+    /// Where the pipelines with no file are to be saved, asked before closing.
     files: HashMap<u64, String>,
     /// Whether a tile has the keyboard.
     flying: bool,
-    /// The size this frame gives each program: that of the tile of the first of its values drawn,
+    /// The size this frame gives each pipeline: that of the tile of the first of its values drawn,
     /// in the order it gives them.
     sizes: HashMap<u64, (usize, [u32; 2])>,
     fullscreen: bool,
@@ -220,11 +220,11 @@ impl Ui {
         }
     }
 
-    /// The shown program's state, the reasons it does not compile, its text.
+    /// The shown pipeline's state, the reasons it does not compile, its text.
     fn text(&mut self, editor: &mut Editor, ui: &mut egui::Ui) {
         ui.add_space(4.0);
         let Some(open) = editor.shown() else {
-            ui.label("No program is open.");
+            ui.label("No pipeline is open.");
             return;
         };
         let (id, name) = (open.id, open.name(&editor.graphs));

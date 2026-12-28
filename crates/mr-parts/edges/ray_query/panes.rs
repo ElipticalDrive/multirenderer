@@ -15,7 +15,7 @@ use super::{Exit, Full, Hit, Orientation, Place, RayQuery, Reach, Set, side};
 use crate::{cone::Cast, image::Rgb, spot::LetsLight};
 use mr_core::{Members, Ray};
 
-/// The knob `layers` of a component seeing through surfaces ([`Panes`]): the most surfaces met
+/// The knob `layers` of a node seeing through surfaces ([`Panes`]): the most surfaces met
 /// along one ray, the light let through the last of them lost; its technique and its reference
 /// have it alike, each stating its default. It counts only with transparency.
 pub(crate) fn layers_knob(default: f64) -> mr_core::KnobDecl {

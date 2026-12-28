@@ -1,6 +1,6 @@
 //! A renderer built through its host in the tests: the world's exposed faces scattered, nearest
 //! wins, then shaded.
-use mr_core::structure::{Build, Structure};
+use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{ChangesFaces, FaceHits, Shading, ViewCamera};
 
 /// The renderer.
@@ -9,7 +9,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("camera data")
             .named("view")
             .field("w", 320)

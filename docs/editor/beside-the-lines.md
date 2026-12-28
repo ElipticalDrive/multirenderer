@@ -1,18 +1,18 @@
 ## Beside the lines
 
 Right of the code, scrolling with it, stands what each line makes, by the
-place the structure recorded (which moves with the text as it is typed): a node, input, output or
+place the pipeline recorded (which moves with the text as it is typed): a node instance, input, output or
 unit in a row at its line, those of several calls in one line under each other, each led to from
 its line; what one call makes several times (a loop) side by side.
-The row has its name, its component `⏷` (an input its type and [the world feeding
+The row has its name, its node `⏷` (an input its type and [the world feeding
 it](the-boundary.md), an output what it shows, a unit its
 devices), `⚠` with the reason where one names it, its time (`🔥 cost` above measures it), whether
 it is being built and how often the last frame ran it, `⬅` what it reads and `➡` who reads it, the
 unit, API and devices it states, and its knobs, bright where not at their default. A row longer
-than its room is cut: a click on the name selects the node and opens it in full. Then its reasons,
+than its room is cut: a click on the name selects the node instance and opens it in full. Then its reasons,
 its placement, each port with its edges and its knobs as rows stand under the name.
 
-- *The component*, and in full the unit, the API and the devices: a click opens the picker.
+- *The node*, and in full the unit, the API and the devices: a click opens the picker.
 - *What an output shows* (`shows shade.colour ⏷`): the picker lists every port, first the one shown
   before the last change (`shown before`). A click on a port shows it instead of what the output
   shows; `👁 as well`, at the right of its row, shows it in a tile of its own as `👁` at an edge does,
@@ -39,14 +39,14 @@ knobs set live kept. What another file makes is listed above the code with its f
 reason that names a node, an edge or a unit stands at the line that makes it, as a build's
 diagnostic does.
 
-**A knob of the program's own** (`s.knob(...)`, or `s.times(...)` where it counts: [Writing a
+**A knob of the pipeline's own** (`s.knob(...)`, or `s.times(...)` where it counts: [Writing a
 renderer](../overview/writing-a-renderer.md)) stands as a row beside the line that states it; one
 that counts stands also under the count of what its rounds made, once that is clicked. Set, the
-program is run again with it in the process it runs in, nothing built: what it makes now is shown at
+pipeline is run again with it in the process it runs in, nothing built: what it makes now is shown at
 once and swapped in when compiled, the other nodes going on with their state and the knobs set live
-kept. A value outside its range is refused, and so is one the program builds nothing with, the
-reason at its line. It is a setting of the program, kept with the session as those it was opened
-with (`count=5`), and not written into the source: undo takes it back, and a shipped program takes
+kept. A value outside its range is refused, and so is one the pipeline builds nothing with, the
+reason at its line. It is a setting of the pipeline, kept with the session as those it was opened
+with (`count=5`), and not written into the source: undo takes it back, and a shipped pipeline takes
 one without a copy of your own. One stated only where another knob has some value is kept while it
 is not stated.
 
@@ -64,13 +64,13 @@ frame that ran nothing measured nothing, and the times stand. A node run on a de
 `not measured`: its time is not known, never shown as cheap.
 
 **The Cost pane** (🔥 Cost, `show cost`) is the same measuring as a table. Shown, it turns the
-measuring on for the shown program (the run starts again measuring); hidden again (another tab in
+measuring on for the shown pipeline (the run starts again measuring); hidden again (another tab in
 front, its dock collapsed) it turns off what it turned on, unless 🔥 had turned it on before.
 Its header says the last measured frame's milliseconds (the driver's turn giving it: inputs,
 knobs, the renderer's frame, files written, the status asked), the frames per second over the
 last second and the share of the frame its rows hold. Its rows, largest first: each function
 the frame ran (its milliseconds, its share as a bar, how many times it ran, its node's sum); each
-part of the frame outside the functions, each measured: in the program, `set knobs and inputs`,
+part of the frame outside the functions, each measured: in the pipeline, `set knobs and inputs`,
 `feed the producers`, `carry values over`, `give to the producers`, `read the outputs back` (an output whose writer did not run
 since it was last read is handed the words read then, not read again; an output nobody shows,
 saves or writes every frame is not read back, its last value kept); in the driver, `inputs:
@@ -84,14 +84,14 @@ nothing changed runs no function: its rows are the parts alone.
 
 **The Explain pane** (💡 Explain, `show explain`) says what the pointer is over, as the hint line
 learns it (kept while the pointer is over the pane itself, to be read), else what is selected in the
-shown program, in sentences: a port, its type, what feeds or reads it and why it has no
-connection, then the reasons naming its node; a value's row (beside the lines, in the Knobs pane, the
+shown pipeline, in sentences: a port, its type, what feeds or reads it and why it has no
+connection, then the reasons naming its node instance; a value's row (beside the lines, in the Knobs pane, the
 Inspector or the Inputs pane), its value and documentation, its default, the values it takes by name,
-who sets it and what a click on its mark does, why it is refused; a node, its component and what the
-component's documentation says it is for, each input with its type and what feeds it (or that it
+who sets it and what a click on its mark does, why it is refused; a node instance, its node and what the
+node's documentation says it is for, each input with its type and what feeds it (or that it
 needs a connection, may go without or needs one of its group), each output with its type and what
 reads it; an edge, its two ends, its type, when its value arrives (in this frame, late, asynchronous,
-iterated) and how it came out compiled with the program's reason; an input node, what feeds it and
+iterated) and how it came out compiled with the pipeline's reason; an input node, what feeds it and
 each field with who sets it; then every reason naming what is explained. With nothing pointed at or
 selected it lists the table below, each mark as it is drawn beside its meaning: what is drawn beside
 the lines, the legend and this document read one table of marks.
@@ -100,12 +100,12 @@ the lines, the legend and this document read one table of marks.
 
 | Mark | Means |
 |---|---|
-| a grey ground behind a node, input, output or unit and all of it | selected |
+| a grey ground behind a node instance, input, output or unit and all of it | selected |
 | a line of the source on orange | it makes what is selected |
 | a line of the source on red, red words after it | a reason names what the line makes, or the build fails at it |
 | a red `⚠` before a name | a reason names it (hover: the reasons; selected, they stand under it) |
 | a grey `ℹ` before a name | two of its inputs are expected to be of the same data, and nothing guarantees it (hover: what each is of; selected, it stands under it): it works on what it is given |
-| a component in red | the library has none of that name |
+| a node in red | the library has none of that name |
 | an edge's other end in red, red words after it | a reason names the edge |
 | `by hand` | it is changed in the source's text alone (hover: why; a click goes to the line) |
 | `⏷` | what stands before it is chosen: a click lists the others |
@@ -116,7 +116,7 @@ the lines, the legend and this document read one table of marks.
 | a dim knob | it is at its default |
 | a bright knob | it differs from its default |
 | a knob's or a field's value in red, red text under its row | its value is refused, or what is typed is not a value: the text says why |
-| `N ms · N %` in orange | its measured time in a frame and its share of all nodes' (the switch `🔥 cost` over the text) |
+| `N ms · N %` in orange | its measured time in a frame and its share of all node instances' (the switch `🔥 cost` over the text) |
 | `◔ building` in green | code of it is being built |
 | `↻ ×K` in orange | the last frame ran it K rounds |
 | `◌ unchanged` in grey | the last frame ran nothing of it |
@@ -125,11 +125,11 @@ the lines, the legend and this document read one table of marks.
 **How an edge came out**, as the Explain pane and the Status say it: `fused`, the reader computes the
 value in place, its writer's code compiled into its own (the value is still stored for any other
 reader, and a writer whose every read is fused is not run); `stored`, the value is written to a
-buffer and read from there, the program's reason saying why it is not fused; `compiled in`, the value
+buffer and read from there, the pipeline's reason saying why it is not fused; `compiled in`, the value
 is an open function (only called, never stored, such as one asked along a ray) whose code is
-compiled into its caller's; `called`, its caller calls it through the value while the program runs.
+compiled into its caller's; `called`, its caller calls it through the value while the pipeline runs.
 
 **Reasons in place.** Every reason the compiler gives stands at the line that makes what it names
 and in full under that, once selected; one that names nothing a line makes is in the Status and the
-Log. A program that does not compile is shown as it is, the last one that did compile still running
+Log. A pipeline that does not compile is shown as it is, the last one that did compile still running
 (the state says so).

@@ -1,7 +1,7 @@
-//! The format an output is given in, as whoever reads it asks ([`Program::give_as`]): its words,
-//! where it lives, or memory of its device shared between processes. The program makes and keeps
-//! that memory through its back ends ([`crate::Backend::share`]); how a device does it, none but
-//! they know.
+//! The format an output is given in, as whoever reads it asks ([`CompiledPipeline::give_as`]): its
+//! words, where it lives, or memory of its device shared between processes. The pipeline makes and
+//! keeps that memory through its back ends ([`crate::Backend::share`]); how a device does it, none
+//! but they know.
 use std::{
     any::Any,
     io,
@@ -11,7 +11,7 @@ use std::{
     },
 };
 
-use super::{Program, run::ON_HOST};
+use super::{CompiledPipeline, run::ON_HOST};
 use crate::{Buf, scheduler::waiting, wire::{In, Out, Wire}};
 
 /// How an output is given to its reader.
@@ -20,7 +20,7 @@ pub enum Format {
     /// As its words, read back to the host where it lives on a device.
     #[default]
     Words,
-    /// Where it lives ([`super::Output::lives`]), for a reader sharing the program's device.
+    /// Where it lives ([`super::Output::lives`]), for a reader sharing the pipeline's device.
     Here,
     /// In memory of its device that other processes of the machine open
     /// ([`super::Output::shared`]).
@@ -44,8 +44,8 @@ impl Wire for Format {
 
 /// An output in memory of its device that any process of the machine opens
 /// ([`crate::Backend::open_shared`] of the API `api`, on the same device). While any clone of it is
-/// held, or what was opened from it, the memory keeps this value: what the program gives next is in
-/// other memory.
+/// held, or what was opened from it, the memory keeps this value: what the pipeline gives next is
+/// in other memory.
 #[derive(Clone)]
 pub struct Shared {
     /// The API, by name, whose back end gave it.
@@ -102,7 +102,7 @@ pub(super) struct Kept {
     room: usize,
     /// What it was last given as; its `held` is the buffer.
     given: Shared,
-    /// Its writer's runs and the run when it was given ([`Program::output_words`]).
+    /// Its writer's runs and the run when it was given ([`CompiledPipeline::output_words`]).
     at: (u64, u64),
 }
 
@@ -112,9 +112,9 @@ impl Kept {
     }
 }
 
-impl Program {
+impl CompiledPipeline {
     /// Names the format each output of `formats` is given in from the next run on; any not named
-    /// is given as its words, as a program starts. One not given as words is not read back to the
+    /// is given as its words, as a pipeline starts. One not given as words is not read back to the
     /// host. Where it cannot be given so, it is given as its words with the reason
     /// ([`super::Output::instead`]). A name of no output is refused, the formats as before.
     pub fn give_as(&mut self, formats: &[(&str, Format)]) -> Result<(), String> {
@@ -126,7 +126,7 @@ impl Program {
         Ok(())
     }
 
-    /// The format output `name` is given in ([`Program::give_as`]).
+    /// The format output `name` is given in ([`CompiledPipeline::give_as`]).
     pub(super) fn format(&self, name: &str) -> Format {
         self.caller.formats.get(name).copied().unwrap_or_default()
     }

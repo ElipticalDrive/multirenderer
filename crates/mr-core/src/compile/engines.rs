@@ -1,4 +1,4 @@
-//! The run's devices and APIs, and which of them each node runs on.
+//! The run's devices and APIs, and which of them each node instance runs on.
 
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -52,7 +52,7 @@ struct OpenedOnce {
     backend: OnceLock<Arc<dyn Backend>>,
 }
 
-/// A back end of this program: an API on a device, opened once something read runs on it.
+/// A back end of this pipeline: an API on a device, opened once something read runs on it.
 #[derive(Clone)]
 pub(crate) struct Engine {
     pub(super) device: &'static str,
@@ -63,7 +63,7 @@ pub(crate) struct Engine {
     /// Its extension's code of the combines types state ([`crate::ApiDecl::combines`]).
     pub(super) combines: &'static [(&'static str, crate::CombineCode)],
     open: OpenApi,
-    /// Opened, by whichever of the programs holding it needs it first.
+    /// Opened, by whichever of the pipelines holding it needs it first.
     opened: Arc<OpenedOnce>,
 }
 
@@ -106,18 +106,18 @@ impl Engine {
     }
 }
 
-/// The devices and APIs (indices) node `spec` runs on in a unit of `unit`'s devices: as it
+/// The devices and APIs (indices) node instance `spec` runs on in a unit of `unit`'s devices: as it
 /// states them, each defaulting only where one choice exists; one pair per device it names
-/// (several split it), or one among all of its unit's. Where its component has code in none of
+/// (several split it), or one among all of its unit's. Where its node has code in none of
 /// several APIs, the first of them and why it cannot run there, in `unfit`: a refusal if it is used.
-/// Native APIs it has no code of its own for run it alike, as its node's object: where the one the
-/// system runs in is among those of the system's device, that is the one.
+/// Native APIs it has no code of its own for run it alike, as its node instance's object: where the
+/// one the system runs in is among those of the system's device, that is the one.
 pub(super) fn choose(
     lib: &Library,
     devices: &Devices,
     unit: &[usize],
-    spec: &crate::structure::NodeSpec,
-    decl: &crate::Component,
+    spec: &crate::pipeline::InstanceSpec,
+    decl: &crate::Node,
     unfit: &mut Vec<Invalid>,
 ) -> Result<Vec<(usize, usize)>, Invalid> {
     let wrong = |e: String| Invalid::new(Why::Placement, &spec.id, e);
@@ -140,21 +140,21 @@ pub(super) fn choose(
     Ok(chosen)
 }
 
-/// Whether a device among `ds` has code for `decl` where node `spec` states its place: one of
-/// the devices it names (any where it names none), in the API it names (any likewise).
-pub(super) fn has_place(lib: &Library, devices: &Devices, ds: &[usize], spec: &crate::structure::NodeSpec, decl: &crate::Component) -> bool {
+/// Whether a device among `ds` has code for `decl` where node instance `spec` states its place: one
+/// of the devices it names (any where it names none), in the API it names (any likewise).
+pub(super) fn has_place(lib: &Library, devices: &Devices, ds: &[usize], spec: &crate::pipeline::InstanceSpec, decl: &crate::Node) -> bool {
     let named = |d: &&usize| spec.on.is_empty() || spec.on.iter().any(|n| n == devices.slots[**d].name);
     let fits = |a: &usize| spec.api.as_deref().is_none_or(|x| x == lib.apis()[*a].0) && lib.has_code(decl, lib.apis()[*a].0);
     ds.iter().filter(named).any(|&d| devices.slots[d].apis.iter().any(fits))
 }
 
-/// The device and API (indices) among devices `ds` for node `spec` ([`choose`]).
+/// The device and API (indices) among devices `ds` for node instance `spec` ([`choose`]).
 fn choose_among(
     lib: &Library,
     devices: &Devices,
     ds: Vec<usize>,
-    spec: &crate::structure::NodeSpec,
-    decl: &crate::Component,
+    spec: &crate::pipeline::InstanceSpec,
+    decl: &crate::Node,
     unfit: &mut Vec<Invalid>,
 ) -> Result<(usize, usize), Invalid> {
     let wrong = |e: String| Invalid::new(Why::Placement, &spec.id, e);
@@ -204,7 +204,7 @@ fn choose_among(
     match (fitting.as_slice(), pairs.as_slice()) {
         ([one], _) | ([], [one]) => Ok(*one),
         ([], several) => {
-            let why = format!("`{}` has code in none of the APIs of its unit's devices ({})", spec.component, described(&ds));
+            let why = format!("`{}` has code in none of the APIs of its unit's devices ({})", spec.node, described(&ds));
             let first = several.first().copied();
             first.inspect(|_| unfit.push(Invalid::new(Why::Unfit, &spec.id, &why))).ok_or_else(|| Invalid::new(Why::Unfit, &spec.id, &why))
         }
@@ -218,9 +218,9 @@ fn choose_among(
     }
 }
 
-/// Whether a node of component `c` can be split across devices: every function it runs is per index
-/// of a grid (each call's result depends on its own index only, so shares of its cells can run
-/// anywhere) and writes no state, and the type of each output states its split
+/// Whether a node instance of node `c` can be split across devices: every function it runs is per
+/// index of a grid (each call's result depends on its own index only, so shares of its cells can
+/// run anywhere) and writes no state, and the type of each output states its split
 /// ([`crate::Splitting`]); none runs its calls in bands ([`crate::FnDecl::band`]). On a work group
 /// (`group`), per item of a set too: a piece of one is a set; and an output may be of a split type,
 /// its join the one its bundle carries, refused where it carries none ([`crate::split`]). On a work
@@ -228,7 +228,7 @@ fn choose_among(
 /// the shares join by the scatter's combine through the stored form
 /// ([`crate::Combine::join_words`]); refused, by name, where that combine depends on the order
 /// values land in, or the output has no stored form.
-pub(super) fn splits(c: &crate::Component, group: bool) -> Result<(), String> {
+pub(super) fn splits(c: &crate::Node, group: bool) -> Result<(), String> {
     let how = if group { "is put on a work group" } else { "is split across devices" };
     let over = if group { "a grid or a set" } else { "a grid" };
     for f in &c.functions {

@@ -1,15 +1,15 @@
-//! A caller of open functions over `Domain::Once` (one call a frame, no index), with planted
-//! components defined here (their node objects and element functions in
+//! A caller of open functions over `Domain::Once` (one call a run, no index), with planted
+//! nodes defined here (their node instance objects and element functions in
 //! `mr_parts::planted::once`): a table giving `pick(k) = 7 k + 3`, and a caller returning
 //! `pick(5) + pick(7)`. On the CPU apart (the table's value called at run time through its
-//! dynamic form) and fused (the caller built with the table's own value compiled in, calling
-//! none through the dynamic form), and on the GPU apart and fused: each frame's value is the one
+//! dynamic code) and fused (the caller built with the table's own value compiled in, calling
+//! none through the dynamic code), and on the GPU apart and fused: each run's value is the one
 //! computed directly.
 //!
 //! The same calls hoisted out of a function over items: a node whose function over `Once` asks
 //! the table into its own state (declaring no read of it), and whose function over items reads
 //! that state; each item's value is the one computed directly, all four ways, and apart on the
-//! CPU the table is called on the first frame only (its reads unchanged after).
+//! CPU the table is called on the first run only (its reads unchanged after).
 //!
 //! And built code where a table made of another is made at run time (a caller over
 //! `Once` stating no element function calls it) while a built caller calls both.
@@ -17,13 +17,13 @@ use mr_testing::unopened;
 
 use mr_core::EdgeFn;
 use mr_core::{
-    Access, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Library, Options,
-    OutputRole, Port, Program, Read, Write,
+    Access, Node, Domain, DynInstance, FnDecl, BuiltPipeline, InputRole, Library, Options,
+    OutputRole, Port, CompiledPipeline, Read, Write,
 };
 use mr_parts::passed;
 use mr_parts::planted::{self, once};
 use mr_testing::{built, placed};
-use mr_core::structure::Part as _;
+use mr_core::pipeline::Part as _;
 
 mr_core::roles! { in { table, first, ks, second } out { table, out, ks } }
 
@@ -51,8 +51,8 @@ fn table_port(name: &'static str) -> Port {
     Port::of::<once::Value>(name).code(apis().0, once::OPEN).functions(const { &[EdgeFn::closure("pick", &[("k", passed::COUNT)], passed::COUNT)] })
 }
 
-fn component(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: fn() -> Box<dyn DynNode>, scalar: &'static str, wgsl: &'static str) -> Component {
-    planted::component(inputs, outputs, vec![f], move |_| new(), scalar, wgsl, apis())
+fn node(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: fn() -> Box<dyn DynInstance>, scalar: &'static str, wgsl: &'static str) -> Node {
+    planted::node(inputs, outputs, vec![f], move |_| new(), scalar, wgsl, apis())
 }
 
 const TABLE_WGSL: &str = "
@@ -67,23 +67,23 @@ fn $self.ask() -> u32 {
 }
 ";
 
-fn table() -> Component {
+fn table() -> Node {
     let f = FnDecl {
         writes: vec![Out::table.write(mr_core::Out::Callable)],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("table", Domain::Open)
     };
-    component(vec![], vec![table_port("table")], f, || Box::new(once::Giver), once::GIVE, TABLE_WGSL)
+    node(vec![], vec![table_port("table")], f, || Box::new(once::Giver), once::GIVE, TABLE_WGSL)
 }
 
-fn asker() -> Component {
+fn asker() -> Node {
     let f = FnDecl {
         reads: vec![In::table.read(Access::Calls)],
         writes: vec![Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("ask", Domain::Once)
     };
-    component(vec![table_port("table")], vec![list("out")], f, || Box::new(once::Asker), once::ASK, ASK_WGSL)
+    node(vec![table_port("table")], vec![list("out")], f, || Box::new(once::Asker), once::ASK, ASK_WGSL)
 }
 
 const HOISTER_WGSL: &str = "
@@ -99,16 +99,16 @@ fn $self.each(i: u32, count: u32, area: vec2<u32>, k: u32) -> u32 {
 /// The number of items the hoisting caller runs over.
 const ITEMS: u32 = 13;
 
-fn count() -> Component {
+fn count() -> Node {
     let f = FnDecl {
         writes: vec![Out::ks.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("count", Domain::Once)
     };
-    component(vec![], vec![list("ks")], f, || Box::new(once::Count(ITEMS)), "", "")
+    node(vec![], vec![list("ks")], f, || Box::new(once::Count(ITEMS)), "", "")
 }
 
-fn hoister() -> Component {
+fn hoister() -> Node {
     let prime = FnDecl {
         reads: vec![Read::Input { input: 0, how: Access::Calls }],
         writes: vec![Write::State],
@@ -122,19 +122,19 @@ fn hoister() -> Component {
         ..FnDecl::new("each", Domain::Items { input: 1 })
     };
     let inputs = vec![table_port("table"), list("ks")];
-    let mut c = component(inputs, vec![list("out")], prime, || Box::<once::Hoister>::default(), once::HOIST, HOISTER_WGSL);
+    let mut c = node(inputs, vec![list("out")], prime, || Box::<once::Hoister>::default(), once::HOIST, HOISTER_WGSL);
     c.functions.push(each);
     c
 }
 
 fn library() -> Library {
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([(Planted::Table.name(), mr_core::component_maker(table)), (Planted::Asker.name(), mr_core::component_maker(asker))]);
-    lib.components_mut().extend([(Planted::Count.name(), mr_core::component_maker(count)), (Planted::Hoister.name(), mr_core::component_maker(hoister))]);
+    lib.nodes_mut().extend([(Planted::Table.name(), mr_core::node_maker(table)), (Planted::Asker.name(), mr_core::node_maker(asker))]);
+    lib.nodes_mut().extend([(Planted::Count.name(), mr_core::node_maker(count)), (Planted::Hoister.name(), mr_core::node_maker(hoister))]);
     lib
 }
 
-fn structure(gpu: bool) -> BuiltStructure {
+fn pipeline(gpu: bool) -> BuiltPipeline {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
         let t = placed(s.add(Planted::Table).named("t"), gpu);
@@ -154,7 +154,7 @@ fn a_caller_over_once_calls_its_provider_s_open_functions_whichever_way_it_runs(
         let what = format!("{} {}", if gpu { "gpu" } else { "cpu" }, if fused { "fused" } else { "apart" });
         // An edge of open functions takes no mark: it is built with its caller, or not (`fuse`).
         let options = Options { fuse: fused, ..Options::default() };
-        let mut p = match Program::compile_with(&structure(gpu), &lib, options) {
+        let mut p = match CompiledPipeline::compile_with(&pipeline(gpu), &lib, options) {
             Err(e) if unopened(&e) => {
                 eprintln!("SKIPPED {what}: {e:?}");
                 continue;
@@ -163,19 +163,19 @@ fn a_caller_over_once_calls_its_provider_s_open_functions_whichever_way_it_runs(
             Ok(p) => p,
         };
         let open = p.open_calls();
-        for frame in 0..3 {
+        for run in 0..3 {
             open.counting(true);
             let out = p.next_stored().unwrap_or_else(|f| panic!("{what}: {f}"));
             let calls = open.calls();
             open.counting(false);
             let (_, words, _) = out.iter().find(|(n, _, _)| n == "ask").unwrap_or_else(|| panic!("{what}: no output"));
-            assert_eq!(**words, vec![want], "{what}, frame {frame}");
+            assert_eq!(**words, vec![want], "{what}, run {run}");
             if !gpu && fused {
-                assert_eq!(calls, 0, "{what}, frame {frame}: calls through the dynamic form in the built form");
+                assert_eq!(calls, 0, "{what}, run {run}: calls through the dynamic code in the built code");
             }
-            // A pure function over unchanged reads is not run again: the first frame calls.
-            if !gpu && !fused && frame == 0 {
-                assert!(calls >= 2, "{what}, frame {frame}: {calls} calls through the dynamic form");
+            // A pure function over unchanged reads is not run again: the first run calls.
+            if !gpu && !fused && run == 0 {
+                assert!(calls >= 2, "{what}, run {run}: {calls} calls through the dynamic code");
             }
         }
         ran += 1;
@@ -183,7 +183,7 @@ fn a_caller_over_once_calls_its_provider_s_open_functions_whichever_way_it_runs(
     assert!(ran >= 2, "ran {ran} of 4 ways");
 }
 
-fn hoisted(gpu: bool) -> BuiltStructure {
+fn hoisted(gpu: bool) -> BuiltPipeline {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
         let t = placed(s.add(Planted::Table).named("t"), gpu);
@@ -196,14 +196,14 @@ fn hoisted(gpu: bool) -> BuiltStructure {
 }
 
 #[test]
-fn calls_made_once_a_frame_into_state_are_read_per_item_whichever_way_it_runs() {
+fn calls_made_once_a_run_into_state_are_read_per_item_whichever_way_it_runs() {
     let lib = library();
     let want: Vec<u32> = (0..ITEMS).map(|k| direct() + k).collect();
     let mut ran = 0;
     for (gpu, fused) in [(false, false), (false, true), (true, false), (true, true)] {
         let what = format!("{} {}", if gpu { "gpu" } else { "cpu" }, if fused { "fused" } else { "apart" });
         let options = Options { fuse: fused, ..Options::default() };
-        let mut p = match Program::compile_with(&hoisted(gpu), &lib, options) {
+        let mut p = match CompiledPipeline::compile_with(&hoisted(gpu), &lib, options) {
             Err(e) if unopened(&e) => {
                 eprintln!("SKIPPED {what}: {e:?}");
                 continue;
@@ -212,17 +212,17 @@ fn calls_made_once_a_frame_into_state_are_read_per_item_whichever_way_it_runs() 
             Ok(p) => p,
         };
         let open = p.open_calls();
-        for frame in 0..3 {
+        for run in 0..3 {
             open.counting(true);
             let out = p.next_stored().unwrap_or_else(|f| panic!("{what}: {f}"));
             let calls = open.calls();
             open.counting(false);
             let (_, words, _) = out.iter().find(|(n, _, _)| n == "each").unwrap_or_else(|| panic!("{what}: no output"));
-            assert_eq!(**words, want, "{what}, frame {frame}");
+            assert_eq!(**words, want, "{what}, run {run}");
             if !gpu {
-                // Two calls of the table, once a frame, only while its reads change; none built.
-                let made = if fused || frame > 0 { 0 } else { 2 };
-                assert_eq!(calls, made, "{what}, frame {frame}: calls through the dynamic form");
+                // Two calls of the table, once a run, only while its reads change; none built.
+                let made = if fused || run > 0 { 0 } else { 2 };
+                assert_eq!(calls, made, "{what}, run {run}: calls through the dynamic code");
             }
         }
         ran += 1;
@@ -230,10 +230,10 @@ fn calls_made_once_a_frame_into_state_are_read_per_item_whichever_way_it_runs() 
     assert!(ran >= 2, "ran {ran} of 4 ways");
 }
 
-/// A structure where `b`, built, calls the table `t` and the table `r` made of it, in either order,
+/// A pipeline where `b`, built, calls the table `t` and the table `r` made of it, in either order,
 /// while `a`, stating no element function, calls `r` at run time, so `r` is made there from `t`'s
 /// value.
-fn relayed(swapped: bool) -> BuiltStructure {
+fn relayed(swapped: bool) -> BuiltPipeline {
     built(|s| {
         let t = s.add(Planted::Table).named("t");
         let r = s.add(Planted::Relay).named("r");
@@ -250,7 +250,7 @@ fn relayed(swapped: bool) -> BuiltStructure {
 }
 
 /// A built function calls providers reading each other's values, that read compiled in or, as one
-/// also made at run time makes it, stored: every frame's values are right.
+/// also made at run time makes it, stored: every run's values are right.
 #[test]
 fn a_build_calls_providers_reading_each_other_s_values() {
     let mut lib = library();
@@ -261,7 +261,7 @@ fn a_build_calls_providers_reading_each_other_s_values() {
             apis: vec![apis().0],
             ..FnDecl::new("twice", Domain::Open)
         };
-        component(vec![table_port("table")], vec![table_port("table")], f, || Box::new(once::Relay), once::RELAY, "")
+        node(vec![table_port("table")], vec![table_port("table")], f, || Box::new(once::Relay), once::RELAY, "")
     };
     let both = || {
         let f = FnDecl {
@@ -271,24 +271,24 @@ fn a_build_calls_providers_reading_each_other_s_values() {
             ..FnDecl::new("both", Domain::Once)
         };
         let inputs = vec![table_port("first"), table_port("second")];
-        component(inputs, vec![list("out")], f, || Box::new(once::Both), once::BOTH, "")
+        node(inputs, vec![list("out")], f, || Box::new(once::Both), once::BOTH, "")
     };
     let plain_asker = || {
-        let mut c = Component { code: vec![], ..asker() };
+        let mut c = Node { code: vec![], ..asker() };
         c.functions[0].apis = vec![apis().0];
         c
     };
-    lib.components_mut().extend([(Planted::Relay.name(), mr_core::component_maker(relay)), (Planted::Both.name(), mr_core::component_maker(both)), (Planted::PlainAsker.name(), mr_core::component_maker(plain_asker))]);
+    lib.nodes_mut().extend([(Planted::Relay.name(), mr_core::node_maker(relay)), (Planted::Both.name(), mr_core::node_maker(both)), (Planted::PlainAsker.name(), mr_core::node_maker(plain_asker))]);
     let pick = |k| once::Pick::pick(&once::Table, k);
     for (swapped, want) in [(false, pick(5) + 2 * pick(7)), (true, 2 * pick(5) + pick(7))] {
         {
             let what = format!("swapped {swapped}");
             let options = Options::default();
-            let mut p = Program::compile_with(&relayed(swapped), &lib, options).unwrap_or_else(|e| panic!("{what}: {e:?}"));
-            for frame in 0..4 {
-                let out = p.next_stored().unwrap_or_else(|f| panic!("{what}, frame {frame}: {f}"));
+            let mut p = CompiledPipeline::compile_with(&relayed(swapped), &lib, options).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            for run in 0..4 {
+                let out = p.next_stored().unwrap_or_else(|f| panic!("{what}, run {run}: {f}"));
                 let of = |name: &str| out.iter().find(|(n, _, _)| n == name).unwrap_or_else(|| panic!("{what}: no output {name}")).1.to_vec();
-                assert_eq!((of("ask"), of("both")), (vec![2 * direct()], vec![want]), "{what}, frame {frame}");
+                assert_eq!((of("ask"), of("both")), (vec![2 * direct()], vec![want]), "{what}, run {run}");
             }
         }
     }

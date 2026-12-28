@@ -1,8 +1,8 @@
-//! What stands beside a program's lines in words: the marks drawn there, in one table, and what
-//! is selected said in sentences built from the declarations and the compiled program's state. No
+//! What stands beside a pipeline's lines in words: the marks drawn there, in one table, and what
+//! is selected said in sentences built from the declarations and the compiled pipeline's state. No
 //! UI but the marks' colours.
 use egui::Color32;
-use mr_core::{BuiltStructure, EdgeHow, Need, structure::End};
+use mr_core::{BuiltPipeline, EdgeHow, Need, pipeline::End};
 
 use crate::{
     boundary::{self, Line},
@@ -57,7 +57,7 @@ pub struct Look {
     pub fill: Color32,
 }
 
-/// A mark drawn beside a program's lines: what it looks like and what it means.
+/// A mark drawn beside a pipeline's lines: what it looks like and what it means.
 pub struct Mark {
     pub key: Key,
     pub mark: &'static str,
@@ -74,7 +74,7 @@ pub fn look(key: Key) -> Look {
 
 /// A node a reason names.
 pub(crate) const WARNING: &str = glyph!(warning);
-/// A node the program has something to tell of.
+/// A node the pipeline has something to tell of.
 pub(crate) const INFORMATION: &str = glyph!(information);
 /// The name an edge is observed under follows it.
 pub(crate) const OBSERVED: &str = glyph!(observed);
@@ -98,16 +98,16 @@ const fn words(words: Color32) -> Look {
     Look { words, fill: Color32::TRANSPARENT }
 }
 
-/// Every mark drawn beside a program's lines, in the order the legend lists them (that of
+/// Every mark drawn beside a pipeline's lines, in the order the legend lists them (that of
 /// [`Key`]).
 pub static MARKS: &[Mark] = &[
-    Mark { key: Key::Picked, mark: "a grey ground behind a node, input, output or unit and all of it", means: "selected", sample: "NAME", look: Look { words: BRIGHT, fill: Color32::from_gray(40) } },
+    Mark { key: Key::Picked, mark: "a grey ground behind a node instance, input, output or unit and all of it", means: "selected", sample: "NAME", look: Look { words: BRIGHT, fill: Color32::from_gray(40) } },
     Mark { key: Key::LinePicked, mark: "a line of the source on orange", means: "it makes what is selected", sample: "s.add(..)", look: Look { words: BRIGHT, fill: Color32::from_rgba_premultiplied(38, 26, 10, 41) } },
     Mark { key: Key::LineWrong, mark: "a line of the source on red, red words after it", means: "a reason names what the line makes, or the build fails at it", sample: "why", look: Look { words: RED, fill: Color32::from_rgba_premultiplied(42, 16, 14, 46) } },
     Mark { key: Key::Fault, mark: concat!("a red `", glyph!(warning), "` before a name"), means: "a reason names it (hover: the reasons; selected, they stand under it)", sample: WARNING, look: words(RED) },
     Mark { key: Key::Apart, mark: concat!("a grey `", glyph!(information), "` before a name"), means: "two of its inputs are expected to be of the same data, and nothing guarantees it (hover: what each is of; selected, it stands under it): it works on what it is given", sample: INFORMATION, look: words(Color32::from_gray(150)) },
-    Mark { key: Key::Unknown, mark: "a component in red", means: "the library has none of that name", sample: "component", look: words(RED) },
-    Mark { key: Key::Wrong, mark: "an edge's other end in red, red words after it", means: "a reason names the edge", sample: "node.port", look: words(RED) },
+    Mark { key: Key::Unknown, mark: "a node in red", means: "the library has none of that name", sample: "node", look: words(RED) },
+    Mark { key: Key::Wrong, mark: "an edge's other end in red, red words after it", means: "a reason names the edge", sample: "instance.port", look: words(RED) },
     Mark { key: Key::ByHand, mark: "`by hand`", means: "it is changed in the source's text alone (hover: why; a click goes to the line)", sample: "by hand", look: words(DIM) },
     Mark { key: Key::Choose, mark: concat!("`", glyph!(open), "`"), means: "what stands before it is chosen: a click lists the others", sample: OPEN, look: words(BRIGHT) },
     Mark { key: Key::Reads, mark: concat!("`", glyph!(reads), "`"), means: "what it reads follows: a click goes to the line making that", sample: READS, look: words(DIM) },
@@ -117,7 +117,7 @@ pub static MARKS: &[Mark] = &[
     Mark { key: Key::KnobDefault, mark: "a dim knob", means: "it is at its default", sample: "knob 1", look: words(DIM) },
     Mark { key: Key::KnobChanged, mark: "a bright knob", means: "it differs from its default", sample: "knob 2", look: words(BRIGHT) },
     Mark { key: Key::RowRefused, mark: "a knob's or a field's value in red, red text under its row", means: "its value is refused, or what is typed is not a value: the text says why", sample: "refused", look: words(RED) },
-    Mark { key: Key::Cost, mark: "`N ms · N %` in orange", means: "its measured time in a frame and its share of all nodes' (the switch `🔥 cost` over the text)", sample: "1.20 ms · 30 %", look: words(ORANGE) },
+    Mark { key: Key::Cost, mark: "`N ms · N %` in orange", means: "its measured time in a frame and its share of all node instances' (the switch `🔥 cost` over the text)", sample: "1.20 ms · 30 %", look: words(ORANGE) },
     Mark { key: Key::Building, mark: concat!("`", glyph!(building), "` in green"), means: "code of it is being built", sample: BUILDING, look: words(GREEN) },
     Mark { key: Key::Rounds, mark: concat!("`", glyph!(rounds), " ×K` in orange"), means: "the last frame ran it K rounds", sample: concat!(glyph!(rounds), " ×3"), look: words(ORANGE) },
     Mark { key: Key::Unchanged, mark: concat!("`", glyph!(unchanged), "` in grey"), means: "the last frame ran nothing of it", sample: UNCHANGED, look: words(Color32::from_gray(150)) },
@@ -171,7 +171,7 @@ pub enum Explained {
     Said(Vec<String>),
 }
 
-/// What the Explain pane says of the shown program: its selection, else the legend.
+/// What the Explain pane says of the shown pipeline: its selection, else the legend.
 pub fn of(editor: &Editor) -> Explained {
     at(editor, None)
 }
@@ -196,20 +196,20 @@ pub fn at(editor: &Editor, pointed: Option<&Pointed>) -> Explained {
     }
 }
 
-/// Sentences of one port of the shown program: its type, what feeds or reads it, why it is
+/// Sentences of one port of the shown pipeline: its type, what feeds or reads it, why it is
 /// unconnected; then the reasons naming its node.
 pub fn port(open: &Open, end: &End, input: bool) -> Vec<String> {
     let g = open.doc.graph();
-    let Some(n) = g.nodes.iter().find(|n| n.id == end.node) else { return vec![] };
-    let about = open.doc.library().node(g, n);
+    let Some(n) = g.instances.iter().find(|n| n.id == end.instance) else { return vec![] };
+    let about = open.doc.library().instance(g, n);
     let ports = if input { &about.inputs } else { &about.outputs };
     let Some(p) = ports.iter().find(|p| p.name == end.port) else { return vec![] };
     let mut out = port_said(g, end, input, p);
-    out.extend(reasons(open.doc.library(), open, &Item::Node(end.node.clone())).into_iter().map(|r| format!("The program says of its node: {r}")));
+    out.extend(reasons(open.doc.library(), open, &Item::NodeInstance(end.instance.clone())).into_iter().map(|r| format!("The pipeline says of its node instance: {r}")));
     out
 }
 
-fn port_said(g: &BuiltStructure, end: &End, input: bool, p: &crate::describe::PortAbout) -> Vec<String> {
+fn port_said(g: &BuiltPipeline, end: &End, input: bool, p: &crate::describe::PortAbout) -> Vec<String> {
     let mut out = vec![];
     if input {
         let fed = end_feeding(g, end);
@@ -276,11 +276,11 @@ pub fn range_said((low, high): (f64, f64)) -> String {
     format!("Its meaningful range is {} to {}; a value outside it is accepted as it is.", number(low), number(high))
 }
 
-fn end_feeding(g: &BuiltStructure, to: &End) -> Vec<String> {
+fn end_feeding(g: &BuiltPipeline, to: &End) -> Vec<String> {
     g.edges.iter().filter(|e| e.to == *to).map(|e| e.from.to_string()).collect()
 }
 
-fn ends_reading(g: &BuiltStructure, from: &End) -> Vec<String> {
+fn ends_reading(g: &BuiltPipeline, from: &End) -> Vec<String> {
     let edges = g.edges.iter().filter(|e| e.from == *from).map(|e| e.to.to_string());
     let shown = g.outputs.iter().filter(|o| o.1 == *from).map(|o| format!("the output `{}`", o.0));
     edges.chain(shown).collect()
@@ -294,22 +294,22 @@ fn type_of(ty: Option<&str>) -> String {
     ty.map_or("a type not known".into(), |t| format!("`{t}`"))
 }
 
-/// Sentences of one item of the shown program.
+/// Sentences of one item of the shown pipeline.
 pub fn item(editor: &Editor, open: &Open, item: &Item) -> Vec<String> {
     let g = open.doc.graph();
     let lib = open.doc.library();
     let mut out = vec![];
     match item {
-        Item::Node(id) => {
-            let Some(n) = g.nodes.iter().find(|n| n.id == *id) else { return out };
-            let about = lib.node(g, n);
-            match &about.component {
-                Some(c) => out.push(format!("Node `{id}` is a `{}`: {}", n.component, c.doc.trim())),
-                None => out.push(format!("Node `{id}`: the library has no component `{}`.", n.component)),
+        Item::NodeInstance(id) => {
+            let Some(n) = g.instances.iter().find(|n| n.id == *id) else { return out };
+            let about = lib.instance(g, n);
+            match &about.node {
+                Some(c) => out.push(format!("Node instance `{id}` is a `{}`: {}", n.node, c.doc.trim())),
+                None => out.push(format!("Node instance `{id}`: the library has no node `{}`.", n.node)),
             }
             for (ports, input) in [(&about.inputs, true), (&about.outputs, false)] {
                 for p in ports {
-                    out.extend(port_said(g, &End { node: id.clone(), port: p.name.clone() }, input, p));
+                    out.extend(port_said(g, &End { instance: id.clone(), port: p.name.clone() }, input, p));
                 }
             }
         }
@@ -353,25 +353,26 @@ pub fn item(editor: &Editor, open: &Open, item: &Item) -> Vec<String> {
             out.push(format!("Output node `{name}` shows `{from}`."));
         }
     }
-    out.extend(reasons(lib, open, item).into_iter().map(|r| format!("The program says: {r}")));
+    out.extend(reasons(lib, open, item).into_iter().map(|r| format!("The pipeline says: {r}")));
     out.extend(information(open, item).into_iter().map(|i| format!("For information: {i}.")));
     out
 }
 
-/// What the program running tells of `item` for information, nothing being wrong: where a node's
+/// What the pipeline running tells of `item` for information, nothing being wrong: where a node's
 /// inputs expected to be of the same data are not known to be ([`mr_core::identity`]). Nothing
-/// while the structure shown does not compile, as what runs is of another.
+/// while the pipeline shown does not compile, as what runs is of another.
 pub fn information(open: &Open, item: &Item) -> Vec<String> {
     let status = open.session.status().filter(|_| open.session.reasons().is_empty());
     let apart = status.map_or(&[][..], |s| &s.apart);
-    apart.iter().filter(|a| matches!(item, Item::Node(id) if *id == a.node)).map(|a| a.to_string()).collect()
+    apart.iter().filter(|a| matches!(item, Item::NodeInstance(id) if *id == a.instance)).map(|a| a.to_string()).collect()
 }
 
-/// The reasons that name `item`; of a node, why the library refuses its component's description too.
+/// The reasons that name `item`; of a node instance, why the library refuses its node's description
+/// too.
 pub fn reasons(library: &Described, open: &Open, item: &Item) -> Vec<String> {
     let here = |at: &str| crate::describe::places(open.doc.graph(), at).iter().any(|p| matches!(p, crate::describe::Place::Item(i, _) if i == item));
     let failure = open.session.failure().filter(|f| here(&f.at)).map(|f| f.to_string());
     let reasons = open.session.reasons().iter().filter(|r| here(&r.at)).map(|r| r.to_string());
-    let component = open.doc.graph().nodes.iter().find(|n| matches!(item, Item::Node(id) if n.id == *id)).and_then(|n| library.of_node(open.doc.graph(), n));
-    reasons.chain(failure).chain(component.and_then(|c| c.refused.clone())).collect()
+    let node = open.doc.graph().instances.iter().find(|n| matches!(item, Item::NodeInstance(id) if n.id == *id)).and_then(|n| library.of_instance(open.doc.graph(), n));
+    reasons.chain(failure).chain(node.and_then(|c| c.refused.clone())).collect()
 }

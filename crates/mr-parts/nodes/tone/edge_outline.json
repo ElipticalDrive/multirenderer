@@ -1,0 +1,4 @@
+{
+  "does": "Dark outlines: each pixel darkened by strength times its Sobel measure |gx| + |gy| of the lumas, at most 1.",
+  "reference": "references/sobel_reference"
+}

@@ -1,18 +1,18 @@
 //! The code a knob's change needs, built beside what runs.
 //!
 //! A knob whose values code holds ([`crate::Backend::bakes_knobs`]) is set once that code is built
-//! with the new one. Until then it waits ([`Program::knobs_waiting`]): its code is built on a thread
-//! of its own, and every run goes on with the code and the values there are. With every build there
-//! it is set between two runs ([`Program::before_fed`]) as a knob no code holds is at once, taking
-//! the code built. One whose code does not build is refused, and nothing is changed
-//! ([`Program::unbuilt`]).
+//! with the new one. Until then it waits ([`CompiledPipeline::knobs_waiting`]): its code is built
+//! on a thread of its own, and every run goes on with the code and the values there are. With every
+//! build there it is set between two runs ([`CompiledPipeline::before_fed`]) as a knob no code
+//! holds is at once, taking the code built. One whose code does not build is refused, and nothing
+//! is changed ([`CompiledPipeline::unbuilt`]).
 //!
 //! Those waiting are set one after the other, in the order given; one given again before its turn
-//! takes its later value. Built ahead is only what the knob needs as the program stands when its
-//! turn comes: what a change made meanwhile (another structure taken over, say) needs otherwise is
+//! takes its later value. Built ahead is only what the knob needs as the pipeline stands when its
+//! turn comes: what a change made meanwhile (another pipeline taken over, say) needs otherwise is
 //! built then, the runs going on.
 //!
-//! A deterministic program waits for the builds where the knob is set
+//! A deterministic pipeline waits for the builds where the knob is set
 //! ([`Options`](super::Options)), and so does a far machine's, for its caller.
 use std::{
     collections::VecDeque,
@@ -21,14 +21,14 @@ use std::{
 };
 
 use crate::{backend::{Bind, Built, Plan}, renderer::Knob};
-use super::{BuildCost, BuildWhen, Program, Source, aside::{Aside, left}, builds::build_timed, engines::Engine, failure::{Invalid, Why, panic_text}};
+use super::{BuildCost, BuildWhen, CompiledPipeline, Source, aside::{Aside, left}, builds::build_timed, engines::Engine, failure::{Invalid, Why, panic_text}};
 
-/// A function on an engine, and the knobs its code holds: of each node, all it has.
+/// A function on an engine, and the knobs its code holds: of each node instance, all it has.
 type Of = ((usize, usize, usize), Vec<(usize, Vec<f64>)>);
 
-/// Code to build ahead, for the program numbered `program`.
+/// Code to build ahead, for the pipeline numbered `compiled`.
 pub(crate) struct Wanted {
-    program: u64,
+    compiled: u64,
     of: Of,
     plan: Arc<Plan>,
     engine: Engine,
@@ -36,7 +36,7 @@ pub(crate) struct Wanted {
 
 /// Code built ahead, or why it does not build.
 pub(crate) struct Ahead {
-    program: u64,
+    compiled: u64,
     of: Of,
     made: Result<(Built, Vec<Bind>), Invalid>,
     cost: BuildCost,
@@ -46,7 +46,8 @@ pub(crate) struct Ahead {
 #[derive(Default)]
 pub(super) struct Waiting {
     pub(super) knobs: VecDeque<Knob>,
-    /// Per knob whose code did not build, its node and why, not yet asked ([`Program::unbuilt`]).
+    /// Per knob whose code did not build, its node instance and why, not yet asked
+    /// ([`CompiledPipeline::unbuilt`]).
     refused: Vec<(String, String)>,
 }
 
@@ -65,7 +66,7 @@ impl Building {
         let functions = wanted.iter().map(|w| w.plan.name(w.of.0.0, w.of.0.1)).collect();
         let (send, arrive) = channel();
         let build = move || {
-            for Wanted { program, of, plan, engine } in wanted {
+            for Wanted { compiled, of, plan, engine } in wanted {
                 if left() {
                     return;
                 }
@@ -76,7 +77,7 @@ impl Building {
                     let cost = BuildCost { function: plan.name(n, f), api: engine.api, when: BuildWhen::Knob, seconds: 0.0, how: Err(why.reason.clone()), bytes: None };
                     (Err(why), cost)
                 });
-                let _ = send.send(Ahead { program, of, made, cost });
+                let _ = send.send(Ahead { compiled, of, made, cost });
             }
         };
         let aside = Aside::begin("a knob's code built", build).map_err(|e| format!("no thread to build its code on: {e}"))?;
@@ -96,7 +97,7 @@ impl Building {
     }
 }
 
-impl Program {
+impl CompiledPipeline {
     /// The functions being built for a knob waiting for its code; none: none waits.
     pub fn building(&self) -> Vec<String> {
         self.building.as_ref().map_or_else(Vec::new, |b| b.functions.clone())
@@ -108,30 +109,30 @@ impl Program {
         self.caller.waiting.knobs.iter()
     }
 
-    /// Per knob that waited for its code and was refused, its node and why, since this was last
-    /// asked: the program runs on without it. Asking takes them.
+    /// Per knob that waited for its code and was refused, its node instance and why, since this was
+    /// last asked: the pipeline runs on without it. Asking takes them.
     pub fn unbuilt(&mut self) -> Vec<(String, String)> {
         std::mem::take(&mut self.caller.waiting.refused)
     }
 
-    /// Whether knob `knob` of node `node` at `value` waits for its code (module doc): kept, then, to
-    /// be set once that is built.
-    pub(super) fn waits_for_code(&mut self, node: &str, knob: &str, value: f64) -> bool {
+    /// Whether knob `knob` of node instance `instance` at `value` waits for its code (module doc):
+    /// kept, then, to be set once that is built.
+    pub(super) fn waits_for_code(&mut self, instance: &str, knob: &str, value: f64) -> bool {
         let at_once = self.options.deterministic || self.runs_for_a_caller() || matches!(self.source, Source::Part);
-        if at_once || self.failed.is_some() || self.settable(node).is_err() {
+        if at_once || self.failed.is_some() || self.settable(instance).is_err() {
             return false;
         }
-        let same = |k: &Knob| (k.0.as_str(), k.1.as_str()) == (node, knob);
+        let same = |k: &Knob| (k.0.as_str(), k.1.as_str()) == (instance, knob);
         let waits = self.caller.waiting.knobs.iter().any(same);
         // With none under way, what was built ahead before is of no use: one refused is built again.
         let begun = self.building.is_some();
-        if !waits && self.all_code_needed(node, knob, value, !begun).is_empty() {
+        if !waits && self.all_code_needed(instance, knob, value, !begun).is_empty() {
             return false;
         }
         // The first, its code being built, is set as it is.
         let mut place = 0..;
         self.caller.waiting.knobs.retain(|k| place.next() == Some(0) && begun || !same(k));
-        self.caller.waiting.knobs.push_back((node.into(), knob.into(), value));
+        self.caller.waiting.knobs.push_back((instance.into(), knob.into(), value));
         if !begun {
             self.build_for_the_first(true);
         }
@@ -156,9 +157,9 @@ impl Program {
             if self.build_for_the_first(first) {
                 continue;
             }
-            let Some((node, knob, value)) = self.caller.waiting.knobs.pop_front() else { return };
-            if let Err(why) = self.with_none_lost(|p| p.set_knob_at(&node, &knob, value, false)) {
-                self.caller.waiting.refused.push((node, why));
+            let Some((instance, knob, value)) = self.caller.waiting.knobs.pop_front() else { return };
+            if let Err(why) = self.with_none_lost(|p| p.set_knob_at(&instance, &knob, value, false)) {
+                self.caller.waiting.refused.push((instance, why));
             }
         }
     }
@@ -166,8 +167,8 @@ impl Program {
     /// Begins building what the first knob waiting needs that is not built, `anew` where none of it
     /// is; whether there is any. Where it cannot, the knob is refused.
     fn build_for_the_first(&mut self, anew: bool) -> bool {
-        let Some((node, knob, value)) = self.caller.waiting.knobs.front().cloned() else { return false };
-        let wanted = self.all_code_needed(&node, &knob, value, anew);
+        let Some((instance, knob, value)) = self.caller.waiting.knobs.front().cloned() else { return false };
+        let wanted = self.all_code_needed(&instance, &knob, value, anew);
         if wanted.is_empty() {
             return false;
         }
@@ -175,38 +176,38 @@ impl Program {
             Ok(b) => self.building = Some(b),
             Err(why) => {
                 self.caller.waiting.knobs.pop_front();
-                self.caller.waiting.refused.push((node, why));
+                self.caller.waiting.refused.push((instance, why));
             }
         }
         true
     }
 
-    /// [`Program::code_needed`] in every part whose code may hold the knob.
-    fn all_code_needed(&mut self, node: &str, knob: &str, value: f64, anew: bool) -> Vec<Wanted> {
-        let own = self.code_needed(node, knob, value, anew);
-        own.into_iter().chain(self.producers.iter().flat_map(|p| p.code_needed(node, knob, value, anew))).collect()
+    /// [`CompiledPipeline::code_needed`] in every part whose code may hold the knob.
+    fn all_code_needed(&mut self, instance: &str, knob: &str, value: f64, anew: bool) -> Vec<Wanted> {
+        let own = self.code_needed(instance, knob, value, anew);
+        own.into_iter().chain(self.producers.iter().flat_map(|p| p.code_needed(instance, knob, value, anew))).collect()
     }
 
-    /// The code setting knob `knob` of node `node` to `value` has this program build, but for what
-    /// is built ahead already; `anew`: what was built ahead for another is dropped first. Nothing
-    /// is changed.
-    pub(crate) fn code_needed(&mut self, node: &str, knob: &str, value: f64, anew: bool) -> Vec<Wanted> {
+    /// The code setting knob `knob` of node instance `instance` to `value` has this pipeline build,
+    /// but for what is built ahead already; `anew`: what was built ahead for another is dropped
+    /// first. Nothing is changed.
+    pub(crate) fn code_needed(&mut self, instance: &str, knob: &str, value: f64, anew: bool) -> Vec<Wanted> {
         if anew {
             self.ahead.clear();
         }
         let mut wanted: Vec<Wanted> = vec![];
-        for nodes in self.set_together(node, knob, value) {
-            let of: Vec<usize> = nodes.iter().map(|n| n.0).collect();
+        for instances in self.set_together(instance, knob, value) {
+            let of: Vec<usize> = instances.iter().map(|n| n.0).collect();
             let keys = self.holding(self.built.keys().copied(), &of);
             let now: Vec<Of> = keys.iter().map(|&k| self.held(k)).collect();
-            let had = self.put_knobs(nodes);
+            let had = self.put_knobs(instances);
             let then: Vec<Of> = keys.iter().map(|&k| self.held(k)).collect();
             let there = |of: &Of| self.ahead.iter().any(|a| a.of == *of) || wanted.iter().any(|w| w.of == *of);
             let more: Vec<Of> = then.into_iter().filter(|of| !now.contains(of) && !there(of)).collect();
             if !more.is_empty() {
                 let plan = Arc::new(self.plan.clone());
                 let engine = |of: &Of| self.engines[of.0.2].clone();
-                wanted.extend(more.into_iter().map(|of| Wanted { program: self.number, engine: engine(&of), plan: plan.clone(), of }));
+                wanted.extend(more.into_iter().map(|of| Wanted { compiled: self.number, engine: engine(&of), plan: plan.clone(), of }));
             }
             self.put_knobs(had);
         }
@@ -218,13 +219,13 @@ impl Program {
     fn held(&self, key: (usize, usize, usize)) -> Of {
         let (n, f, e) = key;
         let bakes = |m: &usize| self.engines[e].opened().is_some_and(|b| b.bakes_knobs(&self.plan, *m));
-        let values = |m: usize| self.plan.nodes[m].knobs.values.iter().map(|k| k.1).collect();
+        let values = |m: usize| self.plan.instances[m].knobs.values.iter().map(|k| k.1).collect();
         (key, self.compiled_from(n, f).into_iter().filter(bakes).map(|m| (m, values(m))).collect())
     }
 
-    /// Of `made`, takes what was built ahead for this program.
+    /// Of `made`, takes what was built ahead for this pipeline.
     pub(crate) fn take_built(&mut self, made: &mut Vec<Ahead>) {
-        let (own, others): (Vec<Ahead>, Vec<Ahead>) = made.drain(..).partition(|a| a.program == self.number);
+        let (own, others): (Vec<Ahead>, Vec<Ahead>) = made.drain(..).partition(|a| a.compiled == self.number);
         *made = others;
         self.counted.build_costs.extend(own.iter().map(|a| a.cost.clone()));
         self.ahead.extend(own);

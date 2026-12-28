@@ -1,8 +1,8 @@
-//! The tests' own plain program: a camera and a world, one voxel storage, a walk, primary rays
+//! The tests' own plain pipeline: a camera and a world, one voxel storage, a walk, primary rays
 //! and a shading by face direction. For the tests that count nodes, edges or inputs, go over
-//! every edge, or edit a structure whose nodes must all be made anew: no ray is cast towards a
+//! every edge, or edit a pipeline whose nodes must all be made anew: no ray is cast towards a
 //! light.
-use mr_core::structure::{Build, Structure};
+use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{ChangesVolume, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 /// The renderer.
@@ -11,7 +11,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let world = s.input("world").named("world");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");

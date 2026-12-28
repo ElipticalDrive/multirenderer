@@ -1,10 +1,10 @@
-//! A component supporting features inside itself states each once: the features asked of a
-//! node are one set ([`mr_core::Set`], each feature a member whose value is what it brings), its
-//! element functions are generic over its members ([`mr_core::Members`]) and do each feature's
-//! work where held ([`mr_core::Members::get`]), its node object is made once with the set known
-//! at run time ([`mr_core::made_with`]), and its scalar code per set asked comes from one statement
-//! of the features: [`featured`] makes the modules, [`featured_code`] names the one the node's
-//! features choose. Components whose ray queries'
+//! A node supporting features inside itself states each once: the features asked of a
+//! node instance are one set ([`mr_core::Set`], each feature a member whose value is what it
+//! brings), its element functions are generic over its members ([`mr_core::Members`]) and do each
+//! feature's work where held ([`mr_core::Members::get`]), its node instance object is made once
+//! with the set known at run time ([`mr_core::made_with`]), and its scalar code per set asked comes
+//! from one statement of the features: [`featured`] makes the modules, [`featured_code`] names the
+//! one the node instance's features choose. Nodes whose ray queries'
 //! hits hold parts state their features in `ray_query::holdings!` and `holdings_code!` alike.
 //!
 //! The statement lists each feature as `NAME: TYPE`, or `NAME: TYPE => ARG: &T` where the input
@@ -23,24 +23,24 @@ use crate::image::COLOUR;
 
 /// How much of a light is seen from a point: the kind of information a light's share carries
 /// (`edges::light_share`), apart from the colour made of it.
-pub(crate) const LIGHT_SEEN: mr_core::Kind =
-    mr_core::Kind { name: "light seen", doc: "how much of a light is seen from a point, what lies between taken away" };
+pub(crate) const LIGHT_SEEN: mr_core::InformationKind =
+    mr_core::InformationKind { name: "light seen", doc: "how much of a light is seen from a point, what lies between taken away" };
 
 /// How much of the sky is seen from a surface: the kind of information how open the sky is there
 /// carries (`edges::sky_openness`), apart from the colour made of it.
-pub(crate) const SKY_SEEN: mr_core::Kind =
-    mr_core::Kind { name: "sky seen", doc: "how much of the sky is seen from a surface, what lies near taken away" };
+pub(crate) const SKY_SEEN: mr_core::InformationKind =
+    mr_core::InformationKind { name: "sky seen", doc: "how much of the sky is seen from a surface, what lies near taken away" };
 
 /// The light arriving at a surface from other surfaces: the kind of information what a technique
 /// finding it gives carries (`edges::arriving_light`), apart from the colour made of it.
-pub(crate) const LIGHT_ARRIVING: mr_core::Kind =
-    mr_core::Kind { name: "light arriving", doc: "the light arriving at a surface from other surfaces, their colours in it" };
+pub(crate) const LIGHT_ARRIVING: mr_core::InformationKind =
+    mr_core::InformationKind { name: "light arriving", doc: "the light arriving at a surface from other surfaces, their colours in it" };
 
 /// The light a medium scatters towards the eye: the kind of information what a medium does over a
 /// stretch of a ray carries (`edges::medium_stretch`) beside how much of a light is seen from
 /// there.
-pub(crate) const LIGHT_SCATTERED: mr_core::Kind =
-    mr_core::Kind { name: "light scattered", doc: "the light a medium scatters towards the eye, the lights' colours in it" };
+pub(crate) const LIGHT_SCATTERED: mr_core::InformationKind =
+    mr_core::InformationKind { name: "light scattered", doc: "the light a medium scatters towards the eye, the lights' colours in it" };
 
 /// Declares the features a view can request ([`crate::edges::camera_data`]): each a constant, and
 /// all of them [`VIEWED`], in the order declared, which is the order the view's parts hold them in.
@@ -216,13 +216,13 @@ pub(crate) use features;
 
 /// `featured!(NAME<GENERICS>(ARGS) -> R; [FEATURES])` makes a module `holds` holding the shape
 /// of the features (`Features`), a module `features` naming each feature's type by the
-/// feature's name, the component's other public functions and a type `Featured<F>` whose
+/// feature's name, the node's other public functions and a type `Featured<F>` whose
 /// `NAME` takes ARGS and per feature with an argument that argument (`Option` of it, given where
-/// the node is made with the feature; a group's members as they are stated) and calls the
-/// component's generic `NAME` with ARGS and the set `F` of the features held, each at its value
+/// the node instance is made with the feature; a group's members as they are stated) and calls the
+/// node's generic `NAME` with ARGS and the set `F` of the features held, each at its value
 /// (ARGS, R and the bounds of GENERICS may name `F`): one function however many features are
-/// stated. [`featured_code`] names the one the node's features choose.
-/// `featured!(..; [FEATURES]; open)`: of a component giving open functions, which takes the open
+/// stated. [`featured_code`] names the one the node instance's features choose.
+/// `featured!(..; [FEATURES]; open)`: of a node giving open functions, which takes the open
 /// functions it calls by value, so its GENERICS are sized; of several of one signature
 /// (`NAME, OTHER<GENERICS>(ARGS) -> R`), `Featured<F>` has each.
 macro_rules! featured {
@@ -254,11 +254,11 @@ pub(crate) use featured;
 /// set; and the module `features`, naming each feature's type by the feature's name.
 ///
 /// A group `group CTOR { NAME: TYPE => ARG: T, .. }` is its features in turn, each argument
-/// taken as stated, and passes the component's generic one value in their place, `CTOR(ARG, ..)`
-/// (each `None` where the node is made without its feature: the input it reads is then not
+/// taken as stated, and passes the node's generic one value in their place, `CTOR(ARG, ..)`
+/// (each `None` where the node instance is made without its feature: the input it reads is then not
 /// given; of a feature stated without an argument, `NAME: TYPE`, whether it is on; of one stated
-/// `NAME: TYPE => with ARG: Option<T>`, the argument beside the feature's value): a statement shared by components gives them a group, so a feature added to it
-/// changes none of them.
+/// `NAME: TYPE => with ARG: Option<T>`, the argument beside the feature's value): a statement
+/// shared by nodes gives them a group, so a feature added to it changes none of them.
 macro_rules! featured_set {
     (@level [group $c:path { $($g:tt)* } $(, $($rest:tt)*)?] [$($fargs:tt)*] [$($v:tt)*] [$($rf:tt)*]
         [$($nm:tt)*] [$($cont:tt)*] $sig:tt) => {
@@ -387,7 +387,7 @@ pub(crate) use featured_lines;
 /// features ([`mr_core::Parts::stated`](field@mr_core::Parts::stated), the view's) reads every
 /// one of them that a port of `c` declares ([`mr_core::Port::features`]), so `c` is made with
 /// those its view holds (`mr_core::features`), none where it holds none. Nothing of its work reads the view for it.
-pub(crate) fn by_view(mut c: mr_core::Component) -> mr_core::Component {
+pub(crate) fn by_view(mut c: mr_core::Node) -> mr_core::Node {
     let own: Vec<&'static str> = c.inputs.iter().chain(&c.outputs).flat_map(mr_core::Port::features).map(|f| f.name).collect();
     for input in &mut c.inputs {
         let stated = input.parts.as_ref().map_or(&[][..], |p| p.stated);

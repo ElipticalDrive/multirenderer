@@ -1,11 +1,11 @@
 //! The graphs kept as source (`graphs/`), every one built in one build: each runs breaking no
-//! rule (its picture is given no score), stands for a structure of its own, and is in the index
+//! rule (its picture is given no score), stands for a pipeline of its own, and is in the index
 //! as it stands; a set is listed from its index and its sources alone, nothing built, one the
 //! index is not of said so; and a graph opened is a copy, its file never written.
 use mr_testing::Scratch;
 use std::{fs, path::Path, sync::OnceLock};
 
-use mr_core::{BuiltStructure, structure::NodeSpec};
+use mr_core::{BuiltPipeline, pipeline::InstanceSpec};
 use mr_editor::{
     App,
     choose::{self, Of},
@@ -17,10 +17,10 @@ use mr_editor::{
     session::Launch,
 };
 
-/// The structures the graphs build, built once for every test here.
-fn built() -> &'static [(String, BuiltStructure)] {
-    static BUILT: OnceLock<Vec<(String, BuiltStructure)>> = OnceLock::new();
-    BUILT.get_or_init(|| graphs::set().structures().unwrap_or_else(|e| panic!("{e}")))
+/// The pipelines the graphs build, built once for every test here.
+fn built() -> &'static [(String, BuiltPipeline)] {
+    static BUILT: OnceLock<Vec<(String, BuiltPipeline)>> = OnceLock::new();
+    BUILT.get_or_init(|| graphs::set().pipelines().unwrap_or_else(|e| panic!("{e}")))
 }
 
 /// The index holds what the graphs are made of as they stand, and each says what it is.
@@ -48,13 +48,13 @@ fn every_graph_runs() {
     assert!(ran.iter().filter(|r| matches!(r, Ok(true))).count() >= 2, "hardly one ran");
 }
 
-/// A graph that is another, or a shipped program, but for components, places and knobs is an edit
+/// A graph that is another, or a shipped pipeline, but for nodes, places and knobs is an edit
 /// of it, not one of its own.
 #[test]
-fn no_two_graphs_nor_a_shipped_program_stand_for_one_structure() {
+fn no_two_graphs_nor_a_shipped_pipeline_are_one() {
     let all = [mr_testing::shipped(), built().to_vec()].concat();
-    let same = mr_testing::same_structures(&all);
-    assert!(same.is_empty(), "one structure, two programs: {same:?}");
+    let same = mr_testing::same_pipelines(&all);
+    assert!(same.is_empty(), "one pipeline, two pipelines: {same:?}");
 }
 
 /// A directory of graphs of the test's own, empty.
@@ -71,7 +71,7 @@ fn a_graph_is_read_from_its_index_and_leading_comment_nothing_built() {
     let (_dir, set) = made("read");
     let library = Described::new(&mr_parts::library());
     let shipped = mr_testing::shipped();
-    let (_, graph) = shipped.iter().max_by_key(|(_, g)| g.nodes.len()).unwrap();
+    let (_, graph) = shipped.iter().max_by_key(|(_, g)| g.instances.len()).unwrap();
     let path = set.dir.join("one.rs");
     fs::write(&path, "//! What it is.\n//! And more.\nno Rust at all\n").unwrap();
     let index = set.index(&library, &[("one".into(), graph.clone())]).unwrap();
@@ -90,10 +90,10 @@ fn a_graph_is_read_from_its_index_and_leading_comment_nothing_built() {
 #[test]
 fn a_graph_that_does_not_build_is_named_by_its_file() {
     let (_dir, set) = made("broken");
-    fs::write(set.dir.join("good.rs"), mr_parts::programs()[0].text).unwrap();
-    assert_eq!(set.structures().unwrap()[0].1, mr_parts::programs()[0].built().unwrap());
+    fs::write(set.dir.join("good.rs"), mr_parts::pipelines()[0].text).unwrap();
+    assert_eq!(set.pipelines().unwrap()[0].1, mr_parts::pipelines()[0].built().unwrap());
     fs::write(set.dir.join("bad.rs"), "pub struct Renderer;\nfn wrong() -> u32 { \"text\" }\n").unwrap();
-    let said = set.structures().unwrap_err();
+    let said = set.pipelines().unwrap_err();
     assert!(said.contains("bad.rs:2:") && !said.contains("good.rs"), "{said}");
 }
 
@@ -103,9 +103,9 @@ fn the_list_is_filtered_by_what_a_graph_is_made_of() {
     let set = graphs::set();
     let all = set.listed("");
     assert_eq!(all.len(), set.graphs().len());
-    assert!(all.iter().all(|e| e.no.is_none() && !e.kinds.is_empty() && e.nodes.is_some()), "{all:#?}");
-    let made = &built()[0].1.nodes[0].component;
-    let with = built().iter().filter(|(_, g)| g.nodes.iter().any(|n| n.component == *made)).count();
+    assert!(all.iter().all(|e| e.no.is_none() && !e.kinds.is_empty() && e.instances.is_some()), "{all:#?}");
+    let made = &built()[0].1.instances[0].node;
+    let with = built().iter().filter(|(_, g)| g.instances.iter().any(|n| n.node == *made)).count();
     assert!(set.listed(made).len() >= with && with > 0);
     assert!(set.listed("no such words in any graph").is_empty());
 }
@@ -136,12 +136,12 @@ fn a_graph_opened_is_a_copy_and_its_file_stays() {
 #[test]
 fn a_graph_named_at_the_start_is_a_copy_and_no_save_writes_a_graph() {
     let library = mr_parts::library();
-    let knob = |n: &NodeSpec| {
-        let knobs = (library.listed(&n.component)?.1)().knobs;
+    let knob = |n: &InstanceSpec| {
+        let knobs = (library.listed(&n.node)?.1)().knobs;
         let k = knobs.iter().find(|k| k.default.is_some())?;
         Some((n.id.clone(), k.name.to_string(), k.default))
     };
-    let of = |(name, graph): &(String, BuiltStructure)| graph.nodes.iter().find_map(knob).map(|k| (name.clone(), k));
+    let of = |(name, graph): &(String, BuiltPipeline)| graph.instances.iter().find_map(knob).map(|k| (name.clone(), k));
     let (name, (id, knob, value)) = built().iter().find_map(of).expect("a graph with a knob");
     let path = Path::new("../../graphs").join(format!("{name}.rs"));
     let before = fs::read(&path).unwrap();

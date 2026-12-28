@@ -58,7 +58,7 @@ a choice costs, and let it run.
 
 ### A4 Generality
 
-The next thousand techniques arrive without special cases. Components are generic as structures are:
+The next thousand techniques arrive without special cases. Nodes are generic as pipelines are:
 what several of them share is written once and drawn on, never copied from one into the next (owner,
 2026-12-04).
 
@@ -101,27 +101,27 @@ algorithm once per device, API or mechanism, or in versions that differ in somet
 
 ## Philosophy
 
-### P1 A renderer is a structure of parts, built by a Rust program, and nothing else
+### P1 A renderer is a pipeline of parts, built by a Rust program, and nothing else
 
-The program is ordinary Rust (see [The program](program.md)). There is no fixed list of stages, no
+The pipeline is ordinary Rust (see [The pipeline](pipeline.md)). There is no fixed list of stages, no
 set of blessed shapes and no required step: some pipelines never have a step another has, because
-they blur the lines (owner, 2026-12-21). Any valid structure from the inputs to the outputs is a
+they blur the lines (owner, 2026-12-21). Any valid pipeline from the inputs to the outputs is a
 pipeline, and every renderer fits it.
 
-### P2 Pipeline structures are fully generic
+### P2 Pipeline pipelines are fully generic
 
 Something is not generic only when the owner says so, for that case.
 
 ### P3 Generic rules always win
 
-No special cases and no code written for a pair of components, fusion included: with a thousand
+No special cases and no code written for a pair of nodes, fusion included: with a thousand
 techniques to come, that cannot be kept up.
 
 ### P4 A node never knows or cares what lies outside it
 
 ### P5 Boundaries are abstract
 
-The lines between nodes exist in the description. They need not exist in the compiled program, as
+The lines between nodes exist in the description. They need not exist in the compiled pipeline, as
 long as it behaves identically with respect to the whole system's inputs and outputs. Fusion is the
 use of that freedom.
 
@@ -137,7 +137,7 @@ An algorithm must be able to exploit the data structures it is fast with, under 
 This does not conflict with [P4]: a node asks nothing of its neighbour except that it supply a
 specific interface, which is the whole point of typing.
 
-### P9 The structure is pure until compilation
+### P9 The pipeline is pure until compilation
 
 It keeps its logical purity under the strict rules of this document up to compilation, the only
 place where the rules may be bent, and only as long as correctness is guaranteed (owner,

@@ -25,7 +25,7 @@ impl On {
     const ALL: [(On, &'static str); 7] = [
         (On::Window, "everywhere"),
         (On::Panes, "panes"),
-        (On::Lines, "beside a program's lines"),
+        (On::Lines, "beside a pipeline's lines"),
         (On::View, "a tile of the view"),
         (On::Rows, "values and names typed"),
         (On::Picker, "a picker"),
@@ -97,11 +97,11 @@ macro_rules! gestures {
 }
 
 gestures! {
-    SAVE: Window [By::Key(COMMAND, Key::S)] "save the shown program (not while a tile has the keyboard)" => "save";
+    SAVE: Window [By::Key(COMMAND, Key::S)] "save the shown pipeline (not while a tile has the keyboard)" => "save";
     UNDO: Window [By::Key(COMMAND, Key::Z)] "undo" => "undo";
     REDO: Window [By::Key(COMMAND.plus(SHIFT), Key::Z), By::Key(COMMAND, Key::Y)] "redo" => "redo";
-    RESTART: Window [By::Key(NONE, Key::F5)] "restart the shown program's renderer" => "restart";
-    FEEDS: Window [By::Key(COMMAND, Key::E)] "pick the world feeding the program whose tile has the keyboard, else the shown one" => "world";
+    RESTART: Window [By::Key(NONE, Key::F5)] "restart the shown pipeline's renderer" => "restart";
+    FEEDS: Window [By::Key(COMMAND, Key::E)] "pick the world feeding the pipeline whose tile has the keyboard, else the shown one" => "world";
     PAUSE: Window [By::Key(COMMAND, Key::P)] "pause every renderer (no frames, edits wait), or run it again" => "pause", "run";
     FULLSCREEN: Window [By::Key(NONE, Key::F11)] "the active pane (pressed in last) fullscreen, or not" => "fullscreen";
     LARGER: Window [By::Key(COMMAND, Key::Plus), By::Key(COMMAND, Key::Equals)] "a larger interface" => "scale";
@@ -160,12 +160,12 @@ gestures! {
     LAST_ENTRY: Picker [By::Key(NONE, Key::ArrowUp)] "the one before";
     PAGE_DOWN: Picker [By::Key(NONE, Key::PageDown)] "a page on";
     PAGE_UP: Picker [By::Key(NONE, Key::PageUp)] "a page back";
-    FOLD: Picker [By::Key(NONE, Key::ArrowLeft)] "in the tree of programs: fold the branch (at a file, its branch)";
-    UNFOLD: Picker [By::Key(NONE, Key::ArrowRight)] "in the tree of programs: open the branch";
+    FOLD: Picker [By::Key(NONE, Key::ArrowLeft)] "in the tree of pipelines: fold the branch (at a file, its branch)";
+    UNFOLD: Picker [By::Key(NONE, Key::ArrowRight)] "in the tree of pipelines: open the branch";
     CHOOSE: Picker [By::Key(NONE, Key::Enter), By::Click(NONE, LEFT)] "pick the entry" => "choose";
     CLOSE: Picker [By::Key(NONE, Key::Escape)] "close it";
 
-    GO_TO: Lists (Named) [By::Click(NONE, LEFT)] "a node's or edge's name, a line of the log naming one: select it" => "pick";
+    GO_TO: Lists (Named) [By::Click(NONE, LEFT)] "a node instance's or edge's name, a line of the log naming one: select it" => "pick";
 }
 
 impl By {
@@ -334,7 +334,7 @@ pub fn pane(ui: &mut egui::Ui) {
     });
 }
 
-/// The key asking what feeds program `id`: at its input node, the program shown.
+/// The key asking what feeds pipeline `id`: at its input node, the pipeline shown.
 fn feeds(editor: &mut Editor, ctx: &Context, id: u64) {
     if !FEEDS.taken(ctx) {
         return;
@@ -405,7 +405,7 @@ pub(crate) fn shortcuts(editor: &mut Editor, ctx: &Context, flying: bool) {
     }
 }
 
-/// The keys of the tile that has the keyboard, of program `id`, the `tiles` of the view counted
+/// The keys of the tile that has the keyboard, of pipeline `id`, the `tiles` of the view counted
 /// (0: it is in a pane of its own, none of them).
 /// Whether it keeps the keyboard.
 pub fn tile(editor: &mut Editor, ui: &egui::Ui, id: u64, tiles: usize) -> bool {

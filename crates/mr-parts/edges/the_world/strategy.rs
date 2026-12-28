@@ -24,7 +24,7 @@ use std::sync::{
 use crate::boxes::Cuboid;
 use super::in_pieces::InPieces;
 use super::world_state::{self, Entry, Hints, Mark, State, Value};
-use mr_core::{Access, AskedBy, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, Knobs, MakeNode, OutputRole, PartBits, Port, PortRole, Receiver, node_maker, strategy::STRATEGY};
+use mr_core::{Access, AskedBy, Choice, Node, Domain, DynInstance, FnDecl, InputRole, Io, KnobDecl, Knobs, MakeInstance, OutputRole, PartBits, Port, PortRole, Receiver, instance_maker, strategy::STRATEGY};
 
 mr_core::roles! { in { told, took, heuristic } out { wish } }
 
@@ -74,8 +74,8 @@ impl<S: Strategy> Wants for S {
 /// What makes a strategy, as its choice holds it: one a node.
 type MakeWants = fn() -> Box<dyn Wants>;
 
-/// The strategy `S` as a choice: stated by a storage, or given one by a program
-/// ([`mr_core::structure::Node::choice`]).
+/// The strategy `S` as a choice: stated by a storage, or given one by a pipeline
+/// ([`mr_core::pipeline::NodeInstance::choice`]).
 pub fn strategy<S: Strategy>() -> Choice {
     let make: MakeWants = || Box::new(S::default());
     let choice = Choice::new::<S>(STRATEGY, S::NAME, S::KNOBS, make).reading(S::INPUTS);
@@ -90,10 +90,10 @@ pub fn stated() -> [Choice; 3] {
 /// How any receiver of a world's edge may ask: by the strategies [`stated`], run by an object beside
 /// its node's.
 pub fn asked_by() -> AskedBy {
-    let runs = |c: Component| {
+    let runs = |c: Node| {
         let first = c.functions.len();
         let (c, by) = asking(c);
-        Component { beside: Some((first, by)), ..c }
+        Node { beside: Some((first, by)), ..c }
     };
     AskedBy { strategies: stated().into(), runs: Arc::new(runs) }
 }
@@ -143,9 +143,9 @@ pub(super) fn by_what_matters(told: &State, heuristic: Option<&State>) -> Vec<En
 }
 
 /// The storage `c`, its first input the edge its strategies are of, with what runs the one picked:
-/// the component, and the maker of what its function `wish` is called on (see the module's
+/// the node, and the maker of what its function `wish` is called on (see the module's
 /// documentation).
-fn asking(mut c: Component) -> (Component, MakeNode) {
+fn asking(mut c: Node) -> (Node, MakeInstance) {
     let Some(Receiver::Strategies(all)) = c.inputs[0].receiver.clone() else { unreachable!("strategies stated") };
     let strategies: Vec<(Choice, Vec<PortRole>)> = all.iter().map(|s| (s.clone(), s.inputs().map(|p| p.role()).collect())).collect();
     let over = c.inputs[0].name;
@@ -164,7 +164,7 @@ fn asking(mut c: Component) -> (Component, MakeNode) {
     let over = c.inputs[0].standing().unwrap_or_else(|| c.inputs[0].clone());
     // The states its nodes said, counted here and not in one of them: it goes on where one starts over.
     let said = Arc::new(AtomicU32::new(0));
-    let by = node_maker(move |k| {
+    let by = instance_maker(move |k| {
         Box::new(Asks {
             strategies: strategies.iter().map(|(s, heard)| (s.does::<MakeWants>().map(|make| make()), heard.clone())).collect(),
             holds: over.held,
@@ -208,7 +208,7 @@ struct Asks {
     another: bool,
 }
 
-impl DynNode for Asks {
+impl DynInstance for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
         if let Some(took) = io.read_if::<Value>(In::took).and_then(Value::state).filter(|t| t.serial == 0 || t.serial != self.past) {
             let own = State { as_of: took.serial, ..State::default() };

@@ -1,11 +1,12 @@
-//! Knob ranges by what declares them (components, the system for every node, the types' input nodes, an edge's timing, gates,
-//! the options, worlds): no declaration has two knobs of one name; every declared default lies in its knob's range; a
-//! stepped knob states values on its steps (its default, its range's ends, its modes); a range
-//! walked in ratio has both ends above 0; and a technique and a reference judging it that state a
-//! knob of the same name state the same range, step and spacing (one declaration for both, never
-//! two copies drifting apart); and a knob no code reads is told by its component's check.
-//! A camera of a view states no knob: what it shows is the view's to say.
-use mr_core::{Component, InputKnob, KnobDecl, Meaning, NodeType, Options, Parts, Spacing, Stored, check, meta, model::declared_twice};
+//! Knob ranges by what declares them (nodes, the system for every node instance, the types' input
+//! nodes, an edge's timing, gates, the options, worlds): no declaration has two knobs of one name;
+//! every declared default lies in its knob's range; a stepped knob states values on its steps (its
+//! default, its range's ends, its modes); a range walked in ratio has both ends above 0; and a
+//! technique and a reference judging it that state a knob of the same name state the same range,
+//! step and spacing (one declaration for both, never two copies drifting apart); and a knob no code
+//! reads is told by its node's check. A camera of a view states no knob: what it shows is the
+//! view's to say.
+use mr_core::{Node, InputKnob, KnobDecl, Meaning, NodeType, Options, Parts, Spacing, Stored, scoring, meta, model::declared_twice};
 
 mr_core::roles! { out { colour } }
 
@@ -68,7 +69,7 @@ fn every_knob_states_its_default_and_what_it_does() {
 #[test]
 fn every_knob_states_values_on_its_steps_and_a_walk_it_can_take() {
     let all = declared();
-    for of in ["edge type `camera data`", "edge type `world`", "an asynchronous edge", "a gate", "every node", "the set of compile options", "world `"] {
+    for of in ["edge type `camera data`", "edge type `world`", "an asynchronous edge", "a gate", "every node instance", "the set of compile options", "world `"] {
         assert!(all.iter().any(|(o, k)| o.starts_with(of) && k.range.is_some()), "{of}: no range declared");
     }
     let mut found: Vec<String> = all.iter().flat_map(|(of, k)| faults(k).into_iter().map(move |f| format!("{of}: {f}"))).collect();
@@ -89,17 +90,18 @@ fn two_knobs_of_one_name_in_one_declaration_are_refused() {
     let twice = |of: &str| format!("{of} declares two knobs named `k`: the second could never be set");
     assert_eq!(meta::refused(&mr_parts::library()), Vec::<String>::new());
     assert_eq!(mr_parts::refused_worlds(&mr_parts::worlds()), Vec::<String>::new());
-    // The planted component's ports first among the types' own declarations, so that its types are read from them.
-    let refused = |change: &dyn Fn(&mut Component)| {
+    // The planted node's ports first among the types' own declarations, so that its types are read
+    // from them.
+    let refused = |change: &dyn Fn(&mut Node)| {
         let mut lib = mr_parts::library();
-        let mut c = lib.component("pinhole_camera").expect("a camera");
+        let mut c = lib.node("pinhole_camera").expect("a camera");
         change(&mut c);
         lib.edges_mut().insert(0, ("planted", c.inputs.clone()));
-        lib.components_mut().insert(0, ("planted", mr_core::component_maker(move || c.clone())));
+        lib.nodes_mut().insert(0, ("planted", mr_core::node_maker(move || c.clone())));
         meta::refused(&lib)
     };
     let said = refused(&|c| c.knobs = vec![k(0.0), k(1.0)]);
-    assert!(said.contains(&twice("component `planted`")), "{said:#?}");
+    assert!(said.contains(&twice("node `planted`")), "{said:#?}");
     // A stored type's own, and those a type of members states.
     const K: InputKnob = InputKnob {
         knob: KnobDecl { name: "k", ..KnobDecl::NONE },
@@ -115,7 +117,7 @@ fn two_knobs_of_one_name_in_one_declaration_are_refused() {
     assert!(said.contains(&twice("edge type `camera data`")), "{said:#?}");
     // One name for two settings of one view: a knob, and a part it requests, a knob of the
     // system or a field of its value.
-    let c = mr_parts::library().component("pinhole_camera").expect("a camera");
+    let c = mr_parts::library().node("pinhole_camera").expect("a camera");
     let view = c.inputs.into_iter().find(|p| p.stored.is_some_and(|s| !s.input_knobs.is_empty())).expect("a view");
     let part = view.parts.as_ref().expect("parts").stated[0];
     for name in [part, mr_core::of_system::OF_SYSTEM[0].name, view.stored.expect("stored").fields[0].name] {
@@ -147,10 +149,10 @@ fn two_knobs_of_one_name_in_one_declaration_are_refused() {
 #[test]
 fn references_state_their_techniques_ranges() {
     let lib = mr_parts::library();
-    let made: Vec<_> = lib.components().iter().filter_map(|(n, _)| lib.component(n).map(|c| (*n, c))).collect();
+    let made: Vec<_> = lib.nodes().iter().filter_map(|(n, _)| lib.node(n).map(|c| (*n, c))).collect();
     let mut compared = 0;
     for (name, c) in made.iter().filter(|(_, c)| meta::meaning(&lib, c) != Some(Meaning::Reference)) {
-        for r in check::references_of(&lib, c) {
+        for r in scoring::references_of(&lib, c) {
             let rc = &made.iter().find(|m| m.0 == r).expect("a reference made").1;
             for k in &c.knobs {
                 let Some(rk) = rc.knobs.iter().find(|rk| rk.name == k.name) else { continue };
@@ -163,13 +165,13 @@ fn references_state_their_techniques_ranges() {
 }
 
 /// What a view shows is said by the view alone, so that it holds whatever camera reads it: no
-/// component (technique or reference) of a node type whose every component gives a camera declares a
-/// knob. A camera only some components of a type give ([`NodeType::output_roles`]) is that of the rays a
+/// node (technique or reference) of a node type whose every node gives a camera declares a
+/// knob. A camera only some nodes of a type give ([`NodeType::output_roles`]) is that of the rays a
 /// technique casts, beside what its type gives: how it casts them is the technique's to say.
 #[test]
 fn no_camera_of_a_view_declares_a_knob() {
     let lib = mr_parts::library();
-    let camera = lib.component("pinhole_camera").expect("a camera").outputs[0].ty;
+    let camera = lib.node("pinhole_camera").expect("a camera").outputs[0].ty;
     let given = meta::meanings(&lib).into_iter().filter(|(_, c, m)| {
         let of_view = |t: &NodeType| t.outputs.iter().any(|o| o.edge.ty == camera);
         matches!(m, Some(Meaning::Compared | Meaning::Reference)) && meta::type_of(&lib, c).is_some_and(|(_, t)| of_view(&t))
@@ -180,7 +182,7 @@ fn no_camera_of_a_view_declares_a_knob() {
     assert!(stating.is_empty(), "cameras stating knobs, the view's to say: {stating:?}");
 }
 
-/// A component's check tells of a knob no code of it reads, naming the component, the knob and what
+/// A node's check tells of a knob no code of it reads, naming the node, the knob and what
 /// fed its inputs, and fails nothing; of a knob of cost alone, read and changing no result, which its
 /// reference does not state, it tells nothing. A knob the reference states too, read and heeded by
 /// the reference alone, is told as ignored; heeded by neither, as shown by no input.
@@ -190,7 +192,7 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
     const PLANTED: &str = "planted_outline";
     const PASSES: KnobDecl = KnobDecl { name: "passes", default: Some(1.0), doc: "planted", range: Some((1.0, 3.0)), step: 1.0, ..KnobDecl::NONE };
     let lib = mr_parts::library();
-    let r = lib.component(REFERENCE).unwrap();
+    let r = lib.node(REFERENCE).unwrap();
     // How the reference's maker is given its knobs: as they are, and with `strength` read but at
     // its default.
     type Given = fn(&mr_core::Knobs) -> mr_core::Knobs;
@@ -202,9 +204,9 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
     };
     let made = |given: Given, passes: Option<fn(&mr_core::Knobs) -> usize>, technique: bool| {
         let r = r.clone();
-        mr_core::component_maker(move || {
+        mr_core::node_maker(move || {
             let of = r.clone();
-            let new = mr_core::node_maker(move |k| {
+            let new = mr_core::instance_maker(move |k| {
                 let times = passes.map_or(1, |p| p(k));
                 // Its work done `times` over, the last time's output given: what its knob costs.
                 mr_testing::around::around((of.new)(&given(k)), move |inner, function, io| {
@@ -215,7 +217,7 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
                     inner.call(function, io);
                 })
             });
-            let mut c = Component { new, ..r.clone() };
+            let mut c = Node { new, ..r.clone() };
             c.knobs.extend(passes.map(|_| PASSES));
             if technique {
                 (c.meta, c.tested, c.known) = (&[], Some(REFERENCE), mr_core::known_maker(Vec::new));
@@ -226,8 +228,8 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
     let told = |reference: Given, given: Given, passes: Option<fn(&mr_core::Knobs) -> usize>| {
         let mut lib = lib.clone();
         mr_testing::remade(&mut lib, REFERENCE, made(reference, None, false));
-        lib.components_mut().push((PLANTED, made(given, passes, true)));
-        let scores = check::check(&lib, PLANTED, &check::Sampling { seeds: vec![1], frames: 2, ways: 4 });
+        lib.nodes_mut().push((PLANTED, made(given, passes, true)));
+        let scores = scoring::check(&lib, PLANTED, &scoring::Sampling { seeds: vec![1], runs: 2, ways: 4 });
         let judged = mr_core::guard::Records::default().judge(&lib, &scores);
         assert!(scores.iter().all(|s| s.outcome.is_ok()), "{scores:#?}");
         assert!(passes.is_none() || scores.iter().any(|s| s.modes.contains(&("passes", "highest"))), "{scores:#?}");
@@ -252,12 +254,12 @@ fn a_knob_read_in_a_producer_is_read() {
     const UNUSED: KnobDecl = KnobDecl { name: "unused", default: Some(0.0), doc: "planted", ..KnobDecl::NONE };
     for source in ["picked_changes", "random_changes", "passing_cells", "stated_cells"] {
         let mut lib = mr_parts::library();
-        let mut c = lib.component(source).unwrap();
+        let mut c = lib.node(source).unwrap();
         c.knobs.push(UNUSED);
-        mr_testing::remade(&mut lib, source, mr_core::component_maker(move || c.clone()));
-        let scores = check::check(&lib, source, &check::Sampling { seeds: vec![1], frames: 2, ways: 4 });
+        mr_testing::remade(&mut lib, source, mr_core::node_maker(move || c.clone()));
+        let scores = scoring::check(&lib, source, &scoring::Sampling { seeds: vec![1], runs: 2, ways: 4 });
         assert!(scores.iter().all(|s| s.outcome.is_ok()), "{scores:#?}");
-        let told: Vec<&str> = scores.iter().flat_map(|s| &s.shows).filter(|s| s.shown == check::shows::Shown::Unread).map(|s| s.name).collect();
+        let told: Vec<&str> = scores.iter().flat_map(|s| &s.shows).filter(|s| s.shown == scoring::shows::Shown::Unread).map(|s| s.name).collect();
         assert_eq!(told, ["unused"], "{source}");
     }
 }

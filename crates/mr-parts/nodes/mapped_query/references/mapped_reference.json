@@ -1,0 +1,3 @@
+{
+  "does": "Reference: a mesh's query, each hit's place in the texture map weighed in f64 from what its triangle's corners hold."
+}

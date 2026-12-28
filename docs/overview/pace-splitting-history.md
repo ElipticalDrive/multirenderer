@@ -1,15 +1,15 @@
 # Pace, splitting and history
 
 Parts of a renderer may run at different speeds, share one node's work between devices, or use what
-an earlier frame made. Each is said in the program, on a value read or on a node. The techniques
+an earlier run made. Each is said in the pipeline, on a value read or on a node. The techniques
 stay as they are. All three examples here are `spine` with a few lines changed.
 
 ## At its own pace
 
-Some work takes longer than a frame, such as loading a world. A value read over an asynchronous
-edge is taken when it is there, and no frame waits for it. Every edge type states the mode of its
+Some work takes longer than a run, such as loading a world. A value read over an asynchronous
+edge is taken when it is there, and no run waits for it. Every edge type states the mode of its
 edges and whether it supports the other: a world is asynchronous, so
-[`spine`](../../crates/mr-parts/programs/spine.rs) reads its world so without saying it. A program
+[`spine`](../../crates/mr-parts/pipelines/spine.rs) reads its world so without saying it. A pipeline
 says the other mode with `.asynchronous()` or `.synchronous()` where the type supports it, and of
 an edge it says asynchronous how many finished values may wait:
 
@@ -22,7 +22,7 @@ Here it is any number, so that no change of the world is lost.
 ## One node on two devices
 
 A *unit* is a place to run, and a *work group* is several units sharing a node's work. In this
-copy of `spine` one CPU core and the GPU shade the same frame, each its share of the picture. The
+copy of `spine` one CPU core and the GPU shade the same picture, each its share of it. The
 hits are cut before the shading and the colours joined after it:
 
 ```diff
@@ -48,13 +48,13 @@ hits are cut before the shading and the colours joined after it:
 +s.output(joined.whole).named("image");
 ```
 
-`Split` and `Join` are nodes of any type of value (`mr_core::structure::generic`). The
+`Split` and `Join` are nodes of any type of value (`mr_core::pipeline::generic`). The
 picture is equal to that of `spine` in every pixel.
 
-## The frame before
+## The run before
 
-A value read with `.late()` is the one made in the frame before, so a node may read its own output.
-Here the rays go through another point of each pixel in every frame, and `blend` mixes each picture
+A value read with `.late()` is the one made in the run before, so a node may read its own output.
+Here the rays go through another point of each pixel in every run, and `blend` mixes each picture
 with the last mix:
 
 ```diff
@@ -80,10 +80,10 @@ with the last mix:
 ```
 
 `ColourHistory`, the type of `TemporalAccumulate`, joins the names in the `use` line. `JitteredRays`
-gives the camera its rays belong to, and what asks where a hit is reads that one. Over a few frames
+gives the camera its rays belong to, and what asks where a hit is reads that one. Over a few runs
 the steps along the edges smooth out. A piece of the picture, enlarged:
 
-| `spine` | With history, after 16 frames |
+| `spine` | With history, after 16 runs |
 |---|---|
 | ![Leaves with hard steps along their edges](pictures/edges-one-frame.webp) | ![The same leaves with softened edges](pictures/edges-sixteen-frames.webp) |
 

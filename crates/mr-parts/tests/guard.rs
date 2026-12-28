@@ -1,30 +1,30 @@
-//! The guard (`mr_core::guard`) at node level: a deliberately broken component, in the place
+//! The guard (`mr_core::guard`) at node instance level: a deliberately broken node, in the place
 //! of a technique under its own name, is said worse than the technique's recorded score
 //! and fails nothing, the message naming the key, both scores and the kind of difference; the
-//! unbroken technique passes; a component lossy by design scores lower without failing while no record exists,
-//! its new keys below 100 % shown only while it states no loss, then is said worse only once it
-//! gets worse, and may be recorded so; a component rounding otherwise than its
+//! unbroken technique passes; a node lossy by design scores lower without failing while no record
+//! exists, its new keys below 100 % shown only while it states no loss, then is said worse only
+//! once it gets worse, and may be recorded so; a node rounding otherwise than its
 //! reference beyond the bound it states is
 //! measured, the excess said, never failed, against the precision stated for the values it ran at; a
-//! score at an end of a knob's range fails by the loss its component states alone and is recorded
+//! score at an end of a knob's range fails by the loss its node states alone and is recorded
 //! with the knob's value there, and one whose check found what remains changed where a part
 //! was withheld fails, recorded or not; a library gaining a provider renames no key and adds none
-//! (a key names no provider), and a key recorded that a component checked no longer gives fails
+//! (a key names no provider), and a key recorded that a node checked no longer gives fails
 //! until recorded anew. Records here are made in the test, never written to the
 //! repository's. The techniques are planted ones ([`mr_parts::planted::changing`]): no part of the
 //! library changes what is checked here, or its cost.
 
-use mr_core::check::{Sampling, check};
+use mr_core::scoring::{Sampling, check};
 use mr_core::guard::{Judged, Records, Verdict, WORSE, beyond, beyond_loss, failures, key, tell_worse, unstated, worse};
-use mr_core::{Component, Departs, Library, Loss};
+use mr_core::{Node, Departs, Library, Loss};
 use mr_parts::planted::changing::{self, GROWING, KEPT, ROUNDED, STATED, UNSTATED};
 use mr_testing::around::losing;
 
-/// `lib` with component `name` stating `loss` ([`Component::loss`]).
+/// `lib` with node `name` stating `loss` ([`Node::loss`]).
 fn stating(mut lib: Library, name: &str, loss: Loss) -> Library {
-    for (_, make) in lib.components_mut().iter_mut().filter(|(n, _)| *n == name) {
+    for (_, make) in lib.nodes_mut().iter_mut().filter(|(n, _)| *n == name) {
         let original = make.clone();
-        *make = mr_core::component_maker(move || Component { loss, ..original() });
+        *make = mr_core::node_maker(move || Node { loss, ..original() });
     }
     lib
 }
@@ -33,10 +33,10 @@ fn sampling() -> Sampling {
     Sampling::default()
 }
 
-/// A broken build of a technique (its state misses every frame's changes but the first) is
+/// A broken build of a technique (its state misses every run's changes but the first) is
 /// said worse than the technique's record, failing nothing; the technique itself is equal to it.
 #[test]
-fn a_planted_wrong_component_is_said_worse() {
+fn a_planted_wrong_node_is_said_worse() {
     let lib = changing::library();
     let name = KEPT;
     let good = check(&lib, name, &sampling());
@@ -70,14 +70,14 @@ fn a_planted_wrong_component_is_said_worse() {
     }
 }
 
-/// A component stating rounding, its levels as many steps off as it states: its scores pass at the
+/// A node stating rounding, its levels as many steps off as it states: its scores pass at the
 /// bounds it states; stating one step less on a device a score of its largest difference ran
 /// on, or no bound for the device, that score is said beyond it, the message saying the bound
 /// and the largest, and fails nothing: a test measures.
 #[test]
 fn rounding_beyond_its_stated_bound_is_said_and_fails_nothing() {
     let lib = changing::library();
-    let largest = |s: &mr_core::check::Score| s.outcome.as_ref().ok()?.outputs.iter().flat_map(|o| o.kinds.iter().filter_map(|k| k.largest)).max();
+    let largest = |s: &mr_core::scoring::Score| s.outcome.as_ref().ok()?.outputs.iter().flat_map(|o| o.kinds.iter().filter_map(|k| k.largest)).max();
     let name = ROUNDED;
     let scores = check(&lib, name, &sampling());
     assert!(scores.iter().filter(|s| s.outcome.is_ok()).all(|s| largest(s) == Some(changing::OFF)), "{scores:?}");
@@ -85,7 +85,7 @@ fn rounding_beyond_its_stated_bound_is_said_and_fails_nothing() {
     assert!(failures(&judged).is_empty(), "{:?}", failures(&judged));
     let far = scores.iter().filter(|s| largest(s).is_some_and(|l| l > 0)).max_by_key(|s| largest(s)).expect("a difference in steps");
     let (l, device) = (largest(far).unwrap(), far.placement.rsplit_once(" on ").unwrap().1);
-    let Loss::Rounding(stated) = lib.component(name).unwrap().loss else { unreachable!() };
+    let Loss::Rounding(stated) = lib.node(name).unwrap().loss else { unreachable!() };
     let less: Vec<(&'static str, u64)> = stated.iter().map(|&(d, n)| (d, if d == device { l - 1 } else { n })).collect();
     let tighter = [
         (Loss::Rounding(less.leak()), format!("stated {} on {device}", l - 1)),
@@ -102,7 +102,7 @@ fn rounding_beyond_its_stated_bound_is_said_and_fails_nothing() {
     }
 }
 
-/// A component whose rounding grows with a knob states it for each value: every score is said
+/// A node whose rounding grows with a knob states it for each value: every score is said
 /// beside the statement of the value it ran at, within it, and at a value of none, that there is
 /// none; stating of one value what another has, the score there is said beyond it. Nothing fails.
 #[test]
@@ -112,7 +112,7 @@ fn a_rounding_growing_with_a_knob_is_held_to_the_statement_of_its_value() {
     let ran = |lib: &Library| -> Vec<(f64, &str, Judged)> {
         let judged = Records::default().judge(lib, &scores);
         assert!(failures(&judged).is_empty(), "{:?}", failures(&judged));
-        let at = |s: &mr_core::check::Score| match s.departs[..] {
+        let at = |s: &mr_core::scoring::Score| match s.departs[..] {
             [] => 1.0,
             [Departs::Knob("off", v)] => v,
             _ => panic!("{:?}", s.departs),
@@ -142,17 +142,17 @@ fn a_rounding_growing_with_a_knob_is_held_to_the_statement_of_its_value() {
     }
 }
 
-/// A component lossy by design (it misses every fourth frame's changes) scores lower than the
+/// A node lossy by design (it misses every fourth run's changes) scores lower than the
 /// technique and passes while its key has no record; recorded, it passes again; missing every
-/// second frame's changes it is said worse and fails nothing; missing none it is better.
+/// second run's changes it is said worse and fails nothing; missing none it is better.
 #[test]
-fn a_lossy_component_is_said_worse_only_when_worse_than_recorded() {
+fn a_lossy_node_is_said_worse_only_when_worse_than_recorded() {
     let lib = changing::library();
     let name = KEPT;
     let exact = check(&lib, name, &sampling());
     let lossy = check(&losing(|_, before| before % 4 == 3), name, &sampling());
     let lower = exact.iter().zip(&lossy).any(|(e, l)| matches!((&e.outcome, &l.outcome), (Ok(e), Ok(l)) if l.fraction() < e.fraction()));
-    assert!(lower, "the lossy component does not score lower");
+    assert!(lower, "the lossy node does not score lower");
     let mut records = Records::default();
     let judged = records.judge(&lib, &lossy);
     assert!(failures(&judged).is_empty() && judged.iter().any(|j| j.verdict == Verdict::New));
@@ -175,7 +175,7 @@ fn a_lossy_component_is_said_worse_only_when_worse_than_recorded() {
     for j in &lossier {
         println!("lossier: {j}");
     }
-    assert!(!worse(&lossier).is_empty(), "the lossier component was not caught");
+    assert!(!worse(&lossier).is_empty(), "the lossier node was not caught");
     assert!(failures(&lossier).is_empty(), "{:?}", failures(&lossier));
     let better = records.judge(&lib, &check(&losing(|_, _| false), name, &sampling()));
     for j in &better {
@@ -213,10 +213,10 @@ fn a_provider_planted_first_changes_no_check() {
     let first = good.iter().find_map(|s| s.outcome.as_ref().ok()?.fed.first()?.first().cloned()).expect("a check fed by a provider");
     let provider = first.split(" (").next().unwrap().to_string();
     let mut gained = changing::library();
-    let make = gained.components().iter().find(|(n, _)| *n == provider).expect("the provider is a component").1.clone();
-    gained.components_mut().insert(0, ("a_planted_provider", make));
+    let make = gained.nodes().iter().find(|(n, _)| *n == provider).expect("the provider is a node").1.clone();
+    gained.nodes_mut().insert(0, ("a_planted_provider", make));
     let scores = check(&gained, name, &sampling());
-    let fed = |s: &mr_core::check::Score| s.outcome.as_ref().is_ok_and(|i| i.fed.iter().flatten().any(|p| p.starts_with("a_planted_provider")));
+    let fed = |s: &mr_core::scoring::Score| s.outcome.as_ref().is_ok_and(|i| i.fed.iter().flatten().any(|p| p.starts_with("a_planted_provider")));
     assert!(!scores.iter().any(fed), "the planted provider ({provider}) fed a check");
     let judged = records.judge(&gained, &scores);
     for j in &judged {
@@ -230,7 +230,7 @@ fn a_provider_planted_first_changes_no_check() {
     assert_eq!(keys, records.scores.keys().collect(), "a key added or gone");
 }
 
-/// A recorded key the technique, checked, no longer gives fails as gone (naming component and
+/// A recorded key the technique, checked, no longer gives fails as gone (naming node and
 /// key) until recorded anew; it is not judged when the technique did not run, when its score
 /// at the key's placement was not checked, when it was recorded on a device the placement did
 /// not run on, nor when it names a part the library's types do not state.
@@ -259,10 +259,10 @@ fn a_recorded_key_no_longer_given_fails_until_recorded_anew() {
     assert!(failed[0].starts_with(&gone) && failed[0].contains(&format!("gone: {name} ran")) && failed[0].contains("record anew"), "{}", failed[0]);
     assert!(judged.iter().any(|j| j.key == k && j.verdict == Verdict::New));
 
-    assert!(old.judge(&lib, &[]).is_empty(), "a component not run was judged");
+    assert!(old.judge(&lib, &[]).is_empty(), "a node not run was judged");
     let mut unreached = good.clone();
     for s in unreached.iter_mut().filter(|s| key(s) == k) {
-        s.outcome = Err(mr_core::check::Unscored { why: "planted: its device not reached".into(), unreachable: true });
+        s.outcome = Err(mr_core::scoring::Unscored { why: "planted: its device not reached".into(), unreachable: true });
     }
     assert!(failures(&old.judge(&lib, &unreached)).is_empty(), "a key hidden by a score not checked was judged gone");
 
@@ -295,19 +295,19 @@ fn a_recorded_key_no_longer_given_fails_until_recorded_anew() {
     assert!(failures(&anew.judge(&lib, &good)).is_empty());
 }
 
-/// The record is a file per component: the repository's reads back file by file as written,
-/// holding no key below 100 % of a component stating no loss, and one written into a directory
-/// holds each component's keys in its own file, rewrites only what changed and removes the file
-/// of a component left with no key.
+/// The record is a file per node: the repository's reads back file by file as written,
+/// holding no key below 100 % of a node stating no loss, and one written into a directory
+/// holds each node's keys in its own file, rewrites only what changed and removes the file
+/// of a node left with no key.
 #[test]
-fn a_record_is_a_file_per_component() {
+fn a_record_is_a_file_per_node() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(mr_core::guard::NODE_SCORES);
     let all = Records::load(&dir).unwrap();
     let mut files = 0;
     for f in std::fs::read_dir(&dir).unwrap() {
         let f = f.unwrap().path();
-        let component = f.file_stem().unwrap().to_str().unwrap();
-        assert_eq!(std::fs::read_to_string(&f).unwrap(), all.of(component).text(), "{}", f.display());
+        let node = f.file_stem().unwrap().to_str().unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), all.of(node).text(), "{}", f.display());
         files += 1;
     }
     assert!(files > 1 && all.scores.len() >= files);
@@ -336,7 +336,7 @@ fn a_record_is_a_file_per_component() {
     assert_eq!(names(&out), ["a.txt"], "b has no key left");
     assert_eq!(std::fs::metadata(&a).unwrap().modified().unwrap(), a_was, "a unchanged, not rewritten");
     std::fs::write(&b, "a vs b (z)\thits\t1/4\n").unwrap();
-    assert!(Records::load(&out).unwrap_err().contains("a line of another component"));
+    assert!(Records::load(&out).unwrap_err().contains("a line of another node"));
     std::fs::remove_dir_all(&out).unwrap();
 }
 
@@ -353,7 +353,7 @@ fn a_technique_offering_no_placement_fails() {
     records.take(&judged);
     assert!(!records.scores.is_empty());
     let scores = check(&planted, name, &sampling());
-    let said = |e: &mr_core::check::Unscored| !e.unreachable && e.why.contains("offers no placement") && e.why.contains("planted_nowhere");
+    let said = |e: &mr_core::scoring::Unscored| !e.unreachable && e.why.contains("offers no placement") && e.why.contains("planted_nowhere");
     assert!(scores.len() == 1 && scores[0].outcome.as_ref().is_err_and(said), "{:?}", scores.iter().map(ToString::to_string).collect::<Vec<_>>());
     let judged = records.judge(&lib, &scores);
     let failed = failures(&judged);
@@ -362,11 +362,11 @@ fn a_technique_offering_no_placement_fails() {
     assert_eq!(judged.iter().filter(|j| j.verdict == Verdict::Gone).count(), records.scores.len());
 }
 
-/// A component recorded that gives no score at all now (planted: a key of a component that is
-/// none): judged as a run of every component recorded, or of the components named with it, each
+/// A node recorded that gives no score at all now (planted: a key of a node that is
+/// none): judged as a run of every node recorded, or of the nodes named with it, each
 /// of its keys is gone; judged as a run of what gave scores, it is not judged.
 #[test]
-fn a_recorded_component_giving_no_score_fails() {
+fn a_recorded_node_giving_no_score_fails() {
     let lib = changing::library();
     let name = KEPT;
     let good = check(&lib, name, &sampling());
@@ -374,14 +374,14 @@ fn a_recorded_component_giving_no_score_fails() {
     let judged = records.judge(&lib, &good);
     records.take(&judged);
     let k = records.scores.keys().next().unwrap().clone();
-    let silent = k.replacen(name, "a_planted_component", 1);
+    let silent = k.replacen(name, "a_planted_node", 1);
     let score = records.scores[&k].clone();
     records.scores.insert(silent.clone(), score);
     assert!(failures(&records.judge(&lib, &good)).is_empty());
-    for judged in [records.judge_whole(&lib, &good), records.judge_of(&lib, &good, &["a_planted_component"])] {
+    for judged in [records.judge_whole(&lib, &good), records.judge_of(&lib, &good, &["a_planted_node"])] {
         let failed = failures(&judged);
         assert_eq!(failed.len(), 1, "{failed:#?}");
-        assert!(failed[0].starts_with(&silent) && failed[0].contains("gone: a_planted_component"), "{}", failed[0]);
+        assert!(failed[0].starts_with(&silent) && failed[0].contains("gone: a_planted_node"), "{}", failed[0]);
     }
 }
 
@@ -399,10 +399,10 @@ fn nothing_is_recorded_while_a_score_failed() {
     assert!(mr_core::guard::unrecordable(&judged).is_empty());
     records.take(&judged);
     let mut unreached = good.clone();
-    unreached[0].outcome = Err(mr_core::check::Unscored { why: "planted: its device not reached".into(), unreachable: true });
+    unreached[0].outcome = Err(mr_core::scoring::Unscored { why: "planted: its device not reached".into(), unreachable: true });
     assert!(mr_core::guard::unrecordable(&records.judge(&lib, &unreached)).is_empty());
     let mut failed = good.clone();
-    failed[0].outcome = Err(mr_core::check::Unscored::failed("planted: a refusal"));
+    failed[0].outcome = Err(mr_core::scoring::Unscored::failed("planted: a refusal"));
     let refused = mr_core::guard::unrecordable(&records.judge(&lib, &failed));
     assert!(refused.len() == 1 && refused[0].starts_with(&key(&failed[0])) && refused[0].contains("planted: a refusal"), "{refused:?}");
     // Asked to record it, the one way there is writes nothing and keeps the record; the good
@@ -463,7 +463,7 @@ fn a_worse_score_is_said_out_of_a_passing_test() {
     assert!(lines.len() == 1 && lines[0].contains("a vs b (x): worse (") && lines[0].contains("recorded hits 4/4; now hits 3/4"), "{said}");
 }
 
-/// A component the whole run does not check (a reference, found by the meaning its metadata
+/// A node the whole run does not check (a reference, found by the meaning its metadata
 /// states) asked to be recorded gets no record and one line saying why; a technique the whole
 /// run checks is recorded.
 #[test]
@@ -505,7 +505,7 @@ fn a_device_that_cannot_be_opened_is_unchecked_unless_required() {
         return;
     };
     let mut lib = changing::library();
-    let (name, mut c) = (KEPT, lib.component(KEPT).unwrap());
+    let (name, mut c) = (KEPT, lib.node(KEPT).unwrap());
     let (own, facts, forms, combines) = lib.system().map(|((n, d), _)| (*n, d.facts, d.forms, d.combines)).expect("an API the system runs in");
     lib.apis_mut().push((
         "unopenable",
@@ -522,21 +522,21 @@ fn a_device_that_cannot_be_opened_is_unchecked_unless_required() {
     for f in &mut c.functions {
         f.apis.push("unopenable");
     }
-    mr_testing::remade(&mut lib, name, mr_core::component_maker(move || c.clone()));
-    let scores = check(&lib, name, &Sampling { seeds: vec![1], frames: 1, ways: Sampling::WAYS });
-    let there = |s: &mr_core::check::Score| s.placement == "unopenable on nowhere";
+    mr_testing::remade(&mut lib, name, mr_core::node_maker(move || c.clone()));
+    let scores = check(&lib, name, &Sampling { seeds: vec![1], runs: 1, ways: Sampling::WAYS });
+    let there = |s: &mr_core::scoring::Score| s.placement == "unopenable on nowhere";
     for s in &scores {
         println!("{s}");
     }
     assert!(scores.iter().any(there), "no score on the device not opened");
     // Of the others those the system runs itself: a device of its own this machine may lack.
-    let here = |s: &&mr_core::check::Score| s.placement.starts_with(&format!("{own} "));
+    let here = |s: &&mr_core::scoring::Score| s.placement.starts_with(&format!("{own} "));
     assert!(scores.iter().any(|s| here(&s)) && scores.iter().filter(here).all(|s| s.outcome.is_ok()));
     let mut record = Records::default();
     let gone = format!("{name} vs {} (unopenable on nowhere; a device of another run)", scores[0].reference);
     record.scores.insert(gone.clone(), vec![]);
     let judged = record.judge(&lib, &scores);
-    let opener = |s: &mr_core::check::Score| s.outcome.as_ref().is_err_and(|e| e.why.contains("planted: no such device") && e.why.contains("nowhere"));
+    let opener = |s: &mr_core::scoring::Score| s.outcome.as_ref().is_err_and(|e| e.why.contains("planted: no such device") && e.why.contains("nowhere"));
     if how == "with" {
         assert!(scores.iter().filter(|s| there(s)).all(|s| opener(s) && !s.outcome.as_ref().unwrap_err().unreachable));
         let failed = failures(&judged);
@@ -552,16 +552,16 @@ fn a_device_that_cannot_be_opened_is_unchecked_unless_required() {
 /// A score of `name` (scalar on cpu) of 10 elements, `equal` of them equal, the others of kind
 /// `kind`, `steps` steps off where it has steps; where `extreme`, at an end of a
 /// knob's range, the knob at that value.
-fn made(name: &str, equal: usize, kind: &'static str, steps: Option<u64>, extreme: Option<f64>) -> mr_core::check::Score {
-    let mut out = mr_core::check::Compared::new("out", &mr_core::Stored::new(1, |_| vec![], |_, _, _| Box::new(())));
+fn made(name: &str, equal: usize, kind: &'static str, steps: Option<u64>, extreme: Option<f64>) -> mr_core::scoring::Score {
+    let mut out = mr_core::scoring::Compared::new("out", &mr_core::Stored::new(1, |_| vec![], |_, _, _| Box::new(())));
     out.equal = equal;
     out.total = 10;
     if equal < 10 {
-        out.kinds.push(mr_core::check::Kind { name: kind, count: 10 - equal, steps: vec![], largest: steps });
+        out.kinds.push(mr_core::scoring::DifferenceKind { name: kind, count: 10 - equal, steps: vec![], largest: steps });
     }
-    let ideal = mr_core::check::Ideal { equal, total: 10, outputs: vec![out], ..Default::default() };
-    mr_core::check::Score {
-        component: name.into(),
+    let ideal = mr_core::scoring::Ideal { equal, total: 10, outputs: vec![out], ..Default::default() };
+    mr_core::scoring::Score {
+        node: name.into(),
         reference: "r".into(),
         placement: "scalar on cpu".into(),
         modes: vec![("level", if extreme.is_some() { "highest" } else { "two" })],
@@ -587,15 +587,15 @@ fn only_a_reference_against_itself_may_give_its_input_back() {
     let lib = changing::library();
     let name = KEPT;
     let mut s = made(name, 10, "", None, None);
-    let same = mr_core::check::Changed { input: "in".into(), count: 0, total: 10 };
+    let same = mr_core::scoring::Changed { input: "in".into(), count: 0, total: 10 };
     s.outcome.as_mut().unwrap().outputs[0].changed.push(same);
-    let verdict = |s: &mr_core::check::Score| Records::default().judge(&lib, std::slice::from_ref(s)).remove(0).verdict;
+    let verdict = |s: &mr_core::scoring::Score| Records::default().judge(&lib, std::slice::from_ref(s)).remove(0).verdict;
     assert!(matches!(verdict(&s), Verdict::Failed(why) if why.contains("changed=0/10 of in")), "{:?}", verdict(&s));
     s.reference = name.into();
     assert_eq!(verdict(&s), Verdict::New);
 }
 
-/// At an end of a knob's range a score fails by the loss its component states alone: where it
+/// At an end of a knob's range a score fails by the loss its node states alone: where it
 /// states none, unless exact; where it states rounding, for a wrong element (a difference beyond its
 /// bound is said, never failed); never where it is lossy by design. One failing is not recorded.
 #[test]
@@ -620,7 +620,7 @@ fn a_score_at_a_knobs_end_is_judged_by_its_stated_loss_alone() {
         records.take(&j);
         assert_eq!(records.scores.len(), usize::from(ok), "{loss:?} {s}");
         // At no end, no loss fails a score judged against the record.
-        let elsewhere = mr_core::check::Score { extreme: None, ..s.clone() };
+        let elsewhere = mr_core::scoring::Score { extreme: None, ..s.clone() };
         assert_eq!(Records::default().judge(&lib, &[elsewhere])[0].verdict, Verdict::New);
     }
 }
@@ -638,14 +638,14 @@ fn a_score_at_a_knobs_end_is_recorded_with_the_knobs_value() {
     records.take(&judged);
     let mut records = Records::parse(&records.text()).unwrap();
     assert_eq!(records.scores[&key(&exact)][0].at, Some(4.0));
-    let one = |records: &Records, s: &mr_core::check::Score| {
+    let one = |records: &Records, s: &mr_core::scoring::Score| {
         let mut judged = records.judge(&lib, std::slice::from_ref(s));
         assert!(judged.len() == 1 && failures(&judged).is_empty(), "{judged:?}");
         judged.remove(0)
     };
     assert_eq!(one(&records, &exact).verdict, Verdict::Equal);
     assert!(matches!(one(&records, &wrong).verdict, Verdict::Worse(_)));
-    let moved = mr_core::check::Score { extreme: Some(8.0), ..wrong };
+    let moved = mr_core::scoring::Score { extreme: Some(8.0), ..wrong };
     let new = one(&records, &moved);
     assert_eq!((&new.verdict, &new.was), (&Verdict::New, &None));
     records.take(&[new]);
@@ -662,7 +662,7 @@ fn what_remains_changed_where_a_part_was_withheld_fails() {
     records.scores.insert(key(&s), mr_core::guard::recorded(s.outcome.as_ref().unwrap()));
     assert!(failures(&records.judge(&lib, std::slice::from_ref(&s))).is_empty());
     if let Ok(i) = &mut s.outcome {
-        i.withheld.push("out differs where out gives no planted: seed 1, frame 1, element 0".into());
+        i.withheld.push("out differs where out gives no planted: seed 1, run 1, element 0".into());
     }
     for r in [records, Records::default()] {
         let j = r.judge(&lib, std::slice::from_ref(&s));
@@ -702,7 +702,7 @@ fn an_input_choosing_by_optional_functions_is_also_fed_offering_none() {
         println!("no GPU reached: nothing to judge");
         return;
     }
-    let hidden = |s: &&&mr_core::check::Score| s.outcome.as_ref().is_ok_and(|i| i.fed.iter().flatten().any(|p| p == "volume: offering none"));
+    let hidden = |s: &&&mr_core::scoring::Score| s.outcome.as_ref().is_ok_and(|i| i.fed.iter().flatten().any(|p| p == "volume: offering none"));
     assert!(on_gpu.iter().all(|s| hidden(&s)), "{:#?}", on_gpu.iter().map(|s| (key(s), s.outcome.as_ref().map(|i| i.fed.clone()))).collect::<Vec<_>>());
     assert!(on_gpu.iter().all(|s| s.variant.iter().all(|v| !v.contains("offers no empty"))), "a key of its own");
 }

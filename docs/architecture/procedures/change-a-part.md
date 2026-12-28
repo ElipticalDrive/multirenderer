@@ -1,8 +1,8 @@
 # Changing a part others stand on
 
 **When.** The change is to something other parts are scored against or built on: a reference, a node
-type, an edge type, a generator, a world, an API, or the code parts share. A component that judges
-nothing is changed as it is added, from step 2 of [Adding a component](add-component.md).
+type, an edge type, a generator, a world, an API, or the code parts share. A node that judges
+nothing is changed as it is added, from step 2 of [Adding a node](add-node.md).
 
 **Steps.**
 
@@ -13,9 +13,9 @@ nothing is changed as it is added, from step 2 of [Adding a component](add-compo
    the type's sentence, the reference's doc and its known answers, worked by hand again. A known
    answer is never changed to what the code now gives.
 3. The part, then each part that stands on it, in the same commit: no old form beside the new one.
-4. `scripts/check.py changed BASE` scores what a changed component judges against its records, and
+4. `scripts/check.py changed BASE` scores what a changed node judges against its records, and
    says each score that fell; it fails for none of them, and writes none. For each that changed by
-   intent, `scripts/check.py component N` writes N's record anew. `scripts/check.py records` names
+   intent, `scripts/check.py node N` writes N's record anew. `scripts/check.py records` names
    the records whose keys are others now.
 5. The commit says which scores changed, and why.
 

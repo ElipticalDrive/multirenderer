@@ -1,10 +1,10 @@
-//! The world, as the program around a structure feeds it: one value in four parts, each a member of
-//! an edge type of its own, held as a value of its own ([`mr_core::Parts::members`]) and given only
-//! where a node reads it: `volume` (this frame's changes to the cells, [`volume`]), `meshes` (a mesh
-//! and the placements of its copies, [`meshes`]), `materials` (the colours of the materials, their
-//! pictures where textures are read, and the light they let through where transparency is:
-//! [`materials`]) and `lighting` (the sky and its light, and its lights: [`lighting`]). A node reads
-//! a part as `PART`, a part of a part as `PART.SUB` ([`Port::reads`]).
+//! The world, as the pipeline's code around a pipeline feeds it: one value in four parts, each a
+//! member of an edge type of its own, held as a value of its own ([`mr_core::Parts::members`]) and
+//! given only where a node reads it: `volume` (this run's changes to the cells, [`volume`]),
+//! `meshes` (a mesh and the placements of its copies, [`meshes`]), `materials` (the colours of the
+//! materials, their pictures where textures are read, and the light they let through where
+//! transparency is: [`materials`]) and `lighting` (the sky and its light, and its lights:
+//! [`lighting`]). A node reads a part as `PART`, a part of a part as `PART.SUB` ([`Port::reads`]).
 #[cfg(test)]
 mod back_tests;
 pub mod in_pieces;
@@ -44,7 +44,7 @@ pub(crate) fn stated(port: Port, changes: Option<mr_core::ChangesJoin>) -> Port 
 /// values its members are.
 macro_rules! of_members {
     ($whole:ident: $called:literal, $what:literal; $($part:literal: $doc:literal = $port:expr, $given:expr;)* gives $($value:ty),*) => {
-        $(impl mr_core::structure::Holds<$value> for $whole {})*
+        $(impl mr_core::pipeline::Holds<$value> for $whole {})*
 
         const PARTS: &[mr_core::TypePart] = &[$(mr_core::TypePart { name: $part, doc: $doc, needs: &[] }),*];
 
@@ -72,7 +72,7 @@ pub(crate) use of_members;
 
 of_members! {
     World: "world", "The world: its volume, its meshes, its materials and its lighting, each part given where it is read.";
-    "volume": "this frame's changes to the cells, what is held first" = || volume::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, W::VOLUME?);
+    "volume": "this run's changes to the cells, what is held first" = || volume::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, W::VOLUME?);
     "meshes": "a mesh and the placements of its copies" = meshes::members, meshes::member::<W>;
     "materials": "the materials' colours, their pictures and the light they let through" = materials::members, materials::member::<W>;
     "lighting": "the sky and its light, and the lights" = lighting::members, lighting::member::<W>;
@@ -82,7 +82,7 @@ of_members! {
 }
 
 /// A port carrying the world, holding the parts its node reads ([`Port::reads`]) or gives
-/// ([`Port::gives`]); a structure has one input node of it, whose knobs are the day it is shown at
+/// ([`Port::gives`]); a pipeline has one input node of it, whose knobs are the day it is shown at
 /// ([`lighting::lights::day::INPUT_KNOBS`]). Each part is of an edge type of its own, so what gives
 /// one alone feeds a reader of that part of a world.
 pub fn port(role: impl Role) -> Port {
@@ -91,7 +91,7 @@ pub fn port(role: impl Role) -> Port {
     Port { name: role.name(), ..whole }.parts(Parts { input_knobs: lighting::lights::day::INPUT_KNOBS, ..parts }).one_input().generators(GENERATORS)
 }
 
-/// The world's generators ([`generators`]), each giving one member part; per part, its cases
+/// The world's generators, each giving one member part; per part, its cases
 /// picked by hand first: the volume (picked scripts, random cells growing and shrinking, a
 /// world held in part, its parts arriving and leaving), the colours, the pictures, the light let
 /// through, the sky (picked, random, a day's), the lights (a day's sun with a direction and a
@@ -185,11 +185,3 @@ pub fn edge_type() -> crate::EdgeType {
         ..crate::EdgeType::of(port).and(materials::levels::output(mr_core::PortRole::UNNAMED)).and(world_state::port(mr_core::PortRole::UNNAMED)).grid_of::<world_state::Sample>()
     }
 }
-
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/the_world.rs"));
-}
-

@@ -3,19 +3,19 @@
 //! (`half`), neither forming what it writes, give their colours saturated at 2^headroom, below
 //! zero kept: by each node's own code, fused and on the GPU, alike.
 //! Both are of [`mr_parts::planted::bare`], their ports found by what they are.
-use mr_core::{Component, BuiltStructure, Options, Program, Why};
+use mr_core::{Node, BuiltPipeline, Options, CompiledPipeline, Why};
 use mr_parts::planted;
 use mr_parts::planted::bare::{bright, found, half, library};
 use mr_testing::{built, placed};
-use mr_core::structure::Part as _;
+use mr_core::pipeline::Part as _;
 
 mr_core::roles! { in { colour, view } out { colour } }
 
 mr_core::parts! { Planted { Bright = "bright", Half = "half" } }
 
-/// The structure at `headroom`, its outputs `half` and, if `both`, `bright` (an edge observed is
+/// The pipeline at `headroom`, its outputs `half` and, if `both`, `bright` (an edge observed is
 /// not fused), its nodes on the GPU if `gpu`.
-fn structure(headroom: u32, both: bool, gpu: bool) -> BuiltStructure {
+fn pipeline(headroom: u32, both: bool, gpu: bool) -> BuiltPipeline {
     let f = found();
     built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]).named("gpu"));
@@ -32,10 +32,10 @@ fn structure(headroom: u32, both: bool, gpu: bool) -> BuiltStructure {
     })
 }
 
-/// The first value of each output of one frame (every value of it alike), or none where the
+/// The first value of each output of one run (every value of it alike), or none where the
 /// devices are lacking.
-fn first(g: &BuiltStructure, options: Options) -> Option<Vec<(String, [f32; 3])>> {
-    let mut p = match Program::compile_with(g, &library(), options) {
+fn first(g: &BuiltPipeline, options: Options) -> Option<Vec<(String, [f32; 3])>> {
+    let mut p = match CompiledPipeline::compile_with(g, &library(), options) {
         Ok(p) => p,
         Err(e) if mr_testing::unopened(&e) => return None,
         Err(e) => panic!("{e:?}"),
@@ -79,7 +79,7 @@ fn a_bare_colour_above_the_top_is_written_at_the_top_on_the_cpu() {
     for headroom in [0, 2] {
         for both in [true, false] {
             for (way, options) in ways() {
-                let got = first(&structure(headroom, both, false), options).expect("the CPU");
+                let got = first(&pipeline(headroom, both, false), options).expect("the CPU");
                 assert_eq!(got, expected(headroom, both), "{way}, headroom {headroom}, bright observed: {both}");
             }
         }
@@ -90,7 +90,7 @@ fn a_bare_colour_above_the_top_is_written_at_the_top_on_the_cpu() {
 fn a_bare_colour_above_the_top_is_written_at_the_top_on_the_gpu() {
     for headroom in [0, 2] {
         for both in [true, false] {
-            let Some(got) = first(&structure(headroom, both, true), Options::default()) else {
+            let Some(got) = first(&pipeline(headroom, both, true), Options::default()) else {
                 eprintln!("SKIPPED: no GPU");
                 return;
             };
@@ -99,9 +99,9 @@ fn a_bare_colour_above_the_top_is_written_at_the_top_on_the_gpu() {
     }
 }
 
-/// The refusals of `lib` compiling the structure's nodes apart, each of a part, as text.
+/// The refusals of `lib` compiling the pipeline's nodes apart, each of a part, as text.
 fn refused(lib: &mr_core::Library) -> String {
-    match Program::compile_with(&structure(0, true, false), lib, ways()[0].1) {
+    match CompiledPipeline::compile_with(&pipeline(0, true, false), lib, ways()[0].1) {
         Ok(_) => panic!("compiled"),
         Err(e) => {
             assert!(e.iter().all(|e| e.why == Why::Part), "{e:?}");
@@ -117,7 +117,7 @@ fn refused(lib: &mr_core::Library) -> String {
 fn a_form_an_api_s_extension_lacks_is_refused() {
     let (native, text) = found().apis;
     let mut lib = library();
-    let planted = |c: fn() -> Component| {
+    let planted = |c: fn() -> Node| {
         move || {
             let mut c = c();
             for p in c.inputs.iter_mut().chain(c.outputs.iter_mut()) {
@@ -128,10 +128,10 @@ fn a_form_an_api_s_extension_lacks_is_refused() {
             c
         }
     };
-    lib.components_mut().retain(|(n, _)| !["bright", "half"].contains(n));
-    lib.components_mut().extend([
-        (Planted::Bright.name(), mr_core::component_maker(planted(bright))),
-        (Planted::Half.name(), mr_core::component_maker(planted(half))),
+    lib.nodes_mut().retain(|(n, _)| !["bright", "half"].contains(n));
+    lib.nodes_mut().extend([
+        (Planted::Bright.name(), mr_core::node_maker(planted(bright))),
+        (Planted::Half.name(), mr_core::node_maker(planted(half))),
     ]);
     let why = refused(&lib);
     for api in [native, text] {

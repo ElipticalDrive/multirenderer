@@ -23,7 +23,7 @@
 #[path = "categories.rs"] mod categories;
 #[path = "chain.rs"] mod chain;
 #[path = "closes.rs"] mod closes;
-#[path = "component.rs"] mod component;
+#[path = "node.rs"] mod node;
 #[path = "contract.rs"] mod contract;
 #[path = "covered.rs"] mod covered;
 #[path = "cursors.rs"] mod cursors;
@@ -38,12 +38,12 @@
 #[path = "reaches.rs"] mod reaches;
 #[path = "far.rs"] mod far;
 #[path = "features.rs"] mod features;
-#[path = "first_frame_rounds.rs"] mod first_frame_rounds;
+#[path = "first_run_rounds.rs"] mod first_run_rounds;
 #[path = "flown.rs"] mod flown;
 #[path = "folding.rs"] mod folding;
 #[path = "footprint.rs"] mod footprint;
 #[path = "form.rs"] mod form;
-#[path = "frame_number.rs"] mod frame_number;
+#[path = "view_number.rs"] mod view_number;
 #[path = "fuzz.rs"] mod fuzz;
 #[path = "gates.rs"] mod gates;
 #[path = "given_parts.rs"] mod given_parts;
@@ -86,7 +86,7 @@
 #[path = "pictures_sheet.rs"] mod pictures_sheet;
 #[path = "place_on_gpu.rs"] mod place_on_gpu;
 #[path = "process.rs"] mod process;
-#[path = "programs.rs"] mod programs;
+#[path = "pipelines.rs"] mod pipelines;
 #[path = "ray_direction.rs"] mod ray_direction;
 #[path = "recompiling.rs"] mod recompiling;
 #[path = "refed.rs"] mod refed;

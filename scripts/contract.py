@@ -20,10 +20,10 @@ import sys
 import spec
 
 ROOT = spec.ROOT
-TABLE = re.compile(r"^const [A-Z_]+: Kind = Kind \{\n(.*?)^\};", re.M | re.S)
+TABLE = re.compile(r"^const [A-Z_]+: ThingKind = ThingKind \{\n(.*?)^\};", re.M | re.S)
 STRING = r'"((?:[^"\\]|\\.)*)"'
 PROMISE = re.compile(r"^        (rule|says)\(\s*" + STRING + r",\s*(\w+),\s*(\w+)", re.M | re.S)
-KEEPS = {"Author": "whoever writes one", "Program": "whoever writes a program", "Core": "the core"}
+KEEPS = {"Author": "whoever writes one", "Pipeline": "whoever writes a program", "Core": "the core"}
 HOLDS = {
     "Type": "the compiler, by `{}`", "Build": "the build, which stops saying \"{}\"",
     "Test": "the test `{}`", "Walk": "a walk over every one, in the table",
@@ -36,11 +36,19 @@ def words(string):
     return re.sub(r"\\\n\s*", "", string).replace('\\"', '"')
 
 
+def read(file):
+    """The tables of `file`. One seeming to hold none is refused: every check of nothing passes."""
+    found = TABLE.findall(file.read_text())
+    if not found:
+        sys.exit(f"contract: {file.relative_to(ROOT)}: no table is read out of it (their type renamed?)")
+    return found
+
+
 def kinds():
     """Every kind of the tables: (name, type, promises), a promise (rule, words, by, holder, how)."""
     found = []
     for table in sorted(ROOT.glob("crates/*/tests/contract.rs")):
-        for body in TABLE.findall(table.read_text()):
+        for body in read(table):
             field = {f: words(re.search(rf"^    {f}: " + STRING, body, re.M).group(1)) for f in ("name", "ty")}
             at = list(PROMISE.finditer(body))
             promises = []
@@ -66,12 +74,12 @@ def holding(where, new=False):
     names (its `dir`; a program is a file, not a directory). What the core keeps for the kind is
     held where the core changes. `new`: of a directory of it that new parts alone reach, whose
     generators, lying in it, are new too: their table's tests as well, and of `references`, which scores
-    every component, the tests promised alone (`references::TEST`)."""
+    every node, the tests promised alone (`references::TEST`)."""
     tables = ROOT / "crates/mr-parts/tests/contract.rs"
     found = {tables.stem}
-    for body in TABLE.findall(tables.read_text()):
+    for body in read(tables):
         name = re.search(r'^    name: "([^"]*)"', body, re.M).group(1)
-        if f'    dir: "{where}",' in body or where == "programs" and name == "program" or new and where == "edges" and name == "generator":
+        if f'    dir: "{where}",' in body or where == "pipelines" and name == "pipeline" or new and where == "edges" and name == "generator":
             for m in PROMISE.finditer(body):
                 if m.group(3) != "Core" and m.group(4) == "Test":
                     file, test = re.match(r'\("(\w+)::(\w+)"', body[m.end():]).groups()

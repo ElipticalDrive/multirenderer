@@ -1,0 +1,4 @@
+{
+  "does": "The nearest of a mesh's triangles along the ray, through a bounding volume hierarchy.",
+  "reference": "references/triangle_walk"
+}

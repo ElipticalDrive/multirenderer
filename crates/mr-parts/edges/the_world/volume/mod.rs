@@ -1,7 +1,7 @@
-//! Changes to the world this frame: a set of items, each one cell set to a material (0 =
+//! Changes to the world this run: a set of items, each one cell set to a material (0 =
 //! empty). What is held first arrives as changes from an empty world; a part of a world arrives
 //! as its cells set and leaves as they are set to 0, and nothing says which part is held. A cell
-//! appears at most once in one frame's set, so the items may be applied in any order, or all at
+//! appears at most once in one run's set, so the items may be applied in any order, or all at
 //! once. Its values are changes ([`mr_core::Port::changes`]): those made since a reader's last
 //! run join into one, each cell's last change kept, so a cell appears at most once in the joined
 //! set too.
@@ -145,7 +145,7 @@ pub fn feed<B: Built>(values: &[f64]) -> crate::Feed {
     })
 }
 
-/// What a world-changes edge carries: this frame's items, each cell at most once.
+/// What a world-changes edge carries: this run's items, each cell at most once.
 pub type Value = list::Value<Change>;
 
 /// What WGSL code sees of a change.
@@ -154,7 +154,7 @@ const WGSL: &str = "struct Change { cx: i32, cy: i32, cz: i32, material: u32 }\n
 impl Element for Change {
     const CATEGORY: Category = Category::new(
         "world changes",
-        "This frame's changes to the world, each one cell set to a material.",
+        "This run's changes to the world, each one cell set to a material.",
     );
     const CHECKS: &'static [DataCheck] = &[CELLS];
     const WORDS: usize = 4;
@@ -257,7 +257,7 @@ fn is_near<const BITS: u32>(v: &mr_core::Value, _: f64) -> bool {
     changes.iter().all(|c| c.cell.iter().all(|&x| (-(1 << BITS)..1 << BITS).contains(&x)))
 }
 
-/// The contract's test: per item of one frame's changes, 0, or 1 when its cell appeared
+/// The contract's test: per item of one run's changes, 0, or 1 when its cell appeared
 /// earlier in the set (a cell appears at most once).
 pub fn breaches(changes: &[Change]) -> Vec<u32> {
     let mut seen = std::collections::HashSet::new();

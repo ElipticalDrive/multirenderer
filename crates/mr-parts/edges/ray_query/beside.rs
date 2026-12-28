@@ -105,7 +105,7 @@ pub(crate) mod worked {
     }
 
     /// A ray along +z from z = -1, y = 0.5, cast into a query, and the hit, by the setting of the
-    /// knobs `edge` and `rank` it is given at.
+    /// knobs `ray_through_cell_edge` and `rank` it is given at.
     pub struct Asked {
         pub name: &'static str,
         pub at: Vec<(&'static str, &'static str)>,
@@ -123,9 +123,9 @@ pub(crate) mod worked {
                 let ray = Ray { origin: [x, 0.5, -1.0], dir: [0.0, 0.0, 1.0] };
                 let query = std::sync::Arc::new(ray_query::Kept(Cells(cells.iter().copied().zip(1..).collect())));
                 let hit = kept.map_or(Hit::MISS, |k| axis_hit((cells[k][2] + 1) as f32, cells[k], [0, 0, -1], k as u16 + 1));
-                Asked { name, at: vec![("edge", mode), ("rank", rank)], ray, query, hit: placed_along(vec![hit], &[ray])[0] }
+                Asked { name, at: vec![("ray_through_cell_edge", mode), ("rank", rank)], ray, query, hit: placed_along(vec![hit], &[ray])[0] }
             };
-            [("cast", "0"), ("any", "0"), ("any", "1")].into_iter().zip(kept).map(asked).collect::<Vec<_>>()
+            [("side_as_rounded", "0"), ("either_side", "0"), ("either_side", "1")].into_iter().zip(kept).map(asked).collect::<Vec<_>>()
         };
         let step = [[0, 0, 2], [1, 0, 5]];
         [

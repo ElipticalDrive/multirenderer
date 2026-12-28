@@ -9,7 +9,7 @@
 //! stretch goes to that with the stretch's length.
 //!
 //! The ray asked along is the one its pixel looks along, the stretch counted from the eye, so a
-//! technique may keep what it finds once a frame by the pixel and the distance.
+//! technique may keep what it finds once a run by the pixel and the distance.
 use std::sync::Arc;
 
 use crate::featured::{LIGHT_SCATTERED, LIGHT_SEEN, MEDIA_BETWEEN_SURFACES};
@@ -75,7 +75,7 @@ impl<T: Stretches + ?Sized> Stretches for &T {
     }
 }
 
-/// Its dynamic form: each call counted.
+/// Its dynamic code: each call counted.
 impl<T: Stretches> Stretches for Indirect<T> {
     fn seen(&self, ray: &Ray, from: f32, length: f32, which: usize, px: [u32; 2]) -> Seen {
         self.tick();
@@ -83,14 +83,14 @@ impl<T: Stretches> Stretches for Indirect<T> {
     }
 }
 
-/// The media carried, as their dynamic form (scalar code calling it at run time).
+/// The media carried, as their dynamic code (scalar code calling it at run time).
 #[inline]
 pub fn open(v: &Value) -> &(dyn Stretches + Send + Sync + 'static) {
     &**v
 }
 
 /// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
-/// its dynamic form.
+/// its dynamic code.
 #[inline]
 pub fn put<T: Stretches + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole, v: T) {
     io.write::<Value>(port, crate::indirect::shared(v, io.open_calls()));
@@ -191,11 +191,4 @@ pub fn exact<M: Stretches + ?Sized>(stretch: &M, ray: &Ray, [from, to]: [f64; 2]
 
 pub fn edge_type() -> crate::EdgeType {
     crate::EdgeType::of(port).grid_of::<Sample>()
-}
-
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/medium_stretch.rs"));
 }

@@ -38,23 +38,23 @@ pub trait Element: Sized + Send + Sync + 'static {
     /// The category of information an element is, declared once with the type: a container
     /// of it is of that category ([`crate::Category::of`]).
     const CATEGORY: crate::Category;
-    /// Whether every value of the type a node writes is written in a form, stated once with
-    /// the type, naming no API (`None`: none): the knobs needing recompilation the form reads,
+    /// Whether every value of the type a node instance writes is written in a form, stated once
+    /// with the type, naming no API (`None`: none): the knobs needing recompilation the form reads,
     /// in the order it is given them, each with the type's value of it where it does not reach
     /// the writer. The form's code for each API stands in that API's extension
     /// ([`crate::ApiDecl::forms`]), under the name the API knows the type by
     /// ([`Element::SHARED`]); it leaves a value already in the form unchanged. The system applies
     /// it to each value written to an output of the type, fused or not, on every device; no
-    /// component writes it, and every writer of the type counts as asking its knobs.
+    /// node writes it, and every writer of the type counts as asking its knobs.
     const FORM: Option<&'static [(&'static str, f64)]> = None;
     /// Why the form cannot be made at the values of its knobs given (in [`Element::FORM`]'s
     /// order), naming the knob, if it cannot: refused at each writer of the type when the
-    /// structure is compiled, not taken as another form. By default it can at any.
+    /// pipeline is compiled, not taken as another form. By default it can at any.
     const FORM_LACKS: fn(&[f64]) -> Option<String> = |_| None;
     /// The most rounding steps, in the type's own measure ([`Element::MEASURE`]), a writer of the
     /// type may state it loses ([`crate::Loss::Rounding`]) at the values of the form's knobs given
     /// (in [`Element::FORM`]'s order): one stating more on a device it runs on is refused when the
-    /// structure is compiled. `None`, by default: any.
+    /// pipeline is compiled. `None`, by default: any.
     const FORM_LEAVES: fn(&[f64]) -> Option<u64> = |_| None;
     /// How values of the type landing on one index of a scatter combine, stated once with the
     /// type, naming no API (`None`: it states none): what a scatter combined as its element's
@@ -172,12 +172,12 @@ impl Form {
 }
 
 /// One way two elements of a type differ, in the type's own measure: a kind the type names
-/// (a wrong cell, a component of a vector) and, for a kind counted in steps (rounding steps of a
+/// (a wrong cell, a coordinate of a vector) and, for a kind counted in steps (rounding steps of a
 /// float, see [`crate::math::rounding_steps`]), how many apart. No threshold goes with it:
 /// the check reports how many differ in each kind and how far.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Difference {
-    /// The kind the type names (a wrong cell, a component of a vector).
+    /// The kind the type names (a wrong cell, a coordinate of a vector).
     pub kind: &'static str,
     /// For a kind counted in steps, how many rounding steps apart; `None` for other kinds.
     pub steps: Option<u64>,
@@ -221,7 +221,7 @@ pub struct Stored {
     pub measure: Option<Measure>,
     /// The numbers one element holds, each one word of it ([`Field`]; for an element type, its
     /// [`Element::FIELDS`]): what a value of one element is given by in text, and what the
-    /// program outside names in a value; empty: none (given only whole, as words).
+    /// pipeline outside names in a value; empty: none (given only whole, as words).
     pub fields: &'static [Field],
     /// The knobs an input node of the type holds besides its value ([`InputKnob`]); empty: none.
     pub input_knobs: &'static [InputKnob],
@@ -231,7 +231,7 @@ pub struct Stored {
     /// ([`Element::COMBINE`]); `None`: the type states none.
     pub combine: Option<Combining>,
     /// What makes a value well formed, stated by the edge type ([`DataCheck`]; of an element type,
-    /// its [`Element::CHECKS`]): asked of a value entering a structure. Empty: any words are;
+    /// its [`Element::CHECKS`]): asked of a value entering a pipeline. Empty: any words are;
     /// `None`: it does not say, and the library refuses the type ([`crate::asking::unstated`]).
     pub checks: Option<&'static [DataCheck]>,
 }
@@ -241,10 +241,10 @@ pub type Apply = fn(element: &mut [u32], at: usize, knobs: &[(&str, f64)]);
 
 /// A knob of an input node of a stored type, stated once by the type (given as
 /// a field is): no part of the value the node hands in. A knob that does not recompile is read only
-/// by the node's code outside the structure, never received by the structure's nodes: at a value
+/// by the node's code outside the pipeline, never received by the pipeline's nodes: at a value
 /// other than its default the node hands on every value it is given as `apply` makes it, its value
-/// in the structure and those its caller sets alike; at its default, as given. A knob that
-/// recompiles ([`InputKnob::recompiles`]) changes no value: its value is known when the structure
+/// in the pipeline and those its caller sets alike; at its default, as given. A knob that
+/// recompiles ([`InputKnob::recompiles`]) changes no value: its value is known when the pipeline
 /// is compiled to every node its value reaches ([`crate::Knobs::recompiled`]).
 #[derive(Clone, Copy, Debug)]
 pub struct InputKnob {
@@ -262,7 +262,8 @@ pub struct InputKnob {
     pub member: &'static str,
     /// Whether it is a knob needing recompilation: its value reaches, at compile time, every
     /// node fed the value through the edges of its type, and a change of it is complete only
-    /// once every node whose code asked it is compiled again ([`crate::Program::incomplete`]).
+    /// once every node whose code asked it is compiled again
+    /// ([`crate::CompiledPipeline::incomplete`]).
     pub recompiles: bool,
     /// Whether a higher value lets more of the values through (the light above white, the faint
     /// lights), so that the checks, leaving it unsaid, are made at its range's high end
@@ -271,7 +272,7 @@ pub struct InputKnob {
 }
 
 impl InputKnob {
-    /// Its value in the checks (the guards' structures and the known answers), wherever they leave
+    /// Its value in the checks (the guards' pipelines and the known answers), wherever they leave
     /// it unsaid: its range's high end where it widens what passes, else its default. So a
     /// check's code is made with the least a knob trading range takes away.
     pub fn checked(&self) -> f64 {
@@ -287,7 +288,7 @@ impl PartialEq for InputKnob {
 }
 
 /// One number of a stored type's element, named for text (an input node's value given in the
-/// structure or by its caller): the word it is, and how the number is written there.
+/// pipeline or by its caller): the word it is, and how the number is written there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Field {
     /// The number's name in text.

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::{Field, Value};
 use crate::truth::Out as Truth;
-use mr_core::known::{Expect, Frame, Known, given};
+use mr_core::known::{Expect, KnownRun, Known, given};
 use mr_core::{Access, Domain, FnDecl, InputRole, Io, Out, OutputRole};
 
 /// The function `name` of a map: per index of the grid the input `over` states by `shape`, the value
@@ -26,10 +26,10 @@ pub fn function(name: &'static str, from: impl InputRole, over: impl InputRole, 
 /// A map's run: the output `to` the field of `f`, its element function, of each pixel of the grid and
 /// its value of the field `from`, over the cells the node is given.
 pub fn run<N, A: Any, B: Any + Send + Sync>(
-    node: &N, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), f: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
+    instance: &N, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), f: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
 ) {
     let (size, input): (_, &Value<A>) = (io.extent, io.read(from));
-    let out = Field::from_fn(io, |px| f(node, px, size, &input.values[(px[1] * size[0] + px[0]) as usize]));
+    let out = Field::from_fn(io, |px| f(instance, px, size, &input.values[(px[1] * size[0] + px[0]) as usize]));
     io.write::<Value<B>>(to, Arc::new(out));
 }
 
@@ -44,12 +44,12 @@ pub(crate) fn with_truth(contract: FnDecl) -> Vec<FnDecl> {
 /// The run of function `function` of two maps [`with_truth`] made: the field of `contract` or
 /// that of `truth`, each an element function as [`run`] takes it.
 pub(crate) fn run_with_truth<N, A: Any, B: Any + Send + Sync>(
-    node: &N, function: usize, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), contract: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
+    instance: &N, function: usize, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), contract: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
     truth: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
 ) {
     match function {
-        0 => run(node, io, (from, to), contract),
-        _ => run(node, io, (from, Truth::truth), truth),
+        0 => run(instance, io, (from, to), contract),
+        _ => run(instance, io, (from, Truth::truth), truth),
     }
 }
 
@@ -60,7 +60,7 @@ pub fn case<A: Any + Send + Sync, B: Any + Send + Sync, G: Any + Send + Sync>(
 ) -> Known {
     let input: Value<A> = Arc::new(Field { values: input.into_iter().map(Into::into).collect() });
     let want: Value<B> = Arc::new(Field { values: want.into_iter().map(Into::into).collect() });
-    Known { name, at: vec![], frames: vec![Frame { inputs: vec![given(input), given(grid)], expect: vec![Some(Expect::stored(want))] }] }
+    Known { name, at: vec![], runs: vec![KnownRun { inputs: vec![given(input), given(grid)], expect: vec![Some(Expect::stored(want))] }] }
 }
 
 /// The WGSL of a colour map channel by channel: `fn $self.NAME(px, screen, c: Rgb) -> Rgb` of
@@ -118,19 +118,19 @@ mod tests {
     use super::super::{Field, Value, port};
     use super::{function, run};
     use crate::image::Rgb;
-    use mr_core::{Component, Shape};
+    use mr_core::{Node, Shape};
     use std::sync::Arc;
 
     mr_core::roles! { in { colour, size } out { colour } }
 
-    struct Node;
+    struct NodeInstance;
 
     /// The grid's width and height, and its own index as one number.
-    fn sized(_: &Node, [x, y]: [u32; 2], [w, h]: [u32; 2], c: &Rgb) -> Rgb {
+    fn sized(_: &NodeInstance, [x, y]: [u32; 2], [w, h]: [u32; 2], c: &Rgb) -> Rgb {
         Rgb([w as f32, h as f32, (y * w + x) as f32 - c[0]])
     }
 
-    crate::called::called!(Node, run, (In::colour, Out::colour), sized);
+    crate::called::called!(NodeInstance, run, (In::colour, Out::colour), sized);
 
     /// The grid the first element of the input states, in its first two numbers.
     const STATED: Shape = Shape::new("stated", |words| [f32::from_bits(words[0]) as u32, f32::from_bits(words[1]) as u32]);
@@ -139,11 +139,12 @@ mod tests {
     /// the value at its own index.
     #[test]
     fn the_element_function_is_given_the_grid() {
-        let c = Component {
+        let c = Node {
             inputs: vec![port::<Rgb>(In::colour), port::<Rgb>(In::size)],
             outputs: vec![port::<Rgb>(Out::colour)],
             functions: vec![function("sized", In::colour, In::size, Out::colour, &STATED)],
-            ..Component::new("Gives the size of its grid.", mr_core::node_maker(|_| Box::new(Node)))
+            doc: "Gives the size of its grid.",
+            ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
         };
         let field = |values| Box::new(Arc::new(Field { values }) as Value<Rgb>) as mr_core::Value;
         let inputs = [field((0..15).map(|i| Rgb([i as f32, 0.0, 0.0])).collect()), field(vec![Rgb([5.0, 3.0, 0.0])])];

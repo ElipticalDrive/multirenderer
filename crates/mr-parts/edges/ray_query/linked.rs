@@ -1,14 +1,14 @@
-//! The planted plane and mark reader (`mr_parts::edges::ray_query::planted`) in structures: a hit
+//! The planted plane and mark reader (`mr_parts::edges::ray_query::planted`) in pipelines: a hit
 //! holds both parts, either or none, on the CPU and the GPU, apart and fused. Here rather than
 //! in the module's unit tests, which may not reach mr-testing (`tests/one_library.rs`); linked
 //! against the library as other crates link it (`tests/linked.rs`).
 use mr_parts::edges::ray_query::planted::*;
 use mr_parts::Fed;
-use mr_core::structure::{Node, Part as _, Structure};
+use mr_core::pipeline::{NodeInstance, Part as _, Pipeline};
 use mr_testing::{built_in, placed};
-use mr_core::{BuiltStructure, Library, Options, Program};
+use mr_core::{BuiltPipeline, Library, Options, CompiledPipeline};
 use std::sync::atomic::Ordering;
-use mr_core::structure::generic::{Join, Split};
+use mr_core::pipeline::generic::{Join, Split};
 use mr_parts::parts::{
     ChangesVolume, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera, VolumeQuery,
 };
@@ -27,11 +27,11 @@ const SIZE: [u32; 2] = [16, 12];
 
 fn library() -> Library {
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([(Planted::Plane.name(), mr_core::component_maker(plane)), (Planted::Marks.name(), mr_core::component_maker(reader))]);
+    lib.nodes_mut().extend([(Planted::Plane.name(), mr_core::node_maker(plane)), (Planted::Marks.name(), mr_core::node_maker(reader))]);
     lib
 }
 
-/// Where the structure's nodes run and how the hits reach the shading. (Code the scalar API
+/// Where the pipeline's nodes run and how the hits reach the shading. (Code the scalar API
 /// builds takes the library's own types, not this test binary's: no fused scalar case.)
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum How {
@@ -43,14 +43,14 @@ enum How {
 const HOWS: [How; 3] = [How::CpuApart, How::GpuApart, How::GpuFused];
 
 /// A query's nodes: the last, which gives it.
-type Query = for<'s> fn(&'s Structure) -> Node<'s>;
+type Query = for<'s> fn(&'s Pipeline) -> NodeInstance<'s>;
 
 const PLANE: Query = |s| s.add(Planted::Plane).named("q");
 const TRIANGLES: Query = |s| {
     let mesh = s.input("triangles").named("mesh");
     let q = s.add(TrianglesQuery::TriangleQuery).named("q");
     q.triangles(mesh);
-    q.node()
+    q.instance()
 };
 /// The plane joined to the triangle query.
 const JOINED: Query = |s| {
@@ -59,14 +59,14 @@ const JOINED: Query = |s| {
     let t = s.add(TrianglesQuery::TriangleQuery).named("t");
     t.triangles(mesh);
     let q = s.add(QueryPair::QueryJoin).named("q");
-    q.node().read_each(In::query, [p.out(Out::query), t.query.into()]);
-    q.node()
+    q.instance().read_each(In::query, [p.out(Out::query), t.query.into()]);
+    q.instance()
 };
 
 /// The query `query` feeding the primary rays, through the reader where `marked`; the shading
 /// `lit` (reading the orientation) or not; as `how` says. The eye above the plane looks down
 /// at it: the lower rows meet it, the upper miss.
-fn structure(query: Query, lit: bool, marked: bool, how: How) -> BuiltStructure {
+fn pipeline(query: Query, lit: bool, marked: bool, how: How) -> BuiltPipeline {
     built_in(&library(), |s| {
         let gpu = matches!(how, How::GpuApart | How::GpuFused).then(|| s.unit(&["gpu"]).named("gpu"));
         let mut view = s.input("camera data").named("view").field("w", 16).field("h", 12);
@@ -84,7 +84,7 @@ fn structure(query: Query, lit: bool, marked: bool, how: How) -> BuiltStructure 
         prim.camera(cam.camera);
         prim.view(view);
         let shade = placed(s.add(Shading::FaceShade).named("shade"), gpu);
-        let hits = shade.node().read(In::hits, prim.hits);
+        let hits = shade.instance().read(In::hits, prim.hits);
         if how == How::GpuFused { hits.fuse() } else { hits.apart() };
         shade.materials(world);
         shade.lights(world);
@@ -110,23 +110,23 @@ const WORLD: [(&str, f64); 12] = [
 ];
 
 /// `g` compiled (builds waited for); `None` where a device does not open here.
-fn compiled(g: BuiltStructure) -> Option<Result<Fed, String>> {
-    match Program::compile_with(&g, &library(), Options::default()) {
+fn compiled(g: BuiltPipeline) -> Option<Result<Fed, String>> {
+    match CompiledPipeline::compile_with(&g, &library(), Options::default()) {
         Err(e) if mr_testing::unopened(&e) => None,
         Err(e) => Some(Err(mr_core::compile::said(&e))),
         Ok(p) => Some(Ok(Fed::with(p, mr_testing::tests_world()).unwrap_or_else(|e| panic!("{e}")))),
     }
 }
 
-/// The image of one frame.
+/// The image of one run.
 fn image(p: &mut Fed) -> std::sync::Arc<[u32]> {
     mr_parts::set_size(p, SIZE).unwrap();
-    let out = p.frame().unwrap_or_else(|e| panic!("{e}"));
+    let out = p.run_once().unwrap_or_else(|e| panic!("{e}"));
     out.into_iter().find(|o| o.name == "image").expect("an image").words
 }
 
 /// The parts the edge `edge` (as shown) holds.
-fn holds(p: &Program, edge: &str) -> Vec<&'static str> {
+fn holds(p: &CompiledPipeline, edge: &str) -> Vec<&'static str> {
     let all: Vec<_> = p.edges().iter().map(|e| (e.edge.clone(), e.parts.clone())).collect();
     all.iter().find(|(e, _)| e == edge).unwrap_or_else(|| panic!("no edge `{edge}`: {all:?}")).1.clone()
 }
@@ -140,7 +140,7 @@ fn a_hit_holds_both_parts_either_or_none() {
         let mut images: Vec<(How, bool, std::sync::Arc<[u32]>)> = vec![];
         for marked in [false, true] {
             for how in HOWS {
-                let Some(made) = compiled(structure(PLANE, lit, marked, how)) else { continue };
+                let Some(made) = compiled(pipeline(PLANE, lit, marked, how)) else { continue };
                 let mut prog = made.unwrap_or_else(|e| panic!("{how:?}, lit {lit}, marked {marked}: {e}"));
                 let shown: Vec<&str> = if lit { vec![mr_parts::edges::ray_query::ORIENTATION] } else { vec![] };
                 assert_eq!(holds(&prog, "prim.hits -> shade.hits"), shown, "{how:?}, lit {lit}, marked {marked}");
@@ -167,16 +167,16 @@ fn a_hit_holds_both_parts_either_or_none() {
 #[test]
 fn a_reader_of_the_mark_bound_to_a_query_not_giving_it_is_refused() {
     for (query, how, from) in [(TRIANGLES, "reads", "`q`"), (JOINED, "carries to a reader", "`t`")] {
-        let Some(made) = compiled(structure(query, true, true, How::CpuApart)) else { continue };
+        let Some(made) = compiled(pipeline(query, true, true, How::CpuApart)) else { continue };
         let said = made.err().unwrap_or_else(|| panic!("compiled: the query {from} {how} the mark"));
         assert!(said.contains(&format!("{how} the part(s) mark")) && said.contains(&format!("which {from} does not give on demand")), "{said}");
     }
-    assert!(compiled(structure(TRIANGLES, true, false, How::CpuApart)).is_some_and(|p| p.is_ok()), "the orientation alone is given");
+    assert!(compiled(pipeline(TRIANGLES, true, false, How::CpuApart)).is_some_and(|p| p.is_ok()), "the orientation alone is given");
 }
 
-/// A world stored and walked, and a batch of `count` rays cast into it: by the program's one
+/// A world stored and walked, and a batch of `count` rays cast into it: by the pipeline's one
 /// thread, or split over a work group of `members` units of one core each.
-fn batch_cast(caster: Planted, count: u32, members: usize) -> BuiltStructure {
+fn batch_cast(caster: Planted, count: u32, members: usize) -> BuiltPipeline {
     built_in(&batches(), |s| {
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         store.changes(s.input("world").named("world"));
@@ -201,10 +201,10 @@ fn batch_cast(caster: Planted, count: u32, members: usize) -> BuiltStructure {
 
 fn batches() -> Library {
     let mut lib = library();
-    lib.components_mut().extend([
-        (Planted::Batch.name(), mr_core::component_maker(batch)),
-        (Planted::Cast.name(), mr_core::component_maker(|| cast_batch(mr_core::Access::AtOwn))),
-        (Planted::CastAny.name(), mr_core::component_maker(|| cast_batch(mr_core::Access::AtAny))),
+    lib.nodes_mut().extend([
+        (Planted::Batch.name(), mr_core::node_maker(batch)),
+        (Planted::Cast.name(), mr_core::node_maker(|| cast_batch(mr_core::Access::AtOwn))),
+        (Planted::CastAny.name(), mr_core::node_maker(|| cast_batch(mr_core::Access::AtAny))),
     ]);
     lib
 }
@@ -215,9 +215,9 @@ fn a_batch_of_rays_split_over_a_work_group_meets_what_it_meets_whole() {
     for count in [0, 1, 2, 1000, 1001] {
         let met = |members: usize, deterministic: bool| {
             let options = Options { deterministic, ..Options::default() };
-            let p = Program::compile_with(&batch_cast(Planted::Cast, count, members), &batches(), options);
+            let p = CompiledPipeline::compile_with(&batch_cast(Planted::Cast, count, members), &batches(), options);
             let mut p = mr_testing::fed(p.unwrap_or_else(|e| panic!("{e:?}")));
-            let met: Vec<Vec<u32>> = (0..3).map(|_| p.frame_stored().unwrap_or_else(|f| panic!("{f}"))[0].1.to_vec()).collect();
+            let met: Vec<Vec<u32>> = (0..3).map(|_| p.run_stored().unwrap_or_else(|f| panic!("{f}"))[0].1.to_vec()).collect();
             for k in 0..members {
                 let ran = p.ran_on();
                 let unit = ran.iter().find(|r| r.units == [format!("u{k}")]).expect("the unit ran something");
@@ -237,8 +237,8 @@ fn a_batch_of_rays_split_over_a_work_group_meets_what_it_meets_whole() {
 /// A piece of a batch reads nothing of its neighbours: a reader asking for more is refused.
 #[test]
 fn a_reader_of_a_batch_at_any_index_is_refused_in_pieces() {
-    let e = Program::refused(&batch_cast(Planted::CastAny, 10, 2), &batches(), Options::default());
+    let e = CompiledPipeline::refused(&batch_cast(Planted::CastAny, 10, 2), &batches(), Options::default());
     let said: Vec<String> = e.iter().map(|e| e.to_string()).collect();
     assert_eq!(said, ["cast: on work group `all`: `rays` is read at any index, and a piece of `rays` reads nothing of its neighbours"]);
-    assert!(Program::refused(&batch_cast(Planted::CastAny, 10, 0), &batches(), Options::default()).is_empty(), "whole, it may");
+    assert!(CompiledPipeline::refused(&batch_cast(Planted::CastAny, 10, 0), &batches(), Options::default()).is_empty(), "whole, it may");
 }

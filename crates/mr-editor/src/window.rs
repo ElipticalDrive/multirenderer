@@ -1,6 +1,6 @@
-//! The device the window is drawn by: how it is opened, so that what programs give in shared memory
-//! is opened there, and the pictures made on it ([`mr_parts::paint`]). Where there is no window,
-//! or its device opens no shared memory, every output is asked for as its words.
+//! The device the window is drawn by: how it is opened, so that what pipelines give in shared
+//! memory is opened there, and the pictures made on it ([`mr_parts::paint`]). Where there is no
+//! window, or its device opens no shared memory, every output is asked for as its words.
 use std::ops::{Deref, DerefMut};
 use std::sync::{
     Arc, Mutex, PoisonError,
@@ -180,7 +180,7 @@ pub fn configuration() -> WgpuConfiguration {
     let mut all = WgpuConfiguration::default();
     if let WgpuSetup::CreateNew(new) = &mut all.wgpu_setup {
         // No names on the device's objects unless asked for: naming one is not safe beside another
-        // instance in the process, which a program running in it or a device looked at opens.
+        // instance in the process, which a pipeline running in it or a device looked at opens.
         if std::env::var_os("WGPU_DEBUG").is_none() {
             new.instance_descriptor.flags.remove(wgpu::InstanceFlags::DEBUG);
         }

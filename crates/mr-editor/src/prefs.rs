@@ -1,6 +1,6 @@
 //! What is kept between sessions, in the user's configuration directory (`multirenderer/`, or
 //! the one [`CONFIG`] names): the scales, the panes' places and groups folded, the files opened last, the open
-//! programs with how they are fed and flown, and a draft of every program with unsaved edits;
+//! pipelines with how they are fed and flown, and a draft of every pipeline with unsaved edits;
 //! by eframe, the window's place and how far panes are scrolled.
 //!
 //! Each is a file of lines. One that does not read is ignored, saying so in the log. A file is
@@ -20,12 +20,12 @@ use std::{
 
 use mr_parts::flown::Pose;
 
-use mr_core::structure::Settings;
+use mr_core::pipeline::Settings;
 
 use crate::{
     boundary::{Around, Change},
     command,
-    doc::{is_program, kept_as},
+    doc::{is_pipeline, kept_as},
     docks::Docks,
     editor::{Editor, Open, same_file},
     files::{Then, Way},
@@ -117,14 +117,14 @@ pub fn read_sections(text: &str) -> Result<BTreeMap<String, bool>, String> {
     text.lines().filter(|l| !l.trim().is_empty()).map(line).collect()
 }
 
-/// A program that was open.
+/// A pipeline that was open.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Was {
     /// Its file, if it has one; of a copy, what it was read from.
     pub path: Option<PathBuf>,
     /// It is a copy of what is at `path`, of no file of its own.
     pub copy: bool,
-    /// The settings its program was opened with.
+    /// The settings its pipeline was opened with.
     pub settings: Settings,
     /// It was the one shown.
     pub shown: bool,
@@ -137,7 +137,7 @@ pub struct Was {
 impl Was {
     fn of(o: &Open, shown: bool) -> Was {
         // A copy of a Rust program is opened from it again, as a copy.
-        let from = o.doc.from.as_ref().filter(|f| is_program(f));
+        let from = o.doc.from.as_ref().filter(|f| is_pipeline(f));
         let path = o.doc.path.as_ref().or(from).map(|p| kept_as(p));
         let settings = o.doc.settings().clone();
         let copy = o.doc.path.is_none() && from.is_some();
@@ -174,14 +174,14 @@ impl Was {
             ["at" | "folded" | "opened", ..] => {}
             _ => {
                 let rest = line.split_once(char::is_whitespace).map_or("", |(_, r)| r.trim());
-                let change = Change::parse(&words, rest)?.ok_or(format!("`{line}` says nothing of a program"))?;
+                let change = Change::parse(&words, rest)?.ok_or(format!("`{line}` says nothing of a pipeline"))?;
                 self.around.take(&change);
             }
         }
         Ok(())
     }
 
-    /// The file a line names, if the line starts a program.
+    /// The file a line names, if the line starts a pipeline.
     fn start(line: &str) -> Option<Was> {
         let path = line.strip_prefix("graph")?;
         match path.strip_prefix(' ') {
@@ -196,16 +196,16 @@ impl Was {
     }
 
     pub fn parse_draft(text: &str) -> Result<Was, String> {
-        let (head, body) = text.split_once("\ntext\n").ok_or("it holds no text of a program")?;
+        let (head, body) = text.split_once("\ntext\n").ok_or("it holds no text of a pipeline")?;
         let mut lines = head.lines();
-        let mut was = lines.next().and_then(Was::start).ok_or("it names no program")?;
+        let mut was = lines.next().and_then(Was::start).ok_or("it names no pipeline")?;
         lines.try_for_each(|l| was.line(l))?;
         was.text = Some(body.into());
         Ok(was)
     }
 }
 
-/// The open programs and how they are flown.
+/// The open pipelines and how they are flown.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Kept {
     pub graphs: Vec<Was>,
@@ -213,9 +213,9 @@ pub struct Kept {
     pub speed: Option<f64>,
     pub cap: Option<f64>,
     pub want: Option<f64>,
-    /// The programs listed, not shown as a tree.
+    /// The pipelines listed, not shown as a tree.
     pub list: bool,
-    /// How the listed programs are ordered.
+    /// How the listed pipelines are ordered.
     pub sort: crate::choose::Sort,
     /// The hint line hidden.
     pub hints_off: bool,
@@ -293,7 +293,7 @@ impl Kept {
                     k.sort = crate::choose::Sort { by, down: *dir == "down" };
                 }
                 ["hints", "off"] => k.hints_off = true,
-                // Every program is shown as its text.
+                // Every pipeline is shown as its text.
                 ["open-as-text", ..] => {}
                 _ => return Err(format!("`{line}` says nothing of a session")),
             }
@@ -329,7 +329,7 @@ pub(crate) struct Store {
     looked: Option<Instant>,
     /// Its drafts' directory and the lock it holds, once it has one.
     drafts: Option<(PathBuf, File)>,
-    /// The drafts written, each as of a change of its program.
+    /// The drafts written, each as of a change of its pipeline.
     drafted: HashMap<u64, (u64, Was)>,
     /// What could not be written, said once.
     said: HashSet<String>,
@@ -374,8 +374,8 @@ impl Store {
         Left { drafts, dirs }
     }
 
-    /// Gives `editor` what is kept: the programs at `paths` open, or those that were where none
-    /// are named, and every program a draft was left of.
+    /// Gives `editor` what is kept: the pipelines at `paths` open, or those that were where none
+    /// are named, and every pipeline a draft was left of.
     pub(crate) fn restore(&mut self, editor: &mut Editor, paths: &[String]) {
         if let Some(s) = self.read(editor, SCALES, Scales::parse) {
             editor.scales = s;
@@ -467,7 +467,7 @@ impl Store {
         failed.into_iter().for_each(|e| editor.say("", e));
     }
 
-    /// The file of the draft of program `id`, in a directory of this editor's.
+    /// The file of the draft of pipeline `id`, in a directory of this editor's.
     fn draft_file(&mut self, id: u64) -> Result<PathBuf, String> {
         if self.drafts.is_none() {
             let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
@@ -482,8 +482,8 @@ impl Store {
         Ok(dir.join(format!("{id}.{DRAFT}")))
     }
 
-    /// Writes the drafts of the programs edited, and if `arranged` of those fed or shown anew; takes
-    /// out those of programs with no unsaved edits. What could not be written.
+    /// Writes the drafts of the pipelines edited, and if `arranged` of those fed or shown anew;
+    /// takes out those of pipelines with no unsaved edits. What could not be written.
     fn draft(&mut self, editor: &Editor, arranged: bool) -> Vec<String> {
         let mut failed = vec![];
         let shown = editor.shown().map(|o| o.id);
@@ -547,7 +547,7 @@ impl Store {
     }
 
     /// The editor closes: what is kept is written before it returns, and no draft stays. What is
-    /// only read is not waited for: a program read is built first, which may take minutes.
+    /// only read is not waited for: a pipeline read is built first, which may take minutes.
     pub fn end(&mut self, editor: &mut Editor) {
         self.keep(editor, true);
         editor.finish_files();

@@ -3,7 +3,7 @@
 //! those towards the light. On the CPU: no shader shades behind a surface. So of the bed of a water:
 //! how open the sky is there and the light arriving from other surfaces go on through it, on the CPU
 //! and on the GPU where a technique has code there.
-use mr_core::{Options, Program};
+use mr_core::{Options, CompiledPipeline};
 use mr_testing::{built, on_gpu, recorded, unopened};
 use mr_parts::parts::{
     ArrivingLights, ArrivingSamples, ChangesQuery, ChangesVolume, LightShares, LitShading, Nodes,
@@ -72,16 +72,16 @@ fn picture(lib: &mr_core::Library, store: Option<Nodes>, (taken, given): (In, Ou
             }
             None => _ = walk.read(taken, world),
         }
-        for node in [prim, share, shade] {
-            node.read(In::camera, cam.out(Out::camera));
-            node.read(In::query, walk.out(Out::query));
-            node.read(In::view, view);
+        for instance in [prim, share, shade] {
+            instance.read(In::camera, cam.out(Out::camera));
+            instance.read(In::query, walk.out(Out::query));
+            instance.read(In::view, view);
         }
-        for node in [share, shade] {
-            node.read(In::hits, prim.out(Out::hits));
-            node.read(In::lights, world);
-            node.read(In::pictures, world);
-            node.read(In::transmission, world);
+        for instance in [share, shade] {
+            instance.read(In::hits, prim.out(Out::hits));
+            instance.read(In::lights, world);
+            instance.read(In::pictures, world);
+            instance.read(In::transmission, world);
         }
         shade.read(In::materials, world);
         shade.read(In::sky, world);
@@ -92,11 +92,11 @@ fn picture(lib: &mr_core::Library, store: Option<Nodes>, (taken, given): (In, Ou
     all.retain(|w| w.0 == mr_testing::pictured_by_side());
     all[0].1.feed = if blocks { feed::<true> } else { feed::<false> };
     let options = Options::default();
-    let p = Program::compile_with(&g, lib, options).unwrap_or_else(|e| panic!("{store:?} {parts:?}: {e:?}"));
+    let p = CompiledPipeline::compile_with(&g, lib, options).unwrap_or_else(|e| panic!("{store:?} {parts:?}: {e:?}"));
     let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
     let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
     let mut p = mr_parts::Fed::of(p, feeder);
-    let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(mr_testing::frame_stored(&mut p, [SIDE; 2]).unwrap()).swap_remove(0).1;
+    let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(mr_testing::run_stored(&mut p, [SIDE; 2]).unwrap()).swap_remove(0).1;
     words.into_iter().map(f32::from_bits).collect()
 }
 
@@ -108,7 +108,7 @@ fn what_touches_a_block_is_lit_through_it_as_if_it_were_not_there() {
     let alike = |of: Nodes| {
         let ty = made.type_name(made.part(of.name()).expect("listed")).expect("typed");
         let all = made.of_type(ty).filter(|p| matches!(p.meaning, Some(mr_core::Meaning::Compared | mr_core::Meaning::Reference)));
-        all.filter(|p| p.component.functions.iter().any(|f| f.domain == mr_core::Domain::Open && f.apis.contains(&"scalar"))).map(|p| p.name.parse::<Nodes>().unwrap()).collect::<Vec<_>>()
+        all.filter(|p| p.node.functions.iter().any(|f| f.domain == mr_core::Domain::Open && f.apis.contains(&"scalar"))).map(|p| p.name.parse::<Nodes>().unwrap()).collect::<Vec<_>>()
     };
     let techniques = [Nodes::LightShares(LightShares::LightRays), Nodes::LitShading(LitShading::LitShade)];
     let mut ways = vec![(Some(Nodes::ChangesVolume(ChangesVolume::DenseGrid)), (In::volume, Out::volume), Nodes::VolumeQuery(VolumeQuery::BruteWalk), [Nodes::LightShares(LightShares::ShareReference), Nodes::LitShading(LitShading::LitReference)])];
@@ -118,7 +118,7 @@ fn what_touches_a_block_is_lit_through_it_as_if_it_were_not_there() {
     let mut seen = 0;
     for (store, port, query, [share, shade]) in ways {
         // One stepping blindly meets a face where its sample falls, not where the ray crosses it.
-        if made.part(query.name()).expect("listed").component.loss == mr_core::Loss::Design {
+        if made.part(query.name()).expect("listed").node.loss == mr_core::Loss::Design {
             continue;
         }
         seen += 1;
@@ -163,12 +163,12 @@ fn asked(technique: Nodes, (probe, taken, given): (Nodes, In, Out), feed: fn(&st
         cam.read(In::view, view);
         store.read(In::changes, world);
         walk.read(In::volume, store.out(Out::volume));
-        for node in [prim, share] {
-            node.read(In::camera, cam.out(Out::camera));
+        for instance in [prim, share] {
+            instance.read(In::camera, cam.out(Out::camera));
         }
-        for node in [prim, share, found] {
-            node.read(In::query, walk.out(Out::query));
-            node.read(In::view, view);
+        for instance in [prim, share, found] {
+            instance.read(In::query, walk.out(Out::query));
+            instance.read(In::view, view);
         }
         share.read(In::hits, prim.out(Out::hits));
         share.read(In::lights, world);
@@ -184,7 +184,7 @@ fn asked(technique: Nodes, (probe, taken, given): (Nodes, In, Out), feed: fn(&st
         read.read(In::view, view);
         s.output(read.out(Out::samples)).named("samples");
     });
-    mr_testing::node_mut(&mut g, "read").knobs.push(("range".into(), 2.0));
+    mr_testing::instance_mut(&mut g, "read").knobs.push(("range".into(), 2.0));
     if gpu {
         on_gpu(&mut g, |n| ["walk", "found", "read"].contains(&n.id.as_str()));
     }
@@ -193,14 +193,14 @@ fn asked(technique: Nodes, (probe, taken, given): (Nodes, In, Out), feed: fn(&st
     all[0].1.feed = feed;
     let options = Options::default();
     let sources = recorded::Sources::default();
-    let p = match Program::compile_with(&g, &recorded::library(&sources), options) {
+    let p = match CompiledPipeline::compile_with(&g, &recorded::library(&sources), options) {
         Err(e) if gpu && unopened(&e) => return None,
         p => p.unwrap_or_else(|e| panic!("{technique:?}, gpu {gpu}: {e:?}")),
     };
     let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
     let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
     let mut p = mr_parts::Fed::of(p, feeder);
-    let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(mr_testing::frame_stored(&mut p, [64, 40]).unwrap()).swap_remove(0).1;
+    let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(mr_testing::run_stored(&mut p, [64, 40]).unwrap()).swap_remove(0).1;
     let source = sources.lock().unwrap().concat();
     Some((words.into_iter().map(f32::from_bits).collect(), source))
 }

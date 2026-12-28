@@ -1,5 +1,5 @@
-//! The Explain pane: what the pointer is over, else what is selected of the shown program, in
-//! sentences; with neither, the legend of every mark drawn beside a program's lines, each drawn
+//! The Explain pane: what the pointer is over, else what is selected of the shown pipeline, in
+//! sentences; with neither, the legend of every mark drawn beside a pipeline's lines, each drawn
 //! beside its meaning.
 use egui::{RichText, ScrollArea, Ui};
 
@@ -38,7 +38,7 @@ pub fn pane(editor: &mut Editor, ui: &mut Ui) {
             }
         }
         Explained::Legend => {
-            ui.weak("Nothing is pointed at or selected: what the marks beside a program's lines mean. Point at something or select it to have it explained.");
+            ui.weak("Nothing is pointed at or selected: what the marks beside a pipeline's lines mean. Point at something or select it to have it explained.");
             for m in MARKS.iter() {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(m.sample).color(m.look.words).background_color(m.look.fill));

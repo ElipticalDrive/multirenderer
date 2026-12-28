@@ -1,11 +1,11 @@
 //! The naming rule of the binding tests, shared by `binding.rs` (over the whole tree) and
-//! `component.rs` (for one part): code outside a part's directory never names it (an edge type
-//! may be named by components, node types, worlds, renderers' sources and the generators an edge
-//! type supplies (in its `generators/`, components as any), an API by components
-//! and edge types, a node type by renderers' sources and by the components of that type,
-//! generators among them, as the library finds their types).
+//! `node.rs` (for one part): code outside a part's directory never names it (an edge type
+//! may be named by nodes, node types, worlds and renderers' sources, an API by nodes and edge
+//! types, a node type by renderers' sources and by what lies in its directory, its nodes, and
+//! a generator by the edge types and elements, which list the generators making their values, and by
+//! nodes, which may share its code).
 //! "Names" means, in code (comments and text for people left out, see [`code_of`]): the string
-//! `"name"`, or `name` joined to a path by `::`, or a component's Rust value (`Type::Name`).
+//! `"name"`, or `name` joined to a path by `::`, or a node's Rust value (`Type::Name`).
 // Each test binary including this module uses a part of it.
 #![allow(dead_code)]
 use std::{
@@ -22,25 +22,25 @@ pub const SKIP: &[&str] = &[
 /// Code of the tree that is not ours: third-party crates, patched copies (vendor/README.md).
 /// Copied with the tree (it builds from them), never scanned.
 pub const THIRD_PARTY: &[&str] = &["vendor"];
-/// Not code: documentation and tours (data, which may name components), lock files,
+/// Not code: documentation and tours (data, which may name nodes), lock files,
 /// licences, images.
 pub const NOT_CODE: &[&str] = &["md", "tour", "lock", "ppm", "png", "txt"];
 
 /// The renderers written as Rust programs, those built into the library and the graphs kept as
 /// source: they say by
-/// name which components they are made of (a string handed to `mr_core::Structure`); a path into
+/// name which nodes they are made of (a string handed to `mr_core::Pipeline`); a path into
 /// a part is no name and is held against them as against any code, but for an edge type's
 /// ([`SOURCES`]).
-pub const PROGRAMS: &[&str] = &["crates/mr-parts/programs", "graphs"];
+pub const PIPELINES: &[&str] = &["crates/mr-parts/pipelines", "graphs"];
 
-/// The renderers' sources besides [`PROGRAMS`]: those the tests build through a host. A source
-/// may define components of its own, which name the edge types of their ports and their node type
-/// as a component of the library does; so a source may name both.
+/// The renderers' sources besides [`PIPELINES`]: those the tests build through a host. A source
+/// may define nodes of its own, which name the edge types of their ports and their node type
+/// as a node of the library does; so a source may name both.
 pub const SOURCES: &[&str] = &["crates/mr-parts/tests/sources"];
 
-/// Whether `file` (its path in the tree) is test code, read as a program is: tests state
-/// structures, as programs do, so they say the names of the parts in them as strings.
-fn states_structures(file: &Path) -> bool {
+/// Whether `file` (its path in the tree) is test code, read as a pipeline is: tests state
+/// pipelines, as pipelines do, so they say the names of the parts in them as strings.
+fn states_pipelines(file: &Path) -> bool {
     let at: Vec<&str> = file.iter().filter_map(|c| c.to_str()).collect();
     matches!(at[..], ["crates", _, "tests", ..] | ["crates", "mr-testing", ..] | [.., "linked.rs"])
 }
@@ -49,16 +49,57 @@ pub fn root() -> PathBuf {
     fs::canonicalize(ROOT).unwrap()
 }
 
-/// The parts under `root`: (kind directory, name, part directory).
-pub fn parts(root: &Path) -> Vec<(&'static str, String, PathBuf)> {
+/// A part as its files say it.
+pub struct Part {
+    /// What it is: `edges`, `apis`, `worlds`, a node type (`nodes`) or a `node`.
+    pub kind: &'static str,
+    pub name: String,
+    /// Its directory, or the path of its files without their ending (a node of one file).
+    pub at: PathBuf,
+}
+
+/// The kind of a node, which lies in its node type's directory; every other's is its directory's.
+pub const NODE: &str = "node";
+
+impl Part {
+    /// Whether `file` is one of its own.
+    pub fn holds(&self, file: &Path) -> bool {
+        file.starts_with(&self.at) || file.with_extension("") == self.at
+    }
+
+    /// The file holding its code.
+    pub fn code(&self) -> PathBuf {
+        let one = self.at.with_extension("rs");
+        match self.kind {
+            "nodes" => self.at.join("contract.rs"),
+            NODE if one.is_file() => one,
+            _ => self.at.join("mod.rs"),
+        }
+    }
+
+    /// The name of the directory it lies in, which says what a node of it is.
+    fn place(&self) -> &str {
+        self.at.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or_default()
+    }
+}
+
+/// The parts under `root`, each node of its type's directory by the JSON beside its code.
+pub fn parts(root: &Path) -> Vec<Part> {
+    let entries = |dir: &Path| fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let named = |path: &Path| path.file_stem().unwrap().to_str().unwrap().to_string();
     let mut out = vec![];
     for &kind in mr_parts::KINDS {
-        let Ok(entries) = fs::read_dir(root.join(PARTS).join(kind)) else {
-            continue;
-        };
-        for e in entries.flatten() {
-            if e.path().join("mod.rs").is_file() {
-                out.push((kind, e.file_name().into_string().unwrap(), e.path()));
+        for at in entries(&root.join(PARTS).join(kind)) {
+            let part = Part { kind, name: named(&at), at };
+            if kind == "nodes" {
+                // Its tests' procedures lie in one directory of it, its nodes in the others that are no node's.
+                let of = |dir: &Path| entries(dir).into_iter().filter(|p| p.extension().is_some_and(|x| x == "json")).collect::<Vec<_>>();
+                let places = entries(&part.at).into_iter().filter(|p| p.is_dir() && !p.ends_with("tests") && !p.with_extension("json").is_file());
+                let nodes = places.flat_map(|p| of(&p)).chain(of(&part.at));
+                out.extend(nodes.map(|json| Part { kind: NODE, name: named(&json), at: json.with_extension("") }));
+            }
+            if part.code().is_file() {
+                out.push(part);
             }
         }
     }
@@ -178,7 +219,7 @@ pub fn names(code: &str, name: &str) -> bool {
     })
 }
 
-/// Whether `code` names the component `name` as the Rust value a program places
+/// Whether `code` names the node `name` as the Rust value a pipeline places
 /// (`Type::Value`, the value alone or in a group in braces), in a file naming the module of these.
 pub fn names_value(code: &str, name: &str) -> bool {
     let value: String = name.split('_').map(|w| w[..1].to_uppercase() + &w[1..]).collect();
@@ -194,80 +235,59 @@ pub fn names_value(code: &str, name: &str) -> bool {
     })
 }
 
-/// `code` without the references it names in saying what tests it (`tested_by(..)`): the one place
-/// where a component names another, held to be a reference of its type by the library's refusal.
-fn but_its_reference(code: &str) -> String {
-    let mut parts = code.split("tested_by(");
-    let first = parts.next().unwrap_or_default().to_string();
-    parts.fold(first, |all, p| all + "tested_by(" + p.split_once(')').map_or("", |(_, rest)| rest))
-}
-
 /// Every file under `root` that names a part it may not name.
 pub fn violations(root: &Path) -> Vec<String> {
     violations_of(root, None)
 }
 
-/// Each component of the library with the name of its node type (those of a type).
-pub fn types() -> Vec<(&'static str, &'static str)> {
-    let made = mr_parts::library().made();
-    made.parts.iter().filter_map(|p| Some((p.name, made.type_name(p)?))).collect()
-}
-
-/// [`violations`] that concern the part `only` (kind directory, name) alone, if given: its own
+/// [`violations`] that concern the part `only` (its kind, its name) alone, if given: its own
 /// files naming another part, and other files naming it. Only the files of the tree are read,
 /// no part built, so it takes a fraction of a second.
-pub fn violations_of(root: &Path, only: Option<(&str, &str)>) -> Vec<String> {
-    violations_typed(root, only, &types())
-}
-
 /// `path` as said to people and held against what is expected: with `/` on every system.
 pub fn said(path: &Path) -> String {
     path.display().to_string().replace(std::path::MAIN_SEPARATOR, "/")
 }
 
-/// [`violations_of`] with the components' node types `types` (component, type).
-pub fn violations_typed(root: &Path, only: Option<(&str, &str)>, types: &[(&str, &str)]) -> Vec<String> {
+pub fn violations_of(root: &Path, only: Option<(&str, &str)>) -> Vec<String> {
     let parts = parts(root);
-    let mine = only.map(|(k, n)| root.join(PARTS).join(k).join(n));
     let mut all = vec![];
     files(root, true, &mut all);
+    let mine = |p: &Part| only.is_none_or(|(kind, name)| p.kind == kind && p.name == name);
+    let own: Vec<&Part> = parts.iter().filter(|p| mine(p)).collect();
     let mut out = vec![];
     for file in &all {
-        let own = mine.as_ref().is_none_or(|d| file.starts_with(d));
+        let of_it = own.iter().any(|p| p.holds(file));
         let mut code = code_of(&fs::read_to_string(file).unwrap_or_default());
-        if PROGRAMS.iter().any(|p| file.starts_with(root.join(p))) || states_structures(file.strip_prefix(root).unwrap()) {
+        let states = states_pipelines(file.strip_prefix(root).unwrap());
+        if PIPELINES.iter().any(|p| file.starts_with(root.join(p))) || states {
             code = code.replace('"', " ");
         }
-        if file.starts_with(root.join(PARTS).join("components")) {
-            code = but_its_reference(&code);
+        // The path to a generator goes by its node type.
+        if ["edges", "nodes"].iter().any(|k| file.starts_with(root.join(PARTS).join(k))) {
+            for ty in parts.iter().filter(|p| p.kind == "nodes") {
+                code = code.replace(&format!("nodes::{}::generators::", ty.name), "generators::");
+            }
         }
-        for (kind, name, dir) in &parts {
-            if !own && only.is_some_and(|o| o != (*kind, name.as_str())) {
+        let under = |k: &str| file.starts_with(root.join(PARTS).join(k));
+        let source = PIPELINES.iter().chain(SOURCES).any(|p| file.starts_with(root.join(p)));
+        for part in &parts {
+            if !of_it && !mine(part) {
                 continue;
             }
-            let under = |k: &str| file.starts_with(root.join(PARTS).join(k));
-            let source = PROGRAMS.iter().chain(SOURCES).any(|p| file.starts_with(root.join(p)));
-            // A generator an edge type supplies is a component: it names its ports' edge types.
-            let within = file.strip_prefix(root.join(PARTS).join("edges")).unwrap_or(Path::new(""));
-            let generator = within.iter().skip_while(|c| *c != "generators").nth(1).and_then(|c| c.to_str());
-            // A node type laid out with its nodes in its directory: what lies there but its contract is theirs.
-            let ty = file.strip_prefix(root.join(PARTS).join("nodes")).ok().and_then(|f| f.iter().next());
-            let contract = ty.map(|ty| root.join(PARTS).join("nodes").join(ty).join("contract.rs"));
-            let laid = contract.is_some_and(|c| c.is_file() && *file != c);
-            let user = match *kind {
-                "edges" => under("components") || under("nodes") || under("worlds") || source || generator.is_some(),
-                "apis" => under("components") || under("edges") || laid,
-                "nodes" => source || types.iter().any(|(c, t)| t == name && (generator == Some(c) || file.starts_with(root.join(PARTS).join("components").join(c)))),
+            let user = match part.kind {
+                "edges" => under("nodes") || under("worlds") || source,
+                "apis" => under("nodes") || under("edges"),
+                "nodes" => source,
+                // An element listing its generators may be the library's own (`src/`).
+                NODE if part.place() == "generators" => under("edges") || under("nodes") || under("src"),
                 _ => false,
             };
-            // A component's Rust value is its name too, said by what states structures alone.
-            let says = source || states_structures(file.strip_prefix(root).unwrap());
-            let value = *kind == "components" && !says && names_value(&code, name);
-            if !file.starts_with(dir) && !user && (names(&code, name) || value) {
-                out.push(format!("{} names {kind}/{name}", said(file.strip_prefix(root).unwrap())));
+            // A node's Rust value is its name too, said by what states pipelines alone.
+            let value = part.kind == NODE && !source && !states && names_value(&code, &part.name);
+            if !part.holds(file) && !user && (names(&code, &part.name) || value) {
+                out.push(format!("{} names {}/{}", said(file.strip_prefix(root).unwrap()), part.kind, part.name));
             }
         }
     }
     out
 }
-

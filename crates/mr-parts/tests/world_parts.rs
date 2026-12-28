@@ -1,26 +1,26 @@
-//! The world is one input node of a structure, its parts given where a node reads them: in a
-//! shipped structure, a part no node reads (lighting where the view requests none, pictures
-//! without textures) is no input of the program, so it is neither fed, stored nor bound.
-use mr_core::{BuiltStructure, Library, Program};
+//! The world is one input node of a pipeline, its parts given where a node reads them: in a
+//! shipped pipeline, a part no node reads (lighting where the view requests none, pictures
+//! without textures) is no input of the pipeline's code, so it is neither fed, stored nor bound.
+use mr_core::{BuiltPipeline, Library, CompiledPipeline};
 use mr_parts::{Fed, World, feed::Feeder};
-use mr_testing::{built, end, sized, structure, set_field};
+use mr_testing::{built, end, sized, pipeline, set_field};
 
 #[path = "sources/planted_world.rs"]
 mod planted_world;
 use planted_world::{In, Out, Planted, mesh_alone, with_lamp};
 
-/// The inputs a program of `g` is fed.
-fn inputs(g: &BuiltStructure) -> Vec<String> {
+/// The inputs a pipeline of `g` is fed.
+fn inputs(g: &BuiltPipeline) -> Vec<String> {
     let lib = mr_parts::library();
-    let p = Program::compile(g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = CompiledPipeline::compile(g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     p.inputs().into_iter().map(|(n, _)| n).collect()
 }
 
 /// Neither is it fed what only the nodes read that lighting alone reads: those finding the share of
 /// each light, how open the sky is and the light arriving from other surfaces.
 #[test]
-fn a_structure_reading_no_lighting_is_fed_none() {
-    let lit = structure("spine");
+fn a_pipeline_reading_no_lighting_is_fed_none() {
+    let lit = pipeline("spine");
     let mut unlit = lit.clone();
     set_field(&mut unlit, "view", "lighting", Some(0.0));
     assert_ne!(lit, unlit);
@@ -31,36 +31,36 @@ fn a_structure_reading_no_lighting_is_fed_none() {
 }
 
 #[test]
-fn a_structure_without_textures_holds_no_pictures() {
-    let textured = structure("textured.rs");
+fn a_pipeline_without_textures_holds_no_pictures() {
+    let textured = pipeline("textured.rs");
     let mut plain = textured.clone();
     set_field(&mut plain, "view", "textures", None);
     assert_ne!(textured, plain);
     let (textured, plain) = (inputs(&textured), inputs(&plain));
     assert!(textured.iter().any(|n| n == "world.materials.pictures"), "{textured:?}");
     assert!(plain.iter().all(|n| n != "world.materials.pictures"), "{plain:?}");
-    let spine = inputs(&structure("spine"));
+    let spine = inputs(&pipeline("spine"));
     assert!(spine.iter().all(|n| !n.contains("pictures")), "{spine:?}");
 }
 
-/// What [`shown`] gives: the frame, or why it failed; and what is warned.
+/// What [`shown`] gives: the run, or why it failed; and what is warned.
 type Shown = (Result<Vec<u32>, mr_core::Failure>, Vec<(String, String)>);
 
-/// The frame of `g` given the world whose member `input` is as `change` makes it.
-fn shown(g: &BuiltStructure, input: &str, change: impl Fn(&mut Vec<u32>)) -> Shown {
-    let mut p = Program::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
+/// The run of `g` given the world whose member `input` is as `change` makes it.
+fn shown(g: &BuiltPipeline, input: &str, change: impl Fn(&mut Vec<u32>)) -> Shown {
+    let mut p = CompiledPipeline::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
     let mut changed = false;
     for (name, element, mut words) in sized(g, [16, 12]) {
         if name == input {
             changed = true;
             change(&mut words);
         }
-        // One that fails the program is seen in its frame.
+        // One that fails the pipeline is seen in its run.
         let _ = p.set_input(&name, &element, words);
     }
     assert!(changed, "no input `{input}`");
-    let frame = p.settled_values().map(|o| o[0].words.to_vec());
-    (frame, p.warned())
+    let run = p.settled_values().map(|o| o[0].words.to_vec());
+    (run, p.warned())
 }
 
 const PICTURES: &str = "world.materials.pictures";
@@ -84,11 +84,11 @@ fn first_texel(words: &[u32]) -> usize {
     count + 1 + 4 * words[count] as usize + 2
 }
 
-/// A world whose data is broken: the reader that cannot go on fails the frame, named with its input
+/// A world whose data is broken: the reader that cannot go on fails the run, named with its input
 /// and what is wrong; one that can says so, and shows what it says it goes on with.
 #[test]
 fn broken_data_is_said_by_what_reads_it() {
-    let textured = structure("textured.rs");
+    let textured = pipeline("textured.rs");
     // The member broken, who reads it, what is said, and how it is broken.
     type Broken<'a> = (&'a str, &'a str, &'a str, &'a dyn Fn(&mut Vec<u32>));
     let stops: [Broken; 6] = [
@@ -99,14 +99,14 @@ fn broken_data_is_said_by_what_reads_it() {
         (PICTURES, "shade", "words end before", &|w| w.truncate(w.len() / 2)),
         (PICTURES, "shade", "texel 0 of the map", &|w| { let at = first_texel(w); w[at] = f32::INFINITY.to_bits() }),
     ];
-    for (input, node, said, change) in stops {
-        let (frame, _) = shown(&textured, input, change);
-        let f = frame.expect_err(said);
-        assert!(f.at == node && f.reason.starts_with("refused: ") && f.reason.contains(input) && f.reason.contains(said), "{f}");
+    for (input, instance, said, change) in stops {
+        let (run, _) = shown(&textured, input, change);
+        let f = run.expect_err(said);
+        assert!(f.at == instance && f.reason.starts_with("refused: ") && f.reason.contains(input) && f.reason.contains(said), "{f}");
     }
     let none_there = shown(&textured, PICTURES, |w| name_on(w, 2, 0));
-    let (frame, warned) = shown(&textured, PICTURES, |w| name_on(w, 2, 99));
-    assert_eq!(frame, none_there.0, "the colour in place of a texture not there");
+    let (run, warned) = shown(&textured, PICTURES, |w| name_on(w, 2, 99));
+    assert_eq!(run, none_there.0, "the colour in place of a texture not there");
     assert!(warned.len() == 1 && warned[0].0 == "shade" && warned[0].1.contains("names texture 98 of"), "{warned:?}");
     assert_eq!(none_there.1, []);
 }
@@ -115,7 +115,7 @@ fn broken_data_is_said_by_what_reads_it() {
 /// whichever of the two came first.
 #[test]
 fn a_light_naming_a_texture_that_is_not_there_is_said() {
-    let mut g = structure("spine");
+    let mut g = pipeline("spine");
     set_field(&mut g, "view", "light_textures", Some(1.0));
     let light = |texture: u32| move |w: &mut Vec<u32>| {
         const WORDS: usize = 19;
@@ -125,8 +125,8 @@ fn a_light_naming_a_texture_that_is_not_there_is_said() {
     };
     let (plain, warned) = shown(&g, LIGHTS, light(0));
     assert_eq!(warned, []);
-    let (frame, warned) = shown(&g, LIGHTS, light(1000));
-    assert_eq!(frame, plain);
+    let (run, warned) = shown(&g, LIGHTS, light(1000));
+    assert_eq!(run, plain);
     assert!(warned.iter().any(|(n, w)| n == "shade" && w.contains("names texture 999 of")), "{warned:?}");
 }
 
@@ -134,29 +134,29 @@ fn a_light_naming_a_texture_that_is_not_there_is_said() {
 /// says; one holding more than is read is given without it, and nothing is said.
 #[test]
 fn a_world_lacking_what_is_requested_is_said_and_one_with_more_is_not() {
-    let textured = structure("textured.rs");
+    let textured = pipeline("textured.rs");
     let mut plain = textured.clone();
     set_field(&mut plain, "view", "textures", None);
-    let (frame, warned) = shown(&textured, PICTURES, |w| *w = vec![0; 5]);
+    let (run, warned) = shown(&textured, PICTURES, |w| *w = vec![0; 5]);
     let without = shown(&plain, "world.volume", |_| {});
-    assert_eq!(frame, without.0, "each material's colour");
+    assert_eq!(run, without.0, "each material's colour");
     assert!(warned.len() == 1 && warned[0].0 == "shade" && warned[0].1.contains("maps no texture"), "{warned:?}");
-    let (frame, warned) = shown(&textured, LIGHTS, Vec::clear);
-    assert!(frame.is_ok() && warned.len() == 1 && warned[0].1.contains("it holds nothing"), "{warned:?}");
+    let (run, warned) = shown(&textured, LIGHTS, Vec::clear);
+    assert!(run.is_ok() && warned.len() == 1 && warned[0].1.contains("it holds nothing"), "{warned:?}");
     // The world of textures, given to a view asking for none.
-    let program = Program::compile(&plain, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
-    let mut fed = mr_parts::Fed::with(program, mr_testing::pictured_by_side()).unwrap();
+    let compiled = CompiledPipeline::compile(&plain, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut fed = mr_parts::Fed::with(compiled, mr_testing::pictured_by_side()).unwrap();
     mr_parts::set_size(&mut fed, [16, 12]).unwrap();
-    assert!(!fed.frame().unwrap()[0].words.is_empty());
+    assert!(!fed.run_once().unwrap()[0].words.is_empty());
     assert_eq!(fed.warned(), []);
 }
 
-/// A view looking at its own eye has no direction: said as the frame begins, when all its fields
+/// A view looking at its own eye has no direction: said as the run begins, when all its fields
 /// are set, not at one of them on the way to another place.
 #[test]
 fn a_view_is_looked_at_once_all_its_fields_are_set() {
-    let g = structure("spine");
-    let mut p = Program::compile(&g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
+    let g = pipeline("spine");
+    let mut p = CompiledPipeline::compile(&g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
     for (name, element, words) in sized(&g, [16, 12]) {
         p.set_input(&name, &element, words).unwrap();
     }
@@ -170,30 +170,30 @@ fn a_view_is_looked_at_once_all_its_fields_are_set() {
     assert!(f.reason.starts_with("refused: ") && f.reason.contains("is the eye itself"), "{f}");
 }
 
-/// The spine, what of it reads `lights` reading the node `lamp`'s if `lamp`.
-fn spine_lit(lamp: bool) -> BuiltStructure {
-    let mut g = structure("spine");
+/// The spine, what of it reads `lights` reading the node instance `lamp`'s if `lamp`.
+fn spine_lit(lamp: bool) -> BuiltPipeline {
+    let mut g = pipeline("spine");
     if lamp {
         let world = mr_testing::world(&g).to_string();
         let own = built(|s| {
-            let node = s.add(Planted::Lamp).named("lamp");
-            node.read(In::lights, s.input("world").named(&world));
-            s.output(node.out(Out::more)).named("lights");
+            let instance = s.add(Planted::Lamp).named("lamp");
+            instance.read(In::lights, s.input("world").named(&world));
+            s.output(instance.out(Out::more)).named("lights");
         });
         g.edges.iter_mut().filter(|e| e.to.port == "lights").for_each(|e| e.from = end("lamp.more"));
-        g.nodes.extend(own.nodes);
+        g.instances.extend(own.instances);
         g.edges.extend(own.edges);
     }
     g
 }
 
 /// The settled picture of `g`, of `lib`, fed world `world`.
-fn picture(g: &BuiltStructure, lib: &Library, world: (&'static str, World)) -> Vec<f32> {
-    let program = Program::compile(g, lib).unwrap_or_else(|e| panic!("{e:?}"));
-    let feeder = Feeder::among(&[world], &program.inputs(), &[]).unwrap();
-    let mut fed = Fed::of(program, feeder);
+fn picture(g: &BuiltPipeline, lib: &Library, world: (&'static str, World)) -> Vec<f32> {
+    let compiled = CompiledPipeline::compile(g, lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let feeder = Feeder::among(&[world], &compiled.inputs(), &[]).unwrap();
+    let mut fed = Fed::of(compiled, feeder);
     mr_parts::set_size(&mut fed, [64, 40]).unwrap();
-    fed.frame_settled().unwrap_or_else(|e| panic!("{e}"))[0].words.iter().map(|w| f32::from_bits(*w)).collect()
+    fed.run_settled().unwrap_or_else(|e| panic!("{e}"))[0].words.iter().map(|w| f32::from_bits(*w)).collect()
 }
 
 fn tests_world() -> (&'static str, World) {
@@ -215,13 +215,13 @@ fn a_node_giving_lights_alone_lights_the_picture() {
 
     let mut wrong = spine_lit(true);
     wrong.edges.iter_mut().filter(|e| e.to.port == "sky").for_each(|e| e.from = end("lamp.more"));
-    let refused = Program::compile(&wrong, &lib).map(|_| ()).expect_err("a sky read of lights");
+    let refused = CompiledPipeline::compile(&wrong, &lib).map(|_| ()).expect_err("a sky read of lights");
     assert!(refused.iter().any(|r| r.at.starts_with("shade.sky") && r.reason.contains("sky") && r.reason.contains("lamp.more")), "{refused:?}");
 }
 
 /// The voxels of the world and its mesh joined, each storage wired from the one world input; with
 /// `mesh` alone the mesh's query, with `cells` alone the cells'.
-fn both_shown(mesh: bool, cells: bool) -> BuiltStructure {
+fn both_shown(mesh: bool, cells: bool) -> BuiltPipeline {
     use mr_parts::parts::{ChangesVolume, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera, VolumeQuery};
     built(|s| {
         let view = s.input("camera data").named("view").field("w", 64).field("h", 40);
@@ -246,7 +246,7 @@ fn both_shown(mesh: bool, cells: bool) -> BuiltStructure {
         match (of_cells, of_mesh) {
             (Some(a), Some(b)) => {
                 let join = s.add(QueryPair::QueryJoin).named("join");
-                join.node().read_each(In::query, [a, b]);
+                join.instance().read_each(In::query, [a, b]);
                 prim.query(join.query);
             }
             (a, b) => _ = prim.query(a.or(b).expect("one of them")),

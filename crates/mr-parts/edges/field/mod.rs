@@ -1,4 +1,4 @@
-//! A field: one value per index of a grid, row by row, such as one per pixel of a frame. Its
+//! A field: one value per index of a grid, row by row, such as one per pixel of an image. Its
 //! grid is the one its writer states (from a size, see `size`); the value holds only the
 //! values. One generic type: each value type makes a distinct edge type (`Field<Rgb>` and
 //! `Field<u32>` never bind to each other), and what is written here is written once for all
@@ -109,8 +109,8 @@ pub fn any<T: Copy + Default>(values: &[T], i: usize) -> T {
     values.get(i).copied().unwrap_or_default()
 }
 
-/// The value of the pixel `d` away from `px` in a frame `size` large, the pixel clamped to
-/// the frame (a border pixel repeats outward), read by [`any`]. The scalar side of
+/// The value of the pixel `d` away from `px` in an image `size` large, the pixel clamped to
+/// the image (a border pixel repeats outward), read by [`any`]. The scalar side of
 /// `clamped_px` in WGSL.
 #[inline]
 pub fn clamped_at<T: Copy + Default>(values: &[T], px: [u32; 2], d: [i32; 2], size: [u32; 2]) -> T {
@@ -127,7 +127,7 @@ fn clamped_index(px: [u32; 2], d: [i32; 2], size: [u32; 2]) -> usize {
 
 /// The WGSL of [`clamped_at`] over a colour field read at any index, its input port named
 /// `$port`: `fn $self.at(px, dx, dy, screen) -> vec3<f32>`, the colour `dx`, `dy` away from `px`
-/// clamped to the frame, black past the field's end.
+/// clamped to the image, black past the field's end.
 macro_rules! clamped_wgsl {
     ($port:literal) => {
         concat!(
@@ -283,12 +283,6 @@ impl crate::EdgeType {
     }
 }
 
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/field.rs"));
-}
 
 
 #[cfg(test)]

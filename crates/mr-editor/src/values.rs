@@ -1,4 +1,4 @@
-//! A value a program gives, as what a tile shows: the picture its type's observer makes of it,
+//! A value a pipeline gives, as what a tile shows: the picture its type's observer makes of it,
 //! one field of its elements through a colour ramp (or as categories), or a table of its
 //! elements; and the element at a pixel. What an element holds is what its type declares.
 use mr_core::{Field, Number, Stored, compile::Output};

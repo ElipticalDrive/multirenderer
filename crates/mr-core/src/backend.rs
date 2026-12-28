@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::{
-    Cache, Component, DynNode, Group, Io, Knobs, Port,
+    Cache, Node, DynInstance, Group, Io, Knobs, Port,
     compile::Shared,
     model::{Combine, Out},
 };
@@ -35,12 +35,12 @@ pub type Built = Box<dyn Any + Send + Sync>;
 /// What the system needs to know of an API to drive it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ApiFacts {
-    /// Its code is the component's own Rust object ([`DynNode`]), reading and writing Rust
+    /// Its code is the node's own Rust object ([`DynInstance`]), reading and writing Rust
     /// values in the process; open functions are values of trait objects called at run time.
-    /// Otherwise its code is text the component gives ([`Component::code`]), values are words
+    /// Otherwise its code is text the node gives ([`Node::code`]), values are words
     /// in buffers of the device (through their type's stored form), and open functions are
     /// compiled into their callers by the back end; items its code emits go into room the system
-    /// gives, and a node's state grows by readback ([`DynNode::grow`]).
+    /// gives, and a node instance's state grows by readback ([`DynInstance::grow`]).
     pub native: bool,
     /// Its text code is a shader (WGSL), which a test can check for well-formedness without a
     /// device; only an API of text states it.
@@ -48,17 +48,17 @@ pub struct ApiFacts {
     /// Its code can compute a value a function reads at its own index in place, by calling
     /// the writer's code compiled into the reader, so the value is never stored ([`Plan::inline`]).
     /// A native API that fuses builds each function with fused reads ([`Backend::build`]) and
-    /// runs it through [`Backend::call_built`]; its other functions are called as the node's
-    /// object.
+    /// runs it through [`Backend::call_built`]; its other functions are called as the node
+    /// instance's object.
     /// A build narrows each value to the parts its reader takes, through the `narrow` its type
     /// states in its code for the API (every type with parts does: the declaration check).
     pub fuses: bool,
-    /// How each combine it implements decides a tie ([`Tie`]); a component scattering through
+    /// How each combine it implements decides a tie ([`Tie`]); a node scattering through
     /// one of them keeps that mode of that case.
     pub ties: &'static [Tie],
     /// The combines of scatters for which it runs a function several times per call (each run
     /// landing the same values); such a function writes nothing but scatters, which the
-    /// declaration check holds every component to.
+    /// declaration check holds every node to.
     pub repeats: &'static [Combine],
     /// The most calls it runs as one band ([`crate::FnDecl::band`]): a function stating more
     /// for it is refused, naming both.
@@ -84,7 +84,7 @@ pub struct Reach {
     pub device: &'static str,
     /// The system itself runs here, in this API: one native API of a library says so, of one
     /// device ([`crate::Library::system`]); another reaching that device does not. The device is
-    /// the one the default unit lives on, unless the program states another, and the only one with
+    /// the one the default unit lives on, unless the pipeline states another, and the only one with
     /// cores a unit owns ([`crate::topology`]).
     pub host: bool,
 }
@@ -112,17 +112,17 @@ pub struct ApiDecl {
     /// The builds of its own it keeps on disk (without opening anything).
     pub cache: Cache,
     /// Its extension's code of the forms of types ([`crate::Element::FORM`]), by the name it
-    /// knows each type by: a node writing a type that states a form is refused in an API whose
-    /// extension lacks it.
+    /// knows each type by: a node instance writing a type that states a form is refused in an API
+    /// whose extension lacks it.
     pub forms: &'static [(&'static str, crate::FormCode)],
     /// Its extension's code of the combines types state ([`crate::Element::COMBINE`]), by the
-    /// combine's name: a node scattering as its element's type states is refused in an API
+    /// combine's name: a node instance scattering as its element's type states is refused in an API
     /// whose extension lacks that type's combine.
     pub combines: &'static [(&'static str, crate::CombineCode)],
-    /// Why a component's code for it is none before anything is built, for an API whose code is text
+    /// Why a node's code for it is none before anything is built, for an API whose code is text
     /// that the system itself reads: it calls or gives what no edge type of its ports declares
     /// ([`crate::EdgeFn`]), or a function of it that others call writes. None: the API's own compiler reads all of it.
-    pub misfit: Option<fn(&crate::Component) -> Option<String>>,
+    pub misfit: Option<fn(&crate::Node) -> Option<String>>,
 }
 
 /// What one run of a function covers, for a back end that runs it.
@@ -132,7 +132,8 @@ pub enum Calls<'a> {
     Grid {
         /// The grid's width and height, in indices.
         extent: [u32; 2],
-        /// Of a node split ([`PlanNode::split`]), those its share holds; of any other none: all.
+        /// Of a node instance split ([`PlanInstance::split`]), those its share holds; of any other
+        /// none: all.
         cells: Option<&'a crate::Cells>,
     },
     /// `.0` items, one value per index.
@@ -146,13 +147,13 @@ pub enum Calls<'a> {
 
 /// What one binding of a built function is bound to; the system binds each, except
 /// [`Bind::System`], which the back end fills itself (the grid's extent or the number of items).
-/// For a native API's built code, [`Bind::State`] binds the node's Rust object (its second
+/// For a native API's built code, [`Bind::State`] binds the node instance's Rust object (its second
 /// number unused), [`Bind::Input`] a slot's Rust value and [`Bind::Output`] a slot to write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bind {
     /// Filled by the back end itself (the grid's extent or the number of items).
     System,
-    /// Node `.0`'s binding `.1` of its state's words ([`DynNode::words`]).
+    /// Node instance `.0`'s binding `.1` of its state's words ([`DynInstance::words`]).
     State(usize, usize),
     /// The value in a slot, read.
     Input(usize),
@@ -248,16 +249,16 @@ pub trait Backend: Send + Sync {
     fn device_name(&self) -> String {
         String::new()
     }
-    /// Whether it runs function `f` of node `n` as placed: a refusal is a feature its unit
+    /// Whether it runs function `f` of node instance `n` as placed: a refusal is a feature its unit
     /// does not offer (or not yet), said in the reason; always a way that does not fit
     /// ([`crate::Why::Unfit`]), never a fault, since another placement may fit.
     fn offers(&self, plan: &Plan, n: usize, f: usize) -> Result<(), String> {
         let _ = (plan, n, f);
         Ok(())
     }
-    /// Whether it can compute the value function `reader.1` of node `reader.0` reads in place,
-    /// by building function `writer.1` of node `writer.0` into it, for an API that fuses and
-    /// a pair the general rule allows; a refusal says why (the edge shows it).
+    /// Whether it can compute the value function `reader.1` of node instance `reader.0` reads in
+    /// place, by building function `writer.1` of node instance `writer.0` into it, for an API that
+    /// fuses and a pair the general rule allows; a refusal says why (the edge shows it).
     fn can_fuse(
         &self,
         plan: &Plan,
@@ -267,7 +268,7 @@ pub trait Backend: Send + Sync {
         let _ = (plan, reader, writer);
         Ok(())
     }
-    /// Builds function `f` of node `n` (not an open function), with the open functions it
+    /// Builds function `f` of node instance `n` (not an open function), with the open functions it
     /// calls compiled in (for an API that is not native) and the reads [`Plan::inline`] names
     /// computed in place; returns it with what its bindings are bound to. A native API is asked
     /// only for functions with fused reads.
@@ -275,17 +276,17 @@ pub trait Backend: Send + Sync {
         let _ = (plan, n, f);
         unreachable!("only a back end of an API that is not native builds")
     }
-    /// The source a build of function `f` of node `n` compiles, for an API that writes one
+    /// The source a build of function `f` of node instance `n` compiles, for an API that writes one
     /// (to see which code was chosen); `None` by default.
     fn source(&self, plan: &Plan, n: usize, f: usize) -> Option<String> {
         let _ = (plan, n, f);
         None
     }
     /// For an API that builds native code from sources: the source of the build of every
-    /// function of node `node` that is built (as [`Backend::source`] gives it, each named), and
-    /// each function with none, with why. Nothing by default.
-    fn sources_of(&self, plan: &Plan, node: &str) -> (Named, Named) {
-        let _ = (plan, node);
+    /// function of node instance `instance` that is built (as [`Backend::source`] gives it, each
+    /// named), and each function with none, with why. Nothing by default.
+    fn sources_of(&self, plan: &Plan, instance: &str) -> (Named, Named) {
+        let _ = (plan, instance);
         (vec![], vec![])
     }
     /// Type checks the sources `units` (each a name and the text of [`Backend::sources_of`])
@@ -306,15 +307,15 @@ pub trait Backend: Send + Sync {
         let _ = built;
         None
     }
-    /// Whether code it builds holds node `n`'s knob values (so a knob change rebuilds it).
+    /// Whether code it builds holds node instance `n`'s knob values (so a knob change rebuilds it).
     fn bakes_knobs(&self, plan: &Plan, n: usize) -> bool {
         let _ = (plan, n);
         true
     }
-    /// Calls function `f` of `node`, for a native API.
-    fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
-        let _ = (node, f, io);
-        unreachable!("only a back end of a native API calls the node")
+    /// Calls function `f` of `instance`, for a native API.
+    fn call(&self, instance: &mut dyn DynInstance, f: usize, io: &mut Io) {
+        let _ = (instance, f, io);
+        unreachable!("only a back end of a native API calls the node instance")
     }
     /// Runs a function a native API built, its bindings bound as [`Group`] gives them.
     fn call_built(&self, built: &Built, group: &mut Group) {
@@ -324,10 +325,10 @@ pub trait Backend: Send + Sync {
     /// Runs a built function with its bindings in order (`None` for [`Bind::System`]);
     /// `extent` is the width and height of the grid the call knows ([`crate::Io::extent`]),
     /// `limit` how long the call may take, if not without end. The device runs the calls it is
-    /// given one after another, whichever program gave them, so those not finished may take the
+    /// given one after another, whichever pipeline gave them, so those not finished may take the
     /// sum of their limits, and have none if one has none. A device that did not finish then is
     /// said by [`crate::unfinished`], by a wait for it ([`Backend::read`], [`Backend::share`])
-    /// and, for a program that waits for nothing, by a later call; the API opened anew opens
+    /// and, for a pipeline that waits for nothing, by a later call; the API opened anew opens
     /// another. A back end computing on the processor may leave the limit out.
     fn run(&self, built: &Built, binds: &[Option<&Buf>], calls: Calls<'_>, extent: [u32; 2], limit: Option<Duration>) {
         let _ = (built, binds, calls, extent, limit);
@@ -408,16 +409,16 @@ pub trait Backend: Send + Sync {
     }
 }
 
-/// A node as the compiler has placed it, for back ends building its code.
+/// A node instance as the compiler has placed it, for back ends building its code.
 #[derive(Clone)]
-pub struct PlanNode {
-    /// The node's name in the structure.
+pub struct PlanInstance {
+    /// The node instance's name in the pipeline.
     pub id: String,
-    /// The component it is an instance of, by its name in the library (of a node made again, its
-    /// original's); empty for a node of the system's own.
-    pub component: String,
-    /// The component it is an instance of.
-    pub decl: Component,
+    /// The node it is an instance of, by its name in the library (of a node instance made again,
+    /// its original's); empty for a node instance of the system's own.
+    pub node: String,
+    /// The node it is an instance of.
+    pub decl: Node,
     /// The knob values it was compiled with.
     pub knobs: Knobs,
     /// Per input, the slot of the output bound to it, if any.
@@ -429,34 +430,35 @@ pub struct PlanNode {
     pub split: bool,
 }
 
-/// The structure as compiled: nodes, the writer of every slot and every slot's port.
+/// The pipeline as compiled: node instances, the writer of every slot and every slot's port.
 #[derive(Clone)]
 pub struct Plan {
-    /// The nodes, in the order of the compiled structure.
-    pub nodes: Vec<PlanNode>,
-    /// Per slot, the (node, function) writing it. A late slot's is its source's, which wrote
-    /// it in the run before.
+    /// The node instances, in the order of the compiled pipeline.
+    pub instances: Vec<PlanInstance>,
+    /// Per slot, the (node instance, function) writing it. A late slot's is its source's, which
+    /// wrote it in the run before.
     pub writer: HashMap<usize, (usize, usize)>,
     /// The slots bound by edges marked `late`, each with the slot it carries from the previous
     /// run (its source): an output's, or another late slot's (a value two runs old).
     pub late: HashMap<usize, usize>,
     /// Slots given, before the first round of the rounds feeding them, the value another slot
     /// (their source) holds then: what an input fed by an iterated edge starts as, where its
-    /// node reads the same slot on another input, so rebinding it between rounds rebinds only
-    /// that input (built code binds each slot once).
+    /// node instance reads the same slot on another input, so rebinding it between rounds rebinds
+    /// only that input (built code binds each slot once).
     pub copies: HashMap<usize, usize>,
     /// Per slot, its port (for its stored form).
     pub ports: Vec<Port>,
-    /// Nodes the system made as others' state as it stood at the end of the run before (what
-    /// a late edge carrying open functions calls), each with that other node: the same
-    /// component and code, its open functions only, its state given by the system.
+    /// Node instances the system made as others' state as it stood at the end of the run before
+    /// (what a late edge carrying open functions calls), each with that other node instance: the
+    /// same node and code, its open functions only, its state given by the system.
     pub shadow: HashMap<usize, usize>,
     /// Slots carrying open functions that hold their type's empty value in some runs, each
-    /// with the system's node of that value ([`crate::Empty`]): code calling through the slot
-    /// calls that node's functions in a run in which [`Bind::Empty`] of the slot is 1.
+    /// with the system's node instance of that value ([`crate::Empty`]): code calling through the
+    /// slot calls that node instance's functions in a run in which [`Bind::Empty`] of the slot is
+    /// 1.
     pub empty: HashMap<usize, usize>,
-    /// The reads fused: (node, function, input) whose value the reader computes in place by
-    /// calling the writer's function at the reader's own index, compiled in, instead of
+    /// The reads fused: (node instance, function, input) whose value the reader computes in place
+    /// by calling the writer's function at the reader's own index, compiled in, instead of
     /// reading it stored. Decided by the system's general rule (see [`crate::Options`]).
     pub inline: HashSet<(usize, usize, usize)>,
     /// Whether builds are made for the machine they run on, with its own instruction set,
@@ -470,23 +472,23 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// How function `f` of node `n` writes its output `port`.
+    /// How function `f` of node instance `n` writes its output `port`.
     pub fn out_kind(&self, n: usize, f: usize, port: usize) -> Out {
-        self.nodes[n].decl.functions[f]
+        self.instances[n].decl.functions[f]
             .how_written(port)
             .expect("the writer writes it")
     }
-    /// The optional functions input `input` of node `n` requires ([`crate::Use::Requires`]) and
-    /// what is bound to it does not offer: its type's adapter gives them
-    /// ([`crate::TypeFn::adapter`]). None of an input nothing is bound to. `empty`: in the runs
-    /// it holds its type's empty value, where it does in some ([`Plan::empty`]), those that
+    /// The optional functions input `input` of node instance `n` requires
+    /// ([`crate::Use::Requires`]) and what is bound to it does not offer: its type's adapter gives
+    /// them ([`crate::TypeFn::adapter`]). None of an input nothing is bound to. `empty`: in the
+    /// runs it holds its type's empty value, where it does in some ([`Plan::empty`]), those that
     /// value lacks too.
     pub fn adapted(&self, n: usize, input: usize, empty: bool) -> Vec<&crate::TypeFn> {
-        let node = &self.nodes[n];
-        let port = &node.decl.inputs[input];
-        let Some(slot) = node.bound[input] else { return vec![] };
-        let held = self.empty.get(&slot).filter(|_| empty).map(|&z| &self.nodes[z].decl.outputs[0].offers);
-        let lacks = |name: &&str| !node.knobs.offered.contains(&(input, *name)) || held.is_some_and(|h| !h.contains(name));
+        let instance = &self.instances[n];
+        let port = &instance.decl.inputs[input];
+        let Some(slot) = instance.bound[input] else { return vec![] };
+        let held = self.empty.get(&slot).filter(|_| empty).map(|&z| &self.instances[z].decl.outputs[0].offers);
+        let lacks = |name: &&str| !instance.knobs.offered.contains(&(input, *name)) || held.is_some_and(|h| !h.contains(name));
         let required = port.uses.iter().filter(|(name, how)| *how == crate::Use::Requires && lacks(name));
         required.filter_map(|(name, _)| port.type_fn_named(name)).collect()
     }
@@ -499,53 +501,54 @@ impl Plan {
         slot
     }
     /// The slot the value late slot `late` holds was written to first: its source, through the
-    /// nodes handing on alone (`hands_on`), as long as none of them reads one late itself.
+    /// node instances handing on alone (`hands_on`), as long as none of them reads one late itself.
     pub(crate) fn handed_from(&self, late: usize, hands_on: &HashSet<usize>) -> usize {
         let mut source = self.late_source(late);
         while let Some(&(p, _)) = self.writer.get(&source)
             && hands_on.contains(&p)
-            && let Some(&Some(from)) = self.nodes[p].bound.first()
+            && let Some(&Some(from)) = self.instances[p].bound.first()
             && !self.late.contains_key(&from)
         {
             source = self.late_source(from);
         }
         source
     }
-    /// The slot whose value of this run input `i` of node `n`, bound late, holds where no value
-    /// came before ([`Port::starts_as`](fn@Port::starts_as)); none where it states none, or
+    /// The slot whose value of this run input `i` of node instance `n`, bound late, holds where no
+    /// value came before ([`Port::starts_as`](fn@Port::starts_as)); none where it states none, or
     /// what it names is not bound, holds another type or is bound to the same slot (that of an
     /// input an iterated edge feeds, starting as one bound late).
     pub(crate) fn start_of(&self, n: usize, i: usize) -> Option<usize> {
-        let node = &self.nodes[n];
-        let name = node.decl.inputs[i].starts_as?;
-        let late = node.bound[i].filter(|l| self.late.contains_key(l))?;
-        let from = node.bound[node.decl.inputs.iter().position(|p| p.name == name)?]?;
+        let instance = &self.instances[n];
+        let name = instance.decl.inputs[i].starts_as?;
+        let late = instance.bound[i].filter(|l| self.late.contains_key(l))?;
+        let from = instance.bound[instance.decl.inputs.iter().position(|p| p.name == name)?]?;
         let (a, b) = (&self.ports[from], &self.ports[late]);
         (from != late && (a.ty, a.held) == (b.ty, b.held)).then_some(from)
     }
-    /// What function `f` of node `n` reads the value of: each input it reads that is bound, with
-    /// its slot, and with one that starts as another's value ([`Plan::start_of`]) that other's slot
-    /// too. The one place that says so: what orders the run and finds what is read asks it.
+    /// What function `f` of node instance `n` reads the value of: each input it reads that is
+    /// bound, with its slot, and with one that starts as another's value ([`Plan::start_of`]) that
+    /// other's slot too. The one place that says so: what orders the run and finds what is read
+    /// asks it.
     pub(crate) fn slots_read(&self, n: usize, f: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
-        let node = &self.nodes[n];
-        let read = (0..node.bound.len()).filter(move |&i| node.decl.functions[f].reads_input(i));
-        read.flat_map(move |i| [node.bound[i], self.start_of(n, i)].into_iter().flatten().map(move |s| (i, s)))
+        let instance = &self.instances[n];
+        let read = (0..instance.bound.len()).filter(move |&i| instance.decl.functions[f].reads_input(i));
+        read.flat_map(move |i| [instance.bound[i], self.start_of(n, i)].into_iter().flatten().map(move |s| (i, s)))
     }
-    /// Which output of its node `slot` is (a late slot: its source).
+    /// Which output of its node instance `slot` is (a late slot: its source).
     pub fn writer_port(&self, slot: usize) -> usize {
         let slot = self.late_source(slot);
         let (n, _) = self.writer[&slot];
-        self.nodes[n]
+        self.instances[n]
             .slots
             .iter()
             .position(|&s| s == slot)
             .expect("its writer has it")
     }
-    /// `node.function`, for messages.
+    /// `instance.function`, for messages.
     pub fn name(&self, n: usize, f: usize) -> String {
         format!(
             "{}.{}",
-            self.nodes[n].id, self.nodes[n].decl.functions[f].name
+            self.instances[n].id, self.instances[n].decl.functions[f].name
         )
     }
 }

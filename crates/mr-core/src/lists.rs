@@ -1,24 +1,25 @@
 //! List inputs ([`Port::list`](fn@Port::list)): an input taking any number of edges, each as a
 //! member of the list: an input of its own named `PORT.K` (K = 0, 1, ...), taking one edge with
-//! its own timing. The structure names the member an edge enters (`node.read(In::x.member(0), a)`, or
-//! [`crate::structure::Node::read_each`], which numbers them); the numbers need not follow one
-//! another. The members are in the order of their numbers, by which the node's code is handed them.
+//! its own timing. The pipeline names the member an edge enters (`instance.read(In::x.member(0),
+//! a)`, or [`crate::pipeline::NodeInstance::read_each`], which numbers them); the numbers need not
+//! follow one another. The members are in the order of their numbers, by which the node's code is
+//! handed them.
 //!
-//! Where components take different numbers of inputs of one role, a structure stands as it is as one
+//! Where nodes take different numbers of inputs of one role, a pipeline stands as it is as one
 //! takes the other's place ([`entered`]): one taking a single value reads the first member connected,
 //! the others unread, and the one edge into such an input is the last member of a list put there.
 //!
-//! A node with a list is of a component made for its members ([`with`]): its component with
+//! A node instance with a list is of a node made for its members ([`with`]): its node with
 //! one port per member after those declared, each as the list's port states, and each function
 //! reading the list reading its members instead, none where there is none. So everything after
 //! ([`listed`] is one of the compiler's first stages) knows inputs alone, whatever their number.
 //! The port itself stays, unconnected and unread: without a member its need, as declared, decides
-//! whether the node can be. A node's code finds the members by [`crate::Knobs::members_read`], code in
-//! text by a block repeated per member ([`crate::chosen`]).
+//! whether the node instance can be. A node instance's code finds the members by
+//! [`crate::Knobs::members_read`], code in text by a block repeated per member ([`crate::chosen`]).
 use std::borrow::Cow;
 use std::ops::Range;
 
-use crate::{Component, Invalid, Library, Need, Port, Read, Why, structure::{BuiltStructure, End}};
+use crate::{Node, Invalid, Library, Need, Port, Read, Why, pipeline::{BuiltPipeline, End}};
 
 /// The list and the number `port` names a member of, where it is named as one (`PORT.K`).
 pub fn member(port: &str) -> Option<(&str, usize)> {
@@ -33,7 +34,8 @@ pub fn enters(port: &Port, end: &str) -> bool {
     port.name == end || port.list && member(end).is_some_and(|(list, _)| list == port.name)
 }
 
-/// Per edge into one node, by the ports `into` they name, the input it enters of a component having
+/// Per edge into one node instance, by the ports `into` they name, the input it enters of a node
+/// having
 /// `inputs` (each its name and whether it is a list); none: it stands unread, an earlier one of the
 /// list its role's are being read: the members by their numbers, then the edge naming the role alone.
 /// One naming no input stays as named.
@@ -74,7 +76,7 @@ pub(crate) fn ranges(inputs: &[Port]) -> Vec<(usize, Range<usize>)> {
 /// `c` with the members `numbered` gives each of its lists, by the list's name: as they stand (see
 /// the module's text). A list given none is needed as declared, and read by no function; one with
 /// members already keeps those.
-pub fn with(c: &Component, numbered: impl Fn(&str) -> Vec<usize>) -> Component {
+pub fn with(c: &Node, numbered: impl Fn(&str) -> Vec<usize>) -> Node {
     let mut c = c.clone();
     for i in 0..c.inputs.len() {
         let list = c.inputs[i].clone();
@@ -105,50 +107,50 @@ pub fn with(c: &Component, numbered: impl Fn(&str) -> Vec<usize>) -> Component {
 }
 
 /// `c` as a check and a sample feed it: with two members in each of its lists.
-pub(crate) fn fed(c: &Component) -> Cow<'_, Component> {
+pub(crate) fn fed(c: &Node) -> Cow<'_, Node> {
     match c.inputs.iter().any(|p| p.list) {
         true => Cow::Owned(with(c, |_| vec![0, 1])),
         false => Cow::Borrowed(c),
     }
 }
 
-/// `structure` with each node with a list made of the component with its members ([`with`]), in
+/// `pipeline` with each node instance with a list made of the node with its members ([`with`]), in
 /// the library returned under a name of its own; and what is refused: an edge into a list naming
 /// no member of it.
-pub(crate) fn listed<'g, 'l>(structure: Cow<'g, BuiltStructure>, lib: &'l Library) -> (Cow<'g, BuiltStructure>, Cow<'l, Library>, Vec<Invalid>) {
-    let (mut structure, mut made_with, mut refused) = (structure, Cow::Borrowed(lib), vec![]);
-    for n in 0..structure.nodes.len() {
-        let node = &structure.nodes[n];
-        let Some(c) = lib.component(&node.component).filter(|c| c.inputs.iter().any(|p| p.list)) else { continue };
-        let into: Vec<&str> = structure.edges.iter().filter(|e| e.to.node == node.id).map(|e| e.to.port.as_str()).collect();
+pub(crate) fn listed<'g, 'l>(pipeline: Cow<'g, BuiltPipeline>, lib: &'l Library) -> (Cow<'g, BuiltPipeline>, Cow<'l, Library>, Vec<Invalid>) {
+    let (mut pipeline, mut made_with, mut refused) = (pipeline, Cow::Borrowed(lib), vec![]);
+    for n in 0..pipeline.instances.len() {
+        let instance = &pipeline.instances[n];
+        let Some(c) = lib.node(&instance.node).filter(|c| c.inputs.iter().any(|p| p.list)) else { continue };
+        let into: Vec<&str> = pipeline.edges.iter().filter(|e| e.to.instance == instance.id).map(|e| e.to.port.as_str()).collect();
         let of = |list: &str| into.iter().filter_map(|p| member(p).filter(|m| m.0 == list)).map(|m| m.1).collect();
-        let reads = |c: &Component| c.functions.iter().map(|f| f.reads.len()).sum::<usize>();
+        let reads = |c: &Node| c.functions.iter().map(|f| f.reads.len()).sum::<usize>();
         let (declared, read, c) = (c.inputs.len(), reads(&c), with(&c, of));
-        let whole: Vec<End> = c.inputs.iter().filter(|p| p.list && into.contains(&p.name)).map(|p| End { node: node.id.clone(), port: p.name.into() }).collect();
-        for e in structure.edges.iter().filter(|e| whole.contains(&e.to)) {
+        let whole: Vec<End> = c.inputs.iter().filter(|p| p.list && into.contains(&p.name)).map(|p| End { instance: instance.id.clone(), port: p.name.into() }).collect();
+        for e in pipeline.edges.iter().filter(|e| whole.contains(&e.to)) {
             let why = format!("`{}` is a list input: an edge enters it as one of its members (`{1}.0`, `{1}.1`)", e.to, e.to.port);
-            refused.push(Invalid::new(Why::Unknown, structure.edge_said(e), why));
+            refused.push(Invalid::new(Why::Unknown, pipeline.edge_said(e), why));
         }
         // Of one made for its members already, nothing is made again.
         if c.inputs.len() > declared || reads(&c) != read {
             let added: Vec<&str> = c.inputs[declared..].iter().map(|p| p.name).collect();
-            let name = crate::wire::kept(&format!("{} with members {}", node.component, added.join(", ")));
+            let name = crate::wire::kept(&format!("{} with members {}", instance.node, added.join(", ")));
             if made_with.listed(name).is_none() {
-                made_with.to_mut().components_mut().push((name, crate::component_maker(move || c.clone())));
+                made_with.to_mut().nodes_mut().push((name, crate::node_maker(move || c.clone())));
             }
-            structure.to_mut().nodes[n].component = name.into();
+            pipeline.to_mut().instances[n].node = name.into();
         }
         if !whole.is_empty() {
-            structure.to_mut().refused.extend(whole);
+            pipeline.to_mut().refused.extend(whole);
         }
     }
-    (structure, made_with, refused)
+    (pipeline, made_with, refused)
 }
 
-/// Why the functions of component `c` name a list where one value is meant, if so: a function runs
+/// Why the functions of node `c` name a list where one value is meant, if so: a function runs
 /// over one value, so none runs over a list or over a grid it states, nor writes one it states the
 /// size of; and a list has no one value to start as another's, nor to be started as.
-pub(crate) fn misfit(c: &Component) -> Option<String> {
+pub(crate) fn misfit(c: &Node) -> Option<String> {
     let list = |i: usize| c.inputs.get(i).filter(|p| p.list).map(|p| p.name);
     let over = |f: &crate::FnDecl| match f.domain {
         crate::Domain::Items { input } => list(input),

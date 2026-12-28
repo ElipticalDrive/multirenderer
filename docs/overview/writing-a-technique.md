@@ -1,14 +1,15 @@
 # Writing a technique
 
-A technique is a component: a directory in
-[`crates/mr-parts/components/`](../../crates/mr-parts/components/), found by the build.
-`edge_outline` darkens the pixels at edges, and it is one file,
-[`edge_outline/mod.rs`](../../crates/mr-parts/components/edge_outline/mod.rs). Here are its parts.
+A technique is a node: a file in the directory of its node type, in
+[`crates/mr-parts/nodes/`](../../crates/mr-parts/nodes/), with a JSON beside it, found by the build.
+`edge_outline` darkens the pixels at edges, and it is
+[`tone/edge_outline.rs`](../../crates/mr-parts/nodes/tone/edge_outline.rs) and
+[`tone/edge_outline.json`](../../crates/mr-parts/nodes/tone/edge_outline.json). Here are its parts.
 
 **The algorithm**, in Rust: nine pixels in, one colour out.
 
 ```rust
-/// The outlined colour of pixel `px` of `colours`, a frame `size` large, at `strength`.
+/// The outlined colour of pixel `px` of `colours`, an image `size` large, at `strength`.
 #[inline]
 fn outline(colours: &[Rgb], px: [u32; 2], size: [u32; 2], strength: f32) -> Rgb {
     let window = field::window::gather(colours, px, size);
@@ -43,35 +44,40 @@ fn $self.outlined(px: vec2<u32>, screen: vec2<u32>) -> Rgb {
 **What it states of itself:**
 
 ```rust
-pub type Is<'s> = crate::nodes::tone::Tone<'s>;
-
-pub fn component() -> Component {
-    Component {
+pub fn node() -> Node {
+    Node {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
         knobs: vec![outline::strength(1.0)],
         functions: vec![field::window::function("outlined", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{outlined}"))],
-        tested: mr_core::tested_by(crate::parts::Tone::SobelReference),
         // Rounding: the measure of a strong edge is a sum in another order than the reference's,
         // its rounding scaled by the pixel: 40 steps seen on the CPU and llvmpipe, 44 on NVIDIA.
         loss: mr_core::Loss::Rounding(&[("cpu", 40), ("gpu", 44)]),
-        ..Component::new(
-            "Dark outlines: each pixel darkened by strength times its Sobel measure |gx| + |gy| of the lumas, at most 1.",
-            mr_core::node_maker(|k| Box::new(Node { strength: k.get("strength").clamp(0.0, 1.0) as f32 })),
+        ..Node::new(
+            mr_core::instance_maker(|k| Box::new(NodeInstance { strength: k.get("strength").clamp(0.0, 1.0) as f32 })),
         )
     }
 }
 ```
 
+and in the JSON:
+
+```json
+{
+  "does": "Dark outlines: each pixel darkened by strength times its Sobel measure |gx| + |gy| of the lumas, at most 1.",
+  "reference": "references/sobel_reference"
+}
+```
+
 | Line | What it says | What comes of it |
 |---|---|---|
-| `Is` | its type of node, `Tone` | it fits wherever a node of that type stands |
+| the directory, `tone/` | its type of node, `Tone` | it fits wherever a node of that type stands |
 | `inputs`, `outputs` | the name of each port and the type of its value | a wrong connection is refused by name |
 | `knobs` | a name, a default, a range and a sentence each | a setting on the command line, a slider in the editor |
 | `functions` | it runs once per pixel of the view and reads the colours anywhere | order, fusion, splitting, and skipping it when nothing changed |
 | `code` | the WGSL text, and the name of the Rust function | it runs on both devices |
-| `tested` | the reference it is compared with | it is checked against that one, which says what its job is: outlining |
+| `reference` | the reference it is compared with | it is checked against that one, which says what its job is: outlining |
 | `loss` | how far its rounding may be from the reference's | a larger difference is reported |
 
 There is no loop over the pixels here, no buffer, no transfer to the GPU and no test against the
@@ -84,7 +90,7 @@ reference. Those come with the library.
 ## Its type of node
 
 A type of node says what goes in and what comes out, as the signature of a function does. `Tone` is
-declared in [`nodes/tone/mod.rs`](../../crates/mr-parts/nodes/tone/mod.rs):
+declared in [`nodes/tone/contract.rs`](../../crates/mr-parts/nodes/tone/contract.rs):
 
 ```rust
 mr_core::node_type! {
@@ -92,7 +98,7 @@ mr_core::node_type! {
     takes { colour: field::Value<Rgb>, view: camera_data::View }
     gives { colour: field::Value<Rgb> }
     of { colour: [view] }
-    form: &[MetaField::IS_COMPARED, EFFECT],
+    fields: &[MetaField::IS_COMPARED, EFFECT],
 }
 ```
 
@@ -111,16 +117,16 @@ What the values are, a field of colours or a view, is declared the same way, a d
 ## Beginning one
 
 ```sh
-python3 scripts/new_component.py my_outline --type tone --reference sobel_reference
-python3 scripts/check.py component my_outline
+python3 scripts/new_node.py my_outline --type tone --reference sobel_reference
+python3 scripts/check.py node my_outline
 ```
 
-The first writes the new component's skeleton from what its node type declares and marks every place
-to fill in (`--like edge_outline` copies a component that is like it instead). The second runs every
-check the new one must meet, the cheapest first. A renderer may also define a component in its own
+The first writes the new node's skeleton from what its node type declares and marks every place
+to fill in (`--like edge_outline` copies a node that is like it instead). The second runs every
+check the new one must meet, the cheapest first. A renderer may also define a node in its own
 source, as [this one](../../crates/mr-parts/tests/sources/own.rs) does.
 
-The steps are in [Adding a component](../architecture/procedures/add-component.md), how its functions
-take their arguments in the [components' README](../../crates/mr-parts/components/README.md), the rules
-in [nodes](../architecture/nodes.md) and [topology, devices and
+The steps are in [Adding a node](../architecture/procedures/add-node.md), how its functions
+take their arguments in the [nodes' README](../../crates/mr-parts/nodes/README.md), the rules
+in [node instances](../architecture/node instances.md) and [topology, devices and
 APIs](../architecture/topology.md). Next: [checking](checking.md).

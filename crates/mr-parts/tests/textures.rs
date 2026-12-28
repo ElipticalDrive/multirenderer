@@ -1,20 +1,20 @@
-//! Textures on blocks' faces, through the real structures. So far the place on the face, a part of
+//! Textures on blocks' faces, through the real pipelines. So far the place on the face, a part of
 //! hits given by whoever casts the rays from the hit's orientation: one block seen straight on
 //! its -z and its +x side, on CPU and GPU, through primary rays and their reference; the place
 //! at the middle pixel is known, and across the face u grows to the right of the picture and v
-//! downwards, as the side is seen from outside. Names no part: the structures do.
+//! downwards, as the side is seen from outside. Names no part: the pipelines do.
 //!
 //! Then the feature `textures` itself, on the world of textured blocks: known texels at
 //! chosen pixels, on CPU, GPU and by the types' references; not requested by the view (or no
 //! pictures fed), nothing holds the place or builds the pictures. Hits of the world's faces drawn
-//! (no ray cast into cells) show the same texels. A structure whose hits come from a producer
+//! (no ray cast into cells) show the same texels. A pipeline whose hits come from a producer
 //! giving no place asks textures in vain, and every shipped output of hits gives the place.
 use mr_testing::unopened;
 
-use mr_core::{BuiltStructure, Options, Program, Why};
+use mr_core::{BuiltPipeline, Options, CompiledPipeline, Why};
 use mr_parts::Fed;
 use mr_testing::recorded;
-use mr_core::structure::{Input, InputSpec, Node, Part, Placed, Structure, Unit};
+use mr_core::pipeline::{Input, InputSpec, NodeInstance, Part, Placed, Pipeline, Unit};
 use mr_testing::{built, link, placed, set_field};
 use mr_parts::parts::{
     ChangesFaces, ChangesVolume, FaceHits, QueryHits, Shading, ViewCamera, VolumeQuery,
@@ -32,22 +32,22 @@ const MIDDLE: u32 = SIDE / 2;
 /// in.
 #[derive(Clone, Copy)]
 struct Scene<'s> {
-    s: &'s Structure,
+    s: &'s Pipeline,
     view: Input<'s>,
     cells: Input<'s>,
-    cam: Node<'s>,
-    store: Node<'s>,
+    cam: NodeInstance<'s>,
+    store: NodeInstance<'s>,
     unit: Option<Unit<'s>>,
 }
 
 impl<'s> Scene<'s> {
-    /// The node `id` of `component`, in the scene's unit.
-    fn stage(self, component: impl Part, id: &str) -> Node<'s> {
-        placed(self.s.add(component).node().named(id), self.unit)
+    /// The node instance `id` of `node`, in the scene's unit.
+    fn stage(self, node: impl Part, id: &str) -> NodeInstance<'s> {
+        placed(self.s.add(node).instance().named(id), self.unit)
     }
 
     /// `prim` casting the camera's rays through the walk of the storage, `walk`.
-    fn cast(self, walk: Node<'s>, prim: Node<'s>) {
+    fn cast(self, walk: NodeInstance<'s>, prim: NodeInstance<'s>) {
         walk.read(In::volume, self.store.out(Out::volume));
         prim.read(In::camera, self.cam.out(Out::camera));
         prim.read(In::query, walk.out(Out::query));
@@ -57,7 +57,7 @@ impl<'s> Scene<'s> {
 
 /// The camera at `eye` looking at `at` over the storage of the world input `cells`; on the GPU
 /// (`gpu`) the stages in unit `gpu`.
-fn viewing(s: &Structure, eye: [f32; 3], at: [f32; 3], gpu: bool) -> Scene<'_> {
+fn viewing(s: &Pipeline, eye: [f32; 3], at: [f32; 3], gpu: bool) -> Scene<'_> {
     let unit = gpu.then(|| s.unit(&["gpu"]));
     let [x, y, z] = eye.map(f64::from);
     let [tx, ty, tz] = at.map(f64::from);
@@ -72,13 +72,13 @@ fn viewing(s: &Structure, eye: [f32; 3], at: [f32; 3], gpu: bool) -> Scene<'_> {
     let store = s.add(ChangesVolume::DenseGrid).named("store");
     cam.view(view);
     store.changes(cells);
-    Scene { s, view, cells, cam: cam.node(), store: store.node(), unit }
+    Scene { s, view, cells, cam: cam.instance(), store: store.instance(), unit }
 }
 
 /// The block at cell (0, 0, 0), the eye looking at the point `at` of a side, its hits the output
 /// `hits`: primary rays over the dda, or (`reference`) the reference rays over the reference
 /// walk.
-fn block(eye: [f32; 3], at: [f32; 3], reference: bool, gpu: bool) -> BuiltStructure {
+fn block(eye: [f32; 3], at: [f32; 3], reference: bool, gpu: bool) -> BuiltPipeline {
     built(|s| {
         let scene = viewing(s, eye, at, gpu);
         for (field, v) in [("cx", 0), ("cy", 0), ("cz", 0), ("material", 1)] {
@@ -108,8 +108,8 @@ impl std::ops::Deref for Pixel {
 }
 
 /// The hits per pixel (the output asks every part); `None` where the device does not open.
-fn hits(g: &BuiltStructure) -> Option<Vec<Pixel>> {
-    let mut p = match Program::compile(g, &mr_parts::library()) {
+fn hits(g: &BuiltPipeline) -> Option<Vec<Pixel>> {
+    let mut p = match CompiledPipeline::compile(g, &mr_parts::library()) {
         Ok(p) => p,
         Err(e) if unopened(&e) => return None,
         Err(e) => panic!("{e:?}\n{g}"),
@@ -194,11 +194,11 @@ fn world() -> &'static str {
 fn world_scene(
     eye: [f32; 3],
     at: [f32; 3],
-    body: impl for<'s> Fn(Scene<'s>) -> Node<'s>,
+    body: impl for<'s> Fn(Scene<'s>) -> NodeInstance<'s>,
     gpu: bool,
     pictures: bool,
     textures: bool,
-) -> BuiltStructure {
+) -> BuiltPipeline {
     built(|s| {
         let scene = viewing(s, eye, at, gpu);
         scene.view.field("lighting", 1);
@@ -218,7 +218,7 @@ fn world_scene(
 
 /// Shaded primary rays over the dda, or (`reference`) the reference rays, walk and shading: the
 /// output `image`, and the shading.
-fn shaded(scene: Scene<'_>, reference: bool) -> Node<'_> {
+fn shaded(scene: Scene<'_>, reference: bool) -> NodeInstance<'_> {
     let (walk, prim, shade) = match reference {
         true => (VolumeQuery::BruteWalk, QueryHits::PixelRays, Shading::MaterialShade),
         false => (VolumeQuery::Dda, QueryHits::Primary, Shading::FaceShade),
@@ -233,7 +233,7 @@ fn shaded(scene: Scene<'_>, reference: bool) -> Node<'_> {
 }
 
 /// Shaded hits of the world's faces drawn.
-fn drawn(scene: Scene<'_>) -> Node<'_> {
+fn drawn(scene: Scene<'_>) -> NodeInstance<'_> {
     let exposed = scene.s.add(ChangesFaces::ExposedFaces).named("exposed");
     let raster = scene.stage(FaceHits::FaceRaster, "raster");
     let shade = scene.stage(Shading::FaceShade, "shade");
@@ -250,13 +250,13 @@ fn drawn(scene: Scene<'_>) -> Node<'_> {
 type Shown = (Vec<[f32; 3]>, Vec<String>, Vec<String>);
 
 /// What `g` shows, the world fed; `None` where the device does not open.
-fn image(g: &BuiltStructure) -> Option<Shown> {
+fn image(g: &BuiltPipeline) -> Option<Shown> {
     image_among(g, &mr_parts::worlds())
 }
 
 /// [`image`], the world of that name taken from `all`.
-fn image_among(g: &BuiltStructure, all: &[(&'static str, mr_parts::World)]) -> Option<Shown> {
-    let fed = |p: Program| {
+fn image_among(g: &BuiltPipeline, all: &[(&'static str, mr_parts::World)]) -> Option<Shown> {
+    let fed = |p: CompiledPipeline| {
         let chosen: Vec<(String, String)> = p.inputs().iter().map(|i| (i.0.clone(), world().to_string())).collect();
         let feeder = mr_parts::feed::Feeder::among(all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
         Fed::of(p, feeder)
@@ -274,14 +274,14 @@ fn ways(eye: [f32; 3], at: [f32; 3], textures: bool, pictures: bool) -> Vec<Way>
     ways_by(eye, at, pictures, textures, shaded)
 }
 
-/// [`ways`], the CPU's and GPU's structure (`body(.., false)`) and the reference's
+/// [`ways`], the CPU's and GPU's pipeline (`body(.., false)`) and the reference's
 /// (`body(.., true)`) as `body` gives them.
 fn ways_by(
     eye: [f32; 3],
     at: [f32; 3],
     pictures: bool,
     textures: bool,
-    body: impl for<'s> Fn(Scene<'s>, bool) -> Node<'s>,
+    body: impl for<'s> Fn(Scene<'s>, bool) -> NodeInstance<'s>,
 ) -> Vec<Way> {
     let mut out = vec![];
     for (name, reference, gpu) in [("reference", true, false), ("cpu", false, false), ("gpu", false, true)] {
@@ -552,7 +552,7 @@ fn a_face_shows_its_picture_at_the_coordinates_stated_where_requested() {
 /// scalar build's element functions made with them, the hits' place fields.
 const TEXTURED: &[&str] = &["PictureWord", "texel", "textures::on", "Hit_orientation_place", "Place"];
 
-/// Not requested by the view or no pictures fed (the structure as before textures), every
+/// Not requested by the view or no pictures fed (the pipeline as before textures), every
 /// way builds the same sources word for word, no edge holds the place, no built source names the
 /// pictures or the place.
 #[test]
@@ -577,7 +577,7 @@ fn without_textures_nothing_holds_the_place_or_reads_pictures() {
 /// side straight on shows the texel at the place hit.
 #[test]
 fn faces_drawn_show_the_texel_at_the_place_hit() {
-    fn body(scene: Scene<'_>, reference: bool) -> Node<'_> {
+    fn body(scene: Scene<'_>, reference: bool) -> NodeInstance<'_> {
         if reference { shaded(scene, true) } else { drawn(scene) }
     }
     for (x, want) in [(0.25, [0.6, 0.6, 0.6]), (2.25, [0.0, 0.6, 0.0]), (4.25, [0.3 * 0.6, 0.4 * 0.6, 0.75 * 0.6])] {
@@ -589,23 +589,23 @@ fn faces_drawn_show_the_texel_at_the_place_hit() {
     }
 }
 
-/// The structure of faces drawn, with pictures fed to its shading, and the library with
-/// `planted`: the shipped component making the shaded hits, but its hits giving no place; with
+/// The pipeline of faces drawn, with pictures fed to its shading, and the library with
+/// `planted`: the shipped node making the shaded hits, but its hits giving no place; with
 /// `planted` in its place where `plant`.
-fn planted(plant: bool) -> (BuiltStructure, mr_core::Library) {
-    let mut g = mr_testing::structure("faces");
-    let edge = g.edges.iter().find(|e| e.to.node == "shade" && e.to.port == "hits").expect("shaded hits");
-    let maker = g.nodes.iter().find(|n| n.id == edge.from.node).expect("its maker").component.clone();
+fn planted(plant: bool) -> (BuiltPipeline, mr_core::Library) {
+    let mut g = mr_testing::pipeline("faces");
+    let edge = g.edges.iter().find(|e| e.to.instance == "shade" && e.to.port == "hits").expect("shaded hits");
+    let maker = g.instances.iter().find(|n| n.id == edge.from.instance).expect("its maker").node.clone();
     set_field(&mut g, "view", "textures", Some(1.0));
     g.edges.push(link("world", "shade.pictures"));
     if plant {
-        g.nodes.iter_mut().filter(|n| n.component == maker).for_each(|n| n.component = "planted".into());
+        g.instances.iter_mut().filter(|n| n.node == maker).for_each(|n| n.node = "planted".into());
     }
     let mut lib = mr_parts::library();
-    lib.components_mut().push((
+    lib.nodes_mut().push((
         "planted",
-        mr_core::component_maker(move || {
-            let mut c = mr_parts::library().component(&maker).expect("shipped");
+        mr_core::node_maker(move || {
+            let mut c = mr_parts::library().node(&maker).expect("shipped");
             for p in &mut c.outputs {
                 p.gives.retain(|&g| g != "place");
             }
@@ -615,14 +615,14 @@ fn planted(plant: bool) -> (BuiltStructure, mr_core::Library) {
     (g, lib)
 }
 
-/// A structure whose shaded hits come from faces drawn by a planted raster giving no place, with
+/// A pipeline whose shaded hits come from faces drawn by a planted raster giving no place, with
 /// pictures fed: textures are refused, the place being read of hits that do not give it; not
 /// requested, it compiles; with the shipped raster, it compiles.
 #[test]
 fn textures_asked_of_hits_without_a_place_are_refused() {
     let (g, lib) = planted(true);
-    assert!(g.nodes.iter().any(|n| n.component == "planted"), "nothing planted:\n{g}");
-    match Program::compile(&g, &lib) {
+    assert!(g.instances.iter().any(|n| n.node == "planted"), "nothing planted:\n{g}");
+    match CompiledPipeline::compile(&g, &lib) {
         Ok(_) => panic!("compiled"),
         Err(e) => {
             assert!(!e.is_empty() && e.iter().all(|e| *e == (Why::PartsNotGiven, "shade.hits")) && e.iter().any(|e| e.reason.contains("place")), "{e:?}");
@@ -630,25 +630,25 @@ fn textures_asked_of_hits_without_a_place_are_refused() {
     }
     let mut off = g.clone();
     set_field(&mut off, "view", "textures", None);
-    Program::compile(&off, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    CompiledPipeline::compile(&off, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     let (shipped, lib) = planted(false);
-    Program::compile(&shipped, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    CompiledPipeline::compile(&shipped, &lib).unwrap_or_else(|e| panic!("{e:?}"));
 }
 
-/// Components whose outputs of hits give no place, by what their metadata says they are
+/// Nodes whose outputs of hits give no place, by what their metadata says they are
 /// (`is`), each with why.
 const PLACELESS: &[(&str, &str)] =
     &[("probe", "a probe of queries for the checks: its hits are a query's own answers, and a query never gives the place")];
 
-/// Every shipped output of the type of hits some component reads the place of (what a shading
+/// Every shipped output of the type of hits some node reads the place of (what a shading
 /// technique can take) gives it, carries an input of that type (passing on what it holds), or
 /// is of a kind named in [`PLACELESS`] with its reason.
 #[test]
 fn every_output_of_hits_gives_the_place() {
     let lib = mr_parts::library();
-    let made: Vec<_> = lib.components().iter().map(|(n, _)| (*n, lib.component(n).expect("made"))).collect();
+    let made: Vec<_> = lib.nodes().iter().map(|(n, _)| (*n, lib.node(n).expect("made"))).collect();
     let read: Vec<_> = made.iter().flat_map(|(_, c)| &c.inputs).filter(|p| p.reads.iter().any(|r| r.0 == "place")).map(|p| p.ty).collect();
-    assert!(!read.is_empty(), "no component reads the place");
+    assert!(!read.is_empty(), "no node reads the place");
     let mut missing = vec![];
     for (name, c) in &made {
         let states = |p: &mr_core::Port| read.contains(&p.ty);
@@ -664,10 +664,10 @@ fn every_output_of_hits_gives_the_place() {
     assert!(PLACELESS.iter().all(|&(_, why)| !why.is_empty()));
 }
 
-/// Every shipped structure with pictures fed to each node reading the place builds on every device
+/// Every shipped pipeline with pictures fed to each node reading the place builds on every device
 /// it names, its shaders waited for: whatever makes its hits gives the place, in each language.
 #[test]
-fn every_shipped_structure_builds_with_textures() {
+fn every_shipped_pipeline_builds_with_textures() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let mut fed = 0;
@@ -676,11 +676,11 @@ fn every_shipped_structure_builds_with_textures() {
         // From its world, or one put there where it has none.
         let world = g.inputs.iter().find(|i| i.ty == "world").map(|i| i.name.clone());
         let pictures_of = world.clone().unwrap_or("fed_pictures".into());
-        for n in &g.nodes {
-            let Some(c) = lib.component(&n.component) else { continue };
+        for n in &g.instances {
+            let Some(c) = lib.node(&n.node) else { continue };
             let pictures = c.inputs.iter().find(|p| p.ty == mr_core::input::stored_type(&lib, "pictures").expect("pictures").ty);
             if let Some(p) = pictures.filter(|_| c.inputs.iter().any(|p| p.reads.iter().any(|r| r.0 == "place"))) {
-                // A structure feeding the port itself is built as it stands.
+                // A pipeline feeding the port itself is built as it stands.
                 let port = format!("{}.{}", n.id, p.name);
                 if !g.edges.iter().any(|e| e.to == mr_testing::end(&port)) {
                     more.push(link(&pictures_of, &port));
@@ -698,13 +698,13 @@ fn every_shipped_structure_builds_with_textures() {
         }
         fed += 1;
         let options = Options::default();
-        match Program::compile_with(&g, &lib, options) {
+        match CompiledPipeline::compile_with(&g, &lib, options) {
             Ok(_) => {}
             Err(e) if unopened(&e) => eprintln!("{name}: no device, skipped"),
             Err(e) => panic!("{name}: {e:?}"),
         }
     }
-    assert!(fed > 0, "no structure shades with textures");
+    assert!(fed > 0, "no pipeline shades with textures");
 }
 
 

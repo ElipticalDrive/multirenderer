@@ -4,8 +4,8 @@
 //! seen, in every technique as in its reference; at the upper end of the second every
 //! storage and walk of cells still answers rightly and its rays end; and a change of one leaves
 //! stale the nodes reading it alone.
-use mr_core::{Options, Program};
-use mr_testing::{all_on_gpu, built, compiled, frame_stored, link, on_gpu, set_field, structure, unopened};
+use mr_core::{Options, CompiledPipeline};
+use mr_testing::{all_on_gpu, built, compiled, run_stored, link, on_gpu, set_field, pipeline, unopened};
 use mr_parts::parts::{
     ChangesQuery, ChangesVolume, LightShares, Nodes, QueryHits, ShareSamples, ViewCamera,
     VolumeQuery,
@@ -71,18 +71,18 @@ fn shares(lib: &mr_core::Library, technique: Nodes, way: Way, reach: f64, gpu: b
         read.view(view);
         s.output(read.samples).named("samples");
     });
-    mr_testing::node_mut(&mut g, "read").knobs.push(("lights".into(), 1.0));
+    mr_testing::instance_mut(&mut g, "read").knobs.push(("lights".into(), 1.0));
     if gpu {
         on_gpu(&mut g, |n| ["walk", "share", "read"].contains(&n.id.as_str()));
     }
     let options = Options::default();
-    let p = match Program::compile_with(&g, lib, options) {
+    let p = match CompiledPipeline::compile_with(&g, lib, options) {
         // A storage read by the CPU alone.
         Err(e) if unopened(&e) || gpu && e.iter().any(|e| e.why == mr_core::Why::Unfit) => return None,
         p => p.unwrap_or_else(|e| panic!("{technique:?} by {way:?}, gpu {gpu}: {e:?}")),
     };
     let mut p = fed(p, feed);
-    let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
+    let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.as_chunks::<4>().0.iter().map(|w| f32::from_bits(w[0])).collect())
 }
 
@@ -136,7 +136,7 @@ fn the_longest_rays_meet_what_stands_far_and_end() {
     let want = hidden(&lib, 65536.0);
     let mut wrong = vec![];
     for way in ways {
-        let apis = &made.part(way.2.name()).expect("listed").component.functions;
+        let apis = &made.part(way.2.name()).expect("listed").node.functions;
         for (api, gpu) in [("scalar", false), ("wgsl", true)] {
             if !apis.iter().any(|f| f.domain == mr_core::Domain::Open && f.apis.contains(&api)) {
                 continue;
@@ -151,7 +151,7 @@ fn the_longest_rays_meet_what_stands_far_and_end() {
 }
 
 /// `p` fed the tests' world, its parts given by `feed`.
-pub(super) fn fed(p: Program, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> mr_parts::Fed {
+pub(super) fn fed(p: CompiledPipeline, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> mr_parts::Fed {
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::tests_world());
     all[0].1.feed = feed;
@@ -175,19 +175,19 @@ pub(super) fn panes(path: &str) -> Option<mr_parts::NewFeed> {
 /// The picture of the renderer of `name` with `fields` of its view set and `parts` in the place of
 /// nodes', of [`panes`].
 fn picture(name: &str, fields: &[(&str, f64)], parts: &[(&str, &str)], gpu: bool) -> Option<Vec<f32>> {
-    let mut g = structure(name);
+    let mut g = pipeline(name);
     fields.iter().for_each(|&(f, v)| set_field(&mut g, "view", f, Some(v)));
     if parts.iter().any(|p| p.0 == "shade") {
         g.edges.extend([link("walk.query", "shade.query"), link("world", "shade.transmission"), link("world", "share.transmission"), link("shafts.stretch", "shade.stretch")]);
     }
-    parts.iter().for_each(|&(node, part)| mr_testing::node_mut(&mut g, node).component = part.into());
+    parts.iter().for_each(|&(instance, part)| mr_testing::instance_mut(&mut g, instance).node = part.into());
     if gpu {
         all_on_gpu(&mut g);
     }
     let options = Options::default();
     let p = compiled(&g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{name} {parts:?}: {e:?}"));
     let mut p = fed(p, panes);
-    let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
+    let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.into_iter().map(f32::from_bits).collect())
 }
 
@@ -240,9 +240,9 @@ fn wall_behind<const PANE: bool>(path: &str) -> Option<mr_parts::NewFeed> {
     }
 }
 
-/// The picture of the program `g`, the camera at the origin looking along x at the wall alone, its rays
-/// reaching `reach`; none where no device opens.
-fn along_x(g: &mr_core::BuiltStructure, reach: f64, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> Option<Vec<[f32; 3]>> {
+/// The picture of the pipeline `g`, the camera at the origin looking along x at the wall alone, its
+/// rays reaching `reach`; none where no device opens.
+fn along_x(g: &mr_core::BuiltPipeline, reach: f64, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> Option<Vec<[f32; 3]>> {
     let mut g = g.clone();
     for (field, value) in [("x", 0.0), ("y", 0.5), ("z", 0.5), ("tx", 1200.0), ("ty", 0.5), ("tz", 0.5), ("fov", 1.0), ("shift", 0.0), ("view_reach", reach)] {
         set_field(&mut g, "view", field, Some(value));
@@ -250,7 +250,7 @@ fn along_x(g: &mr_core::BuiltStructure, reach: f64, feed: fn(&str) -> Option<mr_
     let options = Options::default();
     let p = compiled(&g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
     let mut p = fed(p, feed);
-    let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
+    let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.as_chunks::<3>().0.iter().map(|c| c.map(f32::from_bits)).collect())
 }
 
@@ -260,8 +260,8 @@ fn along_x(g: &mr_core::BuiltStructure, reach: f64, feed: fn(&str) -> Option<mr_
 fn a_wall_behind_a_pane_is_seen_as_far_as_the_view_reaches() {
     let _keep = mr_core::Keep::new();
     for shade in ["lit_reference", "lit_shade"] {
-        let mut g = structure("spine-transparency view.transparency=1");
-        mr_testing::node_mut(&mut g, "shade").component = shade.into();
+        let mut g = pipeline("spine-transparency view.transparency=1");
+        mr_testing::instance_mut(&mut g, "shade").node = shade.into();
         let of = |reach, feed| along_x(&g, reach, feed).expect("the CPU");
         let sky = of(1000.0, wall_behind::<false>);
         assert!(sky.iter().all(|c| *c == sky[0]), "{shade}: the sky alone");
@@ -282,7 +282,7 @@ fn a_wall_is_seen_as_far_as_the_view_reaches_by_every_way_of_hits() {
     let mut ways: Vec<String> = ["reference", "faces", "cells-hardware", "discover", "discover disc=quarter_rays", "spine prim=jittered_rays"].map(String::from).to_vec();
     ways.extend(["face_rays", "hardware_face_raster raster.place=gpu", "face_raster raster.place=gpu"].map(|c| format!("faces raster={c}")));
     ways.push("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu".into());
-    let all: Vec<_> = ways.iter().map(|way| (way.clone(), structure(way))).collect();
+    let all: Vec<_> = ways.iter().map(|way| (way.clone(), pipeline(way))).collect();
     let mut wrong = vec![];
     for (way, g) in &all {
         let [Some(near), Some(far)] = [1000.0, 2000.0].map(|reach| along_x(g, reach, wall_behind::<false>)) else { continue };
@@ -299,7 +299,7 @@ fn a_wall_is_seen_as_far_as_the_view_reaches_by_every_way_of_hits() {
 fn a_change_of_a_reach_leaves_stale_the_nodes_reading_it_alone() {
     let stale = |name: &str, knob: &str| {
         let options = Options::default();
-        let p = compiled(&structure(name), &mr_parts::library(), options).expect("the CPU").unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let p = compiled(&pipeline(name), &mr_parts::library(), options).expect("the CPU").unwrap_or_else(|e| panic!("{name}: {e:?}"));
         p.incomplete(knob, 512.0).into_iter().map(|n| n.to_string()).collect::<Vec<_>>()
     };
     assert_eq!(stale("spine-lit-medium view.media=1", "light_reach"), ["share"]);

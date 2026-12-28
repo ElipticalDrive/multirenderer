@@ -2,10 +2,10 @@
 
 use std::collections::HashSet;
 
-use crate::{asynchronous, backend::Plan, structure::{EdgeSpec, BuiltStructure, Timing}, model::{Access, Read}};
-use super::{Program, Source, engines::Engine, failure::{Invalid, Why}, fuse::Refusals};
+use crate::{asynchronous, backend::Plan, pipeline::{EdgeSpec, BuiltPipeline, Timing}, model::{Access, Read}};
+use super::{CompiledPipeline, Source, engines::Engine, failure::{Invalid, Why}, fuse::Refusals};
 
-/// How an edge of the structure came out of compilation.
+/// How an edge of the pipeline came out of compilation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EdgeHow {
     /// Its reader computes the value in place, calling the writer compiled in.
@@ -31,7 +31,7 @@ pub enum EdgeHow {
 }
 
 crate::wire::wired! {
-    /// An edge of the structure (`from -> to`, as written) and how it came out.
+    /// An edge of the pipeline (`from -> to`, as written) and how it came out.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct EdgeShown {
         /// The edge, `A.x -> B.y`.
@@ -42,18 +42,19 @@ crate::wire::wired! {
         pub gates: Vec<String>,
         /// An asynchronous edge whose source runs for others than its reader too (the caller,
         /// another part): when `waiting` values wait untaken, the newest replaces the oldest,
-        /// counted ([`Program::replaced`]).
+        /// counted ([`CompiledPipeline::replaced`]).
         pub replaces: bool,
         /// For an asynchronous edge between two parts: how it came out within the one part its two
         /// ends are run as, being in lockstep, or why they run apart; none for any other edge.
         pub lockstep: Option<Result<EdgeHow, String>>,
-        /// Observed under this name ([`Program::observe`]).
+        /// Observed under this name ([`CompiledPipeline::observe`]).
         pub observed: Option<String>,
         /// Per optional function of its type its reader uses ([`crate::Use`]), how it is given.
         pub functions: Vec<FnGiven>,
         /// The parts of its type its value holds ([`crate::Parts`]), by name.
         pub parts: Vec<&'static str>,
-        /// The joining part whose joined value its reader reads by it, by name ([`crate::groups`]).
+        /// The joining section whose joined value its reader reads by it, by name
+        /// ([`crate::groups`]).
         pub joined: Option<String>,
     }
 }
@@ -158,12 +159,12 @@ impl std::fmt::Display for EdgeHow {
     }
 }
 
-/// An edge of a structure and the input (node, input) it binds.
+/// An edge of a pipeline and the input (node instance, input) it binds.
 pub(super) type BoundEdge<'g> = (&'g EdgeSpec, (usize, usize));
 
-/// The edges of `structure` bound, by the input each binds (`ends`).
-pub(super) fn bound<'g>(structure: &'g BuiltStructure, ends: &[Option<(usize, usize)>]) -> Vec<BoundEdge<'g>> {
-    structure.edges.iter().zip(ends).filter_map(|(e, end)| Some((e, (*end)?))).collect()
+/// The edges of `pipeline` bound, by the input each binds (`ends`).
+pub(super) fn bound<'g>(pipeline: &'g BuiltPipeline, ends: &[Option<(usize, usize)>]) -> Vec<BoundEdge<'g>> {
+    pipeline.edges.iter().zip(ends).filter_map(|(e, end)| Some((e, (*end)?))).collect()
 }
 
 /// Refuses those of `edges` marked `fuse` or `apart` in vain, by how they came out
@@ -186,12 +187,12 @@ pub(super) fn check_marks(edges: &[BoundEdge], shown: &[EdgeShown], fuse: bool) 
     if errors.is_empty() { Ok(()) } else { Err(errors) }
 }
 
-/// How each of `edges` of `structure` came out (see [`EdgeHow`]).
+/// How each of `edges` of `pipeline` came out (see [`EdgeHow`]).
 pub(super) fn edge_report(
     plan: &Plan,
     engines: &[Engine],
     exec: &[Vec<usize>],
-    structure: &BuiltStructure,
+    pipeline: &BuiltPipeline,
     edges: &[BoundEdge],
     inline: &HashSet<(usize, usize, usize)>,
     why: &Refusals,
@@ -199,8 +200,8 @@ pub(super) fn edge_report(
     edges
         .iter()
         .map(|&(e, (n, input))| {
-            let edge = structure.edge_said(e);
-            let reads = plan.nodes[n].decl.functions.iter().flat_map(|f| &f.reads);
+            let edge = pipeline.edge_said(e);
+            let reads = plan.instances[n].decl.functions.iter().flat_map(|f| &f.reads);
             let calls = reads.clone().any(|r| {
                 *r == Read::Input {
                     input,
@@ -212,7 +213,7 @@ pub(super) fn edge_report(
             } else if e.timing == Timing::Late {
                 EdgeHow::Late
             } else if e.timing.is_asynchronous() {
-                let waiting = asynchronous::waiting(e).expect("checked when the structure was split");
+                let waiting = asynchronous::waiting(e).expect("checked when the pipeline was split");
                 EdgeHow::Asynchronous { waiting }
             } else if let Some(reason) = why.get(&(n, input)).filter(|_| !calls) {
                 EdgeHow::Stored(reason.clone())
@@ -228,11 +229,11 @@ pub(super) fn edge_report(
             } else {
                 EdgeHow::Stored(format!(
                     "`{}` reads it other than at its own index",
-                    plan.nodes[n].id
+                    plan.instances[n].id
                 ))
             };
-            let port = &plan.nodes[n].decl.inputs[input];
-            let offered = |name| plan.nodes[n].knobs.offers(port.role(), name);
+            let port = &plan.instances[n].decl.inputs[input];
+            let offered = |name| plan.instances[n].knobs.offers(port.role(), name);
             let functions = port
                 .uses
                 .iter()
@@ -245,7 +246,7 @@ pub(super) fn edge_report(
                     },
                 })
                 .collect();
-            let parts = plan.nodes[n].knobs.held_in.iter().filter(|&&(i, _)| i == input).map(|&(_, p)| p).collect();
+            let parts = plan.instances[n].knobs.held_in.iter().filter(|&&(i, _)| i == input).map(|&(_, p)| p).collect();
             EdgeShown {
                 edge,
                 how,
@@ -261,32 +262,34 @@ pub(super) fn edge_report(
         .collect()
 }
 
-impl Program {
-    /// Every edge of the structure, in the structure's order, and how it came out: fused, stored
+impl CompiledPipeline {
+    /// Every edge of the pipeline, in the pipeline's order, and how it came out: fused, stored
     /// (and why), or an open function compiled in or called.
     pub fn edges(&self) -> &[EdgeShown] {
         &self.edges
     }
 
-    /// The edge shown that is made from edge `i` of the structure compiled, none where a feature
-    /// its view does not request left it out (an edge of the structure is made at most once; an
+    /// The edge shown that is made from edge `i` of the pipeline compiled, none where a feature
+    /// its view does not request left it out (an edge of the pipeline is made at most once; an
     /// edge of a type of members once per member held, the first of them given:
     /// [`crate::members`]).
     pub fn edge_shown(&self, i: usize) -> Option<&EdgeShown> {
         self.edges.iter().zip(&self.edge_of).find(|(_, o)| **o == i).map(|(e, _)| e)
     }
 
-    /// Per edge shown ([`Program::edges`]), the edge of the structure compiled it is made from,
+    /// Per edge shown ([`CompiledPipeline::edges`]), the edge of the pipeline compiled it is made
+    /// from,
     /// `A.x -> B.y`.
     pub fn made_from(&self) -> Vec<String> {
-        let Source::BuiltStructure(structure) = &self.source else { return vec![] };
-        // One the system made, by which a node reads its own output, is made of no edge given.
-        let of = |(shown, i): (&EdgeShown, &usize)| structure.edges.get(*i).map_or_else(|| shown.edge.clone(), |e| format!("{} -> {}", e.from, e.to));
+        let Source::BuiltPipeline(pipeline) = &self.source else { return vec![] };
+        // One the system made, by which a node instance reads its own output, is made of no edge
+        // given.
+        let of = |(shown, i): (&EdgeShown, &usize)| pipeline.edges.get(*i).map_or_else(|| shown.edge.clone(), |e| format!("{} -> {}", e.from, e.to));
         self.edges.iter().zip(&self.edge_of).map(of).collect()
     }
 
     /// What it observes: per edge made observed, the name it is observed under and the edge of
-    /// the structure compiled it is made from, `A.x -> B.y`.
+    /// the pipeline compiled it is made from, `A.x -> B.y`.
     pub fn observed(&self) -> Vec<(String, String)> {
         self.edges.iter().zip(self.made_from()).filter_map(|(e, of)| Some((e.observed.clone()?, of))).collect()
     }

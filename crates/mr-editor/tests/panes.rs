@@ -1,5 +1,5 @@
 //! The status, the library and the log without a window: what their models list of running
-//! programs and of the whole library, and their groups, filters and names by commands.
+//! pipelines and of the whole library, and their groups, filters and names by commands.
 use crate::common;
 
 use common::{Hand, LEFT, make, until_shown};
@@ -12,7 +12,7 @@ use std::{
 
 use mr_editor::{
     App,
-    catalogue::{self, COMPONENTS, Scores, WORLDS},
+    catalogue::{self, NODES, Scores, WORLDS},
     command::Command,
     doc::Item,
     editor::{Editor, Open},
@@ -42,7 +42,7 @@ fn editor(name: &str, more: &[&str]) -> Editor {
     editor_of(&common::source(name), name, more)
 }
 
-/// [`editor`] of the source `file`, made of the shipped program `name`.
+/// [`editor`] of the source `file`, made of the shipped pipeline `name`.
 fn editor_of(file: &str, name: &str, more: &[&str]) -> Editor {
     let mut e = Editor::launched(Launch::TestThread);
     let path = format!("open {file}");
@@ -68,16 +68,16 @@ fn said(e: &Editor, kind: Kind) -> Vec<String> {
 }
 
 #[test]
-fn the_status_lists_what_the_program_reports() {
+fn the_status_lists_what_the_pipeline_reports() {
     for name in ["plain"] {
         let mut e = editor(name, &[]);
         until_shown(&mut e, SIZE, "frames", |e| e.compiled() && open(e).session.status().is_some() && open(e).session.over(Duration::from_secs(1)).is_some());
         let (g, status) = (open(&e).doc.graph().clone(), open(&e).session.status().unwrap().clone());
         let placed = rows(&e, "placement");
-        for n in &g.nodes {
-            let mine: Vec<_> = placed.iter().filter(|r| r[0].item == Some(Item::Node(n.id.clone()))).collect();
+        for n in &g.instances {
+            let mine: Vec<_> = placed.iter().filter(|r| r[0].item == Some(Item::NodeInstance(n.id.clone()))).collect();
             let engines = status.placement.iter().find(|p| p.0 == n.id).unwrap().1.join(", ");
-            assert!(mine.len() == 1 && mine[0][1].text == n.component && mine[0][3].text == engines, "{}: {mine:?}", n.id);
+            assert!(mine.len() == 1 && mine[0][1].text == n.node && mine[0][3].text == engines, "{}: {mine:?}", n.id);
         }
         let edges = rows(&e, "edges");
         for x in &g.edges {
@@ -100,29 +100,29 @@ fn the_status_lists_what_the_program_reports() {
 }
 
 /// A node given two storages of one world is told of for information: in the status, in the log
-/// once, however many programs are made of it, and in the words of the node, naming both inputs and
-/// storages; no reason names it, and no other node is told of.
+/// once, however many pipelines are made of it, and in the words of the node, naming both inputs
+/// and storages; no reason names it, and no other node is told of.
 #[test]
 fn a_node_given_two_storages_is_told_of_and_nothing_is_wrong() {
-    let text = common::two_storages(common::program_text("discover").into());
+    let text = common::two_storages(common::pipeline_text("discover").into());
     let mut e = editor_of(&common::shared("discover-two-storages-", &text), "discover", &[]);
     until_shown(&mut e, SIZE, "frames", |e| e.compiled() && open(e).session.status().is_some_and(|s| !s.ran.is_empty()));
     let apart = open(&e).session.status().unwrap().apart.clone();
-    let [a] = &apart[..] else { panic!("one node: {apart:?}") };
+    let [a] = &apart[..] else { panic!("one node instance: {apart:?}") };
     let rows = rows(&e, "apart");
-    assert!(rows.len() == 1 && rows[0][0].item == Some(Item::Node(a.node.clone())) && rows[0][1].text == a.to_string(), "{rows:?}");
+    assert!(rows.len() == 1 && rows[0][0].item == Some(Item::NodeInstance(a.instance.clone())) && rows[0][1].text == a.to_string(), "{rows:?}");
     assert_eq!(said(&e, Kind::Other).iter().filter(|l| **l == a.to_string()).count(), 1);
     let g = open(&e).doc.graph().clone();
-    for n in &g.nodes {
-        let lines = mr_editor::explain::item(&e, open(&e), &Item::Node(n.id.clone()));
+    for n in &g.instances {
+        let lines = mr_editor::explain::item(&e, open(&e), &Item::NodeInstance(n.id.clone()));
         let told = lines.iter().filter(|l| l.starts_with("For information: ")).count();
-        assert_eq!(told, usize::from(n.id == a.node), "{}: {lines:?}", n.id);
+        assert_eq!(told, usize::from(n.id == a.instance), "{}: {lines:?}", n.id);
     }
     assert!(open(&e).session.reasons().is_empty());
-    // Another program of the same structure has nothing new to say of it.
+    // Another pipeline's code of the same pipeline has nothing new to say of it.
     let compiled = said(&e, Kind::Compiled).len();
     make(&mut e, &["restart"]);
-    until_shown(&mut e, SIZE, "frames of another program", |e| {
+    until_shown(&mut e, SIZE, "frames of another pipeline", |e| {
         said(e, Kind::Compiled).len() > compiled && e.compiled() && open(e).session.status().is_some_and(|s| !s.ran.is_empty())
     });
     assert_eq!(open(&e).session.status().unwrap().apart, apart);
@@ -155,7 +155,7 @@ fn a_change_is_built_beside_the_picture_and_refused_over_it() {
     let line = common::HELD_KNOB;
     let sources = mr_testing::recorded::Sources::default();
     let source = common::own_dir().file("holding.rs");
-    fs::write(&source, common::holding(common::program_text("spine").into())).unwrap();
+    fs::write(&source, common::holding(common::pipeline_text("spine").into())).unwrap();
     let mut e = editor_of(&source.to_string_lossy(), "spine", &[]);
     common::run_of(&mut e, mr_testing::recorded::library(&sources));
     // Its values once it stands: frames give no other however many are made.
@@ -223,19 +223,19 @@ fn the_library_lists_everything_once() {
     let e = Editor::launched(Launch::TestThread);
     let lib = mr_parts::library();
     let of = |filter: &str, section: &str| catalogue::sections(&e.library, filter).into_iter().find(|s| s.0 == section).unwrap().1;
-    let mut names: Vec<String> = of("", COMPONENTS).iter().flat_map(|g| g.entries.iter().map(|e| e.key.clone())).collect();
+    let mut names: Vec<String> = of("", NODES).iter().flat_map(|g| g.entries.iter().map(|e| e.key.clone())).collect();
     names.sort();
-    let mut declared: Vec<String> = lib.components().iter().map(|c| c.0.to_string()).collect();
+    let mut declared: Vec<String> = lib.nodes().iter().map(|c| c.0.to_string()).collect();
     declared.sort();
     assert_eq!(names, declared);
-    for g in of("", COMPONENTS) {
+    for g in of("", NODES) {
         assert!(e.library.node_types.iter().any(|t| t.name == g.name), "{}", g.name);
     }
     let worlds: Vec<String> = of("", WORLDS).iter().flat_map(|g| g.entries.iter().map(|e| e.key.clone())).collect();
     assert_eq!(worlds, mr_parts::worlds().iter().map(|w| w.0.to_string()).collect::<Vec<_>>());
     assert_eq!(e.library.api_facts.len(), lib.apis().len());
     // Every port's type is listed with the port.
-    for (name, make) in lib.components() {
+    for (name, make) in lib.nodes() {
         for p in &make().inputs {
             let port = format!("{name}.{}", p.name);
             assert_eq!(e.library.edge_types.iter().filter(|t| t.taken.contains(&port)).count(), 1, "{port}");
@@ -243,9 +243,9 @@ fn the_library_lists_everything_once() {
     }
     // Filtered by words anywhere.
     let one = declared[0].as_str();
-    assert!(of(one, COMPONENTS).iter().any(|g| g.entries.iter().any(|e| e.key == one)));
-    assert!(of("no such words anywhere at all", COMPONENTS).is_empty());
-    // A score is its component's alone.
+    assert!(of(one, NODES).iter().any(|g| g.entries.iter().any(|e| e.key == one)));
+    assert!(of("no such words anywhere at all", NODES).is_empty());
+    // A score is its node's alone.
     let scores = Scores::parse("a vs b (x)\tout\t3/4\tk=1\nab vs b (x)\tout\t4/4\n");
     let mine = scores.of("a").unwrap();
     assert_eq!((mine.len(), mine[0].0, mine[0].1.len()), (1, "a vs b (x)", 1));
@@ -258,10 +258,10 @@ fn the_library_lists_everything_once() {
 #[test]
 fn the_log_is_filtered_and_copied() {
     let mut e = editor("spine", &[]);
-    // A feature the world's lines set may reach a program running without it, which refuses it and
+    // A feature the world's lines set may reach a pipeline running without it, which refuses it and
     // is compiled anew: the log is read once nothing is under way.
     until_shown(&mut e, SIZE, "a frame", |e| e.compiled() && !open(e).session.outputs().is_empty());
-    let node = open(&e).doc.graph().nodes[0].id.clone();
+    let instance = open(&e).doc.graph().instances[0].id.clone();
     assert!(!refused(&mut e, "redo").is_empty());
     let lines = |e: &Editor, k: Kind| e.lines().filter(|l| l.kind == k).count();
     let compiled = lines(&e, Kind::Compiled);
@@ -277,31 +277,31 @@ fn the_log_is_filtered_and_copied() {
     assert_eq!(lines(&e, Kind::Command), 1);
     assert!(Command::parse("log-kind some off").is_err());
     // A knob refused is said with its node, whatever else was refused before.
-    let on_its_node = |e: &Editor| e.log.iter().any(|l| matches!(l.kind, Kind::Refused | Kind::Reason) && l.place.starts_with(&node));
-    assert!(!on_its_node(&e));
-    let k = format!("knob {node} nothing 1");
+    let on_its_instance = |e: &Editor| e.log.iter().any(|l| matches!(l.kind, Kind::Refused | Kind::Reason) && l.place.starts_with(&instance));
+    assert!(!on_its_instance(&e));
+    let k = format!("knob {instance} nothing 1");
     make(&mut e, &[&k]);
-    until_shown(&mut e, SIZE, "the refusal on its node", on_its_node);
-    // An item of a program named is selected, its program shown.
+    until_shown(&mut e, SIZE, "the refusal on its node instance", on_its_instance);
+    // An item of a pipeline named is selected, its pipeline shown.
     let name = open(&e).doc.name();
-    make(&mut e, &["new", &format!("pick node {node} of {name}")]);
-    assert_eq!((open(&e).doc.name(), open(&e).selected.clone()), (name.clone(), vec![Item::Node(node)]));
-    assert!(refused(&mut e, &format!("pick node nothing_there of {name}")).contains("has no"));
+    make(&mut e, &["new", &format!("pick instance {instance} of {name}")]);
+    assert_eq!((open(&e).doc.name(), open(&e).selected.clone()), (name.clone(), vec![Item::NodeInstance(instance)]));
+    assert!(refused(&mut e, &format!("pick instance nothing_there of {name}")).contains("has no"));
 }
 
 #[test]
-fn groups_are_remembered_and_a_component_added_is_selected() {
+fn groups_are_remembered_and_a_node_added_is_selected() {
     let mut e = editor("spine", &["section status/builds off", "section library/type a b on", "filter some words"]);
     assert!(!e.section("status/builds", true) && e.section("library/type a b", false) && e.section("status/edges", true));
     assert_eq!(e.filter, "some words");
     assert_eq!(prefs::read_sections(&prefs::sections(&e.sections)).unwrap(), e.sections);
     assert!(prefs::read_sections("maybe x").is_err());
-    let (component, n) = (e.library.components()[0].0, open(&e).doc.graph().nodes.len());
-    make(&mut e, &["ask node", &format!("choose {component}")]);
-    let nodes = &open(&e).doc.graph().nodes;
-    assert_eq!((nodes.len(), nodes[n].component.as_str()), (n + 1, component));
-    assert_eq!(open(&e).selected, vec![Item::Node(nodes[n].id.clone())]);
-    make(&mut e, &["ask node"]);
+    let (node, n) = (e.library.nodes()[0].0, open(&e).doc.graph().instances.len());
+    make(&mut e, &["ask instance", &format!("choose {node}")]);
+    let instances = &open(&e).doc.graph().instances;
+    assert_eq!((instances.len(), instances[n].node.as_str()), (n + 1, node));
+    assert_eq!(open(&e).selected, vec![Item::NodeInstance(instances[n].id.clone())]);
+    make(&mut e, &["ask instance"]);
     assert!(refused(&mut e, "choose nothing_there").contains("nothing_there"));
 }
 
@@ -332,54 +332,54 @@ fn a_name_clicked_in_the_status_is_selected() {
         frame(&mut app, vec![]);
     }
     let texts = frame(&mut app, vec![]);
-    let node = app.editor.shown().unwrap().doc.graph().nodes[0].id.clone();
-    // The placement's row: the node's id in the status pane, beside its component.
-    let component = app.editor.shown().unwrap().doc.graph().nodes[0].component.clone();
-    let row = texts.iter().find(|a| a.0 == node && texts.iter().any(|b| b.0 == component && (b.1.center().y - a.1.center().y).abs() < 6.0 && b.1.left() > a.1.right()));
-    let at = row.unwrap_or_else(|| panic!("no row of {node}: {:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>())).1.center();
+    let instance = app.editor.shown().unwrap().doc.graph().instances[0].id.clone();
+    // The placement's row: the node instance's id in the status pane, beside its node.
+    let node = app.editor.shown().unwrap().doc.graph().instances[0].node.clone();
+    let row = texts.iter().find(|a| a.0 == instance && texts.iter().any(|b| b.0 == node && (b.1.center().y - a.1.center().y).abs() < 6.0 && b.1.left() > a.1.right()));
+    let at = row.unwrap_or_else(|| panic!("no row of {instance}: {:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>())).1.center();
     let click = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
     frame(&mut app, vec![egui::Event::PointerMoved(at)]);
     frame(&mut app, vec![click(true)]);
     frame(&mut app, vec![click(false)]);
     frame(&mut app, vec![]);
-    assert_eq!(app.editor.shown().unwrap().selected, vec![Item::Node(node)]);
+    assert_eq!(app.editor.shown().unwrap().selected, vec![Item::NodeInstance(instance)]);
 }
 
-/// What the last frame ran, as it is marked beside the lines: each node the program places
+/// What the last frame ran, as it is marked beside the lines: each node the pipeline places
 /// (all but the two finding light no view asks for) is listed with the most times one of its functions ran, as the status's functions give it;
 /// once nothing the spine reads changes, a frame runs some node not at all (listed with 0,
-/// marked as unchanged). The marks are of the program shown: the one made as the file was opened,
+/// marked as unchanged). The marks are of the pipeline shown: the one made as the file was opened,
 /// before a world was chosen, asks for no feature and places no node of one, and it is shown until
-/// the program of what was chosen gives a frame.
+/// the pipeline of what was chosen gives a frame.
 #[test]
 fn the_lines_are_marked_with_what_the_last_frame_ran() {
     let mut e = Editor::launched(Launch::TestThread);
     let listed = |e: &Editor| open(e).session.status().map(|s| (cost::ran(open(e).doc.graph(), s), s.ran.clone()));
     let ran_some = |e: &Editor| e.compiled() && listed(e).is_some_and(|(_, ran)| !ran.is_empty());
-    // Paused, a program gives its first frame and stays at it.
+    // Paused, a pipeline gives its first frame and stays at it.
     make(&mut e, &["pause", &format!("open {}", common::source("spine"))]);
     until_shown(&mut e, SIZE, "the first frame as opened", ran_some);
     make(&mut e, &common::shipped_lines("spine").iter().map(String::as_str).collect::<Vec<_>>());
-    let (nodes, ran) = listed(&e).unwrap();
+    let (instances, ran) = listed(&e).unwrap();
     let of_features = ["arriving", "openness", "share"];
-    assert!(!ran.is_empty() && nodes.iter().all(|n| !of_features.contains(&n.0.as_str())), "{nodes:?}");
+    assert!(!ran.is_empty() && instances.iter().all(|n| !of_features.contains(&n.0.as_str())), "{instances:?}");
     // Running, it follows what was chosen; made anew while paused, it stays at its first frame.
     make(&mut e, &["run"]);
-    until_shown(&mut e, SIZE, "the program of the world chosen", |e| e.compiled());
+    until_shown(&mut e, SIZE, "the pipeline of the world chosen", |e| e.compiled());
     make(&mut e, &["pause", "restart"]);
     until_shown(&mut e, SIZE, "its first frame", ran_some);
-    let (nodes, ran) = listed(&e).unwrap();
+    let (instances, ran) = listed(&e).unwrap();
     // Read for the features bounces and occlusion alone: not there while neither is requested.
     let unasked = ["arriving", "openness"];
-    let mut ids: BTreeSet<_> = open(&e).doc.graph().nodes.iter().map(|n| n.id.clone()).collect();
+    let mut ids: BTreeSet<_> = open(&e).doc.graph().instances.iter().map(|n| n.id.clone()).collect();
     assert!(unasked.iter().all(|n| ids.remove(*n)), "{ids:?}");
-    assert_eq!(nodes.iter().map(|n| n.0.clone()).collect::<BTreeSet<_>>(), ids, "every node is placed");
-    for (id, most) in &nodes {
+    assert_eq!(instances.iter().map(|n| n.0.clone()).collect::<BTreeSet<_>>(), ids, "every node instance is placed");
+    for (id, most) in &instances {
         let theirs = ran.iter().filter(|r| r.rsplit_once('.').unwrap().0 == id).count();
         assert!(*most <= theirs && (*most > 0) == (theirs > 0), "{id}: {most} of {ran:?}");
     }
     make(&mut e, &["run"]);
-    until_shown(&mut e, SIZE, "a node unchanged", |e| listed(e).is_some_and(|(nodes, _)| nodes.iter().any(|n| n.1 == 0)));
+    until_shown(&mut e, SIZE, "a node instance unchanged", |e| listed(e).is_some_and(|(instances, _)| instances.iter().any(|n| n.1 == 0)));
 }
 
 /// The times beside the lines from those the run measured: per node (input, output), its
@@ -408,9 +408,9 @@ fn the_heat_map_shows_each_nodes_share_of_the_frames_measured_time() {
     assert_eq!(cost("d").said(), "not measured (1 on a device)");
     assert_eq!(cost("h").said(), "40.00 ms · 87 %");
     // Several of one call: together.
-    let both = cost::NodeCost::sum([cost("h"), cost("l"), cost("d")].into_iter()).unwrap();
+    let both = cost::InstanceCost::sum([cost("h"), cost("l"), cost("d")].into_iter()).unwrap();
     assert_eq!((both.took, both.unmeasured), (Duration::from_millis(41), 1));
-    assert!((both.share - 41.0 / 46.0).abs() < 1e-5 && cost::NodeCost::sum(std::iter::empty()).is_none());
+    assert!((both.share - 41.0 / 46.0).abs() < 1e-5 && cost::InstanceCost::sum(std::iter::empty()).is_none());
     let shares: f32 = costs.iter().map(|c| c.1.share).sum();
     let took: Duration = costs.iter().map(|c| c.1.took).sum();
     assert!((shares - 1.0).abs() < 1e-5 && took == Duration::from_millis(46), "{costs:?}");
@@ -435,13 +435,13 @@ fn the_heat_map_shows_each_nodes_share_of_the_frames_measured_time() {
         let now = costs.iter().find(|c| c.0 == *id).unwrap_or_else(|| panic!("{id} in {costs:?}")).1;
         assert_eq!((now.took, now.unmeasured), (was.took, was.unmeasured), "{id}");
     }
-    // One the program holds no more goes.
+    // One the pipeline holds no more goes.
     heat.feed(&alone(3, &["l", "a"]));
     assert_eq!(heat.costs().iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), ["a", "l"]);
 }
 
 /// The heat map's toggle: off, as by default, the run is not asked to measure and gives no
-/// times; on, it measures every function a frame runs and each node of the program gets its time,
+/// times; on, it measures every function a frame runs and each node of the pipeline gets its time,
 /// their shares summing to the whole and their times to at most the frame's measured time; off
 /// again, the times stop.
 #[test]
@@ -457,8 +457,8 @@ fn the_heat_map_asks_the_run_for_times_only_while_on() {
     heat.feed(&status);
     let costs = heat.costs();
     let measured: Duration = status.times.iter().filter_map(|t| t.1).sum();
-    let ids: BTreeSet<_> = status.node_times().into_iter().map(|n| n.0).collect();
-    assert_eq!(costs.iter().map(|c| c.0.clone()).collect::<BTreeSet<_>>(), ids, "every node timed");
+    let ids: BTreeSet<_> = status.instance_times().into_iter().map(|n| n.0).collect();
+    assert_eq!(costs.iter().map(|c| c.0.clone()).collect::<BTreeSet<_>>(), ids, "every node instance timed");
     assert!(costs.iter().map(|c| c.1.took).sum::<Duration>() <= measured, "{costs:?}");
     let shares: f32 = costs.iter().map(|c| c.1.share).sum();
     assert!(measured.is_zero() || (shares - 1.0).abs() < 1e-4, "{costs:?}");
@@ -466,7 +466,7 @@ fn the_heat_map_asks_the_run_for_times_only_while_on() {
     until_shown(&mut e, SIZE, "times no longer measured", |e| times(e).is_some_and(|t| t.is_empty()));
 }
 
-/// The Cost pane: shown, the shown program's frames are measured and the last one comes as rows,
+/// The Cost pane: shown, the shown pipeline's frames are measured and the last one comes as rows,
 /// one per function it ran (each run counted), each part outside them, and `unaccounted`, their
 /// times summing to the frame's; hidden again, the measuring it turned on stops.
 #[test]
@@ -490,7 +490,7 @@ fn the_cost_pane_accounts_for_the_whole_frame_while_shown() {
     assert_eq!(sum, c.whole, "{rows:?}");
     assert!(rows.windows(2).all(|w| w[0].took >= w[1].took), "largest first");
     let cells = cost::cells(&c, open(&e).doc.graph());
-    assert!(cells.iter().any(|r| matches!(r[0].item, Some(Item::Node(_)))), "a function's row names its node: {:?}", c.status.times);
+    assert!(cells.iter().any(|r| matches!(r[0].item, Some(Item::NodeInstance(_)))), "a function's row names its node instance: {:?}", c.status.times);
     make(&mut e, &["show status"]);
     // A frame measured that ran no function holds no times either: the measuring is off once
     // the option is, and the cost goes with it.
@@ -498,8 +498,8 @@ fn the_cost_pane_accounts_for_the_whole_frame_while_shown() {
     until_shown(&mut e, SIZE, "no longer measured", |e| off(e) && times(e).is_some_and(|t| t.is_empty()));
 }
 
-/// The Explain pane: nothing selected, the legend (every mark of the one table); a node
-/// selected, its component's documentation and its ports with their types and feeders; an edge,
+/// The Explain pane: nothing selected, the legend (every mark of the one table); a node instance
+/// selected, its node's documentation and its ports with their types and feeders; an edge,
 /// its two ends and its type.
 #[test]
 fn the_explain_pane_gives_the_legend_or_the_selection_in_sentences() {
@@ -513,12 +513,12 @@ fn the_explain_pane_gives_the_legend_or_the_selection_in_sentences() {
         Explained::Legend => panic!("the legend, not the selection"),
     };
     let g = open(&e).doc.graph().clone();
-    let node = g.edges.iter().find_map(|x| g.nodes.iter().find(|n| n.id == x.to.node)).unwrap();
-    make(&mut e, &[&format!("pick node {}", node.id)]);
+    let instance = g.edges.iter().find_map(|x| g.instances.iter().find(|n| n.id == x.to.instance)).unwrap();
+    make(&mut e, &[&format!("pick instance {}", instance.id)]);
     let lines = said(&e);
-    let doc = e.library.component(&node.component).unwrap().doc.trim();
-    assert!(lines[0].contains(&node.component) && lines[0].contains(doc), "{lines:?}");
-    for x in g.edges.iter().filter(|x| x.to.node == node.id) {
+    let doc = e.library.node(&instance.node).unwrap().doc.trim();
+    assert!(lines[0].contains(&instance.node) && lines[0].contains(doc), "{lines:?}");
+    for x in g.edges.iter().filter(|x| x.to.instance == instance.id) {
         let ty = e.library.edge_type(&g, x).unwrap();
         let line = format!("Input `{}` takes `{ty}`, fed by", x.to.port);
         assert!(lines.iter().any(|l| l.starts_with(&line) && l.contains(&x.from.to_string())), "{line}: {lines:?}");
@@ -558,9 +558,9 @@ fn no_glyph_of_a_mark_is_written_where_the_marks_are_drawn() {
     }
 }
 
-/// The command observing the plain program's hits under the name `hits`.
+/// The command observing the plain pipeline's hits under the name `hits`.
 fn observing() -> String {
-    let g = mr_testing::structure("plain");
+    let g = mr_testing::pipeline("plain");
     let edge = mr_testing::edge_between(&g, &mr_testing::rays(&g).id, &mr_testing::shown(&g).id);
     format!("observe {} {} hits", edge.from, edge.to)
 }
@@ -572,8 +572,8 @@ fn tiles(h: &Hand, value: &str) -> Vec<egui::Rect> {
 
 /// A value taken out of the View has a pane of its own: its tile is drawn there once and not among
 /// the View's, with its menu and legend, dragged, torn out and docked back as every pane, and
-/// taken back by its menu; the program's frames have the size of its first value's tile whichever
-/// pane is drawn first; the program closed, the pane is gone.
+/// taken back by its menu; the pipeline's frames have the size of its first value's tile whichever
+/// pane is drawn first; the pipeline closed, the pane is gone.
 #[test]
 fn a_value_is_taken_out_of_the_view_into_a_pane_of_its_own() {
     let mut h = Hand::new("plain", "wait compiled");
@@ -594,7 +594,7 @@ fn a_value_is_taken_out_of_the_view_into_a_pane_of_its_own() {
     h.settle();
     let size = h.app.editor.shown().unwrap().session.size().unwrap();
     assert_eq!(size, [view[0].width().round() as u32, view[0].height().round() as u32]);
-    // The View behind another tab, the program is asked for the value in the pane alone.
+    // The View behind another tab, the pipeline is asked for the value in the pane alone.
     h.run("tab keys right 0");
     let asked = |h: &Hand| h.app.editor.shown().unwrap().session.status().and_then(|s| s.asking.asked.clone());
     for _ in 0..500 {
@@ -654,7 +654,7 @@ fn a_value_is_taken_out_of_the_view_into_a_pane_of_its_own() {
     assert!(h.app.editor.docks.taken().is_empty() && h.seen(tab).is_none());
 }
 
-/// Where a value taken out is, is kept with its program: the editor started again has the pane
+/// Where a value taken out is, is kept with its pipeline: the editor started again has the pane
 /// there, the other panes as they were.
 #[test]
 fn a_value_taken_out_is_where_it_was_after_a_restart() {
@@ -739,6 +739,6 @@ fn the_data_kept_on_disk_is_listed_beside_the_builds() {
     let texts = |key: &str| of(key).rows.iter().map(|r| r.iter().map(|c| c.text.clone()).collect::<Vec<_>>()).collect::<Vec<_>>();
     assert_eq!((of("kept").summary.as_str(), of("data").summary.as_str()), ("3.0 kB of at most 4.0 GB", "2.0 MB of at most 5.0 MB"));
     assert_eq!(texts("kept")[0], ["one", "2", "3.0 kB", "/builds"]);
-    assert_eq!(texts("data"), [["nodes", "7", "2.0 MB", "/data"]]);
+    assert_eq!(texts("data"), [["node instances", "7", "2.0 MB", "/data"]]);
     assert!(matches!(Command::parse("clear-data"), Ok(Command::ClearData)));
 }

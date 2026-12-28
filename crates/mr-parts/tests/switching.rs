@@ -1,31 +1,31 @@
-//! Features switched while a program runs (`mr_core::compile::Switching`): a view's knobs
+//! Features switched while a pipeline runs (`mr_core::compile::Switching`): a view's knobs
 //! `switchable.FEATURE` state the set; the feature's own knob then switches it with no
 //! recompilation, also one bringing a node no input of its own. With the library: the spine,
-//! lighting in the set, switched off and on while it runs, gives word for word the frames of the
+//! lighting in the set, switched off and on while it runs, gives word for word the runs of the
 //! spine compiled for each request, at once at each switch, and the combination compiled again
 //! finds every build of its code already loaded.
-//! With planted parts and the planted view's three features: 1 + k programs compiled for k = 3,
+//! With planted parts and the planted view's three features: 1 + k pipelines compiled for k = 3,
 //! never 2^k, each run giving what its combination compiled alone gives; a switch to a
 //! combination not ready waits, the present one running, and is made once it is; what is kept
-//! stays within the cap; a member the structure cannot be switched to, a feature the type does not
+//! stays within the cap; a member the pipeline cannot be switched to, a feature the type does not
 //! state and a value other than 0 or 1 are refused by name; no set prepares nothing. A switch
-//! takes over a running asynchronous producer with its state, as a program compiled anew does,
-//! and the values of a type of changes waiting for the caller's part, switched: every one arrives
-//! after it; so it does with other nodes of its own, one section become two or two one, its nodes
-//! those of the caller's part before or after: state goes with its node, and what waited still
-//! arrives, but for what was made of what the switch changed, also where the sections made one hold
-//! other changes of one input, or were not all reached by an earlier switch; an input node made a section of
-//! its own as the program runs gives the value its text states, once; what the
+//! takes over a running asynchronous producer with its state, as a pipeline compiled anew does,
+//! and the values of a type of changes waiting for the caller's section, switched: every one
+//! arrives after it; so it does with other nodes of its own, one section become two or two one, its
+//! nodes those of the caller's section before or after: state goes with its node, and what waited
+//! still arrives, but for what was made of what the switch changed, also where the sections made
+//! one hold other changes of one input, or were not all reached by an earlier switch; an input node
+//! made a section of its own as the pipeline runs gives the value its text states, once; what the
 //! caller counts (a gate's bytes, calls through open values) goes on being counted. A view's
 //! knob of the system itself (`mr_core::of_system`) is switched in no set, every part of the
-//! program following, and stays as set over a switch and an observation.
+//! pipeline following, and stays as set over a switch and an observation.
 use mr_core::EdgeFn;
 use mr_core::{
-    Access, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
-    InputRole, Io, Isolated, Kind, Library, Merge, Options, OutputRole, Parts, Port, Program, Read,
+    Access, Category, Node, Domain, DynInstance, Feature, FnDecl, BuiltPipeline,
+    InputRole, Io, Isolated, InformationKind, Library, Merge, Options, OutputRole, Parts, Port, CompiledPipeline, Read,
     Stored, TypePart, Value, Write, Why, Invalid,
 };
-use mr_core::structure::{Gate, Node, Output, Part as _, Structure, Timing};
+use mr_core::pipeline::{Gate, NodeInstance, Output, Part as _, Pipeline, Timing};
 use mr_parts::passed;
 use mr_parts::planted;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -56,12 +56,12 @@ fn options() -> Options {
     Options::default()
 }
 
-fn compiled(g: &BuiltStructure, lib: &Library) -> Result<Program, String> {
-    Program::compile_with(g, lib, options()).map_err(|e| mr_core::compile::said(&e))
+fn compiled(g: &BuiltPipeline, lib: &Library) -> Result<CompiledPipeline, String> {
+    CompiledPipeline::compile_with(g, lib, options()).map_err(|e| mr_core::compile::said(&e))
 }
 
-fn refused(g: &BuiltStructure, lib: &Library) -> Vec<Invalid> {
-    Program::compile_with(g, lib, options()).err().expect("refused")
+fn refused(g: &BuiltPipeline, lib: &Library) -> Vec<Invalid> {
+    CompiledPipeline::compile_with(g, lib, options()).err().expect("refused")
 }
 
 /// Whether `e` holds a refusal of kind `why` at `at` naming `named`.
@@ -72,61 +72,61 @@ fn holds(e: &[Invalid], why: Why, at: &str, named: &str) -> bool {
 // ---- Lighting, with the library.
 
 /// The spine, lighting requested as `lighting` says, in the switchable set where `switchable`.
-fn spine(lighting: f64, switchable: bool) -> BuiltStructure {
-    let mut g = mr_testing::structure("spine");
+fn spine(lighting: f64, switchable: bool) -> BuiltPipeline {
+    let mut g = mr_testing::pipeline("spine");
     set_field(&mut g, "view", "lighting", Some(lighting));
     set_field(&mut g, "view", "switchable.lighting", switchable.then_some(1.0));
     g
 }
 
-/// A fed program of `g` at the tests' size.
-fn fed(g: &BuiltStructure, lib: &Library) -> mr_parts::feed::Fed {
+/// A fed pipeline of `g` at the tests' size.
+fn fed(g: &BuiltPipeline, lib: &Library) -> mr_parts::feed::Fed {
     let mut fed = mr_testing::fed(compiled(g, lib).unwrap());
-    mr_parts::set_size(&mut fed.program, SIZE).unwrap();
+    mr_parts::set_size(&mut fed.compiled, SIZE).unwrap();
     fed
 }
 
-/// The first output's words of each of `n` frames.
-fn frames(fed: &mut mr_parts::feed::Fed, n: usize) -> Vec<Vec<u32>> {
-    (0..n).map(|_| fed.frame().unwrap().remove(0).words.to_vec()).collect()
+/// The first output's words of each of `n` runs.
+fn all_runs(fed: &mut mr_parts::feed::Fed, n: usize) -> Vec<Vec<u32>> {
+    (0..n).map(|_| fed.run_once().unwrap().remove(0).words.to_vec()).collect()
 }
 
 #[test]
 fn the_spine_switches_lighting_off_and_on_as_compiled_for_each() {
     let lib = mr_parts::library();
     let (mut lit, mut unlit) = (fed(&spine(1.0, false), &lib), fed(&spine(0.0, false), &lib));
-    let (lit_frames, unlit_frames) = (frames(&mut lit, 6), frames(&mut unlit, 6));
-    assert_ne!(lit_frames[5], unlit_frames[5], "lit and unlit give the same image");
+    let (lit_runs, unlit_runs) = (all_runs(&mut lit, 6), all_runs(&mut unlit, 6));
+    assert_ne!(lit_runs[5], unlit_runs[5], "lit and unlit give the same image");
     let mut switched = fed(&spine(1.0, true), &lib);
-    switched.program.finish_preparing().unwrap();
-    let s = switched.program.switching().expect("a set");
+    switched.compiled.finish_preparing().unwrap();
+    let s = switched.compiled.switching().expect("a set");
     assert_eq!((s.present.clone(), s.prepared.clone(), s.compiled), (vec![true], vec![vec![false]], 2));
-    let mut got = frames(&mut switched, 2);
-    switched.program.set_knob("view", "lighting", 0.0).unwrap();
-    // At once: the program compiled before runs from the next frame on.
-    let s = switched.program.switching().unwrap();
+    let mut got = all_runs(&mut switched, 2);
+    switched.compiled.set_knob("view", "lighting", 0.0).unwrap();
+    // At once: the pipeline compiled before runs from the next run on.
+    let s = switched.compiled.switching().unwrap();
     assert_eq!((s.present, s.waiting), (vec![false], None));
-    assert!(switched.program.inputs().iter().all(|(n, _)| !n.starts_with("world.lighting")), "{:?}", switched.program.inputs());
-    got.extend(frames(&mut switched, 2));
-    switched.program.finish_preparing().unwrap();
-    let before = switched.program.builds().len();
-    switched.program.set_knob("view", "lighting", 1.0).unwrap();
-    assert_eq!(switched.program.switching().unwrap().waiting, None);
-    got.extend(frames(&mut switched, 2));
-    let expected: Vec<Vec<u32>> = [&lit_frames[..2], &unlit_frames[2..4], &lit_frames[4..]].concat();
-    assert!(got == expected, "the frames switched differ from those compiled for each request");
+    assert!(switched.compiled.inputs().iter().all(|(n, _)| !n.starts_with("world.lighting")), "{:?}", switched.compiled.inputs());
+    got.extend(all_runs(&mut switched, 2));
+    switched.compiled.finish_preparing().unwrap();
+    let before = switched.compiled.builds().len();
+    switched.compiled.set_knob("view", "lighting", 1.0).unwrap();
+    assert_eq!(switched.compiled.switching().unwrap().waiting, None);
+    got.extend(all_runs(&mut switched, 2));
+    let expected: Vec<Vec<u32>> = [&lit_runs[..2], &unlit_runs[2..4], &lit_runs[4..]].concat();
+    assert!(got == expected, "the runs switched differ from those compiled for each request");
     // Compiled again, the lit combination built nothing: every build was loaded before.
-    let again = &switched.program.builds()[before..];
-    assert!(!again.is_empty(), "the lit program builds code");
+    let again = &switched.compiled.builds()[before..];
+    assert!(!again.is_empty(), "the lit pipeline builds code");
     assert!(again.iter().all(|b| b.how.as_deref().is_ok_and(|h| h.contains("already loaded"))), "{again:?}");
-    assert_eq!(switched.program.switching().unwrap().refused, vec![]);
+    assert_eq!(switched.compiled.switching().unwrap().refused, vec![]);
 }
 
-/// Holds back, in `lib`, every thread preparing a combination with component `component` where the
-/// component's node is made, once told so (`true`): none is ready meanwhile. Told to let go
+/// Holds back, in `lib`, every thread preparing a combination with node `node` where the
+/// node's instance is made, once told so (`true`): none is ready meanwhile. Told to let go
 /// (`false`), waits until one was held and each held has ended: what it made is ready, though
 /// nobody looked yet.
-fn held_back(lib: &mut Library, component: &str) -> impl Fn(bool) + use<> {
+fn held_back(lib: &mut Library, node: &str) -> impl Fn(bool) + use<> {
     /// Whether threads are held; how many were, and how many of them have not ended.
     type Held = std::sync::Arc<(std::sync::Mutex<(bool, u32, u32)>, std::sync::Condvar)>;
     /// Tells of its thread's end when dropped, with what the thread keeps.
@@ -140,13 +140,13 @@ fn held_back(lib: &mut Library, component: &str) -> impl Fn(bool) + use<> {
     thread_local!(static ENDS: std::cell::RefCell<Option<Ends>> = const { std::cell::RefCell::new(None) });
     let held = Held::default();
     let makes = held.clone();
-    let listed = lib.components_mut().iter_mut().find(|c| c.0 == component).expect("of the library");
+    let listed = lib.nodes_mut().iter_mut().find(|c| c.0 == node).expect("of the library");
     let made = listed.1.clone();
-    listed.1 = mr_core::component_maker(move || {
+    listed.1 = mr_core::node_maker(move || {
         let (mut c, held) = (made(), makes.clone());
         let new = c.new.clone();
-        // Where a combination is prepared beside the program, and nowhere else.
-        c.new = mr_core::node_maker(move |k| {
+        // Where a combination is prepared beside the pipeline, and nowhere else.
+        c.new = mr_core::instance_maker(move |k| {
             let mut state = held.0.lock().unwrap();
             if state.0 && std::thread::current().name() == Some("a switch prepared") {
                 if ENDS.with_borrow(Option::is_none) {
@@ -174,60 +174,60 @@ fn held_back(lib: &mut Library, component: &str) -> impl Fn(bool) + use<> {
     }
 }
 
-/// A feature switched on before the program with it is compiled is shown from the frame that
-/// program first runs, whole: the member of the world it alone reads, held by nobody before, is fed
-/// to that very frame. Ready between two frames, that is the next; ready once a frame was fed,
-/// that frame is still the present program's and the one after it the first switched. So each frame
+/// A feature switched on before the pipeline with it is compiled is shown from the run that
+/// pipeline first runs, whole: the member of the world it alone reads, held by nobody before, is
+/// fed to that very run. Ready between two runs, that is the next; ready once a run was fed,
+/// that run is still the present pipeline's and the one after it the first switched. So each run
 /// is the one of the two requests' it is of, as that gives it alone.
 #[test]
-fn a_feature_switched_on_before_it_is_compiled_shows_no_frame_without_its_member() {
+fn a_feature_switched_on_before_it_is_compiled_shows_no_run_without_its_member() {
     let mut lib = mr_parts::library();
-    let hold = held_back(&mut lib, &mr_testing::node_mut(&mut spine(1.0, false), "shade").component);
+    let hold = held_back(&mut lib, &mr_testing::instance_mut(&mut spine(1.0, false), "shade").node);
     let (mut lit, mut unlit) = (fed(&spine(1.0, false), &lib), fed(&spine(0.0, false), &lib));
-    let (lit_frames, unlit_frames) = (frames(&mut lit, 6), frames(&mut unlit, 6));
+    let (lit_runs, unlit_runs) = (all_runs(&mut lit, 6), all_runs(&mut unlit, 6));
     for once_fed in [false, true] {
         hold(true);
         let mut switched = fed(&spine(0.0, true), &lib);
-        assert!(frames(&mut switched, 2) == unlit_frames[..2]);
-        switched.program.set_knob("view", "lighting", 1.0).unwrap();
-        assert_eq!(switched.program.switching().unwrap().waiting, Some(vec![true]));
-        let mut got = frames(&mut switched, 1);
+        assert!(all_runs(&mut switched, 2) == unlit_runs[..2]);
+        switched.compiled.set_knob("view", "lighting", 1.0).unwrap();
+        assert_eq!(switched.compiled.switching().unwrap().waiting, Some(vec![true]));
+        let mut got = all_runs(&mut switched, 1);
         if once_fed {
-            switched.feeder.feed(&mut switched.program).unwrap();
+            switched.feeder.feed(&mut switched.compiled).unwrap();
         }
         hold(false);
         if once_fed {
-            got.push(switched.program.next_values().unwrap().remove(0).words.to_vec());
+            got.push(switched.compiled.next_values().unwrap().remove(0).words.to_vec());
         }
-        got.extend(frames(&mut switched, 6 - 2 - got.len()));
-        assert_eq!(switched.program.switching().unwrap().present, [true]);
-        // Of each frame, whether it is the lit one, whether the unlit one.
-        let of: Vec<_> = (2..6).map(|k| (got[k - 2] == lit_frames[k], got[k - 2] == unlit_frames[k])).collect();
+        got.extend(all_runs(&mut switched, 6 - 2 - got.len()));
+        assert_eq!(switched.compiled.switching().unwrap().present, [true]);
+        // Of each run, whether it is the lit one, whether the unlit one.
+        let of: Vec<_> = (2..6).map(|k| (got[k - 2] == lit_runs[k], got[k - 2] == unlit_runs[k])).collect();
         let expected: Vec<_> = (2..6).map(|k| (k > 2 + usize::from(once_fed), k <= 2 + usize::from(once_fed))).collect();
-        assert_eq!(of, expected, "ready once a frame was fed {once_fed}: (lit, unlit) per frame");
+        assert_eq!(of, expected, "ready once a run was fed {once_fed}: (lit, unlit) per run");
         // None of its threads is left to be held with the next one's.
-        switched.program.finish_preparing().unwrap();
+        switched.compiled.finish_preparing().unwrap();
     }
 }
 
-/// The same of values made for a program held elsewhere, as a window makes them for its renderer:
-/// ready once a frame's values were made, before the renderer has them, the program switched to runs
-/// the frame after, and what that is to be given anew is named by the frame before it. And of a
-/// shot of a program held here, as its reading back is measured.
+/// The same of values made for a pipeline held elsewhere, as a window makes them for its renderer:
+/// ready once a run's values were made, before the renderer has them, the pipeline switched to runs
+/// the run after, and what that is to be given anew is named by the run before it. And of a
+/// shot of a pipeline held here, as its reading back is measured.
 #[test]
-fn a_frame_is_run_by_the_program_its_values_were_made_for_whoever_makes_them() {
+fn a_run_is_run_by_the_pipeline_its_values_were_made_for_whoever_makes_them() {
     let mut lib = mr_parts::library();
-    let hold = held_back(&mut lib, &mr_testing::node_mut(&mut spine(1.0, false), "shade").component);
+    let hold = held_back(&mut lib, &mr_testing::instance_mut(&mut spine(1.0, false), "shade").node);
     let (mut lit, mut unlit) = (fed(&spine(1.0, false), &lib), fed(&spine(0.0, false), &lib));
-    let (lit_frames, unlit_frames) = (frames(&mut lit, 6), frames(&mut unlit, 6));
-    // Of frame `k` and those after it: whether it is the lit one, whether the unlit one.
-    let of = |got: &[Vec<u32>], k: usize| -> Vec<(bool, bool)> { got.iter().zip(k..).map(|(g, k)| (*g == lit_frames[k], *g == unlit_frames[k])).collect() };
+    let (lit_runs, unlit_runs) = (all_runs(&mut lit, 6), all_runs(&mut unlit, 6));
+    // Of run `k` and those after it: whether it is the lit one, whether the unlit one.
+    let of = |got: &[Vec<u32>], k: usize| -> Vec<(bool, bool)> { got.iter().zip(k..).map(|(g, k)| (*g == lit_runs[k], *g == unlit_runs[k])).collect() };
     let (shown_lit, shown_unlit) = ((true, false), (false, true));
     let g = spine(0.0, true);
 
     hold(true);
     let (made, with) = (g.clone(), lib.clone());
-    let r = mr_core::Renderer::start("held elsewhere", move || Program::compile_with(&made, &with, options()));
+    let r = mr_core::RendererThread::start("held elsewhere", move || CompiledPipeline::compile_with(&made, &with, options()));
     let mut feeder = mr_testing::feeder(&mr_parts::inputs_switched(&g, &lib));
     let mut values = |restarted: &[String]| -> Vec<mr_core::InputValue> {
         mr_parts::sized(&g, SIZE).unwrap().into_iter().chain(feeder.values(restarted)).collect()
@@ -245,28 +245,28 @@ fn a_frame_is_run_by_the_program_its_values_were_made_for_whoever_makes_them() {
             hold(false);
         }
         let shot = r.shoot_with(vec![], given, true).wait().unwrap();
-        assert_eq!((shot.refused, shot.switched), (vec![], k == 3), "frame {k}");
+        assert_eq!((shot.refused, shot.switched), (vec![], k == 3), "run {k}");
         restarted = shot.restarted;
         got.push(shot.outputs.unwrap().remove(0).words.to_vec());
     }
-    assert_eq!(of(&got, 0), [shown_unlit, shown_unlit, shown_unlit, shown_lit, shown_lit, shown_lit], "elsewhere: (lit, unlit) per frame");
+    assert_eq!(of(&got, 0), [shown_unlit, shown_unlit, shown_unlit, shown_lit, shown_lit, shown_lit], "elsewhere: (lit, unlit) per run");
     r.ask(|p| p.finish_preparing()).wait().unwrap().unwrap();
 
     hold(true);
     let mut here = fed(&g, &lib);
     let shot = |here: &mut mr_parts::feed::Fed| here.shot(vec![]).outputs.unwrap().remove(0).words.to_vec();
     let mut got = vec![shot(&mut here), shot(&mut here)];
-    here.program.set_knob("view", "lighting", 1.0).unwrap();
+    here.compiled.set_knob("view", "lighting", 1.0).unwrap();
     got.push(shot(&mut here));
     hold(false);
     got.extend((3..6).map(|_| shot(&mut here)));
-    // Looked at last as the frame before ended: made after the one under way.
-    assert_eq!(of(&got, 0), [shown_unlit, shown_unlit, shown_unlit, shown_unlit, shown_lit, shown_lit], "a shot: (lit, unlit) per frame");
-    here.program.finish_preparing().unwrap();
+    // Looked at last as the run before ended: made after the one under way.
+    assert_eq!(of(&got, 0), [shown_unlit, shown_unlit, shown_unlit, shown_unlit, shown_lit, shown_lit], "a shot: (lit, unlit) per run");
+    here.compiled.finish_preparing().unwrap();
 }
 
 #[test]
-fn a_feature_the_structure_does_not_support_is_refused_in_the_set() {
+fn a_feature_the_pipeline_does_not_support_is_refused_in_the_set() {
     let lib = mr_parts::library();
     let mut g = spine(1.0, true);
     set_field(&mut g, "view", "switchable.textures", Some(1.0));
@@ -276,11 +276,11 @@ fn a_feature_the_structure_does_not_support_is_refused_in_the_set() {
 }
 
 /// `g` with a history of its picture, shown before the picture itself.
-fn with_history(mut g: BuiltStructure) -> BuiltStructure {
+fn with_history(mut g: BuiltPipeline) -> BuiltPipeline {
     let (name, from) = g.outputs[0].clone();
-    let mut history = mr_testing::node_of("history", "temporal_accumulate");
+    let mut history = mr_testing::instance_of("history", "temporal_accumulate");
     history.knobs.push(("weight".into(), 0.25));
-    g.nodes.push(history);
+    g.instances.push(history);
     let mut last = mr_testing::link("history.colour", "history.last");
     last.timing = Timing::Late;
     g.edges.extend([mr_testing::link(&from.to_string(), "history.colour"), mr_testing::link("view", "history.view"), last]);
@@ -288,32 +288,32 @@ fn with_history(mut g: BuiltStructure) -> BuiltStructure {
     g
 }
 
-/// A history of the spine's picture begins anew as lighting is switched: the first frame after is
+/// A history of the spine's picture begins anew as lighting is switched: the first run after is
 /// the picture as it is now, nothing of the lit one left in it; the world it is made of stays.
 #[test]
 fn a_history_shows_nothing_of_the_lighting_switched_off() {
     let lib = mr_parts::library();
     let g = with_history(spine(1.0, true));
     let mut p = fed(&g, &lib);
-    p.program.finish_preparing().unwrap();
+    p.compiled.finish_preparing().unwrap();
     let mut before = None;
     for lighting in [1.0, 0.0, 1.0] {
-        p.program.set_knob("view", "lighting", lighting).unwrap();
-        assert_eq!(p.program.switching().unwrap().waiting, None);
+        p.compiled.set_knob("view", "lighting", lighting).unwrap();
+        assert_eq!(p.compiled.switching().unwrap().waiting, None);
         let of_world = |n: &String| !n.starts_with("world.lighting");
-        assert!(!p.program.restarted().iter().any(of_world), "lighting {lighting}: the world is given again");
+        assert!(!p.compiled.restarted().iter().any(of_world), "lighting {lighting}: the world is given again");
         for k in 0..2 {
-            let out = p.frame().unwrap();
-            assert!(out[0].words == out[1].words, "lighting {lighting}, frame {k}: not the picture as it is now");
+            let out = p.run_once().unwrap();
+            assert!(out[0].words == out[1].words, "lighting {lighting}, run {k}: not the picture as it is now");
             assert_ne!(before.replace(out[1].words.clone()).filter(|_| k == 0).as_ref(), Some(&out[1].words), "lighting {lighting} changes nothing");
         }
-        p.program.finish_preparing().unwrap();
+        p.compiled.finish_preparing().unwrap();
     }
 }
 
 // ---- Three planted features: `shine`, `gleam` and `glint` of the planted view.
 
-const LOOK: Kind = Kind { name: "look", doc: "planted" };
+const LOOK: InformationKind = InformationKind { name: "look", doc: "planted" };
 const FEATURES: [Feature; 3] = [
     Feature { name: "shine", doc: "planted", concerns: &[LOOK] },
     Feature { name: "gleam", doc: "planted", concerns: &[LOOK] },
@@ -350,7 +350,7 @@ fn once(name: &'static str, reads: &[usize]) -> FnDecl {
 
 /// Gives `[n]`.
 struct Constant(u32);
-impl DynNode for Constant {
+impl DynInstance for Constant {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, Words(vec![self.0]));
     }
@@ -358,30 +358,30 @@ impl DynNode for Constant {
 
 /// Its input `x`, plus its input `glow` when made with its feature.
 struct Glowing(bool);
-impl DynNode for Glowing {
+impl DynInstance for Glowing {
     fn call(&mut self, _: usize, io: &mut Io) {
         let glow = if self.0 { first(io, In::glow) } else { 0 };
         io.write(Out::out, Words(vec![first(io, In::x) + glow]));
     }
 }
 
-fn constant(n: u32) -> Component {
+fn constant(n: u32) -> Node {
     let f = once("make", &[]);
-    Component { outputs: vec![words("out")], functions: vec![f], ..Component::new("A planted part.", mr_core::node_maker(move |_| Box::new(Constant(n)))) }
+    Node { outputs: vec![words("out")], functions: vec![f], doc: "A planted part.", ..Node::new(mr_core::instance_maker(move |_| Box::new(Constant(n)))) }
 }
 
 /// Adds `glow` to `x` with feature `f`, read from its view.
-fn glowing(f: Feature) -> Component {
+fn glowing(f: Feature) -> Node {
     let view = planted::sight::sight("view", apis().0, apis().1);
     let inputs = vec![words("x"), words("glow").only_with(f), view.reads(f.name)];
-    let new = mr_core::node_maker(move |k| Box::new(Glowing(k.with(f.name))));
-    Component { inputs, outputs: vec![words("out").carries(In::x)], functions: vec![once("paint", &[0, 1])], ..Component::new("A planted part.", new) }
+    let new = mr_core::instance_maker(move |k| Box::new(Glowing(k.with(f.name))));
+    Node { inputs, outputs: vec![words("out").carries(In::x)], functions: vec![once("paint", &[0, 1])], doc: "A planted part.", ..Node::new(new) }
 }
 
 /// Gives `[n]` at its nth run: its state. Counts as a call of an open value too.
 #[derive(Default)]
 struct Counting(u32);
-impl DynNode for Counting {
+impl DynInstance for Counting {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.open_calls().tick();
         self.0 += 1;
@@ -404,21 +404,21 @@ static STEPPED: AtomicU64 = AtomicU64::new(0);
 
 /// Gives one step a run.
 struct Stepping;
-impl DynNode for Stepping {
+impl DynInstance for Stepping {
     fn call(&mut self, _: usize, io: &mut Io) {
         STEPPED.fetch_add(1, Ordering::SeqCst);
         io.write(Out::out, Steps(vec![1]));
     }
 }
 
-fn stepping() -> Component {
+fn stepping() -> Node {
     let f = FnDecl { pure: false, ..once("step", &[]) };
-    Component { outputs: vec![steps("out")], functions: vec![f], ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(Stepping))) }
+    Node { outputs: vec![steps("out")], functions: vec![f], doc: "A planted part.", ..Node::new(mr_core::instance_maker(|_| Box::new(Stepping))) }
 }
 
 /// The steps its run took, plus its input `glow` when made with its feature.
 struct Counted(bool);
-impl DynNode for Counted {
+impl DynInstance for Counted {
     fn call(&mut self, _: usize, io: &mut Io) {
         let glow = if self.0 { first(io, In::glow) } else { 0 };
         io.write(Out::out, Words(vec![io.read::<Steps>(In::x).0.len() as u32 + glow]));
@@ -426,36 +426,36 @@ impl DynNode for Counted {
 }
 
 /// [`Counted`] of `shine`, reading its steps asynchronously.
-fn steps_later() -> Component {
+fn steps_later() -> Node {
     let f = FEATURES[0];
     let view = planted::sight::sight("view", apis().0, apis().1);
     let inputs = vec![steps("x"), words("glow").only_with(f), view.reads(f.name)];
-    let new = mr_core::node_maker(move |k| Box::new(Counted(k.with(f.name))));
-    Component { inputs, outputs: vec![words("out")], functions: vec![once("count", &[0, 1])], ..Component::new("A planted part.", new) }
+    let new = mr_core::instance_maker(move |k| Box::new(Counted(k.with(f.name))));
+    Node { inputs, outputs: vec![words("out")], functions: vec![once("count", &[0, 1])], doc: "A planted part.", ..Node::new(new) }
 }
 
 thread_local! {
-    /// How many steps a run of `striding` gives: of the caller's part, so on its test's thread.
+    /// How many steps a run of `striding` gives: of the caller's section, so on its test's thread.
     static STRIDES: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
 }
 
 /// Gives [`STRIDES`] steps a run.
 struct Striding;
-impl DynNode for Striding {
+impl DynInstance for Striding {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, Steps(vec![1; STRIDES.get() as usize]));
     }
 }
 
-fn striding() -> Component {
+fn striding() -> Node {
     let f = FnDecl { pure: false, ..once("step", &[]) };
-    Component { outputs: vec![steps("out")], functions: vec![f], ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(Striding))) }
+    Node { outputs: vec![steps("out")], functions: vec![f], doc: "A planted part.", ..Node::new(mr_core::instance_maker(|_| Box::new(Striding))) }
 }
 
 /// The steps its run took, as many 1s as of its input `x` and 2s as of its input `y`, where made
 /// with them; slower than what gives them, so some wait.
 struct Relaying([Option<In>; 2]);
-impl DynNode for Relaying {
+impl DynInstance for Relaying {
     fn call(&mut self, _: usize, io: &mut Io) {
         std::thread::sleep(Duration::from_millis(5));
         let of = |(input, k): (&Option<In>, u32)| vec![k; input.map_or(0, |input| io.read::<Steps>(input).0.len())];
@@ -465,7 +465,7 @@ impl DynNode for Relaying {
 }
 
 /// [`Relaying`], reading asynchronously: `x` where `always`, and `y` with `shine` where `shown`.
-fn relaying(always: bool, shown: bool) -> Component {
+fn relaying(always: bool, shown: bool) -> Node {
     let f = FEATURES[0];
     let mut inputs = vec![];
     if always {
@@ -475,13 +475,13 @@ fn relaying(always: bool, shown: bool) -> Component {
         inputs.extend([steps("y").only_with(f), planted::sight::sight("view", apis().0, apis().1).reads(f.name)]);
     }
     let reads: Vec<usize> = (0..usize::from(always) + usize::from(shown)).collect();
-    let new = mr_core::node_maker(move |k| Box::new(Relaying([always.then_some(In::x), (shown && k.with(f.name)).then_some(In::y)])));
+    let new = mr_core::instance_maker(move |k| Box::new(Relaying([always.then_some(In::x), (shown && k.with(f.name)).then_some(In::y)])));
     let run = FnDecl { pure: false, ..once("relay", &reads) };
-    Component { inputs, outputs: vec![steps("out")], functions: vec![run], ..Component::new("A planted part.", new) }
+    Node { inputs, outputs: vec![steps("out")], functions: vec![run], doc: "A planted part.", ..Node::new(new) }
 }
 
 /// [`relaying`] its `x`, joined to what makes its input `glow` with `shine`.
-fn relaying_glowing() -> Component {
+fn relaying_glowing() -> Node {
     let f = FEATURES[0];
     let mut c = relaying(true, false);
     c.inputs.extend([words("glow").only_with(f), planted::sight::sight("view", apis().0, apis().1).reads(f.name)]);
@@ -500,19 +500,19 @@ fn count(name: &'static str) -> Port {
 
 /// The first word of its input `x`, as a number.
 struct Counts;
-impl DynNode for Counts {
+impl DynInstance for Counts {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, Count(first(io, In::x)));
     }
 }
 
-fn counts() -> Component {
-    let new = mr_core::node_maker(|_| Box::new(Counts));
-    Component { inputs: vec![words("x")], outputs: vec![count("out").carries(In::x)], functions: vec![once("number", &[0])], ..Component::new("A planted part.", new) }
+fn counts() -> Node {
+    let new = mr_core::instance_maker(|_| Box::new(Counts));
+    Node { inputs: vec![words("x")], outputs: vec![count("out").carries(In::x)], functions: vec![once("number", &[0])], doc: "A planted part.", ..Node::new(new) }
 }
 
 /// `sums` reading as its `z` the word of `from`, as a number.
-fn numbered<'s>(s: &'s Structure, sums: Node<'s>, from: Output<'s>) {
+fn numbered<'s>(s: &'s Pipeline, sums: NodeInstance<'s>, from: Output<'s>) {
     let n = s.add(Planted::Counts);
     n.read(In::x, from);
     sums.read(In::z, n.out(Out::out));
@@ -522,65 +522,65 @@ fn numbered<'s>(s: &'s Structure, sums: Node<'s>, from: Output<'s>) {
 /// and `d` are read, so what makes them is of its part.
 #[derive(Default)]
 struct Summing([u32; 2]);
-impl DynNode for Summing {
+impl DynInstance for Summing {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.read::<Steps>(In::p).0.iter().for_each(|&k| self.0[k as usize - 1] += 1);
         io.write(Out::out, Words(vec![self.0[0], self.0[1], io.read::<Count>(In::z).0]));
     }
 }
 
-fn summing() -> Component {
+fn summing() -> Node {
     let f = FnDecl { pure: false, ..once("sum", &[0, 1, 2, 3]) };
     let inputs = vec![steps("c"), steps("d"), steps("p"), count("z")];
-    Component { inputs, outputs: vec![words("out").carries(In::p).carries(In::z)], functions: vec![f], ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(Summing::default()))) }
+    Node { inputs, outputs: vec![words("out").carries(In::p).carries(In::z)], functions: vec![f], doc: "A planted part.", ..Node::new(mr_core::instance_maker(|_| Box::new(Summing::default()))) }
 }
 
 /// How many steps arrived at its input `x`, which it has with `shine`.
 struct Looking(bool);
-impl DynNode for Looking {
+impl DynInstance for Looking {
     fn call(&mut self, _: usize, io: &mut Io) {
         let steps = if self.0 { io.read::<Steps>(In::x).0.len() } else { 0 };
         io.write(Out::out, Words(vec![steps as u32]));
     }
 }
 
-fn looking() -> Component {
+fn looking() -> Node {
     let f = FEATURES[0];
     let inputs = vec![steps("x").only_with(f), planted::sight::sight("view", apis().0, apis().1).reads(f.name)];
-    let new = mr_core::node_maker(move |k| Box::new(Looking(k.with(f.name))));
-    Component { inputs, outputs: vec![words("out")], functions: vec![once("look", &[0])], ..Component::new("A planted part.", new) }
+    let new = mr_core::instance_maker(move |k| Box::new(Looking(k.with(f.name))));
+    Node { inputs, outputs: vec![words("out")], functions: vec![once("look", &[0])], doc: "A planted part.", ..Node::new(new) }
 }
 
 /// The steps of its input `x`, read in its own part.
 struct Passing;
-impl DynNode for Passing {
+impl DynInstance for Passing {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, Steps(io.read::<Steps>(In::x).0.clone()));
     }
 }
 
-fn passing() -> Component {
-    let new = mr_core::node_maker(|_| Box::new(Passing));
-    Component { inputs: vec![steps("x")], outputs: vec![steps("out")], functions: vec![once("pass", &[0])], ..Component::new("A planted part.", new) }
+fn passing() -> Node {
+    let new = mr_core::instance_maker(|_| Box::new(Passing));
+    Node { inputs: vec![steps("x")], outputs: vec![steps("out")], functions: vec![once("pass", &[0])], doc: "A planted part.", ..Node::new(new) }
 }
 
 /// The steps of its input `x`, then those of its input `y`.
 struct Merging;
-impl DynNode for Merging {
+impl DynInstance for Merging {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, Steps([In::x, In::y].map(|input| io.read::<Steps>(input).0.clone()).concat()));
     }
 }
 
-fn merging() -> Component {
-    let new = mr_core::node_maker(|_| Box::new(Merging));
+fn merging() -> Node {
+    let new = mr_core::instance_maker(|_| Box::new(Merging));
     let inputs = vec![steps("x"), steps("y")];
-    Component { inputs, outputs: vec![steps("out")], functions: vec![once("merge", &[0, 1])], ..Component::new("A planted part.", new) }
+    Node { inputs, outputs: vec![steps("out")], functions: vec![once("merge", &[0, 1])], doc: "A planted part.", ..Node::new(new) }
 }
 
 /// Hands on the words of its input `x`.
 struct Handing;
-impl DynNode for Handing {
+impl DynInstance for Handing {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, Words(io.read::<Words>(In::x).0.clone()));
     }
@@ -588,7 +588,7 @@ impl DynNode for Handing {
 
 /// Its input `x` plus its input `last`: a history, where `last` is its own output, late.
 struct Trailing;
-impl DynNode for Trailing {
+impl DynInstance for Trailing {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, Words(vec![first(io, In::x) + first(io, In::last)]));
     }
@@ -596,7 +596,7 @@ impl DynNode for Trailing {
 
 /// Refuses in its first run.
 struct Refusing;
-impl DynNode for Refusing {
+impl DynInstance for Refusing {
     fn call(&mut self, _: usize, _: &mut Io) {
         mr_core::refuse("planted refusal");
     }
@@ -613,7 +613,7 @@ fn opened(name: &'static str) -> Port {
 /// The first word of its input `x`: its state, which its open functions give.
 #[derive(Default)]
 struct Storing(u32);
-impl DynNode for Storing {
+impl DynInstance for Storing {
     fn call(&mut self, f: usize, io: &mut Io) {
         let held = self.0;
         match f {
@@ -635,7 +635,7 @@ impl DynNode for Storing {
     }
 }
 
-fn storing() -> Component {
+fn storing() -> Node {
     let store = FnDecl { writes: vec![Write::State], ..once("store", &[0]) };
     let give = FnDecl {
         reads: vec![Read::State],
@@ -643,13 +643,13 @@ fn storing() -> Component {
         apis: vec![apis().0],
         ..FnDecl::new("give", Domain::Open)
     };
-    let new = mr_core::node_maker(|_| Box::<Storing>::default());
-    Component { inputs: vec![words("x")], outputs: vec![opened("out")], functions: vec![store, give], ..Component::new("A planted part.", new) }
+    let new = mr_core::instance_maker(|_| Box::<Storing>::default());
+    Node { inputs: vec![words("x")], outputs: vec![opened("out")], functions: vec![store, give], doc: "A planted part.", ..Node::new(new) }
 }
 
 /// Its input `x`, plus what the open functions `glow` give.
 struct Asking;
-impl DynNode for Asking {
+impl DynInstance for Asking {
     fn call(&mut self, _: usize, io: &mut Io) {
         let glow = io.read::<Opened>(In::glow)();
         io.write(Out::out, Words(vec![first(io, In::x) + glow]));
@@ -661,9 +661,9 @@ static STORED: AtomicU64 = AtomicU64::new(0);
 
 /// How many steps its input `c` gave so far: its state, which its open functions give; each time it
 /// takes them in is counted.
-fn counting_stored() -> Component {
+fn counting_stored() -> Node {
     struct Counted(u32);
-    impl DynNode for Counted {
+    impl DynInstance for Counted {
         fn call(&mut self, f: usize, io: &mut Io) {
             let held = self.0;
             match f {
@@ -677,14 +677,14 @@ fn counting_stored() -> Component {
     }
     let mut c = storing();
     c.functions[0].reads.push(Read::State);
-    Component { inputs: vec![steps("c")], new: mr_core::node_maker(|_| Box::new(Counted(0))), ..c }
+    Node { inputs: vec![steps("c")], new: mr_core::instance_maker(|_| Box::new(Counted(0))), ..c }
 }
 
 /// The open functions it reads, given on in another form: 1 more. With an input `last` where
 /// `late`, the larger of what they give and that: what it gave the run before, in a ring.
-fn adapting(late: bool) -> Component {
+fn adapting(late: bool) -> Node {
     struct Adapting(bool);
-    impl DynNode for Adapting {
+    impl DynInstance for Adapting {
         fn call(&mut self, _: usize, io: &mut Io) {
             let of = io.read::<Opened>(In::of).clone();
             match self.0 {
@@ -695,7 +695,7 @@ fn adapting(late: bool) -> Component {
     }
     let calls = Read::Input { input: 0, how: Access::Calls };
     let give = Write::Output { port: 0, how: mr_core::Out::Callable };
-    let mut c = Component::new("A planted part.", mr_core::node_maker(move |_| Box::new(Adapting(late))));
+    let mut c = Node { doc: "A planted part.", ..Node::new(mr_core::instance_maker(move |_| Box::new(Adapting(late)))) };
     c.inputs = vec![opened("of")];
     if late {
         let mut run = once("ring", &[1]);
@@ -710,19 +710,19 @@ fn adapting(late: bool) -> Component {
 }
 
 /// [`Asking`].
-fn asking() -> Component {
+fn asking() -> Node {
     let glow = opened("glow");
     let mut run = once("ask", &[0]);
     run.reads.push(In::glow.read(Access::Calls));
-    let new = mr_core::node_maker(|_| Box::new(Asking));
-    Component { inputs: vec![words("x"), glow], outputs: vec![words("out")], functions: vec![run], ..Component::new("A planted part.", new) }
+    let new = mr_core::instance_maker(|_| Box::new(Asking));
+    Node { inputs: vec![words("x"), glow], outputs: vec![words("out")], functions: vec![run], doc: "A planted part.", ..Node::new(new) }
 }
 
 /// `new` of the inputs `inputs`, the features of the first carried.
-fn handing(inputs: &[&'static str], new: fn() -> Box<dyn DynNode>) -> Component {
+fn handing(inputs: &[&'static str], new: fn() -> Box<dyn DynInstance>) -> Node {
     let reads: Vec<usize> = (0..inputs.len()).collect();
     let inputs = inputs.iter().map(|n| words(n)).collect();
-    Component { inputs, outputs: vec![words("out").carries(In::x)], functions: vec![once("hand", &reads)], ..Component::new("A planted part.", mr_core::node_maker(move |_| new())) }
+    Node { inputs, outputs: vec![words("out").carries(In::x)], functions: vec![once("hand", &reads)], doc: "A planted part.", ..Node::new(mr_core::instance_maker(move |_| new())) }
 }
 
 /// How many steps its input `c` gave so far: its state, which it declares; given as words where
@@ -731,7 +731,7 @@ struct Adding {
     sum: u32,
     beside: bool,
 }
-impl DynNode for Adding {
+impl DynInstance for Adding {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.sum += io.read::<Steps>(In::c).0.len() as u32;
         match self.beside {
@@ -746,20 +746,20 @@ impl DynNode for Adding {
 
 /// The number `z` and the first word of `x`: two values given by one node, so of one part.
 struct Pairing;
-impl DynNode for Pairing {
+impl DynInstance for Pairing {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, Words(vec![io.read::<Count>(In::z).0, first(io, In::x)]));
     }
 }
 
-fn pairing() -> Component {
+fn pairing() -> Node {
     let inputs = vec![words("x"), count("z")];
-    let new = mr_core::node_maker(|_| Box::new(Pairing));
-    Component { inputs, outputs: vec![words("out").carries(In::x)], functions: vec![once("pair", &[0, 1])], ..Component::new("A planted part.", new) }
+    let new = mr_core::instance_maker(|_| Box::new(Pairing));
+    Node { inputs, outputs: vec![words("out").carries(In::x)], functions: vec![once("pair", &[0, 1])], doc: "A planted part.", ..Node::new(new) }
 }
 
 /// [`Adding`], reading words `x` too where `beside`.
-fn adding(beside: bool) -> Component {
+fn adding(beside: bool) -> Node {
     let mut run = once("add", if beside { &[0, 1] } else { &[0] });
     run.reads.push(Read::State);
     run.writes.push(Write::State);
@@ -767,7 +767,7 @@ fn adding(beside: bool) -> Component {
         true => (vec![steps("c"), words("x")], words("out").carries(In::x)),
         false => (vec![steps("c")], count("out")),
     };
-    Component { inputs, outputs: vec![output], functions: vec![run], ..Component::new("A planted part.", mr_core::node_maker(move |_| Box::new(Adding { sum: 0, beside }))) }
+    Node { inputs, outputs: vec![output], functions: vec![run], doc: "A planted part.", ..Node::new(mr_core::instance_maker(move |_| Box::new(Adding { sum: 0, beside }))) }
 }
 
 /// How many times `keeps` took its steps in.
@@ -775,9 +775,9 @@ static KEPT: AtomicU64 = AtomicU64::new(0);
 
 /// How many steps its input `c` gave so far, as words: its state, which it declares; each time it
 /// takes them in is counted.
-fn keeping() -> Component {
+fn keeping() -> Node {
     struct Keeping(u32);
-    impl DynNode for Keeping {
+    impl DynInstance for Keeping {
         fn call(&mut self, _: usize, io: &mut Io) {
             KEPT.fetch_add(1, Ordering::SeqCst);
             self.0 += io.read::<Steps>(In::c).0.len() as u32;
@@ -790,16 +790,16 @@ fn keeping() -> Component {
     let mut run = once("keep", &[0]);
     run.reads.push(Read::State);
     run.writes.push(Write::State);
-    Component { inputs: vec![steps("c")], outputs: vec![words("out")], functions: vec![run], ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(Keeping(0)))) }
+    Node { inputs: vec![steps("c")], outputs: vec![words("out")], functions: vec![run], doc: "A planted part.", ..Node::new(mr_core::instance_maker(|_| Box::new(Keeping(0)))) }
 }
 
 /// Per number `tag` of a planted tally, its calls so far.
 static CALLS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 
 /// Hands on what it reads, each call counted under its knob `tag`.
-fn tallying() -> Component {
+fn tallying() -> Node {
     struct Tallying(usize);
-    impl DynNode for Tallying {
+    impl DynInstance for Tallying {
         fn call(&mut self, _: usize, io: &mut Io) {
             CALLS[self.0].fetch_add(1, Ordering::SeqCst);
             io.write(Out::out, Words(io.read::<Words>(In::x).0.clone()));
@@ -807,8 +807,8 @@ fn tallying() -> Component {
     }
     let x = words("x");
     let knobs = vec![mr_core::KnobDecl { name: "tag", doc: "which count", ..mr_core::KnobDecl::NONE }];
-    let new = mr_core::node_maker(|k| Box::new(Tallying(k.get("tag") as usize)));
-    Component { inputs: vec![x], outputs: vec![words("out").carries(In::x)], knobs, functions: vec![once("tally", &[0])], ..Component::new("A planted part.", new) }
+    let new = mr_core::instance_maker(|k| Box::new(Tallying(k.get("tag") as usize)));
+    Node { inputs: vec![x], outputs: vec![words("out").carries(In::x)], knobs, functions: vec![once("tally", &[0])], doc: "A planted part.", ..Node::new(new) }
 }
 
 /// A planted view of one Rust type whatever features it requests, no form of it saying which.
@@ -842,21 +842,21 @@ fn bag(name: &'static str) -> Port {
 
 /// Gives a bag of one word, holding what is asked of it.
 struct Bagging(bool);
-impl DynNode for Bagging {
+impl DynInstance for Bagging {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::out, Bag { held: mr_core::PartBits::from(self.0), words: vec![1] });
     }
 }
 
-fn bagging() -> Component {
-    let new = mr_core::node_maker(|k| Box::new(Bagging(k.gives(Out::out, "more"))));
-    Component { outputs: vec![bag("out").gives("more")], functions: vec![once("bag", &[])], ..Component::new("A planted part.", new) }
+fn bagging() -> Node {
+    let new = mr_core::instance_maker(|k| Box::new(Bagging(k.gives(Out::out, "more"))));
+    Node { outputs: vec![bag("out").gives("more")], functions: vec![once("bag", &[])], doc: "A planted part.", ..Node::new(new) }
 }
 
 /// Whether its bag holds anything, how many words, and whether it was made with `shine`, which it reads the
 /// part `more` with: a feature bringing no input.
 struct Peeking(bool);
-impl DynNode for Peeking {
+impl DynInstance for Peeking {
     fn call(&mut self, _: usize, io: &mut Io) {
         let bag = io.read::<Bag>(In::x);
         let seen = vec![u32::from(bag.held != 0), bag.words.len() as u32, u32::from(self.0)];
@@ -864,103 +864,103 @@ impl DynNode for Peeking {
     }
 }
 
-fn peeking() -> Component {
+fn peeking() -> Node {
     let f = FEATURES[0];
-    let new = mr_core::node_maker(move |k| Box::new(Peeking(k.with(f.name))));
+    let new = mr_core::instance_maker(move |k| Box::new(Peeking(k.with(f.name))));
     let inputs = vec![bag("x").reads_with("more", f), Port { name: "view", ..glance(0) }.reads(f.name)];
-    Component { inputs, outputs: vec![words("out")], functions: vec![once("peek", &[0])], ..Component::new("A planted part.", new) }
+    Node { inputs, outputs: vec![words("out")], functions: vec![once("peek", &[0])], doc: "A planted part.", ..Node::new(new) }
 }
 
-const FRAME: [u32; 2] = [4, 3];
+const FEW: [u32; 2] = [4, 3];
 
-/// Over the frame 1 where made with `shine`, else 0, by a feature bringing no input.
-fn flagging() -> Component {
+/// Over the image 1 where made with `shine`, else 0, by a feature bringing no input.
+fn flagging() -> Node {
     const CODE: &str = "$with shine\nmr_parts::planted::asked::{Asked::<1>::asked}\n$else\nmr_parts::planted::asked::{Asked::<0>::asked}\n$end\n";
     let f = FEATURES[0];
-    let new = mr_core::node_maker(move |k| Box::new(planted::asked::Asker(u32::from(k.with(f.name)))));
+    let new = mr_core::instance_maker(move |k| Box::new(planted::asked::Asker(u32::from(k.with(f.name)))));
     let inputs = vec![planted::list("size", apis()), bag("x").reads_with("more", f), Port { name: "view", ..glance(0) }.reads(f.name)];
-    let run = FnDecl { apis: vec![apis().0], ..planted::over_frame("asked", vec![], Out::out, apis()) };
+    let run = FnDecl { apis: vec![apis().0], ..planted::over_rows("asked", vec![], Out::out, apis()) };
     let (outputs, code) = (vec![planted::list("out", apis())], vec![(apis().0, CODE)]);
-    Component { inputs, outputs, functions: vec![run], code, ..Component::new("A planted part.", new) }
+    Node { inputs, outputs, functions: vec![run], code, doc: "A planted part.", ..Node::new(new) }
 }
 
-/// Over the frame its input `x` plus 5.
-fn five_more() -> Component {
+/// Over the image its input `x` plus 5.
+fn five_more() -> Node {
     let inputs = ["size", "unread", "x"].map(|n| planted::list(n, apis())).to_vec();
-    let run = FnDecl { apis: vec![apis().0], ..planted::over_frame("plain", vec![In::x.read(Access::AtOwn)], Out::out, apis()) };
+    let run = FnDecl { apis: vec![apis().0], ..planted::over_rows("plain", vec![In::x.read(Access::AtOwn)], Out::out, apis()) };
     let (outputs, code) = (vec![planted::list("out", apis())], vec![(apis().0, planted::asked::PLAIN)]);
-    let new = mr_core::node_maker(|_| Box::new(planted::asked::Plain));
-    Component { inputs, outputs, functions: vec![run], code, ..Component::new("A planted part.", new) }
+    let new = mr_core::instance_maker(|_| Box::new(planted::asked::Plain));
+    Node { inputs, outputs, functions: vec![run], code, doc: "A planted part.", ..Node::new(new) }
 }
 
 fn planted_library() -> Library {
     let mut lib = mr_parts::library();
     let counting = || {
         let f = FnDecl { pure: false, ..once("count", &[]) };
-        Component { outputs: vec![words("out")], functions: vec![f], ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(Counting::default()))) }
+        Node { outputs: vec![words("out")], functions: vec![f], doc: "A planted part.", ..Node::new(mr_core::instance_maker(|_| Box::new(Counting::default()))) }
     };
     let shines_later = || {
         let mut c = glowing(FEATURES[0]);
         c.inputs[0] = words("x");
         c
     };
-    lib.components_mut().extend([
-        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&FRAME, apis()))),
-        (Planted::Bagging.name(), mr_core::component_maker(bagging)),
-        (Planted::Peeks.name(), mr_core::component_maker(peeking)),
-        (Planted::Flags.name(), mr_core::component_maker(flagging)),
-        (Planted::FiveMore.name(), mr_core::component_maker(five_more)),
-        (Planted::Counting.name(), mr_core::component_maker(counting)),
-        (Planted::Tallies.name(), mr_core::component_maker(tallying)),
-        (Planted::TalliesLater.name(), mr_core::component_maker(tallying)),
-        (Planted::ShinesLater.name(), mr_core::component_maker(shines_later)),
-        (Planted::Stepping.name(), mr_core::component_maker(stepping)),
-        (Planted::StepsLater.name(), mr_core::component_maker(steps_later)),
-        (Planted::Striding.name(), mr_core::component_maker(striding)),
-        (Planted::Relays.name(), mr_core::component_maker(|| relaying(true, false))),
-        ("relays_on", mr_core::component_maker(|| Component { outputs: vec![steps("out").carries(In::x)], ..relaying(true, false) })),
-        (Planted::RelaysMore.name(), mr_core::component_maker(|| relaying(true, true))),
-        (Planted::RelaysShown.name(), mr_core::component_maker(|| relaying(false, true))),
-        (Planted::Sums.name(), mr_core::component_maker(summing)),
-        ("keeps", mr_core::component_maker(keeping)),
-        (Planted::Counts.name(), mr_core::component_maker(counts)),
-        (Planted::Passes.name(), mr_core::component_maker(passing)),
-        ("merges", mr_core::component_maker(merging)),
-        (Planted::RelaysGlowing.name(), mr_core::component_maker(relaying_glowing)),
-        (Planted::Looks.name(), mr_core::component_maker(looking)),
-        ("hands", mr_core::component_maker(|| handing(&["x"], || Box::new(Handing)))),
-        (Planted::Trails.name(), mr_core::component_maker(|| handing(&["x", "last"], || Box::new(Trailing)))),
-        ("trails_later", mr_core::component_maker(|| handing(&["x", "last"], || Box::new(Trailing)))),
-        ("adds_later", mr_core::component_maker(|| adding(true))),
-        (Planted::AddsBy.name(), mr_core::component_maker(|| Component {
+    lib.nodes_mut().extend([
+        (Planted::Size.name(), mr_core::node_maker(|| planted::size(&FEW, apis()))),
+        (Planted::Bagging.name(), mr_core::node_maker(bagging)),
+        (Planted::Peeks.name(), mr_core::node_maker(peeking)),
+        (Planted::Flags.name(), mr_core::node_maker(flagging)),
+        (Planted::FiveMore.name(), mr_core::node_maker(five_more)),
+        (Planted::Counting.name(), mr_core::node_maker(counting)),
+        (Planted::Tallies.name(), mr_core::node_maker(tallying)),
+        (Planted::TalliesLater.name(), mr_core::node_maker(tallying)),
+        (Planted::ShinesLater.name(), mr_core::node_maker(shines_later)),
+        (Planted::Stepping.name(), mr_core::node_maker(stepping)),
+        (Planted::StepsLater.name(), mr_core::node_maker(steps_later)),
+        (Planted::Striding.name(), mr_core::node_maker(striding)),
+        (Planted::Relays.name(), mr_core::node_maker(|| relaying(true, false))),
+        ("relays_on", mr_core::node_maker(|| Node { outputs: vec![steps("out").carries(In::x)], ..relaying(true, false) })),
+        (Planted::RelaysMore.name(), mr_core::node_maker(|| relaying(true, true))),
+        (Planted::RelaysShown.name(), mr_core::node_maker(|| relaying(false, true))),
+        (Planted::Sums.name(), mr_core::node_maker(summing)),
+        ("keeps", mr_core::node_maker(keeping)),
+        (Planted::Counts.name(), mr_core::node_maker(counts)),
+        (Planted::Passes.name(), mr_core::node_maker(passing)),
+        ("merges", mr_core::node_maker(merging)),
+        (Planted::RelaysGlowing.name(), mr_core::node_maker(relaying_glowing)),
+        (Planted::Looks.name(), mr_core::node_maker(looking)),
+        ("hands", mr_core::node_maker(|| handing(&["x"], || Box::new(Handing)))),
+        (Planted::Trails.name(), mr_core::node_maker(|| handing(&["x", "last"], || Box::new(Trailing)))),
+        ("trails_later", mr_core::node_maker(|| handing(&["x", "last"], || Box::new(Trailing)))),
+        ("adds_later", mr_core::node_maker(|| adding(true))),
+        (Planted::AddsBy.name(), mr_core::node_maker(|| Node {
             knobs: vec![mr_core::KnobDecl { name: "by", default: Some(0.0), doc: "read by nothing", ..mr_core::KnobDecl::NONE }],
             ..adding(true)
         })),
-        ("refuses", mr_core::component_maker(|| handing(&["x"], || Box::new(Refusing)))),
-        ("pairs", mr_core::component_maker(pairing)),
-        ("adds", mr_core::component_maker(|| adding(false))),
-        ("adds_beside", mr_core::component_maker(|| adding(true))),
-        (Planted::Stores.name(), mr_core::component_maker(storing)),
-        (Planted::CountsStored.name(), mr_core::component_maker(counting_stored)),
-        ("adapts", mr_core::component_maker(|| adapting(false))),
-        (Planted::Rings.name(), mr_core::component_maker(|| adapting(true))),
-        (Planted::AsksBeside.name(), mr_core::component_maker(asking)),
-        (Planted::AsksLater.name(), mr_core::component_maker(asking)),
-        (Planted::HandsLater.name(), mr_core::component_maker(|| Component { inputs: vec![words("x")], ..handing(&["x"], || Box::new(Handing)) })),
-        (Planted::One.name(), mr_core::component_maker(|| constant(1))),
-        (Planted::Ten.name(), mr_core::component_maker(|| constant(10))),
-        (Planted::Hundred.name(), mr_core::component_maker(|| constant(100))),
-        (Planted::Thousand.name(), mr_core::component_maker(|| constant(1000))),
-        (Planted::Shines.name(), mr_core::component_maker(|| glowing(FEATURES[0]))),
-        (Planted::Gleams.name(), mr_core::component_maker(|| glowing(FEATURES[1]))),
-        (Planted::Glints.name(), mr_core::component_maker(|| glowing(FEATURES[2]))),
+        ("refuses", mr_core::node_maker(|| handing(&["x"], || Box::new(Refusing)))),
+        ("pairs", mr_core::node_maker(pairing)),
+        ("adds", mr_core::node_maker(|| adding(false))),
+        ("adds_beside", mr_core::node_maker(|| adding(true))),
+        (Planted::Stores.name(), mr_core::node_maker(storing)),
+        (Planted::CountsStored.name(), mr_core::node_maker(counting_stored)),
+        ("adapts", mr_core::node_maker(|| adapting(false))),
+        (Planted::Rings.name(), mr_core::node_maker(|| adapting(true))),
+        (Planted::AsksBeside.name(), mr_core::node_maker(asking)),
+        (Planted::AsksLater.name(), mr_core::node_maker(asking)),
+        (Planted::HandsLater.name(), mr_core::node_maker(|| Node { inputs: vec![words("x")], ..handing(&["x"], || Box::new(Handing)) })),
+        (Planted::One.name(), mr_core::node_maker(|| constant(1))),
+        (Planted::Ten.name(), mr_core::node_maker(|| constant(10))),
+        (Planted::Hundred.name(), mr_core::node_maker(|| constant(100))),
+        (Planted::Thousand.name(), mr_core::node_maker(|| constant(1000))),
+        (Planted::Shines.name(), mr_core::node_maker(|| glowing(FEATURES[0]))),
+        (Planted::Gleams.name(), mr_core::node_maker(|| glowing(FEATURES[1]))),
+        (Planted::Glints.name(), mr_core::node_maker(|| glowing(FEATURES[2]))),
     ]);
     lib
 }
 
 /// `one`, then a node per feature of `features` adding its constant where its feature is on
 /// (`on`), the view requesting them and stating `set` switchable.
-fn planted_structure(features: usize, on: &[bool], set: &[&str]) -> BuiltStructure {
+fn planted_pipeline(features: usize, on: &[bool], set: &[&str]) -> BuiltPipeline {
     built(|s| {
         let mut v = s.input("Vec<Sight<0>>").named("v");
         for (f, &o) in FEATURES.iter().zip(on) {
@@ -971,8 +971,8 @@ fn planted_structure(features: usize, on: &[bool], set: &[&str]) -> BuiltStructu
         }
         let mut x = s.add(Planted::One).named("one").out(Out::out);
         let parts = [(Planted::Shines, Planted::Ten), (Planted::Gleams, Planted::Hundred), (Planted::Glints, Planted::Thousand)];
-        for (component, glow) in &parts[..features] {
-            let n = s.add(*component).named(component.name());
+        for (node, glow) in &parts[..features] {
+            let n = s.add(*node).named(node.name());
             n.read(In::x, x);
             n.read(In::glow, s.add(*glow).named(glow.name()).out(Out::out));
             n.read(In::view, v);
@@ -982,20 +982,20 @@ fn planted_structure(features: usize, on: &[bool], set: &[&str]) -> BuiltStructu
     })
 }
 
-fn value(p: &mut Program) -> u32 {
+fn value(p: &mut CompiledPipeline) -> u32 {
     p.next_values().unwrap()[0].words[0]
 }
 
-/// What the structure of combination `on` compiled alone gives.
+/// What the pipeline of combination `on` compiled alone gives.
 fn alone(lib: &Library, on: &[bool]) -> u32 {
-    value(&mut compiled(&planted_structure(3, on, &[]), lib).unwrap())
+    value(&mut compiled(&planted_pipeline(3, on, &[]), lib).unwrap())
 }
 
 #[test]
-fn three_features_compile_one_plus_three_programs_and_switch_at_once() {
+fn three_features_compile_one_plus_three_pipelines_and_switch_at_once() {
     let lib = planted_library();
     let set = ["shine", "gleam", "glint"];
-    let mut p = compiled(&planted_structure(3, &[true, false, false], &set), &lib).unwrap();
+    let mut p = compiled(&planted_pipeline(3, &[true, false, false], &set), &lib).unwrap();
     p.finish_preparing().unwrap();
     let s = p.switching().unwrap();
     assert_eq!(s.set.iter().map(|m| m.feature.as_str()).collect::<Vec<_>>(), set);
@@ -1011,7 +1011,7 @@ fn three_features_compile_one_plus_three_programs_and_switch_at_once() {
     assert_eq!((s.present, s.waiting), (vec![true, true, false], None));
     assert_eq!(value(&mut p), alone(&lib, &[true, true, false]));
     p.finish_preparing().unwrap();
-    // Its three neighbours compiled, the one left among them (its program taken over); the two
+    // Its three neighbours compiled, the one left among them (its pipeline taken over); the two
     // no longer near are kept, within the cap.
     let s = p.switching().unwrap();
     assert_eq!(s.compiled, 4 + 3, "{:?}", s.prepared);
@@ -1038,8 +1038,8 @@ fn three_features_compile_one_plus_three_programs_and_switch_at_once() {
 }
 
 /// `g` compiled, every combination a switch away ready.
-fn all_ready(g: &BuiltStructure, lib: &Library, options: Options) -> Program {
-    let mut p = Program::compile_with(g, lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+fn all_ready(g: &BuiltPipeline, lib: &Library, options: Options) -> CompiledPipeline {
+    let mut p = CompiledPipeline::compile_with(g, lib, options).unwrap_or_else(|e| panic!("{e:?}"));
     p.finish_preparing().unwrap();
     p
 }
@@ -1050,9 +1050,9 @@ fn all_ready(g: &BuiltStructure, lib: &Library, options: Options) -> Program {
 fn an_input_of_any_combination_is_set_before_it_is_switched_to() {
     let lib = planted_library();
     // `k` lights `inner` with `gleam`, which lights `shines` with `shine`.
-    let mut g = planted_structure(2, &[false, false], &["shine", "gleam"]);
-    g.inputs.push(mr_testing::input_node("k", "Words", &[]));
-    g.nodes.push(mr_testing::node_of("inner", "gleams"));
+    let mut g = planted_pipeline(2, &[false, false], &["shine", "gleam"]);
+    g.inputs.push(mr_testing::input_instance("k", "Words", &[]));
+    g.instances.push(mr_testing::instance_of("inner", "gleams"));
     mr_testing::edge_mut(&mut g, "ten.out", "shines.glow").from = mr_testing::end("inner.out");
     g.edges.extend([("ten.out", "inner.x"), ("k", "inner.glow"), ("v", "inner.view")].map(|(a, b)| mr_testing::link(a, b)));
     let mut p = all_ready(&g, &lib, options());
@@ -1071,8 +1071,8 @@ fn an_input_of_any_combination_is_set_before_it_is_switched_to() {
 fn on_other_devices() -> Library {
     struct Calls;
     impl mr_core::Backend for Calls {
-        fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
-            node.call(f, io);
+        fn call(&self, instance: &mut dyn DynInstance, f: usize, io: &mut Io) {
+            instance.call(f, io);
         }
     }
     let api = mr_core::ApiDecl {
@@ -1091,7 +1091,7 @@ fn on_other_devices() -> Library {
         c.functions[0].apis = vec!["beside"];
         c
     };
-    lib.components_mut().push(("ten_beside", mr_core::component_maker(there)));
+    lib.nodes_mut().push(("ten_beside", mr_core::node_maker(there)));
     lib
 }
 
@@ -1101,19 +1101,19 @@ fn on_other_devices() -> Library {
 fn a_knob_of_a_node_switched_away_is_set_before_it_is_switched_to() {
     let mut lib = planted_library();
     struct Stated(u32);
-    impl DynNode for Stated {
+    impl DynInstance for Stated {
         fn call(&mut self, _: usize, io: &mut Io) {
             io.write(Out::out, Words(vec![self.0]));
         }
     }
-    let states = || Component {
+    let states = || Node {
         knobs: vec![mr_core::KnobDecl { name: "n", default: Some(10.0), doc: "what it gives", ..mr_core::KnobDecl::NONE }],
-        new: mr_core::node_maker(|k| Box::new(Stated(k.get("n") as u32))),
+        new: mr_core::instance_maker(|k| Box::new(Stated(k.get("n") as u32))),
         ..constant(0)
     };
-    lib.components_mut().push(("states", mr_core::component_maker(states)));
-    let mut g = planted_structure(1, &[false], &["shine"]);
-    mr_testing::node_mut(&mut g, "ten").component = "states".into();
+    lib.nodes_mut().push(("states", mr_core::node_maker(states)));
+    let mut g = planted_pipeline(1, &[false], &["shine"]);
+    mr_testing::instance_mut(&mut g, "ten").node = "states".into();
     let mut p = all_ready(&g, &lib, options());
     assert!(!p.calls().iter().any(|c| c.starts_with("ten.")), "{:?}", p.calls());
     assert_eq!(value(&mut p), 1);
@@ -1121,7 +1121,7 @@ fn a_knob_of_a_node_switched_away_is_set_before_it_is_switched_to() {
     assert_eq!(p.knob_value("ten", "n", "30"), Ok(30.0));
     p.start_over("ten").unwrap();
     assert!(p.set_knob("ten", "none", 1.0).unwrap_err().contains("no knob `none`"));
-    assert!(p.set_knob("nothing", "n", 1.0).unwrap_err().contains("no node `nothing`"));
+    assert!(p.set_knob("nothing", "n", 1.0).unwrap_err().contains("no node instance `nothing`"));
     p.finish_preparing().unwrap();
     for (on, want) in [(1.0, 31), (0.0, 1), (1.0, 31)] {
         p.set_knob("v", "shine", on).unwrap();
@@ -1131,15 +1131,15 @@ fn a_knob_of_a_node_switched_away_is_set_before_it_is_switched_to() {
 }
 
 /// Whatever devices the nodes a feature brings run on, a combination compiled before another was
-/// switched to is switched to from it: the programs of a set run on the same devices.
+/// switched to is switched to from it: the pipelines of a set run on the same devices.
 #[test]
 fn a_combination_kept_from_before_another_device_was_opened_is_switched_to() {
     let lib = on_other_devices();
-    let mut g = planted_structure(2, &[false, false], &["shine", "gleam"]);
-    for (node, device) in [("ten", "first"), ("hundred", "second")] {
+    let mut g = planted_pipeline(2, &[false, false], &["shine", "gleam"]);
+    for (instance, device) in [("ten", "first"), ("hundred", "second")] {
         g.topology.units.push(mr_core::UnitSpec::on(device, &[device]));
-        let n = mr_testing::node_mut(&mut g, node);
-        (n.component, n.unit) = ("ten_beside".into(), Some(device.into()));
+        let n = mr_testing::instance_mut(&mut g, instance);
+        (n.node, n.unit) = ("ten_beside".into(), Some(device.into()));
     }
     let mut p = all_ready(&g, &lib, options());
     for (feature, on, want) in [("shine", 1.0, 11), ("gleam", 1.0, 21), ("shine", 0.0, 11), ("gleam", 0.0, 1)] {
@@ -1155,7 +1155,7 @@ fn a_combination_kept_from_before_another_device_was_opened_is_switched_to() {
 #[test]
 fn a_switch_computes_the_outputs_asked_for_now() {
     let lib = planted_library();
-    let mut g = planted_structure(2, &[false, false], &["shine", "gleam"]);
+    let mut g = planted_pipeline(2, &[false, false], &["shine", "gleam"]);
     mr_testing::show(&mut g, "bare", "one.out");
     let mut p = all_ready(&g, &lib, Options { narrow_after: 0, ..options() });
     let mut lit = 0.0;
@@ -1175,13 +1175,13 @@ fn a_switch_computes_the_outputs_asked_for_now() {
     }
 }
 
-/// A switch waiting for its combination is made as an edge is observed, not lost: the program that
+/// A switch waiting for its combination is made as an edge is observed, not lost: the pipeline that
 /// observes is of the combination headed for.
 #[test]
 fn an_edge_observed_while_a_switch_waits_keeps_the_switch() {
     let mut lib = planted_library();
     let hold = held_back(&mut lib, "glints");
-    let mut p = compiled(&planted_structure(3, &[true, false, false], &["shine", "gleam", "glint"]), &lib).unwrap();
+    let mut p = compiled(&planted_pipeline(3, &[true, false, false], &["shine", "gleam", "glint"]), &lib).unwrap();
     p.finish_preparing().unwrap();
     hold(true);
     p.set_knob("v", "shine", 0.0).unwrap();
@@ -1205,8 +1205,8 @@ fn an_edge_observed_while_a_switch_waits_keeps_the_switch() {
 fn a_switch_resets_what_is_made_otherwise() {
     let lib = planted_library();
     for (last, off, on) in [("trails", [1, 2, 3], [11, 22]), ("shines", [1, 2, 2], [11, 22])] {
-        let mut g = planted_structure(1, &[false], &["shine"]);
-        g.nodes.extend([mr_testing::node_of("hands", "hands"), mr_testing::node_of("trails", "trails")]);
+        let mut g = planted_pipeline(1, &[false], &["shine"]);
+        g.instances.extend([mr_testing::instance_of("hands", "hands"), mr_testing::instance_of("trails", "trails")]);
         let mut late = mr_testing::link(&format!("{last}.out"), "trails.last");
         late.timing = Timing::Late;
         g.edges.extend([mr_testing::link("shines.out", "hands.x"), mr_testing::link("hands.out", "trails.x"), late]);
@@ -1222,11 +1222,11 @@ fn a_switch_resets_what_is_made_otherwise() {
     }
 }
 
-/// [`planted_structure`] of `shine`, off, with `nodes` (id, component) and `edges` (from, to, how:
+/// [`planted_pipeline`] of `shine`, off, with `instances` (id, node) and `edges` (from, to, how:
 /// `~` asynchronous, `<` late, else neither) behind it, showing `out`.
-fn behind_shine(nodes: &[(&str, &str)], edges: &[(&str, &str, char)], out: &str) -> BuiltStructure {
-    let mut g = planted_structure(1, &[false], &["shine"]);
-    g.nodes.extend(nodes.iter().map(|(id, c)| mr_testing::node_of(id, c)));
+fn behind_shine(instances: &[(&str, &str)], edges: &[(&str, &str, char)], out: &str) -> BuiltPipeline {
+    let mut g = planted_pipeline(1, &[false], &["shine"]);
+    g.instances.extend(instances.iter().map(|(id, c)| mr_testing::instance_of(id, c)));
     g.edges.extend(edges.iter().map(|&(from, to, how)| {
         let mut e = mr_testing::link(from, to);
         e.timing = match how {
@@ -1241,18 +1241,18 @@ fn behind_shine(nodes: &[(&str, &str)], edges: &[(&str, &str, char)], out: &str)
 }
 
 /// `g` compiled, its sections kept apart and run in turns, every combination a switch away ready.
-fn in_turns(g: &BuiltStructure, lib: &Library) -> Program {
+fn in_turns(g: &BuiltPipeline, lib: &Library) -> CompiledPipeline {
     all_ready(g, lib, Options { deterministic: true, merge: Merge::Off, ..options() })
 }
 
 /// The first word of the first output of a run; 0 where none came.
-fn first_word(p: &mut Program) -> u32 {
+fn first_word(p: &mut CompiledPipeline) -> u32 {
     p.next_values().unwrap()[0].words.first().copied().unwrap_or(0)
 }
 
 /// The outputs of 12 runs after `shine` is switched to `on`, runs giving what the one before
 /// gave left out.
-fn switched_to(p: &mut Program, on: f64) -> Vec<u32> {
+fn switched_to(p: &mut CompiledPipeline, on: f64) -> Vec<u32> {
     p.finish_preparing().unwrap();
     p.set_knob("v", "shine", on).unwrap();
     assert_eq!(p.switching().unwrap().waiting, None);
@@ -1261,9 +1261,9 @@ fn switched_to(p: &mut Program, on: f64) -> Vec<u32> {
     given
 }
 
-/// A switch looks the same however the program is cut into sections: a history in a later one, past
-/// any number of them, starts over with the first value made otherwise, and what was made before
-/// and waited goes to the history before.
+/// A switch looks the same however the pipeline is cut into sections: a history in a later one,
+/// past any number of them, starts over with the first value made otherwise, and what was made
+/// before and waited goes to the history before.
 #[test]
 fn a_switch_resets_a_history_in_a_later_section() {
     let lib = planted_library();
@@ -1326,9 +1326,9 @@ fn a_switch_resets_a_history_not_asked_for_meanwhile() {
         vec![("shines.out", "again.x", '~'), ("more.out", "again.glow", ' '), ("v", "again.view", ' '), ("again.out", "trails.x", ' ')],
     );
     // `waits`: how many values made before may still reach the old history, dropped with it.
-    for (name, (nodes, edges), waits, lit) in [("one section on", one, 1, 11), ("two sections on", two, 2, 11), ("switched itself", own, 1, 21)] {
-        let nodes = [nodes, vec![("trails", "trails_later"), ("beside", "hands_later")]].concat();
-        let mut g = behind_shine(&nodes, &[&edges[..], &trails[..]].concat(), "trails.out");
+    for (name, (instances, edges), waits, lit) in [("one section on", one, 1, 11), ("two sections on", two, 2, 11), ("switched itself", own, 1, 21)] {
+        let instances = [instances, vec![("trails", "trails_later"), ("beside", "hands_later")]].concat();
+        let mut g = behind_shine(&instances, &[&edges[..], &trails[..]].concat(), "trails.out");
         g.outputs.push(("beside".into(), mr_testing::end("beside.out")));
         let history = g.outputs[0].0.clone();
         for (first, switches) in [(true, &[][..]), (true, &[1.0]), (true, &[1.0, 0.0]), (false, &[]), (false, &[1.0]), (false, &[1.0, 0.0])] {
@@ -1338,7 +1338,7 @@ fn a_switch_resets_a_history_not_asked_for_meanwhile() {
             }
             let case = format!("{name}, {} output, {switches:?}", if first { "first" } else { "second" });
             let mut p = all_ready(&g, &lib, Options { deterministic: true, merge: Merge::Off, narrow_after: 0, ..options() });
-            let run = |p: &mut Program, of: &str| p.next_values().unwrap().iter().find(|o| o.name == of).unwrap().words.first().copied().unwrap_or(0);
+            let run = |p: &mut CompiledPipeline, of: &str| p.next_values().unwrap().iter().find(|o| o.name == of).unwrap().words.first().copied().unwrap_or(0);
             let last = (0..13).map(|_| run(&mut p, &history)).last().unwrap();
             assert!(last >= 3, "{case}: {last}");
             p.want_outputs(Some(&["beside"])).unwrap();
@@ -1412,12 +1412,12 @@ fn an_input_behind_another_section_fills_what_a_switch_started_over_there() {
         ],
         "adds.out",
     );
-    g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+    g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
     g.outputs.push(("stays".into(), mr_testing::end("stays.out")));
     g.outputs.push(("both".into(), mr_testing::end("both.out")));
     let element = mr_core::InputElement::of("Steps", &[]);
     let mut p = in_turns(&g, &lib);
-    let run = |p: &mut Program| {
+    let run = |p: &mut CompiledPipeline| {
         let out = p.next_values().unwrap();
         ["out", "stays"].map(|n| out.iter().find(|o| o.name == n).unwrap().words[0])
     };
@@ -1440,8 +1440,8 @@ fn an_input_behind_another_section_fills_what_a_switch_started_over_there() {
 
 /// State begun again at the caller's word, by a knob or as such, names the input filling it over
 /// asynchronous edges too, read as it is or through a node handing it on, wherever the state is:
-/// in the caller's part, also where a producer reads what it gives, or in a producer. Given whole
-/// it is full again.
+/// in the caller's section, also where a producer reads what it gives, or in a producer. Given
+/// whole it is full again.
 #[test]
 fn state_begun_again_names_the_input_filling_it_over_an_asynchronous_edge() {
     let lib = planted_library();
@@ -1452,11 +1452,11 @@ fn state_begun_again_names_the_input_filling_it_over_an_asynchronous_edge() {
             edges.push(("stays.out", "after.x", '~'));
             edges.extend([("stays.out", "both.x", ' '), ("after.out", "both.last", ' ')]);
             let mut g = behind_shine(&[("q", "relays"), ("stays", "adds_by"), ("after", "hands_later"), ("both", "trails")], &edges, shown);
-            g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+            g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
             for by_knob in [true, false] {
-                let at = format!("through a node: {through}, shown {shown}, by a knob: {by_knob}");
+                let at = format!("through a node instance: {through}, shown {shown}, by a knob: {by_knob}");
                 let mut p = in_turns(&g, &lib);
-                let last = |p: &mut Program| (0..8).map(|_| first_word(p)).last().unwrap();
+                let last = |p: &mut CompiledPipeline| (0..8).map(|_| first_word(p)).last().unwrap();
                 p.set_input("k", &element, vec![1; 3]).unwrap();
                 let held = last(&mut p);
                 assert!(held >= 3, "{at}: {held}");
@@ -1491,7 +1491,7 @@ fn state_begun_again_names_the_input_filling_it_over_a_late_edge() {
             stays.read(In::x, s.add(Planted::One).named("one").out(Out::out));
             s.output(stays.out(Out::out)).named("out");
         });
-        let at = format!("through a node: {through}, late: {late}");
+        let at = format!("through a node instance: {through}, late: {late}");
         let mut p = compiled(&g, &lib).unwrap_or_else(|e| panic!("{at}: {e}"));
         p.set_input("k", &element, vec![1; 3]).unwrap();
         assert_eq!((0..4).map(|_| first_word(&mut p)).last(), Some(3), "{at}");
@@ -1504,9 +1504,9 @@ fn state_begun_again_names_the_input_filling_it_over_a_late_edge() {
 }
 
 /// State begun again while changes still wait on the edge into its node (late, asynchronous, or a
-/// gate's; from the input as it is, or through a node handing it on; the node in the caller's part or
-/// in a producer) holds each change once: the input given whole after, it counts as many as a
-/// program begun new does.
+/// gate's; from the input as it is, or through a node handing it on; the node in the caller's
+/// section or in a producer) holds each change once: the input given whole after, it counts as many
+/// as a pipeline begun new does.
 #[test]
 fn state_begun_again_takes_no_change_that_waited_beside_the_input_given_whole() {
     let lib = planted_library();
@@ -1518,11 +1518,11 @@ fn state_begun_again_takes_no_change_that_waited_beside_the_input_given_whole() 
     ] {
         let edges = [("k", "q.x", ' '), (if through { "q.out" } else { "k" }, "stays.c", how), ("one.out", "stays.x", ' '), ("stays.out", "after.x", '~')];
         let mut g = behind_shine(&[("q", "relays"), ("stays", "adds_by"), ("after", "hands_later")], &edges, shown);
-        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
         for runs in 0..4 {
             let mut p = in_turns(&g, &lib);
-            let set = |p: &mut Program, steps: usize| p.set_input("k", &element, vec![1; steps]).unwrap();
-            let last = |p: &mut Program, runs: usize| (0..runs).map(|_| first_word(p)).last();
+            let set = |p: &mut CompiledPipeline, steps: usize| p.set_input("k", &element, vec![1; steps]).unwrap();
+            let last = |p: &mut CompiledPipeline, runs: usize| (0..runs).map(|_| first_word(p)).last();
             set(&mut p, 3);
             assert_eq!(last(&mut p, 10), Some(3));
             set(&mut p, 2);
@@ -1532,7 +1532,7 @@ fn state_begun_again_takes_no_change_that_waited_beside_the_input_given_whole() 
             set(&mut p, 6);
             let got = last(&mut p, 10);
             if got != Some(6) {
-                wrong.push(format!("edge {how}, through a node: {through}, {shown}, set {runs} runs after a change: {got:?}"));
+                wrong.push(format!("edge {how}, through a node instance: {through}, {shown}, set {runs} runs after a change: {got:?}"));
             }
         }
     }
@@ -1551,12 +1551,12 @@ fn state_going_on_beside_one_begun_again_takes_every_change_that_waited() {
             ("k", "q.x", ' '), (from, "stays.c", how), ("one.out", "stays.x", ' '), (from, "goes.c", how), ("one.out", "goes.x", ' '),
         ];
         let mut g = behind_shine(&[("q", "relays"), ("stays", "adds_by"), ("goes", "adds_by")], &edges, "goes.out");
-        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
         g.outputs.push(("stays".into(), mr_testing::end("stays.out")));
         for runs in 0..4 {
-            let at = format!("edge {how}, through a node: {through}, set {runs} runs after a change");
+            let at = format!("edge {how}, through a node instance: {through}, set {runs} runs after a change");
             let mut p = in_turns(&g, &lib);
-            let set = |p: &mut Program, steps: usize| p.set_input("k", &element, vec![1; steps]).unwrap();
+            let set = |p: &mut CompiledPipeline, steps: usize| p.set_input("k", &element, vec![1; steps]).unwrap();
             set(&mut p, 3);
             assert_eq!((0..10).map(|_| first_word(&mut p)).last(), Some(3), "{at}");
             set(&mut p, 2);
@@ -1574,12 +1574,12 @@ fn state_going_on_beside_one_begun_again_takes_every_change_that_waited() {
 /// What `out` of `g` counts 12 runs after its input `k` of steps is given whole again, 6 in all, and
 /// `stays` began again, `runs` runs after 2 steps more than the 3 before were set: the steps `stays`
 /// is to hold, each once.
-fn after_a_change(g: &BuiltStructure, lib: &Library, runs: usize) -> Vec<Vec<u32>> {
+fn after_a_change(g: &BuiltPipeline, lib: &Library, runs: usize) -> Vec<Vec<u32>> {
     let element = mr_core::InputElement::of("Steps", &[]);
     let mut p = in_turns(g, lib);
-    let set = |p: &mut Program, steps: usize| p.set_input("k", &element, vec![1; steps]).unwrap();
-    let last = |p: &mut Program, runs: usize| (0..runs).map(|_| p.next_values().unwrap()).last();
-    let counts = |p: &mut Program, runs: usize| last(p, runs).unwrap().iter().map(|o| o.words.to_vec()).collect::<Vec<_>>();
+    let set = |p: &mut CompiledPipeline, steps: usize| p.set_input("k", &element, vec![1; steps]).unwrap();
+    let last = |p: &mut CompiledPipeline, runs: usize| (0..runs).map(|_| p.next_values().unwrap()).last();
+    let counts = |p: &mut CompiledPipeline, runs: usize| last(p, runs).unwrap().iter().map(|o| o.words.to_vec()).collect::<Vec<_>>();
     set(&mut p, 3);
     assert!(counts(&mut p, 12).iter().all(|w| w[..] == [3]), "before the change");
     set(&mut p, 2);
@@ -1602,12 +1602,12 @@ fn state_begun_again_takes_no_change_that_waited_edges_back() {
         let inputs: Vec<String> = between.iter().map(|n| format!("{n}.x")).chain(["stays.c".to_string()]).collect();
         let mut edges: Vec<(&str, &str, char)> = stops.iter().zip(&inputs).map(|(a, b)| (&a[..], &b[..], if late && b == "r.x" { '<' } else { '~' })).collect();
         edges.push(("one.out", "stays.x", ' '));
-        let nodes: Vec<(&str, &str)> = between.iter().map(|&n| (n, "relays")).chain([("stays", "adds_by")]).collect();
-        let mut g = behind_shine(&nodes, &edges, "stays.out");
-        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        let instances: Vec<(&str, &str)> = between.iter().map(|&n| (n, "relays")).chain([("stays", "adds_by")]).collect();
+        let mut g = behind_shine(&instances, &edges, "stays.out");
+        g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
         if between.is_empty() {
-            let gate = mr_core::structure::GateSpec { knobs: vec![("latency".into(), 2.0)], ..Default::default() };
-            g.edges.iter_mut().find(|e| e.to.node == "stays" && e.to.port == "c").unwrap().gates.push(gate);
+            let gate = mr_core::pipeline::GateSpec { knobs: vec![("latency".into(), 2.0)], ..Default::default() };
+            g.edges.iter_mut().find(|e| e.to.instance == "stays" && e.to.port == "c").unwrap().gates.push(gate);
         }
         for runs in 0..6 {
             let got = after_a_change(&g, &lib, runs);
@@ -1619,7 +1619,7 @@ fn state_begun_again_takes_no_change_that_waited_edges_back() {
     assert!(wrong.is_empty(), "not 6:\n{}", wrong.join("\n"));
 }
 
-/// So it does where a structure handed made a part further back another, the part of the state
+/// So it does where a pipeline handed made a part further back another, the part of the state
 /// staying as it was: what waits on the way there is now is what is left out.
 #[test]
 fn state_begun_again_takes_no_change_that_waited_behind_a_part_made_another() {
@@ -1628,20 +1628,20 @@ fn state_begun_again_takes_no_change_that_waited_behind_a_part_made_another() {
     // The steps handed on to `stays`, a part of its own, by `q`, `r` and `t`: `q` alone in its part, or
     // behind `p` there.
     let through = |more: bool| {
-        let nodes = [("q", "relays"), ("r", "relays"), ("t", "relays"), ("own", "one"), ("stays", "adds_by"), ("after", "hands_later")];
+        let instances = [("q", "relays"), ("r", "relays"), ("t", "relays"), ("own", "one"), ("stays", "adds_by"), ("after", "hands_later")];
         let edges = [("q.out", "r.x", '~'), ("r.out", "t.x", '~'), ("t.out", "stays.c", '~'), ("own.out", "stays.x", ' '), ("stays.out", "after.x", '~')];
         let first: &[(&str, &str, char)] = if more { &[("k", "p.x", '~'), ("p.out", "q.x", ' ')] } else { &[("k", "q.x", '~')] };
         let more: &[(&str, &str)] = if more { &[("p", "relays")] } else { &[] };
-        let mut g = behind_shine(&[&nodes[..], more].concat(), &[&edges[..], first].concat(), "after.out");
-        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        let mut g = behind_shine(&[&instances[..], more].concat(), &[&edges[..], first].concat(), "after.out");
+        g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
         g
     };
     let mut wrong = vec![];
     for runs in 0..8 {
         let mut p = in_turns(&through(false), &lib);
-        let set = |p: &mut Program, steps: usize| p.set_input("k", &element, vec![1; steps]).unwrap();
+        let set = |p: &mut CompiledPipeline, steps: usize| p.set_input("k", &element, vec![1; steps]).unwrap();
         // `n` runs, all there is given whole wherever it is asked for.
-        let run = |p: &mut Program, n: usize, all: usize| -> Option<u32> {
+        let run = |p: &mut CompiledPipeline, n: usize, all: usize| -> Option<u32> {
             (0..n).map(|_| {
                 if p.restarted().contains(&"k".to_string()) {
                     set(p, all);
@@ -1676,29 +1676,29 @@ fn state_begun_again_takes_no_change_that_waited_for_another_too() {
             ("k", "q.x", if how == '~' { '~' } else { ' ' }), (from, "stays.c", how), ("one.out", "stays.x", ' '), (from, "goes.c", how), ("one.out", "goes.x", ' '),
         ];
         let mut g = behind_shine(&[("q", "relays"), ("stays", "adds_by"), ("goes", "adds_by")], &edges, "goes.out");
-        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
         g.outputs.push(("stays".into(), mr_testing::end("stays.out")));
         for runs in 0..6 {
             let got = after_a_change(&g, &lib, runs);
             // Set before a run took the change, what is given whole stands in its place at the input.
             let goes = if runs == 0 && got[0] == [3 + 6] { 3 + 6 } else { 3 + 2 + 6 };
             if got != [[goes], [6]] {
-                wrong.push(format!("edge {how}, through a node: {through}, {runs} runs after a change: {got:?}, not [[{goes}], [6]]"));
+                wrong.push(format!("edge {how}, through a node instance: {through}, {runs} runs after a change: {got:?}, not [[{goes}], [6]]"));
             }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A producer's node starts over by its name though the caller's part reads what it gives, a node
-/// of that name standing there for what arrives.
+/// A producer's node starts over by its name though the caller's section reads what it gives, a
+/// node of that name standing there for what arrives.
 #[test]
 fn a_producers_node_starts_over_where_the_caller_reads_it() {
     let lib = planted_library();
     let edges = [("one.out", "sum.x", '~'), ("sum.out", "sum.last", '<'), ("sum.out", "shows.x", '~')];
     let g = behind_shine(&[("sum", "trails_later"), ("shows", "hands_later")], &edges, "shows.out");
     let mut p = in_turns(&g, &lib);
-    let runs = |p: &mut Program| (0..6).map(|_| first_word(p)).collect::<Vec<_>>();
+    let runs = |p: &mut CompiledPipeline| (0..6).map(|_| first_word(p)).collect::<Vec<_>>();
     let before = runs(&mut p);
     p.start_over("sum").unwrap();
     let after = runs(&mut p);
@@ -1712,13 +1712,13 @@ fn a_producers_node_starts_over_where_the_caller_reads_it() {
 #[test]
 fn a_switch_keeps_the_rest_and_observing_keeps_all() {
     let lib = planted_library();
-    let mut g = planted_structure(1, &[false], &["shine"]);
-    g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
-    g.nodes.extend([mr_testing::node_of("adds", "adds"), mr_testing::node_of("beside", "adds_beside"), mr_testing::node_of("pairs", "pairs")]);
+    let mut g = planted_pipeline(1, &[false], &["shine"]);
+    g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
+    g.instances.extend([mr_testing::instance_of("adds", "adds"), mr_testing::instance_of("beside", "adds_beside"), mr_testing::instance_of("pairs", "pairs")]);
     g.edges.extend([("k", "adds.c"), ("k", "beside.c"), ("shines.out", "beside.x"), ("adds.out", "pairs.z"), ("beside.out", "pairs.x")].map(|(from, to)| mr_testing::link(from, to)));
     g.outputs[0].1 = mr_testing::end("pairs.out");
     let element = mr_core::InputElement::of("Steps", &[]);
-    let given = |p: &mut Program, n: usize| {
+    let given = |p: &mut CompiledPipeline, n: usize| {
         p.set_input("k", &element, vec![1; n]).unwrap();
         let out = p.next_values().unwrap();
         [0, 1].map(|k| out.iter().find(|o| o.name == "out").unwrap().words[k])
@@ -1749,25 +1749,25 @@ fn a_switch_keeps_the_rest_and_observing_keeps_all() {
 #[test]
 fn a_state_read_by_a_feature_switched_off_is_not_kept_up_and_returns_as_held_now() {
     let lib = planted_library();
-    let structure = |set: &[&str]| {
-        let mut g = planted_structure(1, &[true], set);
-        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
-        g.nodes.retain(|n| n.id != "ten");
-        g.nodes.push(mr_testing::node_of("keeps", "keeps"));
+    let pipeline = |set: &[&str]| {
+        let mut g = planted_pipeline(1, &[true], set);
+        g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
+        g.instances.retain(|n| n.id != "ten");
+        g.instances.push(mr_testing::instance_of("keeps", "keeps"));
         mr_testing::edge_mut(&mut g, "ten.out", "shines.glow").from = mr_testing::end("keeps.out");
         g.edges.push(mr_testing::link("k", "keeps.c"));
         g
     };
     let element = mr_core::InputElement::of("Steps", &[]);
-    let given = |p: &mut Program, n: usize| {
+    let given = |p: &mut CompiledPipeline, n: usize| {
         p.set_input("k", &element, vec![1; n]).unwrap();
         value(p)
     };
     // Never left out: 3 steps, 2, none, 1.
-    let mut never = compiled(&structure(&[]), &lib).unwrap();
+    let mut never = compiled(&pipeline(&[]), &lib).unwrap();
     let whole = [3, 2, 0, 1].map(|n| given(&mut never, n));
     assert_eq!(whole, [4, 6, 6, 7]);
-    let mut p = compiled(&structure(&["shine"]), &lib).unwrap();
+    let mut p = compiled(&pipeline(&["shine"]), &lib).unwrap();
     p.finish_preparing().unwrap();
     assert_eq!(given(&mut p, 3), whole[0]);
     p.set_knob("v", "shine", 0.0).unwrap();
@@ -1792,15 +1792,15 @@ fn a_state_read_by_a_feature_switched_off_is_not_kept_up_and_returns_as_held_now
 fn a_store_behind_nodes_nobody_reads_is_not_kept_up() {
     let lib = planted_library();
     // `asks` reads the last of the chain with the feature `shine` alone.
-    let structure = |chain: &[Planted], set: &[&str]| {
+    let pipeline = |chain: &[Planted], set: &[&str]| {
         let mut g = built(|s| {
             let stores = s.add(Planted::CountsStored).named("stores");
             stores.read(In::c, s.input("Steps").named("k"));
             let mut last = stores;
-            for (k, component) in chain.iter().enumerate() {
-                let n = s.add(*component).named(&format!("n{k}"));
+            for (k, node) in chain.iter().enumerate() {
+                let n = s.add(*node).named(&format!("n{k}"));
                 n.read(In::of, last.out(Out::out));
-                if *component == Planted::Rings {
+                if *node == Planted::Rings {
                     n.read(In::last, n.out(Out::out)).late();
                 }
                 last = n;
@@ -1824,28 +1824,28 @@ fn a_store_behind_nodes_nobody_reads_is_not_kept_up() {
             s.output(shines.out(Out::out)).named("out");
         });
         // Beside it, the same end read by nobody.
-        let end = g.nodes.iter().find(|n| n.id == format!("n{}", chain.len() - 1)).unwrap().clone();
-        let more: Vec<_> = g.edges.iter().filter(|e| e.to.node == end.id).cloned().collect();
-        g.nodes.push(mr_core::structure::NodeSpec { id: "unread".into(), ..end.clone() });
+        let end = g.instances.iter().find(|n| n.id == format!("n{}", chain.len() - 1)).unwrap().clone();
+        let more: Vec<_> = g.edges.iter().filter(|e| e.to.instance == end.id).cloned().collect();
+        g.instances.push(mr_core::pipeline::InstanceSpec { id: "unread".into(), ..end.clone() });
         for mut e in more {
-            e.to.node = "unread".into();
-            if e.from.node == end.id {
-                e.from.node = "unread".into();
+            e.to.instance = "unread".into();
+            if e.from.instance == end.id {
+                e.from.instance = "unread".into();
             }
             g.edges.push(e);
         }
         g
     };
     let element = mr_core::InputElement::of("Steps", &[]);
-    let given = |p: &mut Program, n: usize| {
+    let given = |p: &mut CompiledPipeline, n: usize| {
         p.set_input("k", &element, vec![1; n]).unwrap();
         value(p)
     };
     for chain in [&[Planted::Adapts][..], &[Planted::Adapts, Planted::Adapts], &[Planted::Rings], &[Planted::Adapts, Planted::Rings]] {
-        let mut never = compiled(&structure(chain, &[]), &lib).unwrap();
+        let mut never = compiled(&pipeline(chain, &[]), &lib).unwrap();
         let whole = [3, 2, 0, 1].map(|n| given(&mut never, n));
         assert_eq!(whole.map(|w| w - whole[0]), [0, 2, 2, 3], "{chain:?}");
-        let mut p = compiled(&structure(chain, &["shine"]), &lib).unwrap();
+        let mut p = compiled(&pipeline(chain, &["shine"]), &lib).unwrap();
         p.finish_preparing().unwrap();
         assert_eq!(given(&mut p, 3), whole[0], "{chain:?}");
         p.set_knob("v", "shine", 0.0).unwrap();
@@ -1865,7 +1865,7 @@ fn a_store_behind_nodes_nobody_reads_is_not_kept_up() {
 /// A count stored, read through open functions by `beside`, itself read by `shines` with the
 /// feature `shine` alone, which is off; and by `there`, asynchronously. `shines` is an output, or
 /// (`apart`) read asynchronously too, so that no output is made where the store is.
-fn stored_for_two(apart: bool) -> BuiltStructure {
+fn stored_for_two(apart: bool) -> BuiltPipeline {
     built(|s| {
         let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0);
         let one = s.add(Planted::One).named("one").out(Out::out);
@@ -1891,35 +1891,35 @@ fn stored_for_two(apart: bool) -> BuiltStructure {
     })
 }
 
-/// What a worker started by this test serves: `frame` or `apart` ([`stored_for_two`]).
+/// What a worker started by this test serves: `run` or `apart` ([`stored_for_two`]).
 const CHILD: &str = "MR_SWITCHING_CHILD";
 
-fn storing_program(what: &str) -> Result<Program, Vec<mr_core::Invalid>> {
-    Program::compile_with(&stored_for_two(what == "apart"), &planted_library(), options())
+fn storing_pipeline(what: &str) -> Result<CompiledPipeline, Vec<mr_core::Invalid>> {
+    CompiledPipeline::compile_with(&stored_for_two(what == "apart"), &planted_library(), options())
 }
 
 /// Run as a worker when `CHILD` is set (otherwise does nothing).
 #[test]
 fn child() {
     let Ok(what) = std::env::var(CHILD) else { return };
-    mr_core::worker::serve(move |_| storing_program(&what)).unwrap();
+    mr_core::worker::serve(move |_| storing_pipeline(&what)).unwrap();
 }
 
 /// A state whose reader beside it is switched off, and which another section reads too at its own
 /// pace, goes on being kept up: what is given there goes on rising with the count stored (in a run in which
 /// nothing arrived, the empty value). On a
-/// thread and in a worker process, the store in the frame's section and in one of its own.
+/// thread and in a worker process, the store in the run's section and in one of its own.
 #[test]
 fn a_state_read_by_another_section_is_kept_up_while_its_reader_beside_is_off() {
-    use mr_core::{Isolated, Renderer, Worker};
-    for what in ["frame", "apart"] {
+    use mr_core::{Isolated, RendererThread, Worker};
+    for what in ["run", "apart"] {
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
         command
             .args(["--exact", mr_testing::test_name(module_path!(), "child").as_str(), "--nocapture", "--test-threads=1"])
             .env(CHILD, what)
             .stdout(std::process::Stdio::null());
         let renderers: [(&str, Box<dyn Isolated>); 2] = [
-            ("a thread", Box::new(Renderer::start(what, move || storing_program(what)))),
+            ("a thread", Box::new(RendererThread::start(what, move || storing_pipeline(what)))),
             ("a worker", Box::new(Worker::start(what, command, ""))),
         ];
         for (on, r) in renderers {
@@ -1938,7 +1938,7 @@ fn a_state_read_by_another_section_is_kept_up_while_its_reader_beside_is_off() {
 }
 
 /// `g`, `shine` requested as `shine` says.
-fn with_shine(g: &BuiltStructure, shine: f64) -> BuiltStructure {
+fn with_shine(g: &BuiltPipeline, shine: f64) -> BuiltPipeline {
     let mut g = g.clone();
     set_field(&mut g, "v", "shine", Some(shine));
     g
@@ -1969,8 +1969,8 @@ fn a_feature_bringing_no_input_is_switched() {
             s.output(more.out(Out::out)).named("out");
         })
     };
-    let made = |g: &BuiltStructure, fuse| Program::compile_with(g, &lib, Options { fuse, ..options() }).unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
-    let all = |p: &mut Program| p.next_values().unwrap()[0].words.to_vec();
+    let made = |g: &BuiltPipeline, fuse| CompiledPipeline::compile_with(g, &lib, Options { fuse, ..options() }).unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
+    let all = |p: &mut CompiledPipeline| p.next_values().unwrap()[0].words.to_vec();
     for fuse in [false, true] {
         let mut p = made(&g(0, true), fuse);
         p.finish_preparing().unwrap();
@@ -2001,7 +2001,7 @@ fn a_value_holding_other_parts_is_not_kept_over_a_switch() {
     });
     let mut p = compiled(&g, &lib).unwrap();
     p.finish_preparing().unwrap();
-    let seen = |p: &mut Program| p.next_values().unwrap()[0].words.to_vec();
+    let seen = |p: &mut CompiledPipeline| p.next_values().unwrap()[0].words.to_vec();
     assert_eq!([seen(&mut p), seen(&mut p)], [[0, 0, 0], [0, 1, 0]]);
     p.set_knob("v", "shine", 1.0).unwrap();
     assert_eq!(p.switching().unwrap().present, vec![true]);
@@ -2096,17 +2096,17 @@ fn a_switch_keeps_the_changes_waiting_for_the_part_switched() {
     assert_eq!(value(&mut p), 4 + 10);
 }
 
-/// A program the caller's part of which gives its producers steps, and how many it gave.
+/// A pipeline the caller's section of which gives its producers steps, and how many it gave.
 struct Giving {
-    p: Program,
+    p: CompiledPipeline,
     given: u32,
 }
 
 impl Giving {
     /// Of `g`, nothing merged, every combination a switch away ready.
-    fn new(g: &BuiltStructure) -> Giving {
+    fn new(g: &BuiltPipeline) -> Giving {
         let options = Options { merge: Merge::Off, narrow_after: 0, ..options() };
-        let mut p = Program::compile_with(g, &planted_library(), options).unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
+        let mut p = CompiledPipeline::compile_with(g, &planted_library(), options).unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
         p.finish_preparing().unwrap();
         Giving { p, given: 0 }
     }
@@ -2157,8 +2157,8 @@ impl Giving {
 }
 
 /// `sums` reading what `relay`, a producer, takes of the steps `c` (with `shine`) and `d` (where
-/// it always reads some) of the caller's part; `shine`, on or not, and `gleam`, off, switchable.
-fn given_steps(relay: Planted, on: bool) -> BuiltStructure {
+/// it always reads some) of the caller's section; `shine`, on or not, and `gleam`, off, switchable.
+fn given_steps(relay: Planted, on: bool) -> BuiltPipeline {
     built(|s| {
         let v = s.input("Vec<Sight<0>>").named("v").field("shine", i32::from(on)).field("switchable.shine", 1);
         let v = v.field("gleam", 0).field("switchable.gleam", 1);
@@ -2185,7 +2185,7 @@ fn given_steps(relay: Planted, on: bool) -> BuiltStructure {
 
 const BOTH: [&str; 2] = ["out", "steps"];
 
-/// What the caller's part gives a producer only once switched to arrives there, and is no
+/// What the caller's section gives a producer only once switched to arrives there, and is no
 /// output; what it gave before goes on, each once.
 #[test]
 fn a_switch_gives_a_producer_more_of_the_callers_part() {
@@ -2198,7 +2198,7 @@ fn a_switch_gives_a_producer_more_of_the_callers_part() {
     assert_eq!(got[2], 1);
 }
 
-/// What the caller's part gives a producer no longer once switched is asked of it no more.
+/// What the caller's section gives a producer no longer once switched is asked of it no more.
 #[test]
 fn a_switch_gives_a_producer_less_of_the_callers_part() {
     let mut g = Giving::new(&given_steps(Planted::RelaysMore, true));
@@ -2208,7 +2208,7 @@ fn a_switch_gives_a_producer_less_of_the_callers_part() {
     g.all_arrive(&BOTH, true, None);
 }
 
-/// A producer reading the caller's part goes on taking its own values, each once, as another
+/// A producer reading the caller's section goes on taking its own values, each once, as another
 /// read before it is none any more, and is one again.
 #[test]
 fn a_switch_takes_a_producer_away_before_another() {
@@ -2245,7 +2245,7 @@ fn a_switch_takes_a_producer_away_before_another() {
 #[test]
 fn a_switch_changes_what_reads_a_producer() {
     for passes in [false, true] {
-        let structure = |on: bool| built(|s| {
+        let pipeline = |on: bool| built(|s| {
             let v = s.input("Vec<Sight<0>>").named("v").field("shine", i32::from(on)).field("switchable.shine", 1);
             let (c, d) = (s.add(Planted::Striding).named("c"), s.add(Planted::Striding).named("d"));
             let (q, between, looks) = (s.add(Planted::Relays).named("q"), s.add(Planted::RelaysShown).named("between"), s.add(Planted::Looks).named("looks"));
@@ -2267,11 +2267,11 @@ fn a_switch_changes_what_reads_a_producer() {
             s.output(d.out(Out::out)).named("steps");
         });
         let said = |g: &Giving| g.p.edges().iter().map(|e| (e.edge.clone(), e.how.clone())).collect::<Vec<_>>();
-        let mut g = Giving::new(&structure(false));
+        let mut g = Giving::new(&pipeline(false));
         for _ in 0..2 {
             g.all_arrive(&BOTH, true, None);
             g.switch("shine", true);
-            assert_eq!(said(&g), said(&Giving::new(&structure(true))), "passes {passes}");
+            assert_eq!(said(&g), said(&Giving::new(&pipeline(true))), "passes {passes}");
             let (from, start, mut through) = (g.given, Instant::now(), 0);
             (0..4).for_each(|_| through += g.run(&BOTH)[2]);
             STRIDES.set(0);
@@ -2283,7 +2283,7 @@ fn a_switch_changes_what_reads_a_producer() {
             assert_eq!(through, g.given - from, "passes {passes}");
             STRIDES.set(1);
             g.switch("shine", false);
-            assert_eq!(said(&g), said(&Giving::new(&structure(false))), "passes {passes}");
+            assert_eq!(said(&g), said(&Giving::new(&pipeline(false))), "passes {passes}");
         }
         g.all_arrive(&BOTH, true, None);
     }
@@ -2291,7 +2291,7 @@ fn a_switch_changes_what_reads_a_producer() {
 
 /// `sums` reading what a producer takes of the steps `d`, whose own nodes are `p` and, with
 /// `shine`, `extra`.
-fn growing(extra: &str) -> BuiltStructure {
+fn growing(extra: &str) -> BuiltPipeline {
     built(|s| {
         let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
         let (c, d) = (s.add(Planted::Striding).named("c"), s.add(Planted::Striding).named("d"));
@@ -2309,22 +2309,22 @@ fn growing(extra: &str) -> BuiltStructure {
     })
 }
 
-/// `structure` with a producer `q` between the steps `d` and the producer `p`, and another, `r`,
+/// `pipeline` with a producer `q` between the steps `d` and the producer `p`, and another, `r`,
 /// between `p` and `sums`.
-fn chained(structure: &mut BuiltStructure) {
-    for (id, component) in [("q", "relays"), ("r", "relays_on")] {
-        structure.nodes.push(mr_testing::node_of(id, component));
+fn chained(pipeline: &mut BuiltPipeline) {
+    for (id, node) in [("q", "relays"), ("r", "relays_on")] {
+        pipeline.instances.push(mr_testing::instance_of(id, node));
     }
     for (from, to, by) in [("d.out", "p.x", "q"), ("p.out", "sums.p", "r")] {
-        let e = mr_testing::edge_mut(structure, from, to);
+        let e = mr_testing::edge_mut(pipeline, from, to);
         let mut first = e.clone();
         e.from = mr_testing::end(&format!("{by}.out"));
         first.to = mr_testing::end(&format!("{by}.x"));
-        structure.edges.push(first);
+        pipeline.edges.push(first);
     }
 }
 
-/// A producer started in place of one with other nodes of its own gives the caller's part what
+/// A producer started in place of one with other nodes of its own gives the caller's section what
 /// it finishes: each step given from the switch on arrives once, whatever its nodes are named.
 #[test]
 fn a_switch_changes_the_nodes_of_a_producer() {
@@ -2358,9 +2358,9 @@ fn what_waits_goes_on_where_a_switch_changes_the_nodes_of_a_section() {
 #[test]
 fn the_parts_beside_a_section_with_other_nodes_go_on_with_it() {
     for extra in ["a", "z"] {
-        let mut structure = growing(extra);
-        chained(&mut structure);
-        let mut g = Giving::new(&structure);
+        let mut pipeline = growing(extra);
+        chained(&mut pipeline);
+        let mut g = Giving::new(&pipeline);
         for on in [true, false, true] {
             g.ahead(&BOTH);
             g.switch("shine", on);
@@ -2375,13 +2375,13 @@ fn the_parts_beside_a_section_with_other_nodes_go_on_with_it() {
 fn the_parts_beside_a_section_narrowed_go_on_with_it() {
     const ALL: [&str; 3] = ["out", "steps", "more"];
     for extra in ["a", "z"] {
-        let mut structure = built(|s| {
+        let mut pipeline = built(|s| {
             let (c, d) = (s.add(Planted::Striding).named("c"), s.add(Planted::Striding).named("d"));
             let (p, e) = (s.add(Planted::Relays).named("p"), s.add(Planted::Passes).named(extra));
             p.read(In::x, d.out(Out::out)).asynchronous();
             e.read(In::x, p.out(Out::out));
             let one = s.add(Planted::One).named("one");
-            let sums = |id: &str, from: &mr_core::structure::Node| {
+            let sums = |id: &str, from: &mr_core::pipeline::NodeInstance| {
                 let sums = s.add(Planted::Sums).named(id);
                 sums.read(In::c, c.out(Out::out));
                 sums.read(In::d, d.out(Out::out));
@@ -2393,8 +2393,8 @@ fn the_parts_beside_a_section_narrowed_go_on_with_it() {
             s.output(d.out(Out::out)).named("steps");
             s.output(sums("more", &e).out(Out::out)).named("more");
         });
-        chained(&mut structure);
-        let mut g = Giving::new(&structure);
+        chained(&mut pipeline);
+        let mut g = Giving::new(&pipeline);
         g.ahead(&ALL);
         for (asked, outputs) in [(Some(&BOTH[..]), &BOTH[..]), (None, &ALL[..]), (Some(&BOTH[..]), &BOTH[..])] {
             let switches = g.p.asking().switches;
@@ -2412,10 +2412,10 @@ fn the_parts_beside_a_section_narrowed_go_on_with_it() {
 #[test]
 fn what_an_input_gave_a_section_goes_on_where_a_switch_changes_its_nodes() {
     for extra in ["a", "z"] {
-        let mut structure = growing(extra);
-        structure.inputs.push(mr_testing::input_node("k", "Steps", &[]));
-        mr_testing::edge_mut(&mut structure, "d.out", "p.x").from = mr_testing::end("k");
-        let mut g = Giving::new(&structure);
+        let mut pipeline = growing(extra);
+        pipeline.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
+        mr_testing::edge_mut(&mut pipeline, "d.out", "p.x").from = mr_testing::end("k");
+        let mut g = Giving::new(&pipeline);
         let element = mr_core::InputElement::of("Steps", &[]);
         let mut expected = 0;
         for on in [true, false, true] {
@@ -2440,16 +2440,16 @@ fn what_an_input_gave_a_section_goes_on_where_a_switch_changes_its_nodes() {
     }
 }
 
-/// An input node whose edge is made asynchronous while the program runs is a section of its own,
-/// started with the value the structure's text gives it: that value arrives, once.
+/// An input node whose edge is made asynchronous while the pipeline's code runs is a section of its
+/// own, started with the value the pipeline's text gives it: that value arrives, once.
 #[test]
-fn an_input_made_a_section_as_the_program_runs_gives_its_stated_value_once() {
+fn an_input_made_a_section_as_the_pipeline_runs_gives_its_stated_value_once() {
     for extra in ["a", "z"] {
-        let mut structure = growing(extra);
-        structure.inputs.push(mr_testing::input_node("k", "Steps", &[("step", 1.0)]));
-        let edge = mr_testing::edge_mut(&mut structure, "d.out", "p.x");
+        let mut pipeline = growing(extra);
+        pipeline.inputs.push(mr_testing::input_instance("k", "Steps", &[("step", 1.0)]));
+        let edge = mr_testing::edge_mut(&mut pipeline, "d.out", "p.x");
         (edge.from, edge.timing) = (mr_testing::end("k"), Timing::default());
-        let mut g = Giving::new(&structure);
+        let mut g = Giving::new(&pipeline);
         // What arrived once `least` did, some runs later.
         let settled = |g: &mut Giving, least: u32| {
             let (start, mut more) = (Instant::now(), 5);
@@ -2464,13 +2464,13 @@ fn an_input_made_a_section_as_the_program_runs_gives_its_stated_value_once() {
             }
         };
         assert_eq!(settled(&mut g, 1), 1, "{extra}");
-        mr_testing::edge_mut(&mut structure, "k", "p.x").timing = Timing::asynchronous();
-        assert_eq!(hand(&mut g.p, &structure), Ok(()), "{extra}");
+        mr_testing::edge_mut(&mut pipeline, "k", "p.x").timing = Timing::asynchronous();
+        assert_eq!(hand(&mut g.p, &pipeline), Ok(()), "{extra}");
         assert_eq!(settled(&mut g, 2), 2, "{extra}");
     }
 }
 
-/// A program kept from before the caller's part gave anything takes over what it gives by now.
+/// A pipeline kept from before the caller's section gave anything takes over what it gives by now.
 #[test]
 fn a_switch_back_goes_on_with_what_the_callers_part_gave_since() {
     let mut g = Giving::new(&given_steps(Planted::RelaysShown, false));
@@ -2489,9 +2489,9 @@ fn a_switch_back_goes_on_with_what_the_callers_part_gave_since() {
 /// and as fewer outputs are asked for, then all.
 #[test]
 fn what_waits_for_a_producer_goes_on_as_observed_and_narrowed() {
-    let structure = given_steps(Planted::RelaysMore, true);
-    let edge = structure.edges.iter().position(|e| e.from.node == "one").expect("the edge from `one`");
-    let mut g = Giving::new(&structure);
+    let pipeline = given_steps(Planted::RelaysMore, true);
+    let edge = pipeline.edges.iter().position(|e| e.from.instance == "one").expect("the edge from `one`");
+    let mut g = Giving::new(&pipeline);
     g.all_arrive(&BOTH, true, Some(0));
     for (name, outputs) in [(Some("seen"), &["out", "steps", "seen"][..]), (None, &BOTH[..])] {
         g.ahead(if name.is_some() { &BOTH } else { &["out", "steps", "seen"] });
@@ -2508,31 +2508,32 @@ fn what_waits_for_a_producer_goes_on_as_observed_and_narrowed() {
     }
 }
 
-/// A section beside the caller's, `nodes` and `edges` behind the switch `shine`: its nodes `shown`
-/// each read asynchronously by the caller's part, whose outputs of those names are of one run.
-fn beside_shown(nodes: &[(&str, &str)], edges: &[(&str, &str, char)], shown: &[&str]) -> BuiltStructure {
+/// A section beside the caller's, `instances` and `edges` behind the switch `shine`: its node
+/// instances `shown` each read asynchronously by the caller's section, whose outputs of those names
+/// are of one run.
+fn beside_shown(instances: &[(&str, &str)], edges: &[(&str, &str, char)], shown: &[&str]) -> BuiltPipeline {
     let ids: Vec<String> = shown.iter().flat_map(|s| [format!("{s}_seen"), format!("{s}_all")]).collect();
     let outs: Vec<[String; 4]> = shown.iter().map(|s| [format!("{s}.out"), format!("{s}_seen.x"), format!("{s}_seen.out"), format!("{s}_all.out")]).collect();
-    let (mut nodes, mut edges) = (nodes.to_vec(), edges.to_vec());
+    let (mut instances, mut edges) = (instances.to_vec(), edges.to_vec());
     let mut before = "one.out";
     let sums: Vec<[String; 2]> = shown.iter().map(|s| [format!("{s}_all.x"), format!("{s}_all.last")]).collect();
     for ((id, out), sum) in ids.chunks(2).zip(&outs).zip(&sums) {
-        nodes.extend([(&*id[0], "hands_later"), (&*id[1], "trails")]);
+        instances.extend([(&*id[0], "hands_later"), (&*id[1], "trails")]);
         edges.extend([(&*out[0], &*out[1], '~'), (&*out[2], &*sum[0], ' '), (before, &*sum[1], ' ')]);
         before = &out[3];
     }
-    let mut g = behind_shine(&nodes, &edges, before);
+    let mut g = behind_shine(&instances, &edges, before);
     g.outputs.extend(shown.iter().map(|s| (s.to_string(), mr_testing::end(&format!("{s}_seen.out")))));
     g
 }
 
 /// The next run's first words of the outputs `shown`, past the first output; 0 where none came.
-fn run_shown(p: &mut Program) -> Vec<u32> {
+fn run_shown(p: &mut CompiledPipeline) -> Vec<u32> {
     p.next_values().unwrap().iter().skip(1).map(|o| o.words.first().copied().unwrap_or(0)).collect()
 }
 
-/// Holds that what each run of a section counting its runs gave arrives in the caller's part, each
-/// once and in order, over every switch.
+/// Holds that what each run of a section counting its runs gave arrives in the caller's section,
+/// each once and in order, over every switch.
 struct InOrder(Vec<u32>);
 
 impl InOrder {
@@ -2562,7 +2563,7 @@ fn a_section_beside_keeps_all_but_what_is_made_of_what_a_switch_changes() {
         &["n", "kept", "history"],
     );
     let mut g = g;
-    g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+    g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
     let mut p = in_turns(&g, &lib);
     let element = mr_core::InputElement::of("Steps", &[]);
     let (mut order, mut set, mut kept, mut sum, mut glow) = (InOrder(vec![0]), 0, 0, 0, 0);
@@ -2605,9 +2606,9 @@ fn a_section_beside_keeps_all_but_what_is_made_of_what_a_switch_changes() {
 #[test]
 fn what_an_input_holds_goes_on_where_a_switch_reads_it_at_once() {
     let lib = planted_library();
-    let nodes = [("asks", "hands_later"), ("own", "shines")];
-    let mut g = behind_shine(&nodes, &[("k", "asks.x", '~'), ("one.out", "own.x", ' '), ("k", "own.glow", ' '), ("v", "own.view", ' ')], "own.out");
-    g.inputs.push(mr_testing::input_node("k", "Words", &[]));
+    let instances = [("asks", "hands_later"), ("own", "shines")];
+    let mut g = behind_shine(&instances, &[("k", "asks.x", '~'), ("one.out", "own.x", ' '), ("k", "own.glow", ' '), ("v", "own.view", ' ')], "own.out");
+    g.inputs.push(mr_testing::input_instance("k", "Words", &[]));
     g.outputs.push(("asked".into(), mr_testing::end("asks.out")));
     let mut p = in_turns(&g, &lib);
     p.set_input("k", &mr_core::InputElement::of("Words", &[]), vec![5]).unwrap();
@@ -2617,7 +2618,7 @@ fn what_an_input_holds_goes_on_where_a_switch_reads_it_at_once() {
     }
 }
 
-/// A switch joining two sections, or one to the caller's part, and one parting them again: state
+/// A switch joining two sections, or one to the caller's section, and one parting them again: state
 /// goes with its node, what waits on an edge between them, before them or behind them arrives,
 /// each value once, and what is made of what the switch changed starts over alone.
 #[test]
@@ -2626,7 +2627,7 @@ fn state_and_what_waits_go_with_their_nodes_where_a_switch_joins_sections_or_par
     // `a` and `b` count the runs of a section each. `joins`, of the section of `a`, reads `b` with
     // `shine` alone. `kept_a` and `kept_b` count the steps set at `k`, `across` those `b`'s section
     // gives with each run, over an edge between the two.
-    let nodes = [
+    let instances = [
         ("a", "counting"), ("b", "counting"), ("joins", "shines"), ("kept_a", "adds_by"), ("kept_b", "adds_by"), ("steps", "striding"), ("with", "adds_beside"),
         ("across", "adds_by"), ("history", "trails"),
     ];
@@ -2636,12 +2637,12 @@ fn state_and_what_waits_go_with_their_nodes_where_a_switch_joins_sections_or_par
         ("steps.out", "with.c", ' '), ("b.out", "with.x", ' '), ("steps.out", "across.c", '~'), ("a.out", "across.x", ' '),
     ];
     for callers in [false, true] {
-        let mut g = beside_shown(&nodes, &edges, &["a", "b", "kept_a", "kept_b", "with", "across", "history"]);
+        let mut g = beside_shown(&instances, &edges, &["a", "b", "kept_a", "kept_b", "with", "across", "history"]);
         if callers {
-            // `a`'s section is the caller's part.
-            g.edges.iter_mut().filter(|e| e.to.node == "a_seen").for_each(|e| e.timing = Timing::default());
+            // `a`'s section is the caller's section.
+            g.edges.iter_mut().filter(|e| e.to.instance == "a_seen").for_each(|e| e.timing = Timing::default());
         }
-        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
         let mut p = in_turns(&g, &lib);
         let element = mr_core::InputElement::of("Steps", &[]);
         let (mut order, mut set, mut last) = (InOrder(vec![0; 2]), 0, vec![0; 7]);
@@ -2682,23 +2683,23 @@ fn state_and_what_waits_go_with_their_nodes_where_a_switch_joins_sections_or_par
 #[test]
 fn sections_holding_other_changes_of_one_input_take_each_once_joined_or_parted() {
     let lib = planted_library();
-    let nodes = [("a", "counting"), ("b", "counting"), ("joins", "shines"), ("kept_a", "adds_by"), ("kept_b", "adds_by")];
+    let instances = [("a", "counting"), ("b", "counting"), ("joins", "shines"), ("kept_a", "adds_by"), ("kept_b", "adds_by")];
     let edges = [
         ("a.out", "joins.x", ' '), ("b.out", "joins.glow", ' '), ("v", "joins.view", ' '),
         ("k", "kept_a.c", '~'), ("a.out", "kept_a.x", ' '), ("k", "kept_b.c", '~'), ("b.out", "kept_b.x", ' '),
     ];
-    let mut g = beside_shown(&nodes, &edges, &["kept_a", "kept_b", "joins"]);
-    g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+    let mut g = beside_shown(&instances, &edges, &["kept_a", "kept_b", "joins"]);
+    g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
     let element = mr_core::InputElement::of("Steps", &[]);
     for (asked, parted_at_once, runs) in [("kept_a", false, 0), ("kept_b", false, 1), ("kept_a", true, 1), ("kept_b", true, 2)] {
         let mut p = in_turns(&g, &lib);
         let (mut set, mut last) = (0, [0; 2]);
-        let mut give = |p: &mut Program, n: u32| {
+        let mut give = |p: &mut CompiledPipeline, n: u32| {
             p.set_input("k", &element, vec![1; n as usize]).unwrap();
             set += n;
             set
         };
-        let switch = |p: &mut Program, on: f64| {
+        let switch = |p: &mut CompiledPipeline, on: f64| {
             p.finish_preparing().unwrap();
             p.set_knob("v", "shine", on).unwrap();
             assert_eq!(p.switching().unwrap().waiting, None);
@@ -2733,14 +2734,14 @@ fn sections_holding_other_changes_of_one_input_take_each_once_joined_or_parted()
 }
 
 /// A switch joining two sections of which one alone was reached by what an earlier change of the
-/// structure made otherwise: the state made since goes on, taking nothing made before, and the
+/// pipeline made otherwise: the state made since goes on, taking nothing made before, and the
 /// other's starts over, taking all that was made since.
 #[test]
 fn a_section_reached_by_a_switch_goes_on_joined_to_one_not_reached() {
     let lib = planted_library();
     // Of a section each: a history of what `source` hands on, and the sum of the steps `relay` does.
     // `both` joins the two with `shine`.
-    let nodes = [
+    let instances = [
         ("source", "hands"), ("strides", "striding"), ("others", "striding"), ("relay", "relays"), ("both", "shines"),
         ("history_a", "trails_later"), ("history_b", "trails_later"), ("sum_a", "adds_by"), ("sum_b", "adds_by"),
     ];
@@ -2750,16 +2751,16 @@ fn a_section_reached_by_a_switch_goes_on_joined_to_one_not_reached() {
         ("source.out", "history_b.x", '~'), ("history_b.out", "history_b.last", '<'), ("relay.out", "sum_b.c", '~'), ("history_b.out", "sum_b.x", ' '),
         ("history_a.out", "both.x", ' '), ("history_b.out", "both.glow", ' '), ("v", "both.view", ' '),
     ];
-    let g = beside_shown(&nodes, &edges, &["history_a", "sum_a", "history_b", "sum_b", "both"]);
+    let g = beside_shown(&instances, &edges, &["history_a", "sum_a", "history_b", "sum_b", "both"]);
     let mut otherwise = g.clone();
     for (to, from) in [("source", "ten"), ("relay", "others")] {
-        otherwise.edges.iter_mut().filter(|e| e.to.node == to).for_each(|e| e.from.node = from.into());
+        otherwise.edges.iter_mut().filter(|e| e.to.instance == to).for_each(|e| e.from.instance = from.into());
     }
     for (reached, ours, others) in [(["history_a", "sum_a"], [0, 1], [2, 3]), (["history_b", "sum_b"], [2, 3], [0, 1])] {
         for runs in 6..10 {
             let said = format!("{} reached, {runs} runs", reached[0]);
             let mut p = in_turns(&g, &lib);
-            let given = |p: &mut Program| -> Vec<u32> {
+            let given = |p: &mut CompiledPipeline| -> Vec<u32> {
                 let given = p.next_values().unwrap();
                 let first = |of: &str| given.iter().find(|o| o.name == of).and_then(|o| o.words.first().copied()).unwrap_or(0);
                 ["history_a", "sum_a", "history_b", "sum_b"].map(first).to_vec()
@@ -2812,7 +2813,7 @@ fn wished(name: &'static str) -> Port {
 /// Gives how many steps its input `c` gave so far, its state, and the wish it heard last.
 #[derive(Default)]
 struct Loading(u32, u32);
-impl DynNode for Loading {
+impl DynInstance for Loading {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += io.read::<Steps>(In::c).0.len() as u32;
         let heard = io.read_value(In::wanted).and_then(|v| v.downcast_ref::<Wished>().expect("a wish").0.first().copied());
@@ -2826,7 +2827,7 @@ impl DynNode for Loading {
 
 /// Gives what it took and its input `glow` where made with `shine`; wishes for one more than that.
 struct Wishing(bool);
-impl DynNode for Wishing {
+impl DynInstance for Wishing {
     fn call(&mut self, _: usize, io: &mut Io) {
         let glow = if self.0 { first(io, In::glow) } else { 0 };
         let took = io.read::<Loaded>(In::r#in).0.clone();
@@ -2846,17 +2847,17 @@ fn answered_back(mut lib: Library) -> Library {
         ];
         let mut run = once("wish", &[0, 1]);
         run.writes.push(Out::wish.write(mr_core::Out::One));
-        let new = mr_core::node_maker(move |k| Box::new(Wishing(k.with(f.name))));
-        Component { inputs, outputs: vec![words("out"), wished("wish").says("in")], functions: vec![run], ..Component::new("A planted part.", new) }
+        let new = mr_core::instance_maker(move |k| Box::new(Wishing(k.with(f.name))));
+        Node { inputs, outputs: vec![words("out"), wished("wish").says("in")], functions: vec![run], doc: "A planted part.", ..Node::new(new) }
     };
     let loads = || {
         let mut run = once("load", &[0, 1]);
         run.reads.push(Read::State);
         run.writes.push(Write::State);
-        let new = mr_core::node_maker(|_| Box::new(Loading::default()));
-        Component { inputs: vec![steps("c"), wished("wanted").hears("out")], outputs: vec![loaded("out")], functions: vec![run], ..Component::new("A planted part.", new) }
+        let new = mr_core::instance_maker(|_| Box::new(Loading::default()));
+        Node { inputs: vec![steps("c"), wished("wanted").hears("out")], outputs: vec![loaded("out")], functions: vec![run], doc: "A planted part.", ..Node::new(new) }
     };
-    lib.components_mut().extend([("wishes", mr_core::component_maker(wishes)), ("loads", mr_core::component_maker(loads))]);
+    lib.nodes_mut().extend([("wishes", mr_core::node_maker(wishes)), ("loads", mr_core::node_maker(loads))]);
     lib
 }
 
@@ -2869,10 +2870,10 @@ fn a_switch_behind_a_storage_leaves_what_it_loaded() {
     let element = mr_core::InputElement::of("Steps", &[]);
     for apart in [' ', '~'] {
         let mut g = behind_shine(&[("loads", "loads"), ("wishes", "wishes")], &[("k", "loads.c", ' '), ("loads.out", "wishes.in", apart), ("ten.out", "wishes.glow", ' '), ("v", "wishes.view", ' ')], "wishes.out");
-        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
         let mut p = in_turns(&g, &lib);
         p.set_input("k", &element, vec![1; 5]).unwrap();
-        let run = |p: &mut Program| p.next_values().unwrap()[0].words.clone();
+        let run = |p: &mut CompiledPipeline| p.next_values().unwrap()[0].words.clone();
         (0..8).for_each(|_| _ = run(&mut p));
         for on in [1.0, 0.0, 1.0] {
             p.finish_preparing().unwrap();
@@ -2894,16 +2895,16 @@ fn a_switch_behind_a_storage_leaves_what_it_loaded() {
 fn the_set_refuses_what_cannot_be_switched_by_name() {
     let lib = planted_library();
     // Two of the three features' nodes: `glint` is supported by nothing.
-    let e = refused(&planted_structure(2, &[true, false, false], &["gleam", "glint"]), &lib);
+    let e = refused(&planted_pipeline(2, &[true, false, false], &["gleam", "glint"]), &lib);
     assert!(holds(&e, Why::Unsupported, "v", "`glint` of the switchable set cannot be switched on"), "{e:?}");
     assert!(!e.iter().any(|e| e.reason.starts_with("`gleam`")), "{e:?}");
-    let e = refused(&planted_structure(3, &[true, false, false], &["sparkle"]), &lib);
+    let e = refused(&planted_pipeline(3, &[true, false, false], &["sparkle"]), &lib);
     assert!(holds(&e, Why::Unknown, "v", "`switchable.sparkle`"), "{e:?}");
-    let mut g = planted_structure(3, &[true, false, false], &[]);
+    let mut g = planted_pipeline(3, &[true, false, false], &[]);
     set_field(&mut g, "v", "switchable.shine", Some(2.0));
     let e = refused(&g, &lib);
     assert!(holds(&e, Why::Value, "v", "`switchable.shine`"), "{e:?}");
-    let mut p = compiled(&planted_structure(3, &[true, false, false], &["shine"]), &lib).unwrap();
+    let mut p = compiled(&planted_pipeline(3, &[true, false, false], &["shine"]), &lib).unwrap();
     let e = p.set_knob("v", "shine", 0.5).expect_err("refused");
     assert!(e.contains("1 (on) or 0, not 0.5"), "{e}");
 }
@@ -2911,12 +2912,12 @@ fn the_set_refuses_what_cannot_be_switched_by_name() {
 #[test]
 fn no_set_prepares_nothing() {
     let lib = planted_library();
-    let mut p = compiled(&planted_structure(3, &[true, false, false], &[]), &lib).unwrap();
+    let mut p = compiled(&planted_pipeline(3, &[true, false, false], &[]), &lib).unwrap();
     assert_eq!(p.switching(), None);
     p.finish_preparing().unwrap();
     assert_eq!(value(&mut p), 11);
     // Not in a set, a feature's knob switches nothing at run time, as before.
-    let mut g = planted_structure(3, &[true, false, false], &["shine"]);
+    let mut g = planted_pipeline(3, &[true, false, false], &["shine"]);
     set_field(&mut g, "v", "switchable.shine", Some(0.0));
     assert_eq!(compiled(&g, &lib).unwrap().switching(), None);
 }
@@ -2927,10 +2928,10 @@ fn no_set_prepares_nothing() {
 const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
 
 /// A view read by nothing; a constant tallied twice over, read late and tallied again; a constant
-/// tallied in a producer's part that counts its runs beside it, so has a next value whenever one
+/// tallied in a producer's section that counts its runs beside it, so has a next value whenever one
 /// is wanted, and read asynchronously; a producer's count read so: its tallies counted from `tag`
 /// on.
-fn tallied(tag: usize) -> BuiltStructure {
+fn tallied(tag: usize) -> BuiltPipeline {
     built(|s| {
         s.input("Vec<Sight<0>>").named("v");
         let tally = |name: Planted, k: usize| s.add(name).knob("tag", (tag + k) as f64);
@@ -2952,18 +2953,18 @@ fn tallied(tag: usize) -> BuiltStructure {
     })
 }
 
-/// Skipping what did not change, switched off and on while the program runs: each run gives what
-/// that run of a program never switched gives (late values, a producer's state and what waits
-/// for the caller's part among it). Off, every function of the caller's part and of a producer
-/// runs in every run of its part; on, once more, and then only where something changed.
+/// Skipping what did not change, switched off and on while the pipeline runs: each run gives what
+/// that run of a pipeline never switched gives (late values, a producer's state and what waits
+/// for the caller's section among it). Off, every function of the caller's section and of a
+/// producer runs in every run of its part; on, once more, and then only where something changed.
 #[test]
 fn a_knob_of_the_system_is_switched_in_every_part_and_changes_no_value() {
     let lib = planted_library();
     let options = Options { deterministic: true, merge: Merge::Off, ..options() };
-    let made = |tag| Program::compile_with(&tallied(tag), &lib, options).unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
+    let made = |tag| CompiledPipeline::compile_with(&tallied(tag), &lib, options).unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
     let (mut still, mut switched) = (made(0), made(3));
     let calls = |k: usize| CALLS[3 + k].load(Ordering::SeqCst);
-    let runs = |still: &mut Program, switched: &mut Program, n: u64| {
+    let runs = |still: &mut CompiledPipeline, switched: &mut CompiledPipeline, n: u64| {
         let before = [calls(0), calls(1)];
         for _ in 0..n {
             assert_eq!(switched.next_values().unwrap(), still.next_values().unwrap());
@@ -2982,13 +2983,13 @@ fn a_knob_of_the_system_is_switched_in_every_part_and_changes_no_value() {
 }
 
 /// Set off, it stays off over a switch of the set and an observation, and on again reaches the
-/// program they made; no knob of it makes a program.
+/// pipeline they made; no knob of it makes a pipeline.
 #[test]
 fn a_knob_of_the_system_stays_as_set_over_a_switch() {
     let lib = planted_library();
-    let mut p = compiled(&planted_structure(3, &[true, false, false], &["gleam"]), &lib).unwrap();
+    let mut p = compiled(&planted_pipeline(3, &[true, false, false], &["gleam"]), &lib).unwrap();
     p.finish_preparing().unwrap();
-    let steady = |p: &mut Program| {
+    let steady = |p: &mut CompiledPipeline| {
         value(p);
         value(p);
         (p.ran().len(), p.calls().len())
@@ -3009,11 +3010,11 @@ fn a_knob_of_the_system_stays_as_set_over_a_switch() {
     assert_eq!(steady(&mut p).0, 0);
 }
 
-// ---- Another structure handed to a running program.
+// ---- Another pipeline handed to a running pipeline's code.
 
 /// Runs `p` `n` times, its input `k` given whole, `all` steps, wherever it is asked for, but the first
 /// `late` runs, which leave the asking unheard; the first word of each output of the last run.
-fn answering(p: &mut Program, (late, n): (usize, usize), all: usize) -> Vec<u32> {
+fn answering(p: &mut CompiledPipeline, (late, n): (usize, usize), all: usize) -> Vec<u32> {
     let mut last = vec![];
     for run in 0..n {
         if run >= late && p.restarted().contains(&"k".to_string()) {
@@ -3039,10 +3040,10 @@ fn state_started_over_by_a_value_arriving_counts_the_input_given_whole_once() {
             ("k", "beside.c", '~'), ("shines.out", "beside.x", ' '), ("made.out", "p.glow", ' '),
         ];
         edges.retain(|e| shown == "after.out" || e.1 != "after.x");
-        let mut nodes = vec![("p", "relays_glowing"), ("made", "ten"), ("stays", "adds_by"), ("after", "hands_later"), ("beside", "adds_by")];
-        nodes.retain(|n| shown == "after.out" || n.0 != "after");
-        let mut g = behind_shine(&nodes, &edges, shown);
-        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        let mut instances = vec![("p", "relays_glowing"), ("made", "ten"), ("stays", "adds_by"), ("after", "hands_later"), ("beside", "adds_by")];
+        instances.retain(|n| shown == "after.out" || n.0 != "after");
+        let mut g = behind_shine(&instances, &edges, shown);
+        g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
         g.outputs.push(("beside".into(), mr_testing::end("beside.out")));
         if !fresh {
             // What `p` adds with `shine` is shown: made before too, in the part `p` is in, the caller's.
@@ -3081,17 +3082,17 @@ fn state_begun_again_takes_no_change_its_input_still_held() {
             // `q` in the part of `k` where `first` is none: a node handing on, `passes` reading in its part.
             let q = if first == '~' { "relays" } else { "passes" };
             let mut edges = vec![("k", "q.x", first), ("q.out", "stays.c", second), ("one.out", "stays.x", ' ')];
-            let mut nodes = vec![("q", q), ("stays", "adds_by")];
+            let mut instances = vec![("q", q), ("stays", "adds_by")];
             if shown == "after.out" {
-                nodes.push(("after", "hands_later"));
+                instances.push(("after", "hands_later"));
                 edges.push(("stays.out", "after.x", '~'));
             }
             if goes {
-                nodes.push(("goes", "adds_by"));
+                instances.push(("goes", "adds_by"));
                 edges.extend([("q.out", "goes.c", second), ("one.out", "goes.x", ' ')]);
             }
-            let mut g = behind_shine(&nodes, &edges, shown);
-            g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+            let mut g = behind_shine(&instances, &edges, shown);
+            g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
             if goes {
                 g.outputs.push(("goes".into(), mr_testing::end("goes.out")));
             }
@@ -3125,7 +3126,7 @@ fn an_input_given_whole_replaces_what_its_part_took_before_its_run() {
         ("k", "goes.c", ' '), ("tallies.out", "goes.x", ' '), ("goes.out", "after.x", '~'), ("one.out", "tallies.x", '~'), ("k", "q.x", ' '), ("q.out", "stays.c", '~'), ("one.out", "stays.x", ' '),
     ];
     let mut g = behind_shine(&[("goes", "adds_by"), ("tallies", "tallies_later"), ("q", "passes"), ("stays", "adds_by"), ("after", "hands_later")], &edges, "stays.out");
-    g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+    g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
     g.outputs.push(("goes".into(), mr_testing::end("after.out")));
     let mut p = in_turns(&g, &lib);
     let element = mr_core::InputElement::of("Steps", &[]);
@@ -3149,13 +3150,13 @@ fn state_begun_again_takes_what_is_heard_of_a_node_reading_a_change_left_out_too
         ('~', ' ', false), ('<', ' ', false), ('~', ' ', true), ('<', ' ', true), ('~', '<', false), ('<', '<', true), ('~', '~', false), ('<', '~', true), ('~', '~', true),
     ] {
         let mut edges = vec![("k", "q.x", ' '), ("q.out", "m.x", long), ("k", "m.y", ' '), ("m.out", "stays.c", on), ("one.out", "stays.x", ' ')];
-        let mut nodes = vec![("q", "passes"), ("m", "merges"), ("stays", "adds_by")];
+        let mut instances = vec![("q", "passes"), ("m", "merges"), ("stays", "adds_by")];
         if goes {
-            nodes.push(("goes", "adds_by"));
+            instances.push(("goes", "adds_by"));
             edges.extend([("m.out", "goes.c", on), ("one.out", "goes.x", ' ')]);
         }
-        let mut g = behind_shine(&nodes, &edges, "stays.out");
-        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        let mut g = behind_shine(&instances, &edges, "stays.out");
+        g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
         if goes {
             g.outputs.push(("goes".into(), mr_testing::end("goes.out")));
         }
@@ -3188,35 +3189,36 @@ fn state_begun_again_takes_what_is_heard_of_a_node_reading_a_change_left_out_too
     assert!(wrong.is_empty(), "not 10, or 20 beside:\n{}", wrong.join("\n"));
 }
 
-/// `from` into a history over its own output, node `id` ([`Trailing`]): the sum so far.
-fn trailing(g: &mut BuiltStructure, id: &str, from: &str) {
-    g.nodes.push(mr_testing::node_of(id, "trails"));
+/// `from` into a history over its own output, node instance `id` ([`Trailing`]): the sum so far.
+fn trailing(g: &mut BuiltPipeline, id: &str, from: &str) {
+    g.instances.push(mr_testing::instance_of(id, "trails"));
     let mut late = mr_testing::link(&format!("{id}.out"), &format!("{id}.last"));
     late.timing = Timing::Late;
     g.edges.extend([mr_testing::link(from, &format!("{id}.x")), late]);
 }
 
 /// Hands `p` `g`, which takes over at once.
-fn hand(p: &mut Program, g: &BuiltStructure) -> Result<(), String> {
-    p.take_structure(g);
+fn hand(p: &mut CompiledPipeline, g: &BuiltPipeline) -> Result<(), String> {
+    p.take_pipeline(g);
     p.finish_builds();
-    p.took_structure().expect("compiled")
+    p.took_pipeline().expect("compiled")
 }
 
 /// The first word of each output of the next run, by name.
-fn shown(p: &mut Program) -> Vec<(String, u32)> {
+fn shown(p: &mut CompiledPipeline) -> Vec<(String, u32)> {
     p.next_values().unwrap().into_iter().map(|o| (o.name.clone(), o.words[0])).collect()
 }
 
-/// The sum of the words of nodes `a` and `b`, shown as `all`: what makes them is of one part.
-fn joined(g: &mut BuiltStructure, a: &str, b: &str) {
-    g.nodes.push(mr_testing::node_of("all", "trails"));
+/// The sum of the words of node instances `a` and `b`, shown as `all`: what makes them is of one
+/// part.
+fn joined(g: &mut BuiltPipeline, a: &str, b: &str) {
+    g.instances.push(mr_testing::instance_of("all", "trails"));
     g.edges.extend([mr_testing::link(a, "all.x"), mr_testing::link(b, "all.last")]);
     mr_testing::show(g, "all", "all.out");
 }
 
 /// `one` summed over the runs, shown as `out`.
-fn summed() -> BuiltStructure {
+fn summed() -> BuiltPipeline {
     let mut g = mr_testing::wired(&[("one", "one")], &[], |g| mr_testing::show(g, "out", "sum.out"));
     trailing(&mut g, "sum", "one.out");
     g
@@ -3224,7 +3226,7 @@ fn summed() -> BuiltStructure {
 
 /// [`summed`], its sum refined by a node of its own history, which takes the output's name; the
 /// sum itself shown as `bare`.
-fn refined() -> BuiltStructure {
+fn refined() -> BuiltPipeline {
     let mut g = summed();
     trailing(&mut g, "after", "sum.out");
     g.outputs = vec![("out".into(), mr_testing::end("after.out")), ("bare".into(), mr_testing::end("sum.out"))];
@@ -3232,33 +3234,33 @@ fn refined() -> BuiltStructure {
 }
 
 /// A node added behind a running history, taking its output's name, and taken away again: the
-/// history's next value is that of an undisturbed run each time, where a program made anew of the
-/// structure begins at the first.
+/// history's next value is that of an undisturbed run each time, where a pipeline's code made anew
+/// of the pipeline begins at the first.
 #[test]
-fn a_structure_handed_goes_on_with_the_histories_running() {
+fn a_pipeline_handed_goes_on_with_the_histories_running() {
     let lib = planted_library();
     let of = |named: &[(&str, u32)]| named.iter().map(|(n, v)| (n.to_string(), *v)).collect::<Vec<_>>();
-    let mut p = Program::compile_with(&summed(), &lib, options()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&summed(), &lib, options()).unwrap_or_else(|e| panic!("{e:?}"));
     let mut run = 0;
-    let mut taken = |p: &mut Program, g: &BuiltStructure| {
-        p.take_structure(g);
+    let mut taken = |p: &mut CompiledPipeline, g: &BuiltPipeline| {
+        p.take_pipeline(g);
         loop {
             let now = shown(p);
             run += 1;
-            match p.took_structure() {
+            match p.took_pipeline() {
                 Some(took) => return (took.map(|()| now).unwrap(), run),
                 // It runs on as it was until the other is ready.
-                None => assert_eq!(now.iter().map(|o| &o.0[..]).collect::<Vec<_>>(), if g.nodes.len() == 3 { vec!["out"] } else { vec!["out", "bare"] }),
+                None => assert_eq!(now.iter().map(|o| &o.0[..]).collect::<Vec<_>>(), if g.instances.len() == 3 { vec!["out"] } else { vec!["out", "bare"] }),
             }
             std::thread::sleep(Duration::from_millis(1));
         }
     };
     let (now, k) = taken(&mut p, &refined());
-    assert_eq!(now, of(&[("out", k), ("bare", k)]), "the first run of the node added");
+    assert_eq!(now, of(&[("out", k), ("bare", k)]), "the first run of the node instance added");
     assert_eq!(p.restarted(), Vec::<String>::new());
     assert!(!p.switched(), "nothing was made otherwise");
     let (now, k) = taken(&mut p, &summed());
-    assert_eq!(now, of(&[("out", k)]), "the node taken away");
+    assert_eq!(now, of(&[("out", k)]), "the node instance taken away");
     assert_eq!(shown(&mut compiled(&refined(), &lib).unwrap()), of(&[("out", 1), ("bare", 1)]));
 }
 
@@ -3268,7 +3270,7 @@ type Asked = std::sync::Arc<dyn Fn(u32) -> u32 + Send + Sync>;
 /// How often it ran, its state, made natively: its open function adds that to a number.
 #[derive(Default)]
 struct Ticking(u32);
-impl DynNode for Ticking {
+impl DynInstance for Ticking {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
             self.0 += 1;
@@ -3287,7 +3289,7 @@ impl DynNode for Ticking {
 
 /// The sum of its two lists' first numbers; `beside` is read, so what makes it is of its part.
 struct Piling;
-impl DynNode for Piling {
+impl DynInstance for Piling {
     fn call(&mut self, _: usize, io: &mut Io) {
         let of = |input| io.read::<Vec<u32>>(input).first().copied().unwrap_or(0);
         let sum = of(In::x) + of(In::last);
@@ -3313,41 +3315,41 @@ fn ticked() -> Library {
         };
         let code = "@group(0) @binding($bind.0) var<storage, read_write> $self.count: array<u32>;\n\
              fn $self.f.f(x: u32) -> u32 { return x + $self.count[0]; }\n";
-        let new = mr_core::node_maker(|_| Box::new(Ticking::default()));
-        Component { outputs: vec![port("f")], functions: vec![tick, open], code: vec![(apis().1, code)], ..Component::new("A planted part.", new) }
+        let new = mr_core::instance_maker(|_| Box::new(Ticking::default()));
+        Node { outputs: vec![port("f")], functions: vec![tick, open], code: vec![(apis().1, code)], doc: "A planted part.", ..Node::new(new) }
     };
     let asks = || {
         let run = FnDecl { reads: vec![Read::Input { input: 0, how: Access::Calls }], apis: vec![apis().1], ..once("run", &[]) };
-        let new = mr_core::node_maker(|_| Box::new(Constant(0)));
+        let new = mr_core::instance_maker(|_| Box::new(Constant(0)));
         let code = vec![(apis().1, "fn $self.run() -> u32 { return $f.f(0u); }\n")];
-        Component { inputs: vec![port("f")], outputs: vec![planted::list("out", apis())], functions: vec![run], code, ..Component::new("A planted part.", new) }
+        Node { inputs: vec![port("f")], outputs: vec![planted::list("out", apis())], functions: vec![run], code, doc: "A planted part.", ..Node::new(new) }
     };
     let piles = || {
         let inputs = vec![planted::list("x", apis()), planted::list("last", apis()), words("beside")];
-        let new = mr_core::node_maker(|_| Box::new(Piling));
-        Component { inputs, outputs: vec![planted::list("out", apis())], functions: vec![once("pile", &[0, 1, 2])], ..Component::new("A planted part.", new) }
+        let new = mr_core::instance_maker(|_| Box::new(Piling));
+        Node { inputs, outputs: vec![planted::list("out", apis())], functions: vec![once("pile", &[0, 1, 2])], doc: "A planted part.", ..Node::new(new) }
     };
     let mut lib = planted_library();
-    lib.components_mut().extend([
-        ("ticks", mr_core::component_maker(ticks)),
-        ("asks", mr_core::component_maker(asks)),
-        ("piles", mr_core::component_maker(piles)),
+    lib.nodes_mut().extend([
+        ("ticks", mr_core::node_maker(ticks)),
+        ("asks", mr_core::node_maker(asks)),
+        ("piles", mr_core::node_maker(piles)),
     ]);
     lib
 }
 
-/// A node a structure handed brings holds nothing yet: a late edge of its open functions gives the
-/// type's empty value in the first run, as where the structure is compiled alone, not what the
+/// A node a pipeline handed brings holds nothing yet: a late edge of its open functions gives the
+/// type's empty value in the first run, as where the pipeline is compiled alone, not what the
 /// functions are over the state the node was made with; a history of it goes on right.
 #[test]
-fn a_node_a_structure_handed_brings_reads_the_empty_value_late_at_first() {
+fn a_node_a_pipeline_handed_brings_reads_the_empty_value_late_at_first() {
     let lib = ticked();
     let mut g = summed();
     let gpu = mr_core::UnitSpec::on("gpu", &["gpu"]);
     g.topology.units.push(gpu);
     let before = g.clone();
-    g.nodes.extend([("ticks", "ticks"), ("asks", "asks"), ("pile", "piles")].map(|(id, c)| mr_testing::node_of(id, c)));
-    mr_testing::node_mut(&mut g, "asks").unit = Some("gpu".into());
+    g.instances.extend([("ticks", "ticks"), ("asks", "asks"), ("pile", "piles")].map(|(id, c)| mr_testing::instance_of(id, c)));
+    mr_testing::instance_mut(&mut g, "asks").unit = Some("gpu".into());
     let edges = [("ticks.f", "asks.f"), ("asks.out", "pile.x"), ("pile.out", "pile.last"), ("sum.out", "pile.beside")];
     let mut edges = edges.map(|(a, b)| mr_testing::link(a, b));
     (edges[0].timing, edges[2].timing) = (Timing::Late, Timing::Late);
@@ -3360,22 +3362,22 @@ fn a_node_a_structure_handed_brings_reads_the_empty_value_late_at_first() {
     let mut p = compiled(&before, &lib).unwrap();
     shown(&mut p);
     hand(&mut p, &g).unwrap();
-    let piled = |p: &mut Program| -> Vec<u32> { (0..3).map(|_| shown(p).into_iter().find(|o| o.0 == "piled").unwrap().1).collect() };
+    let piled = |p: &mut CompiledPipeline| -> Vec<u32> { (0..3).map(|_| shown(p).into_iter().find(|o| o.0 == "piled").unwrap().1).collect() };
     let alone = piled(&mut fresh);
     assert_eq!(alone, [7, 7 + 1, 7 + 1 + 2]);
     assert_eq!(piled(&mut p), alone);
 }
 
-/// Only the outputs asked for of the structure handed are computed and given, one it alone has
+/// Only the outputs asked for of the pipeline handed are computed and given, one it alone has
 /// among them, asked for once it is handed.
 #[test]
-fn the_outputs_asked_for_are_those_of_the_structure_handed() {
+fn the_outputs_asked_for_are_those_of_the_pipeline_handed() {
     let lib = planted_library();
-    let mut p = Program::compile_with(&summed(), &lib, options()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&summed(), &lib, options()).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(p.want_outputs(Some(&["bare"])).is_err());
     p.want_outputs(Some(&["out"])).unwrap();
     shown(&mut p);
-    p.take_structure(&refined());
+    p.take_pipeline(&refined());
     p.want_outputs(Some(&["bare"])).unwrap();
     let mut runs = 1;
     loop {
@@ -3388,27 +3390,28 @@ fn the_outputs_asked_for_are_those_of_the_structure_handed() {
         assert!(runs < 100_000);
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(p.took_structure(), Some(Ok(())));
+    assert_eq!(p.took_pipeline(), Some(Ok(())));
 }
 
-/// What the structure handed makes otherwise starts over, with all made of it, and nothing else:
-/// a node of another component, an edge from elsewhere, a knob said otherwise (its node's state
-/// alone). State made of what stays goes on; the input filling state that begins is named.
+/// What the pipeline handed makes otherwise starts over, with all made of it, and nothing else:
+/// a node instance of another node, an edge from elsewhere, a knob said otherwise (its node
+/// instance's state alone). State made of what stays goes on; the input filling state that begins
+/// is named.
 #[test]
-fn a_structure_handed_starts_over_what_it_makes_otherwise() {
+fn a_pipeline_handed_starts_over_what_it_makes_otherwise() {
     let lib = planted_library();
     let mut g = summed();
-    g.nodes.push(mr_testing::node_of("hundred", "hundred"));
+    g.instances.push(mr_testing::instance_of("hundred", "hundred"));
     trailing(&mut g, "beside", "hundred.out");
     trailing(&mut g, "behind", "sum.out");
     mr_testing::show(&mut g, "beside", "beside.out");
     mr_testing::show(&mut g, "behind", "behind.out");
     joined(&mut g, "beside.out", "behind.out");
-    let values = |p: &mut Program| shown(p).into_iter().filter(|o| o.0 != "all").map(|o| o.1).collect::<Vec<_>>();
+    let values = |p: &mut CompiledPipeline| shown(p).into_iter().filter(|o| o.0 != "all").map(|o| o.1).collect::<Vec<_>>();
     let mut p = compiled(&g, &lib).unwrap();
     assert_eq!([values(&mut p), values(&mut p)], [[1, 100, 1], [2, 200, 3]]);
-    // Another component under the name.
-    mr_testing::node_mut(&mut g, "one").component = "ten".into();
+    // Another node under the name.
+    mr_testing::instance_mut(&mut g, "one").node = "ten".into();
     hand(&mut p, &g).unwrap();
     assert!(p.switched());
     assert_eq!([values(&mut p), values(&mut p)], [[10, 300, 10], [20, 400, 30]]);
@@ -3423,17 +3426,17 @@ fn a_structure_handed_starts_over_what_it_makes_otherwise() {
     assert_eq!(values(&mut p), [50, 700, 30]);
 
     // State filled by an input: the node there goes on, one added begins and is given it anew.
-    let nodes = [("one", "one"), ("adds", "adds"), ("pairs", "pairs")];
-    let mut g = mr_testing::wired(&nodes, &[("k", "adds.c"), ("adds.out", "pairs.z"), ("one.out", "pairs.x")], |g| {
-        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+    let instances = [("one", "one"), ("adds", "adds"), ("pairs", "pairs")];
+    let mut g = mr_testing::wired(&instances, &[("k", "adds.c"), ("adds.out", "pairs.z"), ("one.out", "pairs.x")], |g| {
+        g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
         mr_testing::show(g, "out", "pairs.out");
     });
-    let values = |p: &mut Program| p.next_values().unwrap()[0].words.to_vec();
-    let give = |p: &mut Program, n: usize| p.set_input("k", &mr_core::InputElement::of("Steps", &[]), vec![1; n]).unwrap();
+    let values = |p: &mut CompiledPipeline| p.next_values().unwrap()[0].words.to_vec();
+    let give = |p: &mut CompiledPipeline, n: usize| p.set_input("k", &mr_core::InputElement::of("Steps", &[]), vec![1; n]).unwrap();
     let mut p = compiled(&g, &lib).unwrap();
     give(&mut p, 3);
     assert_eq!(values(&mut p), [3, 1]);
-    g.nodes.push(mr_testing::node_of("more", "adds_beside"));
+    g.instances.push(mr_testing::instance_of("more", "adds_beside"));
     g.edges.extend([mr_testing::link("k", "more.c"), mr_testing::link("one.out", "more.x")]);
     mr_testing::edge_mut(&mut g, "one.out", "pairs.x").from = mr_testing::end("more.out");
     hand(&mut p, &g).unwrap();
@@ -3442,10 +3445,10 @@ fn a_structure_handed_starts_over_what_it_makes_otherwise() {
     assert_eq!(values(&mut p), [5, 2]);
 }
 
-/// A producer's part goes on with its state where the structure handed leaves its nodes as they
-/// were, and with another component there it is that one's values that arrive.
+/// A producer's section goes on with its state where the pipeline handed leaves its node instances
+/// as they were, and with another node there it is that one's values that arrive.
 #[test]
-fn a_structure_handed_reaches_a_producers_part() {
+fn a_pipeline_handed_reaches_a_producers_part() {
     let lib = planted_library();
     let mut g = built(|s| {
         let n = s.add(Planted::TalliesLater).named("read").knob("tag", 2);
@@ -3453,7 +3456,7 @@ fn a_structure_handed_reaches_a_producers_part() {
         s.output(n.out(Out::out)).named("out");
     });
     let mut p = compiled(&g, &lib).unwrap();
-    let until = |p: &mut Program, name: &str, enough: &dyn Fn(u32) -> bool| {
+    let until = |p: &mut CompiledPipeline, name: &str, enough: &dyn Fn(u32) -> bool| {
         for _ in 0..100_000 {
             let out = p.next_values().unwrap();
             // Empty in a run in which none arrived.
@@ -3469,23 +3472,23 @@ fn a_structure_handed_reaches_a_producers_part() {
     hand(&mut p, &g).unwrap();
     let next = until(&mut p, "out", &|_| true);
     assert!(next > counted, "{next}: the producer began anew, at {counted} before");
-    mr_testing::node_mut(&mut g, "made").component = "thousand".into();
+    mr_testing::instance_mut(&mut g, "made").node = "thousand".into();
     hand(&mut p, &g).unwrap();
     assert_eq!(until(&mut p, "out", &|v| v == 1000), 1000);
 }
 
-/// What is set stays set over the structure handed: a knob, a feature switched, an input's value;
-/// an input nothing was set at holds what the structure says now.
+/// What is set stays set over the pipeline handed: a knob, a feature switched, an input's value;
+/// an input nothing was set at holds what the pipeline says now.
 #[test]
-fn what_is_set_stays_set_over_a_structure_handed() {
+fn what_is_set_stays_set_over_a_pipeline_handed() {
     let lib = planted_library();
-    let mut g = planted_structure(2, &[true, false], &["shine"]);
+    let mut g = planted_pipeline(2, &[true, false], &["shine"]);
     let mut p = compiled(&g, &lib).unwrap();
     p.finish_preparing().unwrap();
     assert_eq!(value(&mut p), 11);
     p.set_knob("v", "shine", 0.0).unwrap();
     assert_eq!(value(&mut p), 1);
-    // The structure still says `shine` is on, and `gleam` is now switchable too.
+    // The pipeline still says `shine` is on, and `gleam` is now switchable too.
     set_field(&mut g, "v", "switchable.gleam", Some(1.0));
     hand(&mut p, &g).unwrap();
     assert_eq!(value(&mut p), 1);
@@ -3494,13 +3497,13 @@ fn what_is_set_stays_set_over_a_structure_handed() {
     assert_eq!((p.switching().unwrap().waiting, value(&mut p)), (None, 101));
 
     let lib = mr_parts::library();
-    let (mut g, options) = (mr_testing::structure("spine prim=jittered_rays"), options());
-    let mut cam = Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
-    let size = |p: &mut Program| p.next_values().unwrap()[0].extent.unwrap();
+    let (mut g, options) = (mr_testing::pipeline("spine prim=jittered_rays"), options());
+    let mut cam = CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+    let size = |p: &mut CompiledPipeline| p.next_values().unwrap()[0].extent.unwrap();
     assert_eq!(size(&mut cam), [320, 200]);
     set_field(&mut g, "view", "w", Some(48.0));
     hand(&mut cam, &g).unwrap();
-    assert_eq!(size(&mut cam), [48, 200], "as the structure says now");
+    assert_eq!(size(&mut cam), [48, 200], "as the pipeline says now");
     cam.set_input_field("view", "h", 20.0).unwrap();
     cam.set_knob("prim", "grid", 1.0).unwrap();
     let before = cam.next_values().unwrap();
@@ -3513,8 +3516,9 @@ fn what_is_set_stays_set_over_a_structure_handed() {
     assert!(cam.next_values().unwrap() == before, "the knob as set");
 }
 
-/// A knob set at a node the structure handed has not is forgotten with it: handed one of that name
-/// later, it is as that structure says, on a program and in what a renderer restarted sets again.
+/// A knob set at a node the pipeline handed has not is forgotten with it: handed one of that name
+/// later, it is as that pipeline says, on a pipeline's code and in what a renderer restarted sets
+/// again.
 #[test]
 fn what_was_set_at_a_node_gone_is_forgotten() {
     let lib = planted_library();
@@ -3523,42 +3527,42 @@ fn what_was_set_at_a_node_gone_is_forgotten() {
     });
     let without = g.clone();
     let tagged = |tag: f64| {
-        let mut n = mr_testing::node_of("read", "tallies_later");
+        let mut n = mr_testing::instance_of("read", "tallies_later");
         n.knobs.push(("tag".into(), tag));
         n
     };
-    g.nodes.push(tagged(2.0));
+    g.instances.push(tagged(2.0));
     g.edges.push(mr_testing::link("one.out", "read.x"));
     mr_testing::show(&mut g, "read", "read.out");
-    let set = |p: &Program| p.knobs_set().to_vec();
+    let set = |p: &CompiledPipeline| p.knobs_set().to_vec();
     let mut p = compiled(&g, &lib).unwrap();
     p.set_knob("read", "tag", 3.0).unwrap();
     hand(&mut p, &g).unwrap();
-    assert_eq!(set(&p), [("read".to_string(), "tag".to_string(), 3.0)], "kept while the node is there");
+    assert_eq!(set(&p), [("read".to_string(), "tag".to_string(), 3.0)], "kept while the node instance is there");
     hand(&mut p, &without).unwrap();
     hand(&mut p, &g).unwrap();
     assert_eq!(set(&p), []);
 
-    use mr_core::{Isolated, Renderer};
+    use mr_core::{Isolated, RendererThread};
     let (first, own) = (g.clone(), lib.clone());
-    let mut r = Renderer::start("forgets", move || Program::compile_with(&first, &own, Options { deterministic: true, ..options() }));
+    let mut r = RendererThread::start("forgets", move || CompiledPipeline::compile_with(&first, &own, Options { deterministic: true, ..options() }));
     r.shoot(vec![("read".into(), "tag".into(), 3.0)], true).wait().unwrap();
-    r.take_structure(&without).wait().unwrap().unwrap();
+    r.take_pipeline(&without).wait().unwrap().unwrap();
     assert_eq!(r.shoot(vec![], true).wait().unwrap().took, Some(Ok(())));
     assert_eq!(r.restart().wait().unwrap().refused, Vec::<String>::new());
 }
 
-/// What cannot take over is refused by [`Program::took_structure`], and the program runs on as it
-/// was: a structure refused itself, one of other units.
+/// What cannot take over is refused by [`CompiledPipeline::took_pipeline`], and the pipeline runs
+/// on as it was: a pipeline refused itself, one of other units.
 #[test]
-fn a_structure_that_cannot_take_over_leaves_the_program_running() {
+fn a_pipeline_that_cannot_take_over_leaves_the_pipeline_running() {
     let lib = planted_library();
     let mut p = compiled(&summed(), &lib).unwrap();
     assert_eq!(value(&mut p), 1);
     let mut g = summed();
-    mr_testing::node_mut(&mut g, "one").component = "nothing".into();
+    mr_testing::instance_mut(&mut g, "one").node = "nothing".into();
     let e = hand(&mut p, &g).unwrap_err();
-    assert!(e.contains("no component `nothing`"), "{e}");
+    assert!(e.contains("no node `nothing`"), "{e}");
     let mut g = summed();
     g.topology.units.push(mr_core::UnitSpec { name: "other".into(), ..Default::default() });
     let e = hand(&mut p, &g).unwrap_err();
@@ -3572,23 +3576,23 @@ fn a_structure_that_cannot_take_over_leaves_the_program_running() {
     assert_eq!(value(&mut p), 3);
 }
 
-/// A program that has failed takes no structure, not even one that would run: it says why it
+/// A pipeline's code that has failed takes no pipeline, not even one that would run: it says why it
 /// failed, which stays its failure.
 #[test]
-fn a_program_that_has_failed_takes_no_structure() {
+fn a_pipeline_that_has_failed_takes_no_pipeline() {
     let mut g = summed();
-    mr_testing::node_mut(&mut g, "sum").component = "refuses".into();
+    mr_testing::instance_mut(&mut g, "sum").node = "refuses".into();
     g.edges.retain(|e| e.timing != Timing::Late);
     let mut p = compiled(&g, &planted_library()).unwrap();
-    let failure = p.next_values().expect_err("the node refuses").to_string();
+    let failure = p.next_values().expect_err("the node instance refuses").to_string();
     assert!(failure.contains("planted refusal"), "{failure}");
-    assert_eq!(hand(&mut p, &summed()), Err(format!("the program failed: {failure}")));
+    assert_eq!(hand(&mut p, &summed()), Err(format!("the pipeline failed: {failure}")));
     assert_eq!(p.failure().map(|f| f.to_string()), Some(failure));
 }
 
 /// A view stating as switchable what its type does not.
-fn set_switchable_of_nothing(g: &mut BuiltStructure) {
-    g.inputs.push(mr_testing::input_node("v", "Vec<Sight<0>>", &[("switchable.nothing", 1.0)]));
+fn set_switchable_of_nothing(g: &mut BuiltPipeline) {
+    g.inputs.push(mr_testing::input_instance("v", "Vec<Sight<0>>", &[("switchable.nothing", 1.0)]));
 }
 
 /// One history started over begins as at the first run, and another, made of it, goes on; a
@@ -3597,14 +3601,14 @@ fn set_switchable_of_nothing(g: &mut BuiltStructure) {
 fn a_node_started_over_leaves_the_others_alone() {
     let lib = planted_library();
     let mut g = refined();
-    g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+    g.inputs.push(mr_testing::input_instance("k", "Steps", &[]));
     for id in ["adds", "more"] {
-        g.nodes.push(mr_testing::node_of(id, "adds_beside"));
+        g.instances.push(mr_testing::instance_of(id, "adds_beside"));
         g.edges.extend([mr_testing::link("k", &format!("{id}.c")), mr_testing::link("one.out", &format!("{id}.x"))]);
         mr_testing::show(&mut g, id, &format!("{id}.out"));
     }
     let mut p = compiled(&g, &lib).unwrap();
-    let given = |p: &mut Program, n: usize| {
+    let given = |p: &mut CompiledPipeline, n: usize| {
         p.set_input("k", &mr_core::InputElement::of("Steps", &[]), vec![1; n]).unwrap();
         shown(p).into_iter().map(|o| o.1).collect::<Vec<_>>()
     };
@@ -3617,59 +3621,59 @@ fn a_node_started_over_leaves_the_others_alone() {
     p.start_over("adds").unwrap();
     assert_eq!(p.restarted(), ["k"]);
     assert_eq!(given(&mut p, 1), [5, 3, 1, 4]);
-    for (node, why) in [("k", "the system's own"), ("nobody", "no node")] {
-        let e = p.start_over(node).unwrap_err();
+    for (instance, why) in [("k", "the system's own"), ("nobody", "no node instance")] {
+        let e = p.start_over(instance).unwrap_err();
         assert!(e.contains(why), "{e}");
     }
 }
 
 /// A history of the spine's picture is put behind it while it runs, on a device it did not run on
-/// before where one opens: the world is not given again. Started over, its next frame is the
+/// before where one opens: the world is not given again. Started over, its next run is the
 /// picture as it is.
 #[test]
 fn a_history_of_the_picture_is_put_behind_a_running_spine() {
     let lib = mr_parts::library();
     for gpu in [false, true] {
         let mut g = spine(1.0, false);
-        // Another picture each frame, so a history kept shows in it.
-        mr_testing::node_mut(&mut g, "prim").component = "jittered_rays".into();
+        // Another picture each run, so a history kept shows in it.
+        mr_testing::instance_mut(&mut g, "prim").node = "jittered_rays".into();
         if gpu {
             // The unit is there, nothing on it.
             mr_testing::on_gpu(&mut g, |n| n.id == "shade");
-            mr_testing::node_mut(&mut g, "shade").unit = None;
+            mr_testing::instance_mut(&mut g, "shade").unit = None;
         }
         let mut p = fed(&g, &lib);
         let mut plain = fed(&g, &lib);
         for _ in 0..2 {
-            assert!(p.frame().unwrap() == plain.frame().unwrap());
+            assert!(p.run_once().unwrap() == plain.run_once().unwrap());
         }
         let from = g.outputs[0].1.to_string();
-        let mut history = mr_testing::node_of("history", "temporal_accumulate");
+        let mut history = mr_testing::instance_of("history", "temporal_accumulate");
         history.knobs.push(("weight".into(), 0.25));
         history.unit = gpu.then(|| g.topology.units[0].name.clone());
-        g.nodes.push(history);
+        g.instances.push(history);
         let mut last = mr_testing::link("history.colour", "history.last");
         last.timing = Timing::Late;
         g.edges.extend([mr_testing::link(&from, "history.colour"), mr_testing::link("view", "history.view"), last]);
         g.outputs = vec![("image".into(), mr_testing::end("history.colour")), ("bare".into(), mr_testing::end(&from))];
-        p.program.take_structure(&g);
-        p.program.finish_builds();
-        match p.program.took_structure().unwrap() {
-            Err(e) if gpu && Program::compile_with(&g, &lib, options()).is_err_and(|e| mr_testing::unopened(&e)) => {
+        p.compiled.take_pipeline(&g);
+        p.compiled.finish_builds();
+        match p.compiled.took_pipeline().unwrap() {
+            Err(e) if gpu && CompiledPipeline::compile_with(&g, &lib, options()).is_err_and(|e| mr_testing::unopened(&e)) => {
                 eprintln!("SKIPPED: {e}");
                 continue;
             }
             took => took.unwrap(),
         }
-        assert_eq!(p.program.restarted(), Vec::<String>::new(), "the world is given again");
+        assert_eq!(p.compiled.restarted(), Vec::<String>::new(), "the world is given again");
         for (k, over) in [false, false, true, false].into_iter().enumerate() {
             if over {
-                p.program.start_over("history").unwrap();
-                assert_eq!(p.program.restarted(), Vec::<String>::new());
+                p.compiled.start_over("history").unwrap();
+                assert_eq!(p.compiled.restarted(), Vec::<String>::new());
             }
-            let (out, bare) = (p.frame().unwrap(), plain.frame().unwrap());
-            assert!(out[1].words == bare[0].words, "gpu {gpu}, frame {k}: the spine did not go on");
-            assert_eq!(out[0].words == bare[0].words, k == 0 || over, "gpu {gpu}, frame {k}: the history");
+            let (out, bare) = (p.run_once().unwrap(), plain.run_once().unwrap());
+            assert!(out[1].words == bare[0].words, "gpu {gpu}, run {k}: the spine did not go on");
+            assert_eq!(out[0].words == bare[0].words, k == 0 || over, "gpu {gpu}, run {k}: the history");
         }
     }
 }
@@ -3677,36 +3681,36 @@ fn a_history_of_the_picture_is_put_behind_a_running_spine() {
 /// A node with no code where it stands is refused only while something reads what it makes: lit,
 /// everything on the GPU, the bounced light, which has code on the CPU alone, stands in the way of
 /// nothing while bounces are off, nor with bounces and no lighting: the shading reads it with both.
-/// Asked for as the program runs, or as a member of its switchable set, they are refused naming the
-/// node and the two features, and the program runs on as it did.
+/// Asked for as the pipeline runs, or as a member of its switchable set, they are refused naming
+/// the node and the two features, and the pipeline runs on as it did.
 #[test]
 fn a_node_that_cannot_run_where_it_stands_is_refused_only_with_the_feature_using_it() {
     let lib = mr_parts::library();
-    let mut g = mr_testing::structure("spine");
+    let mut g = mr_testing::pipeline("spine");
     set_field(&mut g, "view", "lighting", Some(1.0));
     mr_testing::on_gpu(&mut g, |_| true);
     let mut off = g.clone();
     // The same, the node nothing reads where it could run.
-    mr_testing::node_mut(&mut off, "arriving").unit = None;
-    let made = |g: &BuiltStructure| mr_testing::made(g, &lib, options());
-    let (Some(program), Some(plain)) = (made(&g), made(&off)) else {
+    mr_testing::instance_mut(&mut off, "arriving").unit = None;
+    let made = |g: &BuiltPipeline| mr_testing::made(g, &lib, options());
+    let (Some(compiled_pipeline), Some(plain)) = (made(&g), made(&off)) else {
         eprintln!("SKIPPED: no GPU opens");
         return;
     };
-    let [mut p, mut plain] = [program, plain].map(|p| {
+    let [mut p, mut plain] = [compiled_pipeline, plain].map(|p| {
         let mut fed = mr_testing::fed(p);
-        mr_parts::set_size(&mut fed.program, SIZE).unwrap();
+        mr_parts::set_size(&mut fed.compiled, SIZE).unwrap();
         fed
     });
     let named = |e: &str| {
         assert!(e.contains("arriving") && e.contains("it runs for the features `bounces` and `lighting` alone"), "{e}");
         assert!(!e.contains("openness"), "{e}");
     };
-    assert!(frames(&mut p, 2) == frames(&mut plain, 2), "bounces off");
+    assert!(all_runs(&mut p, 2) == all_runs(&mut plain, 2), "bounces off");
     let mut on = g.clone();
     set_field(&mut on, "view", "bounces", Some(1.0));
-    named(&hand(&mut p.program, &on).unwrap_err());
-    assert!(frames(&mut p, 2) == frames(&mut plain, 2), "after the refusal");
+    named(&hand(&mut p.compiled, &on).unwrap_err());
+    assert!(all_runs(&mut p, 2) == all_runs(&mut plain, 2), "after the refusal");
     let mut unlit = on.clone();
     set_field(&mut unlit, "view", "lighting", None);
     assert!(made(&unlit).is_some(), "bounces without lighting");
@@ -3716,15 +3720,15 @@ fn a_node_that_cannot_run_where_it_stands_is_refused_only_with_the_feature_using
     named(&mr_core::compile::said(&e));
 }
 
-/// The shipped programs, and two of them with what features no shipped program uses are read
+/// The shipped pipelines, and two of them with what features no shipped pipeline uses are read
 /// through: the pictures' smaller copies, and the media where the shading asks for them.
-fn programs() -> Vec<(String, BuiltStructure)> {
+fn pipelines() -> Vec<(String, BuiltPipeline)> {
     let (mut levels, mut between) = (mr_testing::unasked("textured view.footprint=1"), mr_testing::unasked("spine-lit-medium"));
-    levels.nodes.push(mr_testing::node_of("levels", "picture_levels"));
+    levels.instances.push(mr_testing::instance_of("levels", "picture_levels"));
     levels.edges.extend([mr_testing::link("world", "levels.pictures"), mr_testing::link("levels.levels", "shade.levels")]);
     let asked = [("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "share.transmission"), ("shafts.stretch", "shade.stretch")];
     between.edges.extend(asked.map(|(from, to)| mr_testing::link(from, to)));
-    let shipped = mr_parts::programs().into_iter().map(|p| (p.name.to_string(), mr_testing::unasked(p.name)));
+    let shipped = mr_parts::pipelines().into_iter().map(|p| (p.name.to_string(), mr_testing::unasked(p.name)));
     shipped.chain([("textured with levels".into(), levels), ("spine-lit-medium between".into(), between)]).collect()
 }
 
@@ -3733,32 +3737,33 @@ fn requestable(lib: &Library) -> &'static [&'static str] {
     mr_core::input::stored_type(lib, "camera data").unwrap().parts.expect("parts").stated
 }
 
-/// Every feature a view can request, set as a field of the view while its program runs, is switched
-/// as its knob switches it: the frames after are those of the structure compiled for the request, and
-/// a history of the picture begins with them, holding nothing of the picture before. Each in the
-/// smallest program ([`programs`]) whose picture uses it and that can be switched (one holding a state no
-/// other program can take over refuses it by name): a few compilations per feature.
+/// Every feature a view can request, set as a field of the view while its pipeline runs, is
+/// switched as its knob switches it: the runs after are those of the pipeline compiled for the
+/// request, and a history of the picture begins with them, holding nothing of the picture before.
+/// Each in the smallest pipeline ([`pipelines`]) whose picture uses it and that can be switched
+/// (one holding a state no other program can take over refuses it by name): a few compilations per
+/// feature.
 #[test]
 fn every_feature_a_view_requests_is_switched_by_its_field_as_compiled() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let all = requestable(&lib).iter().copied().collect();
-    let mut programs = programs();
-    programs.sort_by_key(|(_, g)| g.nodes.len());
-    // As the tests' world asks, then with all a program supports.
+    let mut pipelines = pipelines();
+    pipelines.sort_by_key(|(_, g)| g.instances.len());
+    // As the tests' world asks, then with all a pipeline supports.
     let made = [mr_testing::world_uses(), all].into_iter().flat_map(|uses| {
-        programs.iter().map(|(n, g)| (n.clone(), with_history(mr_testing::asking(g, &uses).0))).collect::<Vec<_>>()
+        pipelines.iter().map(|(n, g)| (n.clone(), with_history(mr_testing::asking(g, &uses).0))).collect::<Vec<_>>()
     });
-    let made: Vec<(String, BuiltStructure)> = made.collect();
+    let made: Vec<(String, BuiltPipeline)> = made.collect();
     let (mut seen, mut without) = (vec![], vec![]);
     for &feature in requestable(&lib) {
-        let asked = |g: &BuiltStructure, on: f64| {
+        let asked = |g: &BuiltPipeline, on: f64| {
             let mut g = g.clone();
             set_field(&mut g, "view", feature, Some(on));
             g
         };
-        let used = |g: &BuiltStructure| mr_core::features::used(g, &lib, &g.outputs.iter().map(|o| o.1.clone()).collect::<Vec<_>>());
-        let fits = |g: &BuiltStructure| {
+        let used = |g: &BuiltPipeline| mr_core::features::used(g, &lib, &g.outputs.iter().map(|o| o.1.clone()).collect::<Vec<_>>());
+        let fits = |g: &BuiltPipeline| {
             g.inputs.iter().any(|i| i.name == "view")
                 && used(&asked(g, 1.0)).is_some_and(|u| u.contains(&("view".into(), feature)))
                 && used(&asked(g, 0.0)).is_some()
@@ -3768,9 +3773,9 @@ fn every_feature_a_view_requests_is_switched_by_its_field_as_compiled() {
             let mut set = asked(g, 1.0);
             set_field(&mut set, "view", &format!("switchable.{feature}"), Some(1.0));
             let mut tried = fed(&set, &lib);
-            tried.frame().unwrap();
-            tried.program.finish_preparing().unwrap();
-            match tried.program.set_input_field("view", feature, 0.0) {
+            tried.run_once().unwrap();
+            tried.compiled.finish_preparing().unwrap();
+            match tried.compiled.set_input_field("view", feature, 0.0) {
                 Ok(()) => Some((name, g, fed(&set, &lib))),
                 Err(e) => {
                     assert!(e.contains("takes no words"), "{feature} in {name}: {e}");
@@ -3785,61 +3790,61 @@ fn every_feature_a_view_requests_is_switched_by_its_field_as_compiled() {
         };
         let [off, on] = [0.0, 1.0].map(|on| {
             let mut p = fed(&asked(g, on), &lib);
-            (0..6).map(|_| p.frame().unwrap()[1].words.clone()).collect::<Vec<_>>()
+            (0..6).map(|_| p.run_once().unwrap()[1].words.clone()).collect::<Vec<_>>()
         });
         for (k, (value, right)) in [(1.0, &on), (0.0, &off), (1.0, &on)].into_iter().enumerate() {
             if k > 0 {
-                p.program.finish_preparing().unwrap();
-                p.program.set_input_field("view", feature, value).unwrap();
-                let s = p.program.switching().unwrap();
+                p.compiled.finish_preparing().unwrap();
+                p.compiled.set_input_field("view", feature, value).unwrap();
+                let s = p.compiled.switching().unwrap();
                 assert_eq!((s.present, s.waiting), (vec![value == 1.0], None), "{feature} in {name}");
             }
             for n in [2 * k, 2 * k + 1] {
-                let out = p.frame().unwrap();
+                let out = p.run_once().unwrap();
                 // A node the switch brings begins with its first run, one going on with the next.
-                assert!([n, n % 2].iter().any(|&n| out[1].words == right[n]), "{feature} at {value} in {name}, frame {n}: not as compiled");
+                assert!([n, n % 2].iter().any(|&n| out[1].words == right[n]), "{feature} at {value} in {name}, run {n}: not as compiled");
                 assert!(n % 2 == 1 || out[0].words == out[1].words, "{feature} at {value} in {name}: a history holds what was before");
             }
         }
         seen.push((feature, name.as_str(), on != off));
     }
     println!("{seen:?}");
-    assert!(without.is_empty(), "no program uses {without:?}");
+    assert!(without.is_empty(), "no pipeline uses {without:?}");
     assert!(seen.iter().any(|s| s.0 == "textures" && s.2), "textures change nothing: {seen:?}");
 }
 
 /// A feature its view does not state as switchable is refused, named, whether set as the view's
-/// knob or as its field, and the program runs on as before: nothing set is passed over in silence.
+/// knob or as its field, and the pipeline runs on as before: nothing set is passed over in silence.
 #[test]
 fn a_feature_outside_the_set_is_refused_as_a_field_too() {
     let lib = mr_parts::library();
     let mut p = fed(&spine(1.0, false), &lib);
-    let before = frames(&mut p, 1);
+    let before = all_runs(&mut p, 1);
     for &feature in requestable(&lib) {
         for value in [0.0, 1.0] {
-            let said = [p.program.set_input_field("view", feature, value), p.program.set_knob("view", feature, value)];
+            let said = [p.compiled.set_input_field("view", feature, value), p.compiled.set_knob("view", feature, value)];
             for e in said.map(Result::unwrap_err) {
                 assert!(e.contains(&format!("`{feature}`")) && e.contains(&format!("switchable.{feature}")), "{e}");
             }
         }
     }
-    assert!(p.program.set_input_field("view", "switchable.lighting", 1.0).is_err(), "the set is stated, not set");
-    assert!(frames(&mut p, 1) == before, "a refusal changed the picture");
+    assert!(p.compiled.set_input_field("view", "switchable.lighting", 1.0).is_err(), "the set is stated, not set");
+    assert!(all_runs(&mut p, 1) == before, "a refusal changed the picture");
 }
 
-/// Set for a child run of [`a_process_ends_cleanly_right_after_its_program_is_dropped`]: what is
-/// being compiled as it drops its program.
+/// Set for a child run of [`a_process_ends_cleanly_right_after_its_pipeline_is_dropped`]: what is
+/// being compiled as it drops its pipeline.
 const DROPPED_CHILD: &str = "MR_SWITCHING_DROPPED_CHILD";
 
-/// A program on the GPU dropped while another is compiled beside it, for a switch, for a structure
-/// handed or for the outputs asked for, the process ending at once: it ends as any does. In
-/// processes of its own, several each, as one alone may end cleanly by chance.
+/// A pipeline's code on the GPU dropped while another is compiled beside it, for a switch, for a
+/// pipeline handed or for the outputs asked for, the process ending at once: it ends as any does.
+/// In processes of its own, several each, as one alone may end cleanly by chance.
 #[test]
-fn a_process_ends_cleanly_right_after_its_program_is_dropped() {
-    let this = mr_testing::test_name(module_path!(), "a_process_ends_cleanly_right_after_its_program_is_dropped");
+fn a_process_ends_cleanly_right_after_its_pipeline_is_dropped() {
+    let this = mr_testing::test_name(module_path!(), "a_process_ends_cleanly_right_after_its_pipeline_is_dropped");
     let Ok(what) = std::env::var(DROPPED_CHILD) else {
         let mut unclean = vec![];
-        for what in ["switch", "structure", "outputs"] {
+        for what in ["switch", "pipeline", "outputs"] {
             for k in 0..4 {
                 let mut run = std::process::Command::new(std::env::current_exe().unwrap());
                 run.args(["--exact", this.as_str(), "--nocapture", "--test-threads=1"]).env(DROPPED_CHILD, what).env_remove("MR_OPENS");
@@ -3858,20 +3863,20 @@ fn a_process_ends_cleanly_right_after_its_program_is_dropped() {
     let mut g = spine(1.0, what == "switch");
     mr_testing::all_on_gpu(&mut g);
     g.outputs.push(("again".into(), g.outputs[0].1.clone()));
-    let Some(program) = mr_testing::made(&g, &lib, Options { narrow_after: 0, ..options() }) else {
+    let Some(compiled_pipeline) = mr_testing::made(&g, &lib, Options { narrow_after: 0, ..options() }) else {
         return eprintln!("SKIPPED: no GPU opens");
     };
-    let mut p = mr_testing::fed(program);
-    mr_parts::set_size(&mut p.program, SIZE).unwrap();
+    let mut p = mr_testing::fed(compiled_pipeline);
+    mr_parts::set_size(&mut p.compiled, SIZE).unwrap();
     match what.as_str() {
-        "switch" => p.program.set_knob("view", "lighting", 0.0).unwrap(),
-        "structure" => {
+        "switch" => p.compiled.set_knob("view", "lighting", 0.0).unwrap(),
+        "pipeline" => {
             set_field(&mut g, "view", "lighting", Some(0.0));
-            p.program.take_structure(&g);
+            p.compiled.take_pipeline(&g);
         }
         _ => {
-            p.program.want_outputs(Some(&["again"])).unwrap();
-            assert!(p.program.asking().waiting, "nothing is compiled for the outputs asked for");
+            p.compiled.want_outputs(Some(&["again"])).unwrap();
+            assert!(p.compiled.asking().waiting, "nothing is compiled for the outputs asked for");
         }
     }
     let begun = Instant::now();

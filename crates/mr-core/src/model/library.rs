@@ -1,22 +1,22 @@
 //! The library: the parts the system may use, and the makers of their declarations.
 use super::*;
 
-/// Gives a component's declaration.
-pub type MakeComponent = std::sync::Arc<dyn Fn() -> Component + Send + Sync>;
+/// Gives a node's declaration.
+pub type MakeNode = std::sync::Arc<dyn Fn() -> Node + Send + Sync>;
 
-/// `f` held as a [`MakeComponent`], the knobs of its strategies the component's
+/// `f` held as a [`MakeNode`], the knobs of its strategies the node's
 /// ([`crate::strategy`]), what its functions state by a role naming the port of it.
-pub fn component_maker(f: impl Fn() -> Component + Send + Sync + 'static) -> MakeComponent {
+pub fn node_maker(f: impl Fn() -> Node + Send + Sync + 'static) -> MakeNode {
     std::sync::Arc::new(move || crate::strategy::with_knobs(f()).placed())
 }
 
-/// `f` held as a [`MakeComponent`], its component of the node type whose placed node is `T`
+/// `f` held as a [`MakeNode`], its node of the node type whose placed node instance is `T`
 /// ([`NodeType::is`](field@NodeType::is)).
-pub fn component_of<T: Any>(f: impl Fn() -> Component + Send + Sync + 'static) -> MakeComponent {
-    component_maker(move || Component { is: Some(TypeId::of::<T>()), ..f() })
+pub fn node_of<T: Any>(f: impl Fn() -> Node + Send + Sync + 'static) -> MakeNode {
+    node_maker(move || Node { is: Some(TypeId::of::<T>()), ..f() })
 }
 
-/// Gives a component's hand-checked cases ([`Component::known`]).
+/// Gives a node's hand-checked cases ([`Node::known`]).
 pub type MakeKnown = std::sync::Arc<dyn Fn() -> Vec<crate::known::Known> + Send + Sync>;
 
 /// `f` held as a [`MakeKnown`].
@@ -24,38 +24,38 @@ pub fn known_maker(f: impl Fn() -> Vec<crate::known::Known> + Send + Sync + 'sta
     std::sync::Arc::new(f)
 }
 
-/// Makes a node in the dynamic form from its knobs ([`Component::new`]).
-pub type MakeNode = std::sync::Arc<dyn Fn(&Knobs) -> Box<dyn DynNode> + Send + Sync>;
+/// Makes a node in the dynamic code from its knobs ([`Node::new`]).
+pub type MakeInstance = std::sync::Arc<dyn Fn(&Knobs) -> Box<dyn DynInstance> + Send + Sync>;
 
-/// `f` held as a [`MakeNode`].
-pub fn node_maker(f: impl Fn(&Knobs) -> Box<dyn DynNode> + Send + Sync + 'static) -> MakeNode {
+/// `f` held as a [`MakeInstance`].
+pub fn instance_maker(f: impl Fn(&Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static) -> MakeInstance {
     std::sync::Arc::new(f)
 }
 
-/// The parts the system may use: components, node types, edge types and APIs by name. The lists
-/// change only through [`Library::components_mut`], [`Library::types_mut`], [`Library::edges_mut`],
+/// The parts the system may use: nodes, node types, edge types and APIs by name. The lists
+/// change only through [`Library::nodes_mut`], [`Library::types_mut`], [`Library::edges_mut`],
 /// [`Library::apis_mut`] and [`Library::choices_mut`], each drawing a new [`Library::identity`].
 pub struct Library {
-    /// The components by name; each makes its declaration.
-    components: Vec<(&'static str, MakeComponent)>,
+    /// The nodes by name; each makes its declaration.
+    nodes: Vec<(&'static str, MakeNode)>,
     /// The node types by name ([`NodeType`]).
     types: Vec<(&'static str, MakeNodeType)>,
     /// The edge types by name, each with a port of every type it declares.
     edges: Vec<(&'static str, Vec<Port>)>,
     /// The APIs by name, as their parts declare them.
     apis: Vec<(&'static str, crate::ApiDecl)>,
-    /// The choices a program gives nodes of its own, by name ([`crate::choice`]).
+    /// The choices a pipeline gives nodes of its own, by name ([`crate::choice`]).
     choices: Vec<(&'static str, crate::Choice)>,
     /// The number drawn when the lists above were made or last changed ([`Library::identity`]).
     identity: u64,
     /// Every declaration made once, kept while the library keeps the identity it was made at
     /// ([`Library::made`]).
     pub(crate) made: std::sync::Mutex<Option<std::sync::Arc<crate::meta::Made>>>,
-    /// Each component's declaration as made, with the function it was made by: handed out
-    /// while the library lists that function under that name ([`Library::component`]).
+    /// Each node's declaration as made, with the function it was made by: handed out
+    /// while the library lists that function under that name ([`Library::node`]).
     pub(crate) declared:
-        std::sync::Mutex<Vec<(&'static str, MakeComponent, std::sync::Arc<Component>)>>,
-    /// How many declarations this library has made so far ([`Library::components_made`]).
+        std::sync::Mutex<Vec<(&'static str, MakeNode, std::sync::Arc<Node>)>>,
+    /// How many declarations this library has made so far ([`Library::nodes_made`]).
     pub(crate) made_count: std::sync::atomic::AtomicUsize,
     /// What the code of its parts is, as the build derived it ([`Library::code`]): shared with
     /// its copies until one changes it.
@@ -63,12 +63,12 @@ pub struct Library {
 }
 
 /// A copy keeps the identity (its lists are the same) and with it every declaration made so
-/// far, each shared, not made again: a program compiled anew from a running one compiles with a
+/// far, each shared, not made again: a pipeline compiled anew from a running one compiles with a
 /// copy of its library, and makes no declaration the first compile made (a function gives the
 /// same declaration each time while it is listed under the same name).
 impl Clone for Library {
     fn clone(&self) -> Library {
-        let mut copy = Library::new(self.components.clone(), self.types.clone(), self.apis.clone());
+        let mut copy = Library::new(self.nodes.clone(), self.types.clone(), self.apis.clone());
         copy.edges = self.edges.clone();
         copy.choices = self.choices.clone();
         copy.identity = self.identity;
@@ -87,10 +87,10 @@ fn new_identity() -> u64 {
 
 impl Library {
     /// The library of these parts.
-    pub fn new(components: Vec<(&'static str, MakeComponent)>, types: Vec<(&'static str, MakeNodeType)>, apis: Vec<(&'static str, crate::ApiDecl)>) -> Library {
+    pub fn new(nodes: Vec<(&'static str, MakeNode)>, types: Vec<(&'static str, MakeNodeType)>, apis: Vec<(&'static str, crate::ApiDecl)>) -> Library {
         let identity = new_identity();
         let (made, declared, made_count) = Default::default();
-        Library { components, types, edges: vec![], apis, choices: vec![], identity, made, declared, made_count, code: Default::default() }
+        Library { nodes, types, edges: vec![], apis, choices: vec![], identity, made, declared, made_count, code: Default::default() }
     }
 
     /// It, its edge types being `edges`, by name, each with a port of every type it declares.
@@ -111,7 +111,7 @@ impl Library {
         &self.code
     }
 
-    /// Its parts' code to change in place (a program's own components added): which lists it
+    /// Its parts' code to change in place (a pipeline's own nodes added): which lists it
     /// has is not changed by it.
     pub fn code_mut(&mut self) -> &mut crate::far::Code {
         std::sync::Arc::make_mut(&mut self.code)
@@ -119,14 +119,14 @@ impl Library {
 
     /// Which lists this library has: a number drawn process-wide when it was made and anew at
     /// each change of its lists; a copy keeps it. Two libraries of one identity list the same
-    /// components, node types, edge types, APIs and choices.
+    /// nodes, node types, edge types, APIs and choices.
     pub fn identity(&self) -> u64 {
         self.identity
     }
 
-    /// The components by name; each makes its declaration.
-    pub fn components(&self) -> &[(&'static str, MakeComponent)] {
-        &self.components
+    /// The nodes by name; each makes its declaration.
+    pub fn nodes(&self) -> &[(&'static str, MakeNode)] {
+        &self.nodes
     }
 
     /// The node types by name ([`NodeType`]).
@@ -145,8 +145,8 @@ impl Library {
         &self.apis
     }
 
-    /// The choices a program gives nodes of its own, by the names its structure has for them
-    /// ([`crate::choice`]): none of a library no program is assembled with.
+    /// The choices a compiled pipeline gives nodes of its own, by the names its pipeline has for
+    /// them ([`crate::choice`]): none of a library no pipeline is assembled with.
     pub fn choices(&self) -> &[(&'static str, crate::Choice)] {
         &self.choices
     }
@@ -156,10 +156,10 @@ impl Library {
         self.apis.iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect()
     }
 
-    /// The components to change in place; the library draws a new identity.
-    pub fn components_mut(&mut self) -> &mut Vec<(&'static str, MakeComponent)> {
+    /// The nodes to change in place; the library draws a new identity.
+    pub fn nodes_mut(&mut self) -> &mut Vec<(&'static str, MakeNode)> {
         self.identity = new_identity();
-        &mut self.components
+        &mut self.nodes
     }
 
     /// Where the system itself runs: the native API saying so and its device
@@ -193,16 +193,16 @@ impl Library {
         &mut self.choices
     }
 
-    /// How many component declarations this library has made so far (a copy starts at zero:
+    /// How many node declarations this library has made so far (a copy starts at zero:
     /// what it was copied with is not counted).
-    pub fn components_made(&self) -> usize {
+    pub fn nodes_made(&self) -> usize {
         self.made_count.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// The declaration of component `name`, if the library has it: made once, kept while the
+    /// The declaration of node `name`, if the library has it: made once, kept while the
     /// library lists the same function under that name, made anew when it lists another.
-    pub fn component(&self, name: &str) -> Option<Component> {
-        self.components
+    pub fn node(&self, name: &str) -> Option<Node> {
+        self.nodes
             .iter()
             .find(|(n, _)| *n == name)
             .map(|(n, f)| self.declaration(n, f))
@@ -210,7 +210,7 @@ impl Library {
 
     /// The declaration `f` makes, listed as `name`: made once while it is listed so. The kept
     /// entry holds `f` itself, so no other function can come to share its address.
-    pub(crate) fn declaration(&self, name: &'static str, f: &MakeComponent) -> Component {
+    pub(crate) fn declaration(&self, name: &'static str, f: &MakeNode) -> Node {
         let lock = || self.declared.lock().unwrap_or_else(|e| e.into_inner());
         let kept = lock().iter().find(|(n, g, _)| *n == name && std::sync::Arc::ptr_eq(g, f)).map(|e| e.2.clone());
         if let Some(c) = kept {
@@ -218,7 +218,7 @@ impl Library {
         }
         // Made outside the lock: a maker may ask the library itself.
         self.made_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let c = Component { listed: Some(name), ..f() };
+        let c = Node { listed: Some(name), ..f() };
         let mut declared = lock();
         declared.retain(|(n, _, _)| *n != name);
         declared.push((name, f.clone(), std::sync::Arc::new(c.clone())));
@@ -226,32 +226,32 @@ impl Library {
     }
 
     /// Whether a node of `decl` can be put in API `api`: every function it runs itself (all but
-    /// its open functions) runs there ([`Component::runs_in`], the compiler's own decision), and
+    /// its open functions) runs there ([`Node::runs_in`], the compiler's own decision), and
     /// unless native it gives code text there even when it runs none itself. Its open functions
     /// run where their callers do, so they are asked of the callers' place ([`Library::open_in`]).
-    pub fn has_code(&self, decl: &Component, api: &str) -> bool {
+    pub fn has_code(&self, decl: &Node, api: &str) -> bool {
         let Some((_, a)) = self.apis.iter().find(|(n, _)| *n == api) else { return false };
         (a.facts.native || decl.code(api).is_some()) && self.runs(decl, api, |f| f.domain != Domain::Open)
     }
 
-    /// The knobs a node of `decl` has: its component's own, then those the system gives a node
-    /// ([`NODE_KNOBS`]) it can have a use for: a component that runs a function itself in an API
-    /// that is not native, whose calls the host submits.
-    pub fn node_knobs(&self, decl: &Component) -> Vec<KnobDecl> {
+    /// The knobs a node instance of `decl` has: its node's own, then those the system gives a node
+    /// instance ([`NODE_KNOBS`]) it can have a use for: a node that runs a function itself in an
+    /// API that is not native, whose calls the host submits.
+    pub fn node_knobs(&self, decl: &Node) -> Vec<KnobDecl> {
         let submitted = decl.functions.iter().any(|f| f.domain != Domain::Open)
             && self.apis.iter().any(|(name, a)| !a.facts.native && self.has_code(decl, name));
         decl.knobs.iter().chain(if submitted { NODE_KNOBS } else { &[] }).copied().collect()
     }
 
-    /// Whether every open function of `decl` runs in API `api` ([`Component::runs_in`]): then
+    /// Whether every open function of `decl` runs in API `api` ([`Node::runs_in`]): then
     /// callers there may call them.
-    pub(crate) fn open_in(&self, decl: &Component, api: &str) -> bool {
+    pub(crate) fn open_in(&self, decl: &Node, api: &str) -> bool {
         self.runs(decl, api, |f| f.domain == Domain::Open)
     }
 
     /// Whether the library has API `api` and every function of `decl` that `which` holds runs
     /// in it.
-    fn runs(&self, decl: &Component, api: &str, which: impl Fn(&FnDecl) -> bool) -> bool {
+    fn runs(&self, decl: &Node, api: &str, which: impl Fn(&FnDecl) -> bool) -> bool {
         let Some((name, api)) = self.apis.iter().find(|(n, _)| *n == api) else { return false };
         let native = api.facts.native;
         let mut asked = (0..decl.functions.len()).filter(|&f| which(&decl.functions[f]));
@@ -263,8 +263,8 @@ impl Library {
 mod tests {
     use super::*;
 
-    fn maker() -> MakeComponent {
-        component_maker(|| unreachable!("no declaration is asked"))
+    fn maker() -> MakeNode {
+        node_maker(|| unreachable!("no declaration is asked"))
     }
 
     #[test]
@@ -273,7 +273,7 @@ mod tests {
         let other = Library::new(vec![("a", maker())], vec![], vec![]);
         assert_ne!(lib.identity(), other.identity(), "each library its own number");
         let was = lib.identity();
-        let _ = (lib.components().len(), lib.types().len(), lib.edges().len(), lib.apis().len());
+        let _ = (lib.nodes().len(), lib.types().len(), lib.edges().len(), lib.apis().len());
         let _ = lib.listed("a");
         assert_eq!(lib.identity(), was, "a read keeps it");
         assert_eq!(lib.clone().identity(), was, "a copy keeps it");
@@ -282,8 +282,8 @@ mod tests {
             assert!(!seen.contains(&lib.identity()), "{how} draws a new identity");
             seen.push(lib.identity());
         };
-        lib.components_mut().push(("b", maker()));
-        changed(&lib, "components_mut");
+        lib.nodes_mut().push(("b", maker()));
+        changed(&lib, "nodes_mut");
         lib.types_mut().clear();
         changed(&lib, "types_mut");
         lib.edges_mut().clear();

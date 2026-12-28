@@ -1,4 +1,4 @@
-//! The editor without its UI: the open programs, what drives them, and every command made.
+//! The editor without its UI: the open pipelines, what drives them, and every command made.
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mr_core::{structure::{End, Settings}, requested::Grid};
+use mr_core::{pipeline::{End, Settings}, requested::Grid};
 use mr_parts::{flown::Pose, sink::Sink};
 
 use crate::{
@@ -28,14 +28,14 @@ use crate::{
     window::Window,
 };
 
-/// How many programs opened last are kept.
+/// How many pipelines opened last are kept.
 const RECENT: usize = 12;
 /// The log's lines kept.
 const LOG: usize = 2000;
 /// What APIs keep on disk is looked at this often while it is shown.
 const LOOKED: Duration = Duration::from_secs(3);
 
-/// One program open.
+/// One pipeline open.
 pub struct Open {
     pub id: u64,
     pub doc: Document,
@@ -81,7 +81,7 @@ impl Open {
         let ends = read.as_ref().map(|names| names.iter().filter_map(|n| self.given_by(n).cloned()).collect::<Vec<End>>());
         let computes = self.session.status().and_then(|s| s.asking.computes.as_ref());
         let settled = read.is_some_and(|r| computes.is_some_and(|c| c.iter().eq(&r)));
-        self.switched.look((self.asks.change, &self.asks.asked.structure), (self.doc.library(), self.session.library(), self.doc.around().options), ends.as_deref(), settled)
+        self.switched.look((self.asks.change, &self.asks.asked.pipeline), (self.doc.library(), self.session.library(), self.doc.around().options), ends.as_deref(), settled)
     }
 
     /// Whether a value of that name is given: an output, or an edge observed.
@@ -89,12 +89,12 @@ impl Open {
         gesture::names_values(self.doc.graph(), name) || self.session.observed().iter().any(|o| o.0 == name)
     }
 
-    /// Where the value shown as `name` comes from in its structure: an output's, or an edge's
-    /// observed, under any name the program running gives it.
+    /// Where the value shown as `name` comes from in its pipeline: an output's, or an edge's
+    /// observed, under any name the pipeline running gives it.
     fn given_by(&self, name: &str) -> Option<&End> {
         let g = self.doc.graph();
         let said = self.session.observed().iter().find(|o| o.0 == name).map(|o| &o.1);
-        let is = |e: &&mr_core::structure::EdgeSpec| e.observe.as_deref() == Some(name) || said.is_some_and(|s| EdgeId::of(e).to_string() == *s);
+        let is = |e: &&mr_core::pipeline::EdgeSpec| e.observe.as_deref() == Some(name) || said.is_some_and(|s| EdgeId::of(e).to_string() == *s);
         g.outputs.iter().find(|o| o.0 == name).map(|o| &o.1).or_else(|| g.edges.iter().find(is).map(|e| &e.from))
     }
 
@@ -110,8 +110,8 @@ impl Open {
         }
     }
 
-    /// Its name among the open programs (numbered where two share one).
-    /// Of a program run by its host, whether what runs is the source's text shown.
+    /// Its name among the open pipelines (numbered where two share one).
+    /// Of a pipeline run by its host, whether what runs is the source's text shown.
     pub fn running(&self) -> Option<Running> {
         let code = self.doc.code().filter(|_| self.doc.hosted().is_some())?;
         Some(match self.session.state() {
@@ -134,7 +134,7 @@ impl Open {
     }
 }
 
-/// Whether what a program run by its host runs is the source's text shown.
+/// Whether what a pipeline run by its host runs is the source's text shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Running {
     /// It runs the text shown.
@@ -144,9 +144,9 @@ pub enum Running {
     Live,
     /// The text shown is not saved: what runs was built from the file, or before.
     Unsaved,
-    /// Saved, being built: the program built before runs until the new one gave a frame.
+    /// Saved, being built: the pipeline built before runs until the new one gave a frame.
     Building,
-    /// Saved, it does not build (so many reasons): the program built before runs.
+    /// Saved, it does not build (so many reasons): the pipeline built before runs.
     Broken(usize),
     /// Saved, it does not build (so many reasons), and never did since it was opened: nothing
     /// runs, nothing is made of it.
@@ -161,9 +161,9 @@ impl std::fmt::Display for Running {
             Running::AsShown => write!(f, "runs as shown"),
             Running::Live => write!(f, "runs as shown, the knobs set live; not saved"),
             Running::Unsaved => write!(f, "not saved: what runs is the saved file's; saving builds it"),
-            Running::Building => write!(f, "saved, being built: the program before runs until it gave a frame"),
-            Running::Broken(1) => write!(f, "saved, does not build (1 reason): the program before runs"),
-            Running::Broken(n) => write!(f, "saved, does not build ({n} reasons): the program before runs"),
+            Running::Building => write!(f, "saved, being built: the pipeline before runs until it gave a frame"),
+            Running::Broken(1) => write!(f, "saved, does not build (1 reason): the pipeline before runs"),
+            Running::Broken(n) => write!(f, "saved, does not build ({n} reasons): the pipeline before runs"),
             Running::Unbuilt(1) => write!(f, "saved, does not build (1 reason): nothing runs until it builds"),
             Running::Unbuilt(n) => write!(f, "saved, does not build ({n} reasons): nothing runs until it builds"),
             Running::Waiting => write!(f, "saved, to be built"),
@@ -175,10 +175,10 @@ impl std::fmt::Display for Running {
 pub struct Line {
     /// Seconds since the editor started.
     pub at: f64,
-    /// The program it is of, if one.
+    /// The pipeline it is of, if one.
     pub graph: String,
     pub kind: Kind,
-    /// Where in the program; empty: nowhere.
+    /// Where in the pipeline; empty: nowhere.
     pub place: String,
     pub text: String,
 }
@@ -202,17 +202,17 @@ pub struct View {
     pub overlays: bool,
     /// A tile and the pixel of its picture pointed at by command.
     pub pointed: Option<(usize, [u32; 2])>,
-    /// The tile to be saved once it is drawn: program, output, file.
+    /// The tile to be saved once it is drawn: pipeline, output, file.
     pub to_save: Option<(u64, String, PathBuf)>,
-    /// The values the last frame drew, in whatever pane, window or dock peeked: the program, and
+    /// The values the last frame drew, in whatever pane, window or dock peeked: the pipeline, and
     /// the output (`None`: every one among the tiles of the View, those no value came of yet
     /// too).
     /// `None`: no frame is drawn, whoever runs the editor reading what it likes.
     pub drawn: Option<Vec<(u64, Option<String>)>>,
     /// Of those, the ones whose pictures the window's device makes of shared memory, no words
-    /// needed: program, output.
+    /// needed: pipeline, output.
     pub shared: Vec<(u64, String)>,
-    /// The programs a frame is asked of though paused: what the last gave was not opened here, and
+    /// The pipelines a frame is asked of though paused: what the last gave was not opened here, and
     /// is now asked for as words.
     pub again: Vec<u64>,
 }
@@ -225,14 +225,14 @@ pub struct Wanted {
 }
 
 pub struct Editor {
-    /// What the library declares; of an open program, its document says what its nodes are
+    /// What the library declares; of an open pipeline, its document says what its nodes are
     /// ([`Document::library`]).
     pub library: Described,
     pub graphs: Vec<Open>,
     /// The one shown, by its number.
     shown: Option<u64>,
     opened: u64,
-    /// The pose flown, one for every program; `None`: no program yet had an input to steer.
+    /// The pose flown, one for every pipeline; `None`: no pipeline yet had an input to steer.
     pub pose: Option<Pose>,
     /// Lengths flown per second.
     pub speed: f64,
@@ -240,20 +240,20 @@ pub struct Editor {
     pub held: bool,
     pub cap: Option<f64>,
     pub want: Option<f64>,
-    /// The programs listed, not shown as a tree of their kinds.
+    /// The pipelines listed, not shown as a tree of their kinds.
     pub picker_list: bool,
-    /// How the listed programs are ordered.
+    /// How the listed pipelines are ordered.
     pub picker_sort: crate::choose::Sort,
     /// What starts a worker process.
     pub launch: Launch,
     /// The device the window is drawn by; `None`: there is none.
     pub window: Option<Arc<Window>>,
-    /// Where the user's own programs are written: a new one, and an own copy of a shipped one.
-    pub programs: PathBuf,
+    /// Where the user's own pipelines are written: a new one, and an own copy of a shipped one.
+    pub pipelines: PathBuf,
     pub view: View,
     pub docks: Docks,
     /// The values that were taken out of the View since the editor started, each by its number
-    /// ([`Pane::View`]): program, output.
+    /// ([`Pane::View`]): pipeline, output.
     taken: Vec<(u64, String)>,
     /// A pane whose window is to come in front.
     pub to_focus: Option<Pane>,
@@ -262,7 +262,7 @@ pub struct Editor {
     pub preferences: bool,
     /// The hint line along the panes and the pickers shown.
     pub hints: bool,
-    /// The chain of post effects run after the programs: the editor's own setting, no program's.
+    /// The chain of post effects run after the pipelines: the editor's own setting, no pipeline's.
     pub chain: crate::chain::Setting,
     /// What the editor has to say, until it is read: at its start, and of an own copy made.
     pub notice: Option<String>,
@@ -275,7 +275,7 @@ pub struct Editor {
     pub sections: BTreeMap<String, bool>,
     /// What the library's entries shown are to have.
     pub filter: String,
-    /// The scores recorded of components.
+    /// The scores recorded of nodes.
     pub scores: Scores,
     /// What APIs keep on disk and what their devices are called, and whether either is shown.
     pub disk: kept::Asked<Disk>,
@@ -300,35 +300,35 @@ pub struct Editor {
     /// The editor is to close.
     pub leave: bool,
     started: Instant,
-    /// The program whose frames are measured because the Cost pane is shown.
+    /// The pipeline whose frames are measured because the Cost pane is shown.
     cost_measures: Option<u64>,
     pub leaving: Leaving,
     /// The files being read and written.
     pub files: Files,
-    /// The shipped program whose own copy is being made, and the commands to make of it.
+    /// The shipped pipeline whose own copy is being made, and the commands to make of it.
     copying: Option<(u64, Vec<Command>)>,
-    /// What was read of the programs the picker lists ([`Editor::read_heads`]), kept across
+    /// What was read of the pipelines the picker lists ([`Editor::read_heads`]), kept across
     /// openings; the picker opened the files were last looked at for, those looked at.
     pub heads: choose::Heads,
     /// The tour played, if one is.
     pub tour: Option<crate::tour::Playing>,
     heads_of: u64,
     looked: BTreeSet<PathBuf>,
-    /// Each program's modification time and size when its head was last read: kept across
+    /// Each pipeline's modification time and size when its head was last read: kept across
     /// openings of the picker, a file is read again only when they change.
     stamps: BTreeMap<PathBuf, choose::Stamp>,
     /// Another waits for the renderers' threads ([`Editor::hand_over`]).
     outlived: bool,
 }
 
-/// The programs directory of a test's editors (`Launch::TestThread`): the test's own, by its
+/// The pipelines directory of a test's editors (`Launch::TestThread`): the test's own, by its
 /// thread's name, in this process, the same for every editor the thread makes, as a restarted
 /// editor's is, and taken away as the thread ends.
-fn test_programs() -> PathBuf {
+fn test_pipelines() -> PathBuf {
     thread_local! {
         static OWN: mr_seeded::Scratch = {
             let name = std::thread::current().name().unwrap_or("test").chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect::<String>();
-            mr_seeded::Scratch::new(&format!("programs-{name}"))
+            mr_seeded::Scratch::new(&format!("pipelines-{name}"))
         };
     }
     OWN.with(|dir| dir.to_path_buf())
@@ -353,7 +353,7 @@ impl Default for Editor {
             want: None,
             launch: Launch::default(),
             window: None,
-            programs: PathBuf::from("."),
+            pipelines: PathBuf::from("."),
             view: View { overlays: true, ..View::default() },
             docks: Docks::default(),
             taken: vec![],
@@ -400,9 +400,9 @@ impl Default for Editor {
     }
 }
 
-/// What is warned of the components a program defines, `declared`.
+/// What is warned of the nodes a pipeline defines, `declared`.
 fn own_warned(declared: &[mr_core::worker::Declared]) -> Vec<String> {
-    declared.iter().flat_map(|d| mr_core::model::unstated(&format!("component `{}`", d.name), &d.knobs)).collect()
+    declared.iter().flat_map(|d| mr_core::model::unstated(&format!("node `{}`", d.name), &d.knobs)).collect()
 }
 
 /// `path` as one file is told from another.
@@ -422,7 +422,7 @@ impl Editor {
         let mut editor = Editor::default();
         editor.launch = launch;
         if let Launch::TestThread = launch {
-            editor.programs = test_programs();
+            editor.pipelines = test_pipelines();
         }
         editor
     }
@@ -433,14 +433,14 @@ impl Editor {
         self.view.fullscreen.then_some(active.or(self.docks.centre)).flatten()
     }
 
-    /// The value pane `p` shows, if it is one taken out of the View: its program, and its name.
+    /// The value pane `p` shows, if it is one taken out of the View: its pipeline, and its name.
     pub fn taken(&self, p: Pane) -> Option<(&Open, &str)> {
         let Pane::View(n) = p else { return None };
         let (id, output) = self.taken.get(n as usize)?;
         Some((self.graphs.iter().find(|o| o.id == *id)?, output))
     }
 
-    /// What pane `p` is called: a value taken out by its name, and its program's among several.
+    /// What pane `p` is called: a value taken out by its name, and its pipeline's among several.
     pub fn title(&self, p: Pane) -> String {
         match self.taken(p) {
             Some((o, output)) if self.graphs.len() > 1 => format!("{output} · {}", o.name(&self.graphs)),
@@ -454,7 +454,7 @@ impl Editor {
         format!("{} {}", p.about().icon, self.title(p))
     }
 
-    /// The panes of the values taken out of the View, as the programs keep them
+    /// The panes of the values taken out of the View, as the pipelines keep them
     /// ([`Around::panes`]) and as far as each is given and goes to the view, are in the docks, and
     /// no others are.
     fn take_out(&mut self) {
@@ -473,7 +473,7 @@ impl Editor {
         self.keep_places();
     }
 
-    /// Where the values taken out of the View are now is kept with their programs.
+    /// Where the values taken out of the View are now is kept with their pipelines.
     fn keep_places(&mut self) {
         for p in self.docks.taken() {
             let Pane::View(n) = p else { continue };
@@ -486,7 +486,7 @@ impl Editor {
         }
     }
 
-    /// The pane in which value `output` of program `id` is shown.
+    /// The pane in which value `output` of pipeline `id` is shown.
     fn pane_of(&self, id: u64, output: &str) -> Pane {
         let mut taken = self.docks.taken().into_iter();
         taken.find(|p| self.taken(*p).is_some_and(|(o, name)| (o.id, name) == (id, output))).unwrap_or(Pane::VIEW)
@@ -508,7 +508,7 @@ impl Editor {
         self.note(graph, Said::new(Kind::Other, "", text));
     }
 
-    /// Adds what is warned of the library or of a program's own components to the log, each once.
+    /// Adds what is warned of the library or of a pipeline's own nodes to the log, each once.
     pub fn warn(&mut self, warned: Vec<String>) {
         for text in warned.into_iter().map(|w| format!("warning: {w}")) {
             if !self.log.iter().any(|l| l.text == text) {
@@ -553,9 +553,9 @@ impl Editor {
         }
     }
 
-    /// The outputs of program `i` shown or used ([`Session::show`]): those going to the view that are
-    /// drawn ([`View::drawn`]), the one to be saved; all while the tour looks for a picture in
-    /// the program shown.
+    /// The outputs of pipeline `i` shown or used ([`Session::show`]): those going to the view that
+    /// are drawn ([`View::drawn`]), the one to be saved; all while the tour looks for a picture in
+    /// the pipeline shown.
     fn outputs_read(&self, i: usize) -> Option<Vec<String>> {
         let open = &self.graphs[i];
         let tour = self.tour.as_ref().is_some_and(|t| t.reads_outputs());
@@ -565,7 +565,7 @@ impl Editor {
         let is = |t: &(u64, Option<String>), name: &str| t.0 == open.id && t.1.as_deref().map_or(open.doc.around().apart(name).is_none(), |n| n == name);
         let drawn = |name: &str| self.view.drawn.as_ref().is_none_or(|d| d.iter().any(|t| is(t, name)));
         let viewed = |name: &&String| open.doc.around().viewed(name) && drawn(name);
-        // An observed edge is given under the names it says, beside the program's outputs.
+        // An observed edge is given under the names it says, beside the pipeline's outputs.
         let observed = open.session.observed().iter().map(|o| &o.0);
         let beside = open.session.beside();
         let mut names: Vec<String> = open.doc.graph().outputs.iter().map(|o| &o.0).chain(&beside).chain(observed).filter(viewed).cloned().collect();
@@ -584,8 +584,8 @@ impl Editor {
             Which::Named(n) => o.name(&self.graphs) == *n,
         });
         at.ok_or_else(|| match which {
-            Which::Named(n) => format!("no open program `{n}`"),
-            _ => "no program is open".into(),
+            Which::Named(n) => format!("no open pipeline `{n}`"),
+            _ => "no pipeline is open".into(),
         })
     }
 
@@ -594,12 +594,12 @@ impl Editor {
         Ok(&mut self.graphs[at])
     }
 
-    /// Whether any open program has unsaved edits.
+    /// Whether any open pipeline has unsaved edits.
     fn unsaved(&self) -> bool {
         self.graphs.iter().any(|o| o.doc.dirty())
     }
 
-    /// No file is being read or written, and every open program's newest build gave a frame of
+    /// No file is being read or written, and every open pipeline's newest build gave a frame of
     /// every output asked for, failed, or does not compile.
     pub fn compiled(&self) -> bool {
         !self.files.busy() && !self.graphs.iter().any(|o| matches!(o.session.state(), State::Compiling { .. }))
@@ -615,7 +615,7 @@ impl Editor {
         }
         let mut commands = self.queue.drain().into_iter();
         while let Some(c) = commands.next() {
-            // What follows a program being read waits for it, as does what asks whether a program
+            // What follows a pipeline being read waits for it, as does what asks whether a pipeline
             // is saved while one is being written.
             if self.files.reading() || (self.files.writing() && c.asks_saved()) {
                 self.queue.hold(std::iter::once(c).chain(commands));
@@ -665,7 +665,7 @@ impl Editor {
             }
             let mut lines = vec![];
             open.session.tick(&drive, &mut lines);
-            // Its source built anew is shown: the document is its structure from now on.
+            // Its source built anew is shown: the document is its pipeline from now on.
             if let Some(rebuilt) = open.session.rebuilt() {
                 warned.extend(own_warned(&rebuilt.reported.own));
                 if let Some(other) = open.doc.rebuilt(rebuilt) {
@@ -688,8 +688,8 @@ impl Editor {
         refused
     }
 
-    /// The Cost pane shown has the frames of the shown program measured (the option
-    /// `time_functions`); hidden again, or another program shown, what it turned on is turned off
+    /// The Cost pane shown has the frames of the shown pipeline measured (the option
+    /// `time_functions`); hidden again, or another pipeline shown, what it turned on is turned off
     /// again: measuring each node's time turned on itself stays.
     fn measure_for_cost(&mut self) {
         let wanted = Pane::named("cost").is_some_and(|p| self.docks.visible(p));
@@ -736,7 +736,7 @@ impl Editor {
         refused
     }
 
-    /// Reads on threads, once per picker opened, the programs the picker open lists with
+    /// Reads on threads, once per picker opened, the pipelines the picker open lists with
     /// `typed` in its filter that are not read yet or changed (modification time or size) since
     /// they were; each shows what was read once it is. What was read is kept across openings.
     pub(crate) fn read_heads(&mut self, typed: &str) {
@@ -782,10 +782,10 @@ impl Editor {
         refused
     }
 
-    /// Writes a new program's source to `file` (`None`: the first free `new.rs` where the user's
-    /// own programs are), refused where a file is there, and opens it, not built.
-    fn new_program(&mut self, file: Option<PathBuf>) -> Result<(), String> {
-        let free = |n: usize| self.programs.join(if n == 1 { "new.rs".into() } else { format!("new{n}.rs") });
+    /// Writes a new pipeline's source to `file` (`None`: the first free `new.rs` where the user's
+    /// own pipelines are), refused where a file is there, and opens it, not built.
+    fn new_pipeline(&mut self, file: Option<PathBuf>) -> Result<(), String> {
+        let free = |n: usize| self.pipelines.join(if n == 1 { "new.rs".into() } else { format!("new{n}.rs") });
         let path = file.unwrap_or_else(|| (1..).map(free).find(|p| !p.exists()).expect("a free name"));
         let said = |e: std::io::Error| format!("{}: {e}", path.display());
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(said)?;
@@ -795,12 +795,12 @@ impl Editor {
         Ok(())
     }
 
-    /// Reads the program at `path` on a thread; it is opened once read (`copy`: as a copy).
+    /// Reads the pipeline at `path` on a thread; it is opened once read (`copy`: as a copy).
     fn read(&mut self, path: PathBuf, copy: bool) {
         self.read_with(path, copy, Settings::default())
     }
 
-    /// [`Editor::read`], a program's structure given `settings`.
+    /// [`Editor::read`], a pipeline given `settings`.
     fn read_with(&mut self, path: PathBuf, copy: bool, settings: Settings) {
         let work = path.clone();
         self.files.put(&path, Way::Read, move || {
@@ -812,7 +812,7 @@ impl Editor {
         });
     }
 
-    /// Writes the program shown to `to` (`None`: its file) on a thread, as it is now: it is saved
+    /// Writes the pipeline shown to `to` (`None`: its file) on a thread, as it is now: it is saved
     /// as of this text once written, whatever was edited meanwhile.
     fn write(&mut self, to: Option<PathBuf>) -> Result<(), String> {
         let open = self.get(&Which::Shown)?;
@@ -822,7 +822,7 @@ impl Editor {
             let done = std::fs::write(&work, &text).map_err(|e| format!("{}: {e}", work.display()));
             Box::new(move |e: &mut Editor| {
                 done?;
-                // A program's source written to another file is that file's program, opened.
+                // A pipeline's source written to another file is that file's pipeline, opened.
                 if opens {
                     e.push(Command::Open { path: work.display().to_string(), beside: false });
                     e.say("", format!("saved {}, opened", work.display()));
@@ -860,7 +860,7 @@ impl Editor {
 
     /// What a picker chooses among, `typed` in its filter.
     pub fn offer<'a>(&'a self, typed: &'a str) -> Offer<'a> {
-        static EMPTY: std::sync::LazyLock<(mr_core::BuiltStructure, Around)> = std::sync::LazyLock::new(Default::default);
+        static EMPTY: std::sync::LazyLock<(mr_core::BuiltPipeline, Around)> = std::sync::LazyLock::new(Default::default);
         let (graph, around) = self.shown().map_or((&EMPTY.0, &EMPTY.1), |o| (o.doc.graph(), o.doc.around()));
         let asked = self.shown().map(|o| &o.asks.asked);
         let library = self.shown().map_or(&self.library, |o| o.doc.library());
@@ -889,7 +889,7 @@ impl Editor {
                 Command::Save | Command::Close(_) | Command::Discard(_) | Command::Restart(_)
                     if shown.is_none() =>
                 {
-                    "no program is shown"
+                    "no pipeline is shown"
                 }
                 _ => return None,
             },
@@ -906,7 +906,7 @@ impl Editor {
         of.with(s.status())
     }
 
-    /// Makes `change` of the program at `at`.
+    /// Makes `change` of the pipeline at `at`.
     fn around(&mut self, at: usize, change: &Change) -> Result<(), String> {
         let open = &self.graphs[at];
         change.refused(open.doc.graph(), open.doc.library(), open.session.observed())?;
@@ -921,8 +921,8 @@ impl Editor {
         Ok(())
     }
 
-    /// Puts the program `more` beside what the shown one has (another of what is selected).
-    fn paste(&mut self, more: &mr_core::BuiltStructure) -> Result<(), String> {
+    /// Puts the pipeline `more` beside what the shown one has (another of what is selected).
+    fn paste(&mut self, more: &mr_core::BuiltPipeline) -> Result<(), String> {
         let open = self.get(&Which::Shown)?;
         let (edit, items) = gesture::paste(open.doc.graph(), more);
         open.doc.edit(&edit)?;
@@ -933,11 +933,11 @@ impl Editor {
 
 
     /// What is selected, its edges among them with it.
-    fn selection(&mut self) -> Result<mr_core::BuiltStructure, String> {
+    fn selection(&mut self) -> Result<mr_core::BuiltPipeline, String> {
         let open = self.get(&Which::Shown)?;
         let part = gesture::fragment(open.doc.graph(), &open.selected);
-        match part.nodes.is_empty() && part.inputs.is_empty() {
-            true => Err("no node is selected".into()),
+        match part.instances.is_empty() && part.inputs.is_empty() {
+            true => Err("no node instance is selected".into()),
             false => Ok(part),
         }
     }
@@ -951,7 +951,7 @@ impl Editor {
         self.say_reasons(self.graphs.len() - 1);
     }
 
-    /// Says why the program at `at`, just opened, does not build, if it does not: a source that
+    /// Says why the pipeline at `at`, just opened, does not build, if it does not: a source that
     /// does not build is open all the same.
     fn say_reasons(&mut self, at: usize) {
         let name = self.graphs[at].name(&self.graphs);
@@ -961,7 +961,7 @@ impl Editor {
         }
     }
 
-    /// The program `doc` of the number `id`, its session started.
+    /// The pipeline `doc` of the number `id`, its session started.
     fn start(&mut self, id: u64, mut doc: Document) -> Open {
         let around = doc.around().clone();
         let source = doc.take_source();
@@ -973,11 +973,11 @@ impl Editor {
             self.pose = boundary::pose(doc.graph(), &lib);
         }
         let drive = Drive { pose: self.pose.as_ref(), paused: self.paused, held: self.held, cap: self.cap, want: self.want, launch: self.launch, chain: &self.chain };
-        // A source's worker runs its own structure: what is laid over it is followed.
+        // A source's worker runs its own pipeline: what is laid over it is followed.
         let mut switched = Switched::default();
         let asks = Asks::of(&doc, &lib, &around);
         if source.is_none() {
-            switched.look((asks.change, &asks.asked.structure), (doc.library(), &lib, around.options), None, false);
+            switched.look((asks.change, &asks.asked.pipeline), (doc.library(), &lib, around.options), None, false);
         }
         let session = match source {
             Some(source) => Session::hosted(&doc.name(), source, &around, &drive, self.leaving.clone()),
@@ -986,20 +986,20 @@ impl Editor {
         Open { id, followed: doc.version(), doc, session, switched, asks, selected: vec![] }
     }
 
-    /// Whether the user's own copy of the shipped program `id` is being made.
+    /// Whether the user's own copy of the shipped pipeline `id` is being made.
     pub(crate) fn copying(&self, id: u64) -> bool {
         self.copying.as_ref().is_some_and(|c| c.0 == id)
     }
 
-    /// Makes the user's own copy of the shipped program `id`, for `first`, the first edit of it:
-    /// its source in a new file where their programs are (the first free name; no file there is
+    /// Makes the user's own copy of the shipped pipeline `id`, for `first`, the first edit of it:
+    /// its source in a new file where their pipelines are (the first free name; no file there is
     /// written over), built and opened on a thread; then in the shipped one's place, fed and shown
     /// as it was, `first` made of it.
     fn own_copy(&mut self, id: u64, first: Command) -> Result<(), String> {
         let doc = &self.graphs[self.find(&Which::Id(id))?].doc;
-        let shipped = doc.shipped().ok_or("it is no shipped program")?;
+        let shipped = doc.shipped().ok_or("it is no shipped pipeline")?;
         let (text, settings) = (doc.text(), doc.settings().clone());
-        let mut names = (1..).map(|n| self.programs.join(if n == 1 { format!("{shipped}.rs") } else { format!("{shipped}{n}.rs") }));
+        let mut names = (1..).map(|n| self.pipelines.join(if n == 1 { format!("{shipped}.rs") } else { format!("{shipped}{n}.rs") }));
         let (path, mut file) = loop {
             let path = names.next().expect("unbounded");
             match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -1018,9 +1018,9 @@ impl Editor {
         Ok(())
     }
 
-    /// The own copy of the shipped program `shipped`, open as `id`, was read from `path`: it takes
+    /// The own copy of the shipped pipeline `shipped`, open as `id`, was read from `path`: it takes
     /// its place, and the edits waiting for it are made. One that does not build is opened beside,
-    /// the shipped program going on.
+    /// the shipped pipeline going on.
     fn copied_own(&mut self, id: u64, shipped: &str, path: &Path, read: Result<Document, String>) -> Result<(), String> {
         let waiting = self.copying.take().map_or(vec![], |c| c.1);
         let doc = read?;
@@ -1036,14 +1036,14 @@ impl Editor {
         let open = &mut self.graphs[at];
         open.selected = was.selected.clone();
         self.shown = Some(id);
-        let said = format!("{shipped} is a shipped program: it is edited as your own copy, {}, open in its place", path.display());
+        let said = format!("{shipped} is a shipped pipeline: it is edited as your own copy, {}, open in its place", path.display());
         let name = self.graphs[at].name(&self.graphs);
         self.note(&name, Said::new(Kind::File, "", said.clone()));
         self.notice.get_or_insert(said);
         waiting.into_iter().try_for_each(|c| self.make(c))
     }
 
-    /// Opens a program as it was; its number.
+    /// Opens a pipeline as it was; its number.
     pub(crate) fn reopen(&mut self, was: &Was) -> Result<u64, String> {
         let mut doc = match (&was.text, &was.path) {
             (Some(text), Some(path)) => Document::draft(path, &was.settings, text)?,
@@ -1057,7 +1057,7 @@ impl Editor {
         Ok(self.opened)
     }
 
-    /// The program open at `at`, closed.
+    /// The pipeline open at `at`, closed.
     fn close(&mut self, at: usize) {
         let open = self.graphs.remove(at);
         if Some(open.id) == self.shown {
@@ -1072,7 +1072,7 @@ impl Editor {
         self.recent.truncate(RECENT);
     }
 
-    /// Makes one command, or says why it cannot be. An edit of a shipped program is made in the
+    /// Makes one command, or says why it cannot be. An edit of a shipped pipeline is made in the
     /// user's own copy of it ([`Editor::own_copy`]); what follows waits with it.
     fn make(&mut self, c: Command) -> Result<(), String> {
         if let Some((_, waiting)) = &mut self.copying {
@@ -1087,14 +1087,14 @@ impl Editor {
         }
     }
 
-    /// [`Editor::make`], of the programs as they are open.
+    /// [`Editor::make`], of the pipelines as they are open.
     fn make_here(&mut self, c: Command) -> Result<(), String> {
         match c {
             Command::Edit(which, edit) => {
                 let (edit, not_kept) = match edit {
-                    Edit::SetComponent { id, component } => {
+                    Edit::SetNode { id, node } => {
                         let doc = &self.graphs[self.find(&which)?].doc;
-                        gesture::change_component(doc.library(), doc.graph(), &id, &component)
+                        gesture::change_node(doc.library(), doc.graph(), &id, &node)
                     }
                     edit => (edit, vec![]),
                 };
@@ -1124,7 +1124,7 @@ impl Editor {
                 }
             }
             Command::Open { path, beside } => {
-                // A program opened given settings is another document of it, as one beside.
+                // A pipeline opened given settings is another document of it, as one beside.
                 let (path, settings) = crate::doc::opened(&path)?;
                 let open = self.graphs.iter().find(|o| o.doc.path.as_ref().is_some_and(|p| same_file(p, &path)));
                 if let Some(id) = open.filter(|_| !beside && settings.is_empty()).map(|o| o.id) {
@@ -1135,7 +1135,7 @@ impl Editor {
                 self.remember(&path);
             }
             Command::OpenCopy(path) => self.read(PathBuf::from(path), true),
-            Command::New(file) => self.new_program(file.map(PathBuf::from))?,
+            Command::New(file) => self.new_pipeline(file.map(PathBuf::from))?,
             Command::Save => self.write(None)?,
             Command::SaveAs(path) => self.write(Some(PathBuf::from(path)))?,
             Command::Close(which) => {
@@ -1229,7 +1229,7 @@ impl Editor {
             Command::Pick { items, add } => {
                 let open = self.get(&Which::Shown)?;
                 if let Some(no) = items.iter().find(|i| !i.is_in(open.doc.graph())) {
-                    return Err(format!("the program has no {no:?}"));
+                    return Err(format!("the pipeline has no {no:?}"));
                 }
                 match add {
                     true => items.into_iter().for_each(|i| match open.selected.iter().position(|s| *s == i) {
@@ -1292,7 +1292,7 @@ impl Editor {
                 let at = self.find(&which)?;
                 let open = &mut self.graphs[at];
                 if !item.is_in(open.doc.graph()) {
-                    return Err(format!("the program has no {item:?}"));
+                    return Err(format!("the pipeline has no {item:?}"));
                 }
                 open.selected = vec![item];
                 let id = open.id;
@@ -1321,12 +1321,12 @@ impl Editor {
             Command::Cap(fps) => self.cap = rate(fps)?,
             Command::Want(fps) => self.want = rate(fps)?,
             Command::Fly { go, turn: [yaw, pitch] } => {
-                let pose = self.pose.as_mut().ok_or("no open program has an input to fly")?;
+                let pose = self.pose.as_mut().ok_or("no open pipeline has an input to fly")?;
                 pose.go(go);
                 pose.turn(yaw, pitch);
             }
             Command::Place(eye, [yaw, pitch]) => {
-                let pose = self.pose.as_mut().ok_or("no open program has an input to fly")?;
+                let pose = self.pose.as_mut().ok_or("no open pipeline has an input to fly")?;
                 *pose = Pose { eye, yaw, pitch };
                 for open in &mut self.graphs {
                     open.session.jump();
@@ -1344,7 +1344,7 @@ impl Editor {
             Command::Overlays(o) => self.view.overlays = o,
             Command::SeeEdge(id) => {
                 let graph = self.get(&Which::Shown)?.doc.graph();
-                let seen = gesture::observe(graph, &id).ok_or(format!("the program has no edge {id}"))?;
+                let seen = gesture::observe(graph, &id).ok_or(format!("the pipeline has no edge {id}"))?;
                 self.see(&id.from, seen)?;
             }
             Command::SeePort(from) => {
@@ -1379,7 +1379,7 @@ impl Editor {
         gesture::handed_out(open.doc.library(), open.doc.graph(), from).map_err(|no| format!("{from} cannot be shown: it {no}"))?;
         let made = made.map(|c| self.make(c)).transpose()?.is_some();
         let open = self.get(&Which::Shown)?;
-        // An edge observed is seen under every name its program gives it.
+        // An edge observed is seen under every name its pipeline gives it.
         let edge = open.doc.graph().edges.iter().find(|e| e.observe.as_deref() == Some(&name)).map(|e| EdgeId::of(e).to_string());
         let names = open.session.observed().iter().filter(|o| Some(&o.1) == edge.as_ref()).map(|o| o.0.clone());
         let names: Vec<String> = std::iter::once(name).chain(names).collect();
@@ -1401,7 +1401,7 @@ impl Editor {
         Ok(())
     }
 
-    /// Takes the pose of the first open program that states one, if none is flown yet.
+    /// Takes the pose of the first open pipeline that states one, if none is flown yet.
     fn steer(&mut self) {
         if self.pose.is_none() {
             self.pose = self.graphs.iter().find_map(|o| boundary::pose(o.doc.graph(), o.doc.library().lib()));

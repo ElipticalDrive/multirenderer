@@ -34,7 +34,7 @@ pub fn stretch() -> Result<Option<f64>, String> {
 /// wanted. Gives each frame's time (seconds) and the circumstance's name.
 pub fn time(renderer: &str, size: Option<[u32; 2]>, frames: usize, frame: impl FnMut() -> Result<(), String>) -> Result<(Vec<f64>, String), String> {
     let (cap, want) = rates()?;
-    let circumstance = Circumstance { renderer: renderer.into(), size: said(size), name: "the view the program states".into() };
+    let circumstance = Circumstance { renderer: renderer.into(), size: said(size), name: "the view the pipeline states".into() };
     let mut pacer = Pacer::new(cap.or(want), want, circumstance.clone())?;
     let times = speed::timed(&mut pacer, &mut Wall::new(), 3, frames.max(1), frame)?;
     let mut ms: Vec<f64> = times.iter().map(|t| t * 1e3).collect();
@@ -74,7 +74,7 @@ fn commit() -> String {
 /// What a `time` run measured, for its entries.
 pub struct Measured<'a> {
     pub path: &'a str,
-    pub structure: &'a mr_core::BuiltStructure,
+    pub pipeline: &'a mr_core::BuiltPipeline,
     pub knobs: Vec<String>,
     pub size: Option<[u32; 2]>,
     pub devices: Vec<String>,
@@ -90,7 +90,7 @@ pub fn entries(m: &Measured) -> Result<Vec<Entry>, String> {
     let mut knobs = m.knobs.clone();
     knobs.sort();
     let what = What {
-        program: speed::identity(&mr_core::structure::by_name(m.structure)?),
+        compiled: speed::identity(&mr_core::pipeline::by_name(m.pipeline)?),
         name: m.path.into(),
         knobs: knobs.join(" "),
         sizes: said(m.size),

@@ -18,17 +18,17 @@
 //! On Windows, which lets no file in use be written, a host runs from a copy of its program and of
 //! the shared libraries beside it, so a source or the library may be changed and built while it runs.
 //!
-//! What the components a source defines run is derived by its host's build as the library's
-//! build derives it of a renderer of `programs/` ([`Own`]): the source's file is a part
+//! What the nodes a source defines run is derived by its host's build as the library's
+//! build derives it of a renderer of `pipelines/` ([`Own`]): the source's file is a part
 //! (`source/NAME.rs`), running what it names; so a far machine running a host's program states
-//! its own components' code as a shipped program's does ([`mr_core::far::identity`]). Asked
+//! its own nodes' code as a shipped program's does ([`mr_core::far::identity`]). Asked
 //! [`FAR`], a host's program serves as a far machine ([`main`], [`far_side`]).
 //!
 //! Nodes of a source's own may be laid out as the library's are, in the directory of its stem
 //! (`NAME/nodes/TYPE/`, `build/nodes.rs`), of the library's node types: the host's build finds them
 //! and writes their module, which the source includes
 //! (`mod nodes { include!(concat!(env!("OUT_DIR"), "/NAME.nodes.rs")); }`) and places from
-//! (`s.own_node("NODE", nodes::TYPE::NODE)`).
+//! (`s.own_instance("NODE", nodes::TYPE::NODE)`).
 //!
 //! A host is built ([`build`]), then started as a worker ([`start`]) compiling with the options
 //! it is handed on its command line, as the workspace's own program takes them
@@ -39,11 +39,11 @@
 //! the host and its source each with its file, line and column ([`Diagnostic`]); a build that
 //! fails is reported so, never a panic.
 //!
-//! The components a source defines ([`mr_core::Structure::own_node`]) are added to the library
+//! The nodes a source defines ([`mr_core::Pipeline::own_instance`]) are added to the library
 //! its host compiles with ([`crate::assembled`]), and the worker reports them ([`reported`]).
-//! They meet the checks a library component meets, through the same functions, asked of the
+//! They meet the checks a library node meets, through the same functions, asked of the
 //! host's program by its argument [`CHECK`] ([`check`]; in this process: [`checks`]); a
-//! program's own component costs its own checks only.
+//! program's own node costs its own checks only.
 use std::{
     env::consts::DLL_EXTENSION,
     fmt, fs,
@@ -56,18 +56,18 @@ use std::{
 use cargo_metadata::{Message, diagnostic::DiagnosticLevel};
 use mr_core::{
     model::unstated,
-    BuiltStructure, Library, Options, Program, Worker,
-    check::{self, Sampling},
+    BuiltPipeline, Library, Options, CompiledPipeline, Worker,
+    scoring::{self, Sampling},
     guard,
     known::StateReads,
     meta, on_disk,
-    structure::{self, Assembled, Build, RENDERER, Settings},
+    pipeline::{self, Assembled, Build, RENDERER, Settings},
     worker::{self, Reported},
 };
 
 use crate::libraries::made_of;
 
-/// What the components a renderer's source defines run, as its host's build derives it of the
+/// What the nodes a renderer's source defines run, as its host's build derives it of the
 /// source by the library's rule ([`mr_core::far::Code`]): the source's part (`source/NAME.rs`),
 /// its digest, and the parts it runs, its own first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,7 +92,7 @@ fn crates() -> (PathBuf, PathBuf) {
     (parts.into(), parts.join("..").join("mr-core").join("src"))
 }
 
-/// What the components the renderer source `source` defines run ([`Own`]), derived now by the
+/// What the nodes the renderer source `source` defines run ([`Own`]), derived now by the
 /// rule its host's build follows: what a host built of it as it is now states.
 pub fn derived(source: &Path) -> Own {
     let (parts, core) = crates();
@@ -253,19 +253,19 @@ fn said(message: String) -> Vec<Diagnostic> {
     vec![Diagnostic { error: true, file: None, line: 0, column: 0, message }]
 }
 
-/// The host's build script: the workspace's (`root`'s `build.rs`), then what the components
+/// The host's build script: the workspace's (`root`'s `build.rs`), then what the nodes
 /// each of `sources` defines run ([`Own`]), written beside its output as `own.rs` (`fn own(K)`),
 /// where it changes; `of`: what the host is of.
 fn build_script(root: &Path, of: &Path, sources: &[PathBuf]) -> String {
     let (parts, core) = crates();
     let [code, nodes] = ["code.rs", "nodes.rs"].map(|f| parts.join("build").join(f));
-    let mut watched: Vec<PathBuf> = crate::KINDS.iter().chain(&["src", "programs"]).map(|k| parts.join(k)).collect();
+    let mut watched: Vec<PathBuf> = crate::KINDS.iter().chain(&["src", "pipelines"]).map(|k| parts.join(k)).collect();
     watched.push(core.clone());
     watched.extend(sources.iter().flat_map(|s| [s.clone(), s.with_extension("")]));
     let watched: Vec<String> = watched.iter().map(|p| p.display().to_string()).collect();
     format!(
         "//! The build script of the host of {of:?}, made by mr_parts::host: the workspace's,\n\
-         //! then what the components each renderer there defines run.\n\
+         //! then what the nodes each renderer there defines run.\n\
          #[path = {workspace:?}]\nmod workspace;\n#[allow(dead_code)]\n#[path = {code:?}]\nmod code;\n\
          #[allow(dead_code)]\n#[path = {nodes:?}]\nmod nodes;\n\n\
          use std::path::Path;\n\n\
@@ -531,14 +531,14 @@ pub fn start(host: &Host, options: &Options) -> Worker {
     start_with(host, options, &Settings::default())
 }
 
-/// [`start`], its structure given `settings` ([`serve`]).
+/// [`start`], its pipeline given `settings` ([`serve`]).
 pub fn start_with(host: &Host, options: &Options, settings: &Settings) -> Worker {
     let mut command = command(host, options);
     command.args(settings.words());
     Worker::start(&host.renderer(), command, "")
 }
 
-/// The library a structure the worker reported ([`Reported`]) is shown and fed by in another
+/// The library a pipeline the worker reported ([`Reported`]) is shown and fed by in another
 /// process: this crate's, what the program defines added as declared ([`Reported::added`]).
 pub fn library(reported: &Reported) -> Library {
     reported.added(crate::library())
@@ -549,33 +549,33 @@ fn lines(d: Vec<Diagnostic>) -> String {
     d.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")
 }
 
-/// The structure the renderer source `source` builds, with the places of its calls, as the
+/// The pipeline the renderer source `source` builds, with the places of its calls, as the
 /// worker process of its host reports it; why there is none in words, each diagnostic a line.
-pub fn structure(source: &Path) -> Result<BuiltStructure, String> {
-    reported(source).map(|r| r.structure)
+pub fn pipeline(source: &Path) -> Result<BuiltPipeline, String> {
+    reported(source).map(|r| r.pipeline)
 }
 
-/// [`structure`] with the components the source defines, as the worker reports them.
+/// [`pipeline`] with the nodes the source defines, as the worker reports them.
 pub fn reported(source: &Path) -> Result<Reported, String> {
     let worker = start(&build(source).map_err(lines)?, &Options::default());
-    worker.structure().wait().map_err(|f| f.to_string())?
+    worker.pipeline().wait().map_err(|f| f.to_string())?
 }
 
-/// What `R` builds given `settings` ([`crate::assembled_with`]), the components it defines running
+/// What `R` builds given `settings` ([`crate::assembled_with`]), the nodes it defines running
 /// `own`.
 fn made<R: Build>(own: &Own, settings: &Settings) -> Result<Assembled, String> {
-    let mut made = crate::assembled_with(structure::build::<R>, settings)?;
+    let mut made = crate::assembled_with(pipeline::build::<R>, settings)?;
     own.put(&mut made);
     Ok(made)
 }
 
-/// Serves the renderer `R` as a worker ([`worker::serve_built`]): its structure, as an instance
+/// Serves the renderer `R` as a worker ([`worker::serve_built`]): its pipeline, as an instance
 /// of it builds it, given the settings its command line gives ([`crate::assembled_with`]), compiled with
-/// this library and the components it defines (running `own`), and the options its command
+/// this library and the nodes it defines (running `own`), and the options its command
 /// line gives ([`options_given`]).
 pub fn serve<R: Build>(own: Own) -> Result<(), String> {
     let (options, settings) = (options_given()?, Settings::given()?);
-    let compile = move |a: &Assembled| Program::compile_with(&a.structure, &a.library, options);
+    let compile = move |a: &Assembled| CompiledPipeline::compile_with(&a.pipeline, &a.library, options);
     worker::serve_built(settings, move |settings| made::<R>(&own, settings), compile)
 }
 
@@ -593,7 +593,7 @@ fn far<R: Build>(own: Own) -> Result<(), String> {
     let key = mr_core::far::Key::from_env(FAR_KEY)?;
     let address = std::env::args().nth(2).filter(|a| !a.starts_with("--") && !a.contains('='));
     let address = address.map(|a| a.parse().map_err(|e| format!("`{a}` is no address: {e}"))).transpose()?;
-    let compile = move |a: &Assembled| Program::compile_with(&a.structure, &a.library, options);
+    let compile = move |a: &Assembled| CompiledPipeline::compile_with(&a.pipeline, &a.library, options);
     mr_core::far::serve(address, key, move || made::<R>(&own, &settings), compile)
 }
 
@@ -622,28 +622,28 @@ pub struct Checked {
 /// The line of a host's program saying a failure ([`main`]).
 const FAILED: &str = "failed: ";
 
-/// The checks of what `a`'s program defines. Its components, each as a component of the library is
+/// The checks of what `a`'s program defines. Its nodes, each as a node of the library is
 /// checked: the library takes it ([`meta::refusal`]), every feature it declares can be on
-/// ([`check::never_on`]), what is warned of its knobs is said ([`unstated`]), it declares the state it reads
-/// ([`check::state_reads`]), it answers alike given back what it kept on disk ([`check::given_back`]), and, where it names its reference, or some judge the source it is, its check against
-/// that one at every placement its code offers ([`check::check`], over `sampling`), each
-/// score judged by the loss the component states alone ([`guard::beyond_loss`]: one not reachable on
-/// this machine is no failure). One no reference judges meets the first four. Each way it gives a
-/// node of its own is held to what it says it loses, as a type's is ([`check::own_way_round_trips`]),
-/// and so is each way of an edge type that only its own components state
-/// ([`check::own_type_round_trips`]).
-/// The library's own components are not checked again, nor scores held against the records (the
-/// library's).
+/// ([`scoring::never_on`]), what is warned of its knobs is said ([`unstated`]), it declares the
+/// state it reads ([`scoring::state_reads`]), it answers alike given back what it kept on disk
+/// ([`scoring::given_back`]), and, where it names its reference, or some judge the source it is,
+/// its check against that one at every placement its code offers ([`scoring::check`], over
+/// `sampling`), each score judged by the loss the node states alone ([`guard::beyond_loss`]:
+/// one not reachable on this machine is no failure). One no reference judges meets the first four.
+/// Each way it gives a node of its own is held to what it says it loses, as a type's is
+/// ([`scoring::own_way_round_trips`]), and so is each way of an edge type that only its own
+/// nodes state ([`scoring::own_type_round_trips`]). The library's own nodes are not
+/// checked again, nor scores held against the records (the library's).
 pub fn checks(a: &Assembled, sampling: &Sampling) -> Checked {
     let (lib, mut out) = (&a.library, Checked::default());
     for name in &a.own {
-        let c = lib.component(name).expect("assembled with the library");
-        if let Some(why) = meta::refusal(lib, name, &c).or_else(|| check::never_on(name, &c).err()) {
+        let c = lib.node(name).expect("assembled with the library");
+        if let Some(why) = meta::refusal(lib, name, &c).or_else(|| scoring::never_on(name, &c).err()) {
             out.failures.push(why);
             continue;
         }
-        out.lines.extend(unstated(&format!("component `{name}`"), &c.knobs).into_iter().map(|w| format!("warning: {w}")));
-        match check::state_reads(lib, &c) {
+        out.lines.extend(unstated(&format!("node `{name}`"), &c.knobs).into_iter().map(|w| format!("warning: {w}")));
+        match scoring::state_reads(lib, &c) {
             Err(why) => {
                 out.failures.push(format!("{name}: reads its state without declaring it: {why}"));
                 continue;
@@ -651,28 +651,28 @@ pub fn checks(a: &Assembled, sampling: &Sampling) -> Checked {
             Ok(StateReads::NotCovered(why)) => out.lines.push(format!("{name}: state reads not covered: {why}")),
             Ok(_) => {}
         }
-        if let Err(why) = check::given_back(lib, name, &c) {
+        if let Err(why) = scoring::given_back(lib, name, &c) {
             out.failures.push(why);
             continue;
         }
-        if !check::has_reference(lib, &c) {
+        if !scoring::has_reference(lib, &c) {
             out.lines.push(format!("{name}: no reference judges it: checked by its declaration alone"));
             continue;
         }
-        for s in check::check(lib, name, sampling) {
+        for s in scoring::check(lib, name, sampling) {
             match guard::beyond_loss(lib, &s) {
                 Some(why) => out.failures.push(format!("{s}: {why}")),
                 None => out.lines.push(s.to_string()),
             }
         }
     }
-    for (ty, way, tried) in check::own_type_round_trips(lib, &a.own) {
+    for (ty, way, tried) in scoring::own_type_round_trips(lib, &a.own) {
         match tried {
             Ok(n) => out.lines.push(format!("`{ty}`: way `{way}` gives back every value of {n} tried")),
             Err(why) => out.failures.push(format!("`{ty}`: way `{way}`: {why}")),
         }
     }
-    for (name, tried) in check::own_way_round_trips(&a.structure, lib) {
+    for (name, tried) in scoring::own_way_round_trips(&a.pipeline, lib) {
         match tried {
             Ok((ty, of)) => out.lines.push(format!("`{name}`: gives back every value of `{ty}` tried, of {of} ways of providing one")),
             Err(why) => out.failures.push(format!("`{name}`: {why}")),
@@ -681,7 +681,7 @@ pub fn checks(a: &Assembled, sampling: &Sampling) -> Checked {
     out
 }
 
-/// What a host's program runs, the components `R` defines running `own` (as its build derived
+/// What a host's program runs, the nodes `R` defines running `own` (as its build derived
 /// it): asked [`CHECK`] (its first argument), the checks of what `R` defines
 /// ([`checks`], at the default sampling), each line said on its own (a failure's led by
 /// `failed: `), an error where one fails; asked [`FAR`], it serves `R` as a far machine; else it

@@ -45,7 +45,7 @@ GITHUB = "https://github.com/ElipticalDrive/multirenderer"
 WINDOWS = os.name == "nt"
 EXE = "multirenderer.exe" if WINDOWS else "multirenderer"
 HERE = Path(__file__).resolve().parent
-VSWHERE = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+VSWHERE = Path(os.environ.get("PipelineFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
 LINUX_CC = {"dnf": ["gcc"], "apt-get": ["build-essential"], "pacman": ["base-devel"], "zypper": ["gcc"]}
 
 
@@ -56,7 +56,7 @@ def env_dir(var, default):
 
 if WINDOWS:
     DATA = env_dir("LOCALAPPDATA", Path.home() / "AppData" / "Local") / "multirenderer"
-    SHORTCUT = env_dir("APPDATA", Path.home() / "AppData" / "Roaming") / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "MultiRenderer.lnk"
+    SHORTCUT = env_dir("APPDATA", Path.home() / "AppData" / "Roaming") / "Microsoft" / "Windows" / "Start Menu" / "Pipelines" / "MultiRenderer.lnk"
     LINK = None
 else:
     DATA = env_dir("XDG_DATA_HOME", Path.home() / ".local" / "share") / "multirenderer"
@@ -180,8 +180,8 @@ def pin_toolchain():
 # C++ tools): link.exe and a Windows SDK's libraries. Each is checked on disk, since an instance
 # can be registered and still lack them (a part not chosen, an install cut short).
 
-VC_TOOLS = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
-WIN_SDK = "Microsoft.VisualStudio.Component.Windows11SDK.22621"
+VC_TOOLS = "Microsoft.VisualStudio.Node.VC.Tools.x86.x64"
+WIN_SDK = "Microsoft.VisualStudio.Node.Windows11SDK.22621"
 # The Visual Studio installer's exit codes worth explaining (learn.microsoft.com, "command-line
 # parameter ... error codes").
 VS_EXIT = {
@@ -240,7 +240,7 @@ def kits_root():
                             winreg.KEY_READ | winreg.KEY_WOW64_32KEY) as k:
             return Path(winreg.QueryValueEx(k, "KitsRoot10")[0])
     except (ImportError, OSError):
-        return Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Windows Kits" / "10"
+        return Path(os.environ.get("PipelineFiles(x86)", r"C:\Program Files (x86)")) / "Windows Kits" / "10"
 
 
 def sdk_missing(root=None):
@@ -428,14 +428,14 @@ def build(m):
                      + ("\nNothing seems missing; if Windows asked for a restart, restart and run this again." if not missing else ""))
         sys.exit(f"the build failed (exit {rc})")
     try:
-        put_program(env)
+        put_pipeline(env)
     except PermissionError:
         sys.exit(f"cannot replace the files in {BIN}: close MultiRenderer and run this again")
     if shutil.which("git") and (SRC / ".git").exists():
         m["commit"] = subprocess.run(["git", "-C", SRC, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 
 
-def put_program(env):
+def put_pipeline(env):
     """Copies the program and every shared library it runs on into BIN: the workspace's libraries
     the build put beside it, and Rust's std from the toolchain the tree pins (the program finds
     them beside itself: Windows looks there first, on Linux the binary's search path holds it)."""

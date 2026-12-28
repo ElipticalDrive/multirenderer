@@ -1,8 +1,8 @@
-//! Where each output node's value goes: connections the program outside the structure makes, the
-//! structure unchanged. `NAME=window` shows output `NAME` in a window, `NAME=file:PATH` writes it
-//! to a file (a `.ppm` path: the image an observer makes of it; any other: its stored words, each
-//! a little-endian u32), `NAME=none` drops it. Named several times, the output goes to every sink
-//! named. Unconnected: an output an observer shows goes
+//! Where each output node's value goes: connections the pipeline's code outside the pipeline makes,
+//! the pipeline unchanged. `NAME=window` shows output `NAME` in a window, `NAME=file:PATH` writes
+//! it to a file (a `.ppm` path: the image an observer makes of it; any other: its stored words,
+//! each a little-endian u32), `NAME=none` drops it. Named several times, the output goes to every
+//! sink named. Unconnected: an output an observer shows goes
 //! to the first display when one exists, else to `NAME.ppm` in the directory given; any other
 //! goes nowhere, as does what an output gave before a chain of post effects refined it
 //! ([`crate::chain::bare`]).
@@ -54,7 +54,7 @@ pub fn connections(args: &[String]) -> Result<Vec<(String, Sink)>, String> {
         .collect()
 }
 
-/// The sinks of each output node (name, stored type) of a structure: every one `given`, each
+/// The sinks of each output node (name, stored type) of a pipeline: every one `given`, each
 /// once, in that order, else the default (`display`: whether one exists; `dir`: where default files go, and relative paths
 /// given when `inside`). A sink given for no output node, a window for a type no observer shows
 /// or with no display, nowhere beside another sink: refused.

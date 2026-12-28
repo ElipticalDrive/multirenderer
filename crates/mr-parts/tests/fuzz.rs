@@ -6,15 +6,15 @@
 //! difference at one seed are reported, the kind at many seeds is a finding; a seed counts once;
 //! a run started again continues. Records, findings and distributions here are made in the test's
 //! own directory, never the repository's. The technique is a planted one
-//! ([`mr_parts::planted::changing`]): no part of the library changes what is fuzzed here, or its cost.
+//! ([`mr_parts::planted::changing`]): no library part changes what is fuzzed here, or its cost.
 use mr_testing::Scratch;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use mr_core::check::{Sampling, check};
+use mr_core::scoring::{Sampling, check};
 use mr_core::fuzz::scores::{Distributions, histogram, quantile, ranges, seeds};
 use mr_core::fuzz::{self, Fuzz, Fuzzed, LEVEL, Limit, Replayed, Set, first_seed};
-use mr_core::guard::{Checked, Kind, Output, Records, failures};
+use mr_core::guard::{Checked, DifferenceKind, Output, Records, failures};
 use mr_core::Library;
 use mr_parts::planted::changing::{self, KEPT};
 use mr_testing::around::losing;
@@ -45,11 +45,11 @@ fn fuzz_of<'a>(lib: &'a Library, fixed: &'a Records, name: &'static str, dir: &s
     Fuzz {
         lib,
         fixed,
-        components: vec![name],
+        nodes: vec![name],
         findings: dir.join("findings"),
         scores: dir.join("scores"),
         seed: None,
-        frames: Sampling::default().frames,
+        runs: Sampling::default().runs,
         level: LEVEL,
     }
 }
@@ -79,7 +79,7 @@ fn an_exact_technique_wrong_beyond_the_fixed_seeds_is_found_and_replays() {
     let ran = fuzz::run(&fuzz_of(&bad, &records, name, &d), rounds(3), &mut say).unwrap();
     assert_eq!(ran.rounds.iter().map(|r| r.1).collect::<Vec<_>>(), vec![first_seed(), first_seed() + 1, first_seed() + 2]);
     assert!(!ran.findings.is_empty(), "the planted {name} was not found");
-    assert!(ran.findings.iter().all(|f| f.seeds == BTreeSet::from([wrong()]) && f.component == name), "{:?}", ran.findings);
+    assert!(ran.findings.iter().all(|f| f.seeds == BTreeSet::from([wrong()]) && f.node == name), "{:?}", ran.findings);
     let kept = fuzz::findings(&d.join("findings")).unwrap();
     assert_eq!(kept, ran.findings, "the file does not hold what was found");
     for f in &kept {
@@ -189,13 +189,13 @@ fn a_better_technique_replaces_the_recorded_distribution() {
 
 /// One output's score: `equal` of 100, the rest differing in kind `kind`.
 fn score(equal: usize, kind: &str) -> Vec<Output> {
-    let kinds = if equal < 100 { vec![Kind { name: kind.into(), count: 100 - equal, steps: None }] } else { vec![] };
+    let kinds = if equal < 100 { vec![DifferenceKind { name: kind.into(), count: 100 - equal, steps: None }] } else { vec![] };
     vec![Output { name: "out".into(), equal, total: 100, at: None, kinds, changed: vec![], towards: vec![], settled: None }]
 }
 
 /// The scores of key `k` at seeds from `first`.
 fn set(first: u32, scores: impl IntoIterator<Item = Vec<Output>>) -> Set {
-    Set::from([("k".to_string(), Fuzzed { component: "c".into(), scores: (first..).zip(scores).collect(), })])
+    Set::from([("k".to_string(), Fuzzed { node: "c".into(), scores: (first..).zip(scores).collect(), })])
 }
 
 fn judged(record: &Distributions, set: &Set) -> fuzz::Judgement {
@@ -251,16 +251,16 @@ fn the_judgement_is_the_rules() {
     let j = judged(&exact, &set(1000, [vec![]]));
     assert!(j.findings.len() == 1 && j.findings[0].why.contains("no longer compared"));
 
-    // A key recorded that a component which ran no longer gives is found; not when it did not
+    // A key recorded that a node which ran no longer gives is found; not when it did not
     // run, nor when its score at the key's placement was not checked.
-    let keyed = |k: &str, first: u32| Set::from([(k.to_string(), Fuzzed { component: "c".into(), scores: (first..).zip((0..3).map(usual)).collect(), })]);
+    let keyed = |k: &str, first: u32| Set::from([(k.to_string(), Fuzzed { node: "c".into(), scores: (first..).zip((0..3).map(usual)).collect(), })]);
     let mut was = Distributions::default();
     was.take(&keyed("c vs r (x; m a)", 4));
     let now = keyed("c vs r (x; m b)", 1000);
     let ran = |unchecked: &[&str]| Checked { unchecked: std::collections::BTreeMap::from([("c".to_string(), unchecked.iter().map(|s| s.to_string()).collect())]), ..Default::default() };
     let j = fuzz::judge(&was, &Records::default(), &now, &ran(&[]), LEVEL, 4);
     let gone: Vec<_> = j.findings.iter().filter(|f| f.why.contains("gone")).collect();
-    assert!(gone.len() == 1 && gone[0].key == "c vs r (x; m a)" && gone[0].component == "c" && ranges(&gone[0].seeds) == "1000-1002", "{:?}", j.findings);
+    assert!(gone.len() == 1 && gone[0].key == "c vs r (x; m a)" && gone[0].node == "c" && ranges(&gone[0].seeds) == "1000-1002", "{:?}", j.findings);
     for checked in [Checked::default(), ran(&["x"]), ran(&["-"])] {
         let j = fuzz::judge(&was, &Records::default(), &now, &checked, LEVEL, 4);
         assert!(!j.findings.iter().any(|f| f.why.contains("gone")), "{checked:?}: {:?}", j.findings);
@@ -286,10 +286,10 @@ fn the_record_round_trips_and_counts_a_seed_once() {
     assert!(Distributions::parse("k\n\tout\tequal\t4-7\n\t\t1/2\t1\n").is_err());
     // A key holding brackets inside its own reads back.
     let mut fed = Distributions::default();
-    fed.take(&Set::from([("c vs r (x; case k m (left free), h)".to_string(), Fuzzed { component: "c".into(), scores: vec![(4, score(90, ""))] })]));
+    fed.take(&Set::from([("c vs r (x; case k m (left free), h)".to_string(), Fuzzed { node: "c".into(), scores: vec![(4, score(90, ""))] })]));
     assert!(fed.text().contains("\nc vs r (x; case k m (left free), h)\n\tout\tequal\t4\n"), "{}", fed.text());
     assert_eq!(Distributions::parse(&fed.text()).unwrap(), fed);
-    // A file per component; written only for the components asked.
+    // A file per node; written only for the nodes asked.
     let dir = Scratch::new("fuzz-scores").file("scores");
     let mut both = record.clone();
     both.keys.extend(fed.keys.clone());
@@ -305,7 +305,7 @@ fn the_record_round_trips_and_counts_a_seed_once() {
     let loaded = Distributions::load(&dir).unwrap();
     assert!(loaded.next["c"] == 99 && loaded.keys.contains_key("k"), "k not asked, not written");
     std::fs::write(dir.join("k.txt"), "next\tc\t5\n").unwrap();
-    assert!(Distributions::load(&dir).unwrap_err().contains("another component"));
+    assert!(Distributions::load(&dir).unwrap_err().contains("another node"));
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(ranges(&seeds("4-6,9,11-12").unwrap()), "4-6,9,11-12");
 

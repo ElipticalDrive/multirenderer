@@ -10,12 +10,12 @@ use std::{any::Any, collections::BTreeMap, sync::Arc};
 
 use super::VoxelVolume;
 use crate::boxes::{Asked, Cuboid, cube};
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, MakeAsking, OutputRole, Port, Read, Role, Write};
+use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, MakeAsking, OutputRole, Port, Read, Role, Write};
 
 mr_core::roles! { in { changes, asked } out { volume, held, state } }
 
 /// A batch of changes as a storage takes it: each cell with its new material (0: cleared). A
-/// frame's changes are a set: no cell twice.
+/// run's changes are a set: no cell twice.
 pub trait Changes: Any + Send + Sync {
     /// What is said back over their edge ([`Port::back`]), by which a storage is asked for boxes of
     /// what it holds and says which it gave.
@@ -55,16 +55,16 @@ pub trait Layout: VoxelVolume + Clone + Default + Send + Sync + 'static {
     fn settle(&mut self, changes: &Self::By) {
         let _ = changes;
     }
-    /// The contents of its code's bindings ([`DynNode::words`]).
+    /// The contents of its code's bindings ([`DynInstance::words`]).
     fn words(&self) -> Vec<Vec<u32>>;
     /// Its code updating on the GPU: the layout grown to hold what the update needed, if it
     /// asked for more room (`read(K)`: binding K as the update left it); `false`: nothing to
-    /// grow ([`DynNode::grow`]).
+    /// grow ([`DynInstance::grow`]).
     fn grow(&mut self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> bool {
         let _ = read;
         false
     }
-    /// The bindings [`Layout::grow`] reads to decide ([`DynNode::grow_reads`]).
+    /// The bindings [`Layout::grow`] reads to decide ([`DynInstance::grow_reads`]).
     fn grow_reads() -> Vec<usize> {
         vec![]
     }
@@ -81,7 +81,7 @@ pub trait Layout: VoxelVolume + Clone + Default + Send + Sync + 'static {
     fn first(&self, within: Cuboid, side: i32, passed: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
         first(self, within, side, passed)
     }
-    /// Its value at output `port`, a view of the layout (by default those of [`component`]: the
+    /// Its value at output `port`, a view of the layout (by default those of [`node`]: the
     /// volume; what its input `asked` asks for, [`Asked::given`]; and what that is,
     /// [`Changes::answered`]).
     fn give(io: &mut Io, port: Out, layout: Arc<Self>) {
@@ -103,7 +103,8 @@ pub trait Layout: VoxelVolume + Clone + Default + Send + Sync + 'static {
     }
     /// Whether it is made from its code's words ([`Layout::of_words`]).
     const TAKES_WORDS: bool = false;
-    /// The layout its code's words say, where [`Layout::TAKES_WORDS`] ([`DynNode::take_words`]).
+    /// The layout its code's words say, where [`Layout::TAKES_WORDS`]
+    /// ([`DynInstance::take_words`]).
     fn of_words(words: Vec<Vec<u32>>) -> Self {
         let _ = words;
         unreachable!("a layout not made from its words")
@@ -399,7 +400,7 @@ impl Extent {
 pub struct Kept<T>(Arc<T>, u64);
 
 /// What a storage taking its changes at the port `changes` is with what runs its strategies
-/// ([`Component::asks`](field@Component::asks)), as the type of those changes states it for any
+/// ([`Node::asks`](field@Node::asks)), as the type of those changes states it for any
 /// receiver ([`Port::asked_by`]).
 pub fn asking(changes: &Port) -> Option<MakeAsking> {
     own(changes).asked_by.map(|by| by().runs)
@@ -444,7 +445,7 @@ impl<T: Layout> Kept<T> {
     }
 }
 
-impl<T: Layout> DynNode for Kept<T> {
+impl<T: Layout> DynInstance for Kept<T> {
     fn call(&mut self, f: usize, io: &mut Io) {
         match f {
             0 => self.update(io.read(In::changes)),
@@ -478,7 +479,7 @@ impl<T: Layout> DynNode for Kept<T> {
 /// Where a storage's update runs.
 #[derive(Clone, Copy)]
 pub enum Update {
-    /// Once a frame over the whole batch, on the host.
+    /// Once a run over the whole batch, on the host.
     Once,
     /// Once per change, on the host or in its WGSL code (`$self.update`).
     PerChange,
@@ -527,19 +528,18 @@ pub fn giving_held(apis: Vec<&'static str>) -> [FnDecl; 2] {
     ]
 }
 
-/// A storage's component: inputs `changes` (`changes`, a port of [`Layout::By`]) and `asked`
+/// A storage's node: inputs `changes` (`changes`, a port of [`Layout::By`]) and `asked`
 /// ([`asked_port`]); outputs `volume` (`volume`, a port of this type with what it offers), `held`,
 /// what is asked for of what it holds, and `state`, which boxes those are, as of which value of the
 /// edge, and where its next cells lie; functions `update` (where [`Update`] says), `volume`,
 /// in scalar code ([`Kept::volume`]) and in `wgsl` where it has that, `held`, where the update
 /// runs, and `state`; and what runs its strategies ([`asking`]).
-pub fn component<T: Layout>(
-    doc: &'static str,
+pub fn node<T: Layout>(
     changes: Port,
     volume: Port,
     update: Update,
     wgsl: Option<&'static str>,
-) -> Component {
+) -> Node {
     // The layout by its path, which a build names the function through.
     let layout = std::any::type_name::<T>();
     let scalar = format!("{}::{{Kept::<{layout}>::volume}}", module_path!()).leak();
@@ -550,11 +550,11 @@ pub fn component<T: Layout>(
     let code = wgsl.map(|w| ("wgsl", w)).into_iter().chain([("scalar", &*scalar)]).collect();
     let asks = asking(&changes);
     let (asked, held, state) = (asked_port(&changes), held_port(&changes), state_port(&changes));
-    let mut c = component_of::<T>(doc, changes, vec![volume], update, code);
+    let mut c = node_of::<T>(changes, vec![volume], update, code);
     c.functions.extend(giving_held(c.functions[0].apis.clone()));
     c.inputs.push(asked);
     c.outputs.extend([held, state]);
-    Component { asks, own: own_facts(), ..c }
+    Node { asks, own: own_facts(), ..c }
 }
 
 /// What a storage giving `held` states of it: it is of the changes, as its volume is.
@@ -562,16 +562,15 @@ pub(crate) fn own_facts() -> mr_core::OwnFacts {
     mr_core::OwnFacts::default().of(Out::held, [In::changes])
 }
 
-/// A storage's component of several outputs, each a view of its layout ([`Layout::give`]):
-/// as [`component`], with per output a function of the output's name. Its functions run in the
-/// APIs `code` has code for (an update over the whole batch by its node alone, in scalar).
-pub(crate) fn component_of<T: Layout>(
-    doc: &'static str,
+/// A storage's node of several outputs, each a view of its layout ([`Layout::give`]):
+/// as [`node`], with per output a function of the output's name. Its functions run in the
+/// APIs `code` has code for (an update over the whole batch by its node instance alone, in scalar).
+pub(crate) fn node_of<T: Layout>(
     changes: Port,
     outputs: Vec<Port>,
     update: Update,
     code: Vec<(&'static str, &'static str)>,
-) -> Component {
+) -> Node {
     // In one order whatever the code's.
     let mut stated: Vec<&'static str> = code.iter().map(|(api, _)| *api).collect();
     stated.sort_unstable();
@@ -585,7 +584,7 @@ pub(crate) fn component_of<T: Layout>(
         Update::Once => (Domain::Once, Access::AtAny, vec!["scalar"]),
         Update::PerChange => (In::changes.items(), Access::AtOwn, stated.clone()),
     };
-    Component {
+    Node {
         inputs: vec![changes],
         functions: [FnDecl {
             reads: vec![In::changes.read(how), Read::State],
@@ -598,17 +597,17 @@ pub(crate) fn component_of<T: Layout>(
         .collect(),
         outputs,
         code,
-        ..Component::new(doc, mr_core::node_maker(|_| Box::new(Kept::<T>::default())))
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Kept::<T>::default())))
     }
 }
 
 /// `layout` kept by a batch of changes, as its node keeps it (for the storages' tests).
 #[cfg(test)]
 pub(crate) fn updated<T: Layout>(layout: &mut T, changes: &T::By) {
-    let mut node = Kept::new(std::mem::take(layout));
-    node.update(changes);
-    let volume = node.volume();
-    drop(node);
+    let mut instance = Kept::new(std::mem::take(layout));
+    instance.update(changes);
+    let volume = instance.volume();
+    drop(instance);
     *layout = Arc::unwrap_or_clone(volume);
 }
 
@@ -617,18 +616,19 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use crate::edges::voxel_volume;
-    use mr_core::{Component, DynNode, Io, known};
+    use mr_core::{Node, DynInstance, Io, known};
 
-    /// One node called through every node made of its component, so kept from call to call.
-    struct Shared(Arc<Mutex<Option<Box<dyn DynNode>>>>);
+    /// One node instance called through every node instance made of its node, so kept from call to
+    /// call.
+    struct Shared(Arc<Mutex<Option<Box<dyn DynInstance>>>>);
 
-    impl DynNode for Shared {
+    impl DynInstance for Shared {
         fn call(&mut self, function: usize, io: &mut Io) {
             self.0.lock().unwrap().as_mut().expect("made").call(function, io);
         }
     }
 
-    /// Every component of the library giving a volume of the world's changes alone says bounds of
+    /// Every node of the library giving a volume of the world's changes alone says bounds of
     /// the cells now held, not of every cell it ever held: over a window of 8 cells a side moving
     /// on by 7 along each axis, one cell of it staying, and at last jumping far away, they hold
     /// the window and at most four times its cells.
@@ -639,7 +639,7 @@ mod tests {
         let mut places: Vec<i32> = (-8..8).map(|k| 7 * k).collect();
         places.push(1000);
         let (mut shown, mut wrong) = (0, vec![]);
-        for (name, make) in crate::library().components() {
+        for (name, make) in crate::library().nodes() {
             let c = make();
             let Some((input, others)) = c.inputs.split_first() else { continue };
             if others.iter().any(|p| p.need != mr_core::Need::Optional) {
@@ -649,12 +649,12 @@ mod tests {
             let input = input.standing().unwrap_or_else(|| input.clone());
             let Some(volume) = c.outputs.iter().position(|o| o.typed() == voxel_volume::port(mr_core::PortRole::UNNAMED).typed()) else { continue };
             let (Some(stored), true) = (input.stored, input.changes.is_some()) else { continue };
-            let (node, make) = (Arc::new(Mutex::new(None)), c.new.clone());
-            let new = mr_core::node_maker(move |knobs| {
-                node.lock().unwrap().get_or_insert_with(|| make(knobs));
-                Box::new(Shared(node.clone()))
+            let (instance, make) = (Arc::new(Mutex::new(None)), c.new.clone());
+            let new = mr_core::instance_maker(move |knobs| {
+                instance.lock().unwrap().get_or_insert_with(|| make(knobs));
+                Box::new(Shared(instance.clone()))
             });
-            let c = Component { new, ..c };
+            let c = Node { new, ..c };
             let mut before: Option<i32> = None;
             for &at in &places {
                 let inside = |place: i32, cell: [i32; 3]| cell.iter().all(|v| (place..place + SIDE).contains(v));
@@ -675,8 +675,8 @@ mod tests {
             }
             shown += 1;
         }
-        println!("{shown} components");
+        println!("{shown} nodes");
         assert!(wrong.is_empty(), "{wrong:#?}");
-        assert!(shown > 0, "no component gives a volume of changes");
+        assert!(shown > 0, "no node gives a volume of changes");
     }
 }

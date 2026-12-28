@@ -1,0 +1,3 @@
+{
+  "does": "Reference: per surface the material's colour times the side's light, plus per light times its strength, n . toward and the share of it seen from the hit point, as the node instance giving the shares says, plus (with bounces) times the light arriving there from other surfaces, else (with occlusion) the side's light dimmed by how open the sky is there, as the node instances giving them say; sky on a miss; without lighting the material's colour, black on a miss; with transparency the surfaces met composited back to front in f64."
+}

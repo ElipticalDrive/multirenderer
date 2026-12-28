@@ -1,20 +1,20 @@
-//! Devices kept open across programs. What a program opens closes with it (a device's driver
+//! Devices kept open across pipelines. What a pipeline opens closes with it (a device's driver
 //! may work on threads of its own, and one at work when the process runs its exit handlers
 //! crashes it), but opening a device can cost a tenth of a second or more. Whoever makes many
-//! programs one after another holds a [`Keep`] for that span: every back end opened for it
-//! meanwhile is held until it is dropped, so the programs of the span find their devices
+//! pipelines one after another holds a [`Keep`] for that span: every back end opened for it
+//! meanwhile is held until it is dropped, so the pipelines of the span find their devices
 //! open. Dropped before the process ends, it leaves nothing open.
 //!
 //! Opened for it is what the thread that took it opens, and what is opened by those doing work of
 //! that thread's ([`Keeps::during`]: the pieces of [`crate::scheduler::at_once`], a renderer, what
-//! is compiled beside a program). A program of anybody else's goes with all it opened, whoever
+//! is compiled beside a pipeline). A pipeline of anybody else's goes with all it opened, whoever
 //! holds a keep beside it.
 //!
 //! Where `MR_OPENS` names a file, each back end of a device that is not native opened by a
 //! thread no keep holds for, while no other back end that thread opened of that device and API is
 //! alive (an opening of the device, were the thread alone), appends a line to it: the thread's
 //! name (a test's, under the test harness), a tab, its id, a tab, the device and the API.
-//! Counted per thread, other threads' programs, which hold the device only by chance, hide none.
+//! Counted per thread, other threads' pipelines, which hold the device only by chance, hide none.
 //! `scripts/check.py` counts them per test and reports a test opening devices many times: one
 //! that should hold a keep.
 use std::{
@@ -55,9 +55,9 @@ thread_local! {
     static MINE: RefCell<BTreeMap<Key, Vec<Weak<dyn Backend>>>> = const { RefCell::new(BTreeMap::new()) };
 }
 
-/// While it lives, the devices opened for the thread that took it stay open after the programs
+/// While it lives, the devices opened for the thread that took it stay open after the pipelines
 /// opening them (module doc). Keeps may overlap; a device closes with the last holding it (or the
-/// last program doing so, if later).
+/// last pipeline doing so, if later).
 #[must_use = "devices are kept only while it lives"]
 pub struct Keep(Arc<Held>);
 
@@ -74,9 +74,9 @@ impl Keep {
         Keep(held)
     }
 
-    /// Lets go of the devices held for the keeps alive: programs still working hold theirs until
-    /// they end, programs made later open devices anew, and the keeps go on. A driver's host
-    /// memory per device (a software one's) is freed once the last program on it ends, though
+    /// Lets go of the devices held for the keeps alive: pipelines still working hold theirs until
+    /// they end, pipelines made later open devices anew, and the keeps go on. A driver's host
+    /// memory per device (a software one's) is freed once the last pipeline on it ends, though
     /// keeps live on.
     pub(crate) fn recycle() {
         let all = ALL.lock().unwrap_or_else(PoisonError::into_inner).clone();

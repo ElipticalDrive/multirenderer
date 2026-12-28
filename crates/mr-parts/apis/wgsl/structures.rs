@@ -31,7 +31,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
 /// What each ray meets over `primitives` of `geometry` ([`SHADER`]): its index and t.
 fn asked<const N: usize>(gpu: &Arc<Gpu>, geometry: Geometry, primitives: &[[f32; N]], rays: &[[f32; 7]]) -> Vec<Option<(u32, f32)>> {
     let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-    let bindings = [Binding::Structure(geometry), Binding::Read, Binding::Write];
+    let bindings = [Binding::Pipeline(geometry), Binding::Read, Binding::Write];
     let p = gpu.pipeline(SHADER, &bindings).expect("the shader builds");
     let (scene, words) = (gpu.upload(&bits(primitives.as_flattened())), N * primitives.len());
     let ins = gpu.upload(&bits(rays.as_flattened()));

@@ -6,22 +6,22 @@
 //! code never names the cursor's fields; results equal, descents fewer where the cursor is
 //! used, and without a cursor the reader's built code is the code of a reader that never knew
 //! cursors. With the library: a storage offering a cursor and one not (each storage's own cursor is
-//! the component checks') on the plain program, its walk on the CPU and the GPU, equal to the plain
-//! program as stated, the cursor reported per edge and in the walk's shader or left out of both.
-use mr_testing::{structure, recorded, stored_words, unopened};
+//! the node checks') on the plain pipeline, its walk on the CPU and the GPU, equal to the plain
+//! pipeline as stated, the cursor reported per edge and in the walk's shader or left out of both.
+use mr_testing::{pipeline, recorded, stored_words, unopened};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use mr_core::{EdgeFn, Passed};
 use mr_core::{
-    Access, Component, Cursor, CursorValue, Domain, DynNode, Extent, FnDecl, FnGiven, Given,
-    BuiltStructure, Io, Library, Options, OutputRole, Port, Read, TypeFn, Write,
+    Access, Node, Cursor, CursorValue, Domain, DynInstance, Extent, FnDecl, FnGiven, Given,
+    BuiltPipeline, Io, Library, Options, OutputRole, Port, Read, TypeFn, Write,
 };
 use mr_parts::passed;
 use mr_parts::{image::Image, planted};
 use mr_testing::{built, placed};
-use mr_core::structure::Part as _;
+use mr_core::pipeline::Part as _;
 
 mr_core::roles! { in { table, size } out { size, table, out } }
 
@@ -86,26 +86,26 @@ fn list(name: &'static str) -> Port {
     planted::list(name, apis())
 }
 
-fn component(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static, wgsl: &'static str) -> Component {
-    planted::component(inputs, outputs, vec![f], new, "", wgsl, apis())
+fn node(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static, wgsl: &'static str) -> Node {
+    planted::node(inputs, outputs, vec![f], new, "", wgsl, apis())
 }
 
 /// The grid's size: `[N, 1]`.
 struct Size;
 
-impl DynNode for Size {
+impl DynInstance for Size {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::size, vec![N, 1]);
     }
 }
 
-fn size() -> Component {
+fn size() -> Node {
     let f = FnDecl {
         writes: vec![Out::size.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("size", Domain::Once)
     };
-    component(vec![], vec![list("size")], f, |_| Box::new(Size), "")
+    node(vec![], vec![list("size")], f, |_| Box::new(Size), "")
 }
 
 /// One word: 1 + the block last gone down to.
@@ -188,7 +188,7 @@ impl Table for Data {
 
 struct Provider(Kind, Arc<Seen>);
 
-impl DynNode for Provider {
+impl DynInstance for Provider {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write::<TableValue>(Out::table, Arc::new(Data(self.0, self.1.clone())));
     }
@@ -248,20 +248,20 @@ fn provider_decl() -> FnDecl {
     }
 }
 
-fn plain_table(seen: Arc<Seen>) -> Component {
-    component(vec![], vec![table("table")], provider_decl(), move |_| Box::new(Provider(Kind::Plain, seen.clone())), GET_WGSL)
+fn plain_table(seen: Arc<Seen>) -> Node {
+    node(vec![], vec![table("table")], provider_decl(), move |_| Box::new(Provider(Kind::Plain, seen.clone())), GET_WGSL)
 }
 
-fn restart_table(seen: Arc<Seen>) -> Component {
-    component(vec![], vec![table("table").offers("cursor")], provider_decl(), move |_| Box::new(Provider(Kind::Restart, seen.clone())), RESTART_WGSL)
+fn restart_table(seen: Arc<Seen>) -> Node {
+    node(vec![], vec![table("table").offers("cursor")], provider_decl(), move |_| Box::new(Provider(Kind::Restart, seen.clone())), RESTART_WGSL)
 }
 
-fn small_table(seen: Arc<Seen>) -> Component {
-    component(vec![], vec![table("table").offers("cursor")], provider_decl(), move |_| Box::new(Provider(Kind::Small, seen.clone())), SMALL_WGSL)
+fn small_table(seen: Arc<Seen>) -> Node {
+    node(vec![], vec![table("table").offers("cursor")], provider_decl(), move |_| Box::new(Provider(Kind::Small, seen.clone())), SMALL_WGSL)
 }
 
-fn large_table(seen: Arc<Seen>) -> Component {
-    component(vec![], vec![table("table").offers("cursor")], provider_decl(), move |_| Box::new(Provider(Kind::Large, seen.clone())), LARGE_WGSL)
+fn large_table(seen: Arc<Seen>) -> Node {
+    node(vec![], vec![table("table").offers("cursor")], provider_decl(), move |_| Box::new(Provider(Kind::Large, seen.clone())), LARGE_WGSL)
 }
 
 /// Per index `k`: the first non-zero value at or after `k` (0 if none), with a cursor kept
@@ -273,7 +273,7 @@ fn seek<const CURSOR: bool>(t: &(dyn Table + Send + Sync), k: u32) -> u32 {
 
 struct Seeker<const CURSOR: bool>;
 
-impl<const CURSOR: bool> DynNode for Seeker<CURSOR> {
+impl<const CURSOR: bool> DynInstance for Seeker<CURSOR> {
     fn call(&mut self, _: usize, io: &mut Io) {
         let t: TableValue = io.read::<TableValue>(In::table).clone();
         io.write(Out::out, io.places().map(|px| seek::<CURSOR>(&*t, px[0])).collect::<Vec<u32>>());
@@ -322,8 +322,8 @@ fn grid_decl() -> FnDecl {
     }
 }
 
-fn seeker() -> Component {
-    component(
+fn seeker() -> Node {
+    node(
         vec![list("size"), table("table").chooses("cursor")],
         vec![list("out")],
         grid_decl(),
@@ -332,33 +332,33 @@ fn seeker() -> Component {
     )
 }
 
-fn plain_seeker() -> Component {
-    component(vec![list("size"), table("table")], vec![list("out")], grid_decl(), |_| Box::new(Seeker::<false>), PLAIN_SEEK_WGSL)
+fn plain_seeker() -> Node {
+    node(vec![list("size"), table("table")], vec![list("out")], grid_decl(), |_| Box::new(Seeker::<false>), PLAIN_SEEK_WGSL)
 }
 
 /// The library with the planted parts, its text API recording shaders.
 fn library(seen: &Arc<Seen>) -> Library {
     let lib = mr_parts::library();
     let mut lib = recorded::recording(lib, &seen.sources, |a| !a.facts.native);
-    let table = |make: fn(Arc<Seen>) -> Component| {
+    let table = |make: fn(Arc<Seen>) -> Node| {
         let seen = seen.clone();
-        mr_core::component_maker(move || make(seen.clone()))
+        mr_core::node_maker(move || make(seen.clone()))
     };
-    lib.components_mut().extend([
-        (Planted::Size.name(), mr_core::component_maker(size)),
+    lib.nodes_mut().extend([
+        (Planted::Size.name(), mr_core::node_maker(size)),
         ("plain_table", table(plain_table)),
         ("restart_table", table(restart_table)),
         ("small_table", table(small_table)),
         ("large_table", table(large_table)),
-        (Planted::Seeker.name(), mr_core::component_maker(seeker)),
-        ("plain_seeker", mr_core::component_maker(plain_seeker)),
+        (Planted::Seeker.name(), mr_core::node_maker(seeker)),
+        ("plain_seeker", mr_core::node_maker(plain_seeker)),
     ]);
     lib
 }
 
-/// Readers `reader` over each provider of `tables` (nodes `tK`, readers `sK`, outputs
+/// Readers `reader` over each provider of `tables` (node instances `tK`, readers `sK`, outputs
 /// `seekK`), the readers and providers in unit `gpu` if `gpu`.
-fn planted_structure(tables: &[Planted], reader: Planted, gpu: bool) -> BuiltStructure {
+fn planted_pipeline(tables: &[Planted], reader: Planted, gpu: bool) -> BuiltPipeline {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
         let n = s.add(Planted::Size).named("n");
@@ -374,7 +374,7 @@ fn planted_structure(tables: &[Planted], reader: Planted, gpu: bool) -> BuiltStr
 
 /// Whether a GPU opens here.
 fn gpu_opens(lib: &Library) -> bool {
-    match mr_core::Program::compile(&planted_structure(&[Planted::PlainTable], Planted::Seeker, true), lib) {
+    match mr_core::CompiledPipeline::compile(&planted_pipeline(&[Planted::PlainTable], Planted::Seeker, true), lib) {
         Ok(_) => true,
         Err(e) => {
             assert!(unopened(&e), "{e:?}");
@@ -384,11 +384,11 @@ fn gpu_opens(lib: &Library) -> bool {
     }
 }
 
-fn given(p: &mr_core::Program, edge: &str) -> Vec<FnGiven> {
+fn given(p: &mr_core::CompiledPipeline, edge: &str) -> Vec<FnGiven> {
     p.edges().iter().find(|e| e.edge == edge).unwrap_or_else(|| panic!("no edge {edge}")).functions.clone()
 }
 
-/// One reader over providers whose cursors differ in type and size (one structure), over a
+/// One reader over providers whose cursors differ in type and size (one pipeline), over a
 /// provider whose cursor restarts every time, and over one without a cursor: every result
 /// equals; on the CPU the lookups given a cursor resume (fewer descents than the restarting
 /// provider makes, which descends once per lookup) and a provider without a cursor is never
@@ -412,7 +412,7 @@ fn a_cursor_is_kept_by_the_caller_and_resumes_the_provider_s_lookups() {
         for tables in [&[Planted::SmallTable, Planted::LargeTable][..], &[Planted::RestartTable], &[Planted::PlainTable]] {
             let what = format!("{tables:?}, {place}");
             seen.recorded();
-            let mut p = mr_core::Program::compile(&planted_structure(tables, Planted::Seeker, on_gpu), &lib).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let mut p = mr_core::CompiledPipeline::compile(&planted_pipeline(tables, Planted::Seeker, on_gpu), &lib).unwrap_or_else(|e| panic!("{what}: {e:?}"));
             let sources = seen.recorded();
             let offered = tables[0] != Planted::PlainTable;
             for k in 0..tables.len() {
@@ -421,10 +421,10 @@ fn a_cursor_is_kept_by_the_caller_and_resumes_the_provider_s_lookups() {
             }
             seen.descents.store(0, Ordering::Relaxed);
             seen.with_cursor.store(0, Ordering::Relaxed);
-            for frame in 0..2 {
+            for run in 0..2 {
                 let out = stored_words(&mut p);
                 for k in 0..tables.len() {
-                    assert_eq!(out[&format!("seek{k}")], want, "{what}, frame {frame}");
+                    assert_eq!(out[&format!("seek{k}")], want, "{what}, run {run}");
                 }
             }
             if on_gpu {
@@ -469,7 +469,7 @@ fn the_empty_cursor_leaves_the_built_code_as_before() {
     let mut built = vec![];
     for reader in [Planted::Seeker, Planted::PlainSeeker] {
         seen.recorded();
-        let mut p = mr_core::Program::compile(&planted_structure(&[Planted::PlainTable], reader, true), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = mr_core::CompiledPipeline::compile(&planted_pipeline(&[Planted::PlainTable], reader, true), &lib).unwrap_or_else(|e| panic!("{e:?}"));
         stored_words(&mut p);
         built.push(seen.recorded());
     }
@@ -480,9 +480,9 @@ fn the_empty_cursor_leaves_the_built_code_as_before() {
 
 const SCREEN: [u32; 2] = [160, 100];
 
-/// Two frames of `g`'s image (the world arrives on the first).
-fn images(lib: &Library, g: &BuiltStructure) -> (mr_core::Program, Vec<Image>) {
-    let mut p = mr_core::Program::compile_with(g, lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+/// Two runs of `g`'s image (the world arrives on the first).
+fn images(lib: &Library, g: &BuiltPipeline) -> (mr_core::CompiledPipeline, Vec<Image>) {
+    let mut p = mr_core::CompiledPipeline::compile_with(g, lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let images = (0..2)
         .map(|_| {
             let _ = mr_parts::set_size(&mut p, SCREEN);
@@ -494,7 +494,7 @@ fn images(lib: &Library, g: &BuiltStructure) -> (mr_core::Program, Vec<Image>) {
 }
 
 /// A storage offering a cursor and one not ([`mr_testing::storages_with_and_without`]), the
-/// the plain program's walk on the CPU and on the GPU: images equal to those of the plain program
+/// the plain pipeline's walk on the CPU and on the GPU: images equal to those of the plain pipeline
 /// as stated; the edge into the walk gives the storage's cursor or not; the walk's shader passes it
 /// to `material_at` and `empty_at` where given and holds none elsewhere.
 #[test]
@@ -502,7 +502,7 @@ fn the_walk_resumes_the_storage_s_lookups_on_the_spine_where_it_offers_a_cursor(
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let lib = library(&seen);
-    let spine = structure("plain");
+    let spine = pipeline("plain");
     let (_, shipped) = images(&lib, &spine);
     let storages = mr_testing::storages_with_and_without(&lib, &spine, "cursor", &[apis().0, apis().1]);
     let gpu = gpu_opens(&lib);
@@ -511,15 +511,15 @@ fn the_walk_resumes_the_storage_s_lookups_on_the_spine_where_it_offers_a_cursor(
         if on_gpu && !gpu {
             continue;
         }
-        let mut g = structure(name);
+        let mut g = pipeline(name);
         let store_id = mr_testing::storage(&g).id.clone();
-        g.nodes.iter_mut().find(|n| n.id == store_id).unwrap().component = store.into();
+        g.instances.iter_mut().find(|n| n.id == store_id).unwrap().node = store.into();
         let what = format!("{name}, {store}");
         seen.recorded();
         let (p, got) = images(&lib, &g);
         let sources = seen.recorded();
         for (f, image) in got.iter().enumerate() {
-            assert_eq!(image.matching(&shipped[f]), 1.0, "{what}, frame {f}");
+            assert_eq!(image.matching(&shipped[f]), 1.0, "{what}, run {f}");
         }
         let how = if cursor { Given::Own } else { Given::Without };
         assert!(given(&p, "store.volume -> walk.volume").contains(&FnGiven { name: "cursor", how }), "{what}");
@@ -533,21 +533,21 @@ fn the_walk_resumes_the_storage_s_lookups_on_the_spine_where_it_offers_a_cursor(
 }
 
 /// The walk asks `empty` of cubes of the side the storage states (`empty_side`): the plain
-/// program's storage with bricks of other sides than its default (its knob `brick`), on the CPU and
-/// on the GPU, gives images equal to those of the default's; the walk's shader asks the grid's own
-/// side.
+/// pipeline's storage with bricks of other sides than its default (its knob `brick`), on the CPU
+/// and on the GPU, gives images equal to those of the default's; the walk's shader asks the grid's
+/// own side.
 #[test]
 fn the_walk_asks_empty_of_cubes_of_the_side_the_storage_states() {
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let lib = library(&seen);
-    let (_, shipped) = images(&lib, &structure("plain"));
+    let (_, shipped) = images(&lib, &pipeline("plain"));
     for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu"] {
         for side in [1.0, 2.0, 8.0, 16.0] {
-            let mut g = structure(name);
+            let mut g = pipeline(name);
             let store_id = mr_testing::storage(&g).id.clone();
-            let store = g.nodes.iter_mut().find(|n| n.id == store_id).unwrap();
-            let make = &lib.components().iter().find(|(c, _)| *c == store.component).unwrap().1;
+            let store = g.instances.iter_mut().find(|n| n.id == store_id).unwrap();
+            let make = &lib.nodes().iter().find(|(c, _)| *c == store.node).unwrap().1;
             assert!(make().outputs[0].offers.contains(&"empty_side"), "the spine's storage states its side");
             store.knobs.push(("brick".into(), side));
             let what = format!("{name}, bricks of {side}");
@@ -558,7 +558,7 @@ fn the_walk_asks_empty_of_cubes_of_the_side_the_storage_states() {
             seen.recorded();
             let (_, got) = images(&lib, &g);
             for (f, image) in got.iter().enumerate() {
-                assert_eq!(image.matching(&shipped[f]), 1.0, "{what}, frame {f}");
+                assert_eq!(image.matching(&shipped[f]), 1.0, "{what}, run {f}");
             }
             let walks: Vec<String> = seen.recorded().into_iter().filter(|s| s.contains("_query__cast(")).collect();
             assert_eq!(walks.is_empty(), !name.contains("gpu"), "{what}: the walk's shader recorded");

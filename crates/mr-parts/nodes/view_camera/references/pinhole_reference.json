@@ -1,0 +1,6 @@
+{
+  "does": "Reference of cameras made of camera data: a pinhole at the eye looking at the target, its field of view and lens shift the camera data's.",
+  "job": {
+    "projection": "pinhole"
+  }
+}

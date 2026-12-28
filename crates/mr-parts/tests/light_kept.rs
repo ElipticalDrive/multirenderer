@@ -2,7 +2,7 @@
 //! number a GPU need tell from 0. However many parts the light scattered in is summed over, the light
 //! kept is of the whole stretch's depth, so what is lost there is the same at every number of them.
 use mr_testing::unopened;
-use mr_core::{Options, Program};
+use mr_core::{Options, CompiledPipeline};
 
 const SIZE: [u32; 2] = [32, 32];
 
@@ -25,9 +25,9 @@ fn feed(path: &str) -> Option<mr_parts::NewFeed> {
 /// Per pixel the light kept over a stretch of random length, by `technique` summing the light
 /// scattered in over `steps` parts. None where no device opens.
 fn kept(technique: &str, steps: u32, gpu: bool) -> Option<Vec<[f32; 3]>> {
-    let mut g = mr_testing::structure("spine-lit-medium");
-    mr_testing::node_mut(&mut g, "shafts").component = technique.into();
-    g.nodes.push(mr_testing::node_of("probe", "stretch_probe"));
+    let mut g = mr_testing::pipeline("spine-lit-medium");
+    mr_testing::instance_mut(&mut g, "shafts").node = technique.into();
+    g.instances.push(mr_testing::instance_of("probe", "stretch_probe"));
     for (from, to) in [("shafts.stretch", "probe.stretch"), ("cam.camera", "probe.camera"), ("view", "probe.view")] {
         g.edges.push(mr_testing::link(from, to));
     }
@@ -40,14 +40,14 @@ fn kept(technique: &str, steps: u32, gpu: bool) -> Option<Vec<[f32; 3]>> {
     all.retain(|w| w.0 == mr_testing::tests_world());
     all[0].1.feed = feed;
     let options = Options::default();
-    let p = match Program::compile_with(&g, &mr_parts::library(), options) {
+    let p = match CompiledPipeline::compile_with(&g, &mr_parts::library(), options) {
         Err(e) if unopened(&e) => return None,
         made => made.unwrap_or_else(|e| panic!("{technique}: {e:?}")),
     };
     let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
     let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
     let mut p = mr_parts::Fed::of(p, feeder);
-    let mut out: std::collections::HashMap<String, Vec<u32>> = mr_testing::words(mr_testing::frame_stored(&mut p, SIZE).unwrap());
+    let mut out: std::collections::HashMap<String, Vec<u32>> = mr_testing::words(mr_testing::run_stored(&mut p, SIZE).unwrap());
     let words = out.remove("samples").expect("shown");
     Some(words.as_chunks::<6>().0.iter().map(|w| [0, 1, 2].map(|k| f32::from_bits(w[k]))).collect())
 }
@@ -55,7 +55,7 @@ fn kept(technique: &str, steps: u32, gpu: bool) -> Option<Vec<[f32; 3]>> {
 #[test]
 fn light_too_little_for_a_gpu_is_lost_alike_at_every_number_of_parts() {
     let lib = mr_parts::library();
-    let loss = lib.component("lit_medium").expect("listed").loss;
+    let loss = lib.node("lit_medium").expect("listed").loss;
     let stated = |device: &str, steps: u32| {
         let departs = mr_core::Departs::Knob("steps", f64::from(steps));
         let all = loss.stated_at(device, if steps == 8 { &[] } else { std::slice::from_ref(&departs) });

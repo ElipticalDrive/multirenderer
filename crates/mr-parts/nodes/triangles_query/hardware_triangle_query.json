@@ -1,0 +1,4 @@
+{
+  "does": "The nearest of a mesh's triangles along the ray, traversed and met by the GPU's hardware.",
+  "reference": "references/triangle_walk"
+}

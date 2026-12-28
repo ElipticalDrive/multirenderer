@@ -1,7 +1,7 @@
 //! Parts of a type given on demand (`mr_core::Parts`), with planted types and parts (node
 //! objects and scalar code in `mr_parts::planted::parts`): `One`, a word and the part `twice`;
 //! `Two`, a word and the parts `a` and `b`; their providers count the extra work of each part.
-//! A structure nobody reads the part in holds and computes none of it: the edges name no part, the
+//! A pipeline nobody reads the part in holds and computes none of it: the edges name no part, the
 //! provider counts nothing, the built code (the scalar build's Rust, the WGSL) names only the
 //! narrow element, and a gate carries the narrow element's bytes. One reader reading it: held
 //! exactly on the edges leading there, through a passer, which narrows it again where its own
@@ -10,11 +10,11 @@
 //! held only with it on (its view requesting it). The demand crosses late, asynchronous, gated and iterated edges (a
 //! value read after the rounds holds the part in every round, or in none), and open functions
 //! (compiled into their callers on the GPU); a provider split over two devices joins the
-//! element held. Frames are equal on the CPU apart and fused (the scalar build) and on the
+//! element held. Runs are equal on the CPU apart and fused (the scalar build) and on the
 //! GPU apart and fused. Where fused, a writer is computed in place in each reader, as the
-//! element its slot holds. An edge observed on a running program holds every part from then
+//! element its slot holds. An edge observed on a running pipeline holds every part from then
 //! on: what gives it (a generator, an input, a producer, open functions, a node whose state is
-//! the GPU's) and reads it goes on; where making a node anew crashes, in the frame or in any
+//! the GPU's) and reads it goes on; where making a node anew crashes, in the run or in any
 //! producer, nothing changes anywhere.
 use mr_testing::{ports::retain_inputs, recorded, sorted_words};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -22,8 +22,8 @@ use std::sync::{Arc, OnceLock};
 
 use mr_core::EdgeFn;
 use mr_core::{
-    Role as _, Access, ApiType, Component, Domain, DynNode, EdgeHow, Extent, Feature, FnDecl,
-    BuiltStructure, InputElement, InputRole, Io, Library, Options, OutputRole, Parts, Port, Program,
+    Role as _, Access, ApiType, Node, Domain, DynInstance, EdgeHow, Extent, Feature, FnDecl,
+    BuiltPipeline, InputElement, InputRole, Io, Library, Options, OutputRole, Parts, Port, CompiledPipeline,
     Read, Stored, TypePart, Value, Write, Why, Invalid,
 };
 use mr_parts::passed;
@@ -31,8 +31,8 @@ use mr_parts::planted;
 use mr_parts::planted::within;
 use mr_parts::planted::once;
 use mr_parts::planted::parts::{self as p, Elem, One, Two, W};
-use mr_core::structure::{Edge, Gate, Node, NodeSpec, Part as _, Structure};
-use mr_testing::{built, node_mut, on_gpu};
+use mr_core::pipeline::{Edge, Gate, NodeInstance, InstanceSpec, Part as _, Pipeline};
+use mr_testing::{built, instance_mut, on_gpu};
 
 mr_core::roles! { in { x, glow, y, r#in, first, p, size, view } out { out, look, next, seen, table, size } }
 
@@ -45,7 +45,7 @@ mr_core::parts! {
         SampleSumA = "sample_sum_a", Table = "table", ItemPick = "item_pick",
         TakeNone = "take_none", ReadA = "read_a", Lit = "lit", Roots = "roots", Halve = "halve",
         Any = "any", SamplePlain = "sample_plain", GiveAnew = "give_anew", Hand = "hand",
-        Bare = "bare", NoSuchComponent = "no_such_component", Relay2 = "relay2", Stuck = "stuck",
+        Bare = "bare", NoSuchNode = "no_such_node", Relay2 = "relay2", Stuck = "stuck",
         LooksFixed = "looks_fixed", LooksBuilt = "looks_built", ItemPlain = "item_plain",
         ItemSum = "item_sum", BesideA = "beside_a", BesideBoth = "beside_both",
     }
@@ -88,8 +88,8 @@ impl Seen {
         std::mem::take(&mut *self.sources.lock().unwrap())
     }
 
-    fn crash(&self, node: u32, how: u32) {
-        if self.crash.compare_exchange(10 * node + how, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+    fn crash(&self, instance: u32, how: u32) {
+        if self.crash.compare_exchange(10 * instance + how, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
             panic!("planted crash");
         }
     }
@@ -100,8 +100,8 @@ impl Seen {
         self.go_on.store(true, Ordering::SeqCst);
     }
 
-    fn hold_then_crash(&self, node: u32) {
-        if self.hold.compare_exchange(node, 0, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+    fn hold_then_crash(&self, instance: u32) {
+        if self.hold.compare_exchange(instance, 0, Ordering::SeqCst, Ordering::SeqCst).is_err() {
             return;
         }
         self.held.store(true, Ordering::SeqCst);
@@ -206,50 +206,50 @@ impl<T: p::Opt> p::Look<T> for Shifted {
     }
 }
 
-/// A list of words over the frame (or a size), one `u32` per element.
+/// A list of words over the image (or a size), one `u32` per element.
 fn list(name: &'static str) -> Port {
     planted::list(name, apis())
 }
 
-// ---- The planted components.
+// ---- The planted nodes.
 
-fn component(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static, scalar: &'static str, wgsl: &'static str) -> Component {
-    planted::component(inputs, outputs, vec![f], new, scalar, wgsl, apis())
+fn node(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static, scalar: &'static str, wgsl: &'static str) -> Node {
+    planted::node(inputs, outputs, vec![f], new, scalar, wgsl, apis())
 }
 
-const FRAME: mr_core::GridSize = Extent { input: 0, shape: &planted::FRAME };
+const ROWS: mr_core::GridSize = Extent { input: 0, shape: &planted::ROWS };
 
-/// A constant of another crate than the library's, as a program's own component states its grid
-/// ([`FRAME`]), holds a shape of the library and states the grid the library's own functions run
-/// over: in one library and in one structure the two are one shape, though each crate reads the
+/// A constant of another crate than the library's, as a pipeline's own node states its grid
+/// ([`ROWS`]), holds a shape of the library and states the grid the library's own functions run
+/// over: in one library and in one pipeline the two are one shape, though each crate reads the
 /// place it stands at by another path.
 #[test]
 fn a_constant_holds_a_library_s_shape_and_states_the_same_grid() {
-    let of = |f: FnDecl| component(vec![list("size")], vec![list("out")], f, p::new_plain, p::PLAIN, PLAIN);
-    // Placed among the ports of its component, as the library places it.
-    let theirs = mr_core::component_maker(move || of(planted::over_frame("f", vec![], Out::out, apis())))().functions.remove(0);
-    let own = over_frame("f", None, mr_core::Out::One);
-    assert_eq!((own.domain, theirs.domain), (Domain::Grid(FRAME), Domain::Grid(FRAME)));
+    let of = |f: FnDecl| node(vec![list("size")], vec![list("out")], f, p::new_plain, p::PLAIN, PLAIN);
+    // Placed among the ports of its node, as the library places it.
+    let theirs = mr_core::node_maker(move || of(planted::over_rows("f", vec![], Out::out, apis())))().functions.remove(0);
+    let own = over_rows("f", None, mr_core::Out::One);
+    assert_eq!((own.domain, theirs.domain), (Domain::Grid(ROWS), Domain::Grid(ROWS)));
     assert_ne!(own.domain, Domain::Grid(Extent { input: 0, shape: &planted::FLAT }));
     let mut lib = mr_parts::library();
-    lib.components_mut().push((Planted::Own.name(), mr_core::component_maker(move || of(own.clone()))));
-    lib.components_mut().push((Planted::Theirs.name(), mr_core::component_maker(move || of(theirs.clone()))));
+    lib.nodes_mut().push((Planted::Own.name(), mr_core::node_maker(move || of(own.clone()))));
+    lib.nodes_mut().push((Planted::Theirs.name(), mr_core::node_maker(move || of(theirs.clone()))));
     let g = mr_testing::built(|s| {
         s.add(Planted::Own).named("a");
         s.add(Planted::Theirs).named("b");
     });
-    let compiled = Program::refused(&g, &lib, Options::default()).into_iter().map(|e| e.to_string());
+    let compiled = CompiledPipeline::refused(&g, &lib, Options::default()).into_iter().map(|e| e.to_string());
     let refused: Vec<String> = mr_core::meta::refused(&lib).into_iter().chain(compiled).filter(|e| e.contains("two shapes")).collect();
     assert!(refused.is_empty(), "{refused:?}");
 }
 
-/// A function over the frame (stated from input 0) reading input 1 as `how` (none: no input).
-fn over_frame(name: &'static str, how: Option<Access>, out: mr_core::Out) -> FnDecl {
+/// A function over the image (stated from input 0) reading input 1 as `how` (none: no input).
+fn over_rows(name: &'static str, how: Option<Access>, out: mr_core::Out) -> FnDecl {
     FnDecl {
         reads: how.map(|how| Read::Input { input: 1, how }).into_iter().collect(),
         writes: vec![Write::Output { port: 0, how: out }],
         apis: vec![apis().0, apis().1],
-        ..FnDecl::new(name, Domain::Grid(FRAME))
+        ..FnDecl::new(name, Domain::Grid(ROWS))
     }
 }
 
@@ -264,9 +264,9 @@ $end
 }
 ";
 
-fn give(c: Counts) -> Component {
+fn give(c: Counts) -> Node {
     let new = move |k: &mr_core::Knobs| p::new_give(k, &c);
-    component(vec![list("size")], vec![one("out").gives("twice")], over_frame("give", None, mr_core::Out::One), new, p::GIVE, GIVE)
+    node(vec![list("size")], vec![one("out").gives("twice")], over_rows("give", None, mr_core::Out::One), new, p::GIVE, GIVE)
 }
 
 const PASS: &str = "
@@ -279,11 +279,11 @@ $end
 }
 ";
 
-fn pass() -> Component {
-    component(
+fn pass() -> Node {
+    node(
         vec![list("size"), one("x")],
         vec![one("out").carries(In::x)],
-        over_frame("pass", Some(Access::AtOwn), mr_core::Out::One),
+        over_rows("pass", Some(Access::AtOwn), mr_core::Out::One),
         p::new_pass,
         p::PASS,
         PASS,
@@ -291,7 +291,7 @@ fn pass() -> Component {
 }
 
 /// [`give`] stating no purity: a part holding it has a next value each time one is wanted.
-fn give_anew(c: Counts) -> Component {
+fn give_anew(c: Counts) -> Node {
     let mut c = give(c);
     c.functions[0].pure = false;
     c
@@ -303,8 +303,8 @@ fn $self.plain(px: vec2<u32>, extent: vec2<u32>, x: $type.x) -> u32 {
 }
 ";
 
-fn plain() -> Component {
-    component(vec![list("size"), one("x")], vec![list("out")], over_frame("plain", Some(Access::AtOwn), mr_core::Out::One), p::new_plain, p::PLAIN, PLAIN)
+fn plain() -> Node {
+    node(vec![list("size"), one("x")], vec![list("out")], over_rows("plain", Some(Access::AtOwn), mr_core::Out::One), p::new_plain, p::PLAIN, PLAIN)
 }
 
 const SUM: &str = "
@@ -317,11 +317,11 @@ $end
 }
 ";
 
-fn sum() -> Component {
-    component(
+fn sum() -> Node {
+    node(
         vec![list("size"), one("x").reads("twice")],
         vec![list("out")],
-        over_frame("sum", Some(Access::AtOwn), mr_core::Out::One),
+        over_rows("sum", Some(Access::AtOwn), mr_core::Out::One),
         p::new_sum,
         p::SUM,
         SUM,
@@ -340,11 +340,11 @@ $end
 
 /// `sum`, reading the part only with its feature `shine` (which its optional input `glow`
 /// exists only with, and gives where bound), on where its input `view` holds it.
-fn lit() -> Component {
-    let mut f = over_frame("lit", Some(Access::AtOwn), mr_core::Out::One);
+fn lit() -> Node {
+    let mut f = over_rows("lit", Some(Access::AtOwn), mr_core::Out::One);
     f.reads.push(In::glow.read(Access::AtAny));
     let view = planted::sight::sight("view", apis().0, apis().1).reads("shine");
-    component(
+    node(
         vec![list("size"), one("x").reads_with("twice", SHINE), list("glow").optional().only_with(SHINE), view],
         vec![list("out")],
         f,
@@ -355,11 +355,11 @@ fn lit() -> Component {
 }
 
 /// `sum` reading at any index, its input taking an asynchronous edge (CPU only).
-fn any() -> Component {
-    component(
+fn any() -> Node {
+    node(
         vec![list("size"), one("x").reads("twice")],
         vec![list("out")],
-        over_frame("any", Some(Access::AtAny), mr_core::Out::One),
+        over_rows("any", Some(Access::AtAny), mr_core::Out::One),
         p::new_any,
         "",
         "",
@@ -369,7 +369,7 @@ fn any() -> Component {
 /// `v` of input 1, read at any index (0 past the end); reads no part.
 struct Any(bool);
 
-impl DynNode for Any {
+impl DynInstance for Any {
     fn call(&mut self, _: usize, io: &mut Io) {
         let x = elements(io, In::x, self.0);
         let v: Vec<u32> = io.indices().map(|i| x.get(i as usize).map_or(0, |x| x.v)).collect();
@@ -378,11 +378,11 @@ impl DynNode for Any {
 }
 
 /// `plain` reading at any index, its input taking an asynchronous edge (CPU only).
-fn any_plain() -> Component {
-    component(
+fn any_plain() -> Node {
+    node(
         vec![list("size"), one("x")],
         vec![list("out")],
-        over_frame("any", Some(Access::AtAny), mr_core::Out::One),
+        over_rows("any", Some(Access::AtAny), mr_core::Out::One),
         |k| Box::new(Any(k.holds(In::x, "twice"))),
         "",
         "",
@@ -392,21 +392,21 @@ fn any_plain() -> Component {
 /// Hands on its list, taking an asynchronous edge (CPU only).
 struct Hand;
 
-impl DynNode for Hand {
+impl DynInstance for Hand {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = io.read::<Vec<u32>>(In::x).clone();
         io.write(Out::out, v);
     }
 }
 
-fn hand() -> Component {
+fn hand() -> Node {
     let f = FnDecl {
         reads: vec![In::x.read(Access::AtAny)],
         writes: vec![Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("hand", Domain::Once)
     };
-    component(vec![list("x")], vec![list("out")], f, |_| Box::new(Hand), "", "")
+    node(vec![list("x")], vec![list("out")], f, |_| Box::new(Hand), "", "")
 }
 
 /// A count of its runs as state; its open functions over it (output `look`), and on `out` the
@@ -418,7 +418,7 @@ struct Counting {
     look: bool,
 }
 
-impl DynNode for Counting {
+impl DynInstance for Counting {
     fn call(&mut self, f: usize, io: &mut Io) {
         match (f, self.look) {
             (0, _) => {
@@ -464,7 +464,7 @@ $end
 }
 ";
 
-fn counting(c: Counts) -> Component {
+fn counting(c: Counts) -> Node {
     let count = FnDecl {
         reads: vec![Read::State],
         writes: vec![Write::State, Out::out.write(mr_core::Out::One)],
@@ -472,7 +472,7 @@ fn counting(c: Counts) -> Component {
         pure: false,
         ..FnDecl::new("count", Domain::Once)
     };
-    let mut c = component(vec![], vec![one("out").gives("twice"), look("look").gives("twice")], count, move |k| {
+    let mut c = node(vec![], vec![one("out").gives("twice"), look("look").gives("twice")], count, move |k| {
         Box::new(Counting { counts: c.clone(), count: 0, out: k.gives(Out::out, "twice"), look: k.gives(Out::look, "twice") })
     }, "", COUNTING);
     c.functions.push(FnDecl {
@@ -484,8 +484,8 @@ fn counting(c: Counts) -> Component {
     c
 }
 
-/// Node `N`: what it takes, `v` of its first element and its part (0 and none where nothing
-/// arrived), given on; a state (its runs and the number of the value taken last), copied
+/// Node instance `N`: what it takes, `v` of its first element and its part (0 and none where
+/// nothing arrived), given on; a state (its runs and the number of the value taken last), copied
 /// as words.
 struct Relay<const N: u32> {
     seen: Arc<Seen>,
@@ -496,7 +496,7 @@ struct Relay<const N: u32> {
     gives: bool,
 }
 
-impl<const N: u32> DynNode for Relay<N> {
+impl<const N: u32> DynInstance for Relay<N> {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.seen.hold_then_crash(N);
         self.runs += 1;
@@ -526,25 +526,25 @@ impl<const N: u32> Drop for Relay<N> {
     }
 }
 
-fn relay<const N: u32>(seen: Arc<Seen>) -> Component {
+fn relay<const N: u32>(seen: Arc<Seen>) -> Node {
     let f = FnDecl {
         reads: vec![Read::State, In::x.read(Access::AtAny)],
         writes: vec![Write::State, Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("relay", Domain::Once)
     };
-    let new = move |k: &mr_core::Knobs| -> Box<dyn DynNode> {
+    let new = move |k: &mr_core::Knobs| -> Box<dyn DynInstance> {
         seen.crash(N, 3);
         Box::new(Relay::<N> { seen: seen.clone(), runs: 0, number: 0, takes: k.holds(In::x, "twice"), gives: k.gives(Out::out, "twice") })
     };
-    component(vec![one("x").reads_number()], vec![one("out").carries(In::x)], f, new, "", "")
+    node(vec![one("x").reads_number()], vec![one("out").carries(In::x)], f, new, "", "")
 }
 
-/// How often the node `kept` gave its value, and its output with the part or without: kept
+/// How often the node instance `kept` gave its value, and its output with the part or without: kept
 /// in its state, copied as words where `WORDS`; the parts it computed.
 struct Kept<const WORDS: bool>(u32, bool, Counts);
 
-impl<const WORDS: bool> DynNode for Kept<WORDS> {
+impl<const WORDS: bool> DynInstance for Kept<WORDS> {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
         put_elements(io, Out::out, self.1, &[One { v: self.0, twice: () }], |x| counted(&self.2, x));
@@ -560,15 +560,15 @@ impl<const WORDS: bool> DynNode for Kept<WORDS> {
     }
 }
 
-/// A source counting its frames, the part on demand.
-fn kept<const WORDS: bool>(c: Counts) -> Component {
+/// A source counting its runs, the part on demand.
+fn kept<const WORDS: bool>(c: Counts) -> Node {
     let f = FnDecl {
         reads: vec![Read::State],
         writes: vec![Write::State, Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("count", Domain::Once)
     };
-    component(vec![], vec![one("out").gives("twice")], f, move |k| Box::new(Kept::<WORDS>(0, k.gives(Out::out, "twice"), c.clone())), "", "")
+    node(vec![], vec![one("out").gives("twice")], f, move |k| Box::new(Kept::<WORDS>(0, k.gives(Out::out, "twice"), c.clone())), "", "")
 }
 
 const GIVE_TWO: &str = "
@@ -590,9 +590,9 @@ $end
 }
 ";
 
-fn give_two(c: Counts) -> Component {
+fn give_two(c: Counts) -> Node {
     let new = move |k: &mr_core::Knobs| p::new_give_two(k, &c);
-    component(vec![list("size")], vec![two("out").gives("a").gives("b")], over_frame("give_two", None, mr_core::Out::One), new, p::GIVE_TWO, GIVE_TWO)
+    node(vec![list("size")], vec![two("out").gives("a").gives("b")], over_rows("give_two", None, mr_core::Out::One), new, p::GIVE_TWO, GIVE_TWO)
 }
 
 const READ_A: &str = "
@@ -601,11 +601,11 @@ fn $self.read_a(px: vec2<u32>, extent: vec2<u32>, x: $type.x) -> u32 {
 }
 ";
 
-fn read_a() -> Component {
-    component(
+fn read_a() -> Node {
+    node(
         vec![list("size"), two("x").reads("a")],
         vec![list("out")],
-        over_frame("read_a", Some(Access::AtOwn), mr_core::Out::One),
+        over_rows("read_a", Some(Access::AtOwn), mr_core::Out::One),
         p::new_read_a,
         p::READ_A,
         READ_A,
@@ -619,27 +619,27 @@ fn $self.read_both_a(px: vec2<u32>, extent: vec2<u32>, x: $type.x, y: $type.y) -
 ";
 
 /// `read_a` over two inputs, each read at its own index.
-fn read_both_a() -> Component {
-    let mut f = over_frame("read_both_a", Some(Access::AtOwn), mr_core::Out::One);
+fn read_both_a() -> Node {
+    let mut f = over_rows("read_both_a", Some(Access::AtOwn), mr_core::Out::One);
     f.reads.push(In::y.read(Access::AtOwn));
-    component(vec![list("size"), two("x").reads("a"), two("y").reads("a")], vec![list("out")], f, p::new_read_both_a, p::READ_BOTH_A, READ_BOTH_A)
+    node(vec![list("size"), two("x").reads("a"), two("y").reads("a")], vec![list("out")], f, p::new_read_both_a, p::READ_BOTH_A, READ_BOTH_A)
 }
 
 /// `v` of input 1, its code taking no part (scalar code only).
-fn take_none() -> Component {
-    let mut f = over_frame("take_none", Some(Access::AtOwn), mr_core::Out::One);
+fn take_none() -> Node {
+    let mut f = over_rows("take_none", Some(Access::AtOwn), mr_core::Out::One);
     f.apis = vec![apis().0];
-    component(vec![list("size"), two("x")], vec![list("out")], f, p::new_take_none, p::TAKE_NONE, "")
+    node(vec![list("size"), two("x")], vec![list("out")], f, p::new_take_none, p::TAKE_NONE, "")
 }
 
 /// A word of input 1 + `v` + `a` of input 2, and + `b` where `BOTH` (scalar code only).
-fn beside<const BOTH: bool>() -> Component {
-    let mut f = over_frame("beside", Some(Access::AtOwn), mr_core::Out::One);
+fn beside<const BOTH: bool>() -> Node {
+    let mut f = over_rows("beside", Some(Access::AtOwn), mr_core::Out::One);
     f.reads.push(Read::Input { input: 2, how: Access::AtOwn });
     f.apis = vec![apis().0];
     let y = two("y").reads("a");
     let y = if BOTH { y.reads("b") } else { y };
-    component(vec![list("size"), list("x"), y], vec![list("out")], f, |k| p::new_beside(k, BOTH), p::BESIDE, "")
+    node(vec![list("size"), list("x"), y], vec![list("out")], f, |k| p::new_beside(k, BOTH), p::BESIDE, "")
 }
 
 const LOOKS: &str = "
@@ -655,13 +655,13 @@ $end
 
 /// The provider of `Look`; `scalar`: its scalar code (none: it runs alone, compiled into no
 /// native caller).
-fn looks(c: Counts, scalar: &'static str) -> Component {
+fn looks(c: Counts, scalar: &'static str) -> Node {
     let f = FnDecl {
         writes: vec![Out::out.write(mr_core::Out::Callable)],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("looks", Domain::Open)
     };
-    component(vec![], vec![look("out").gives("twice")], f, move |k| p::new_looks(k, &c), scalar, LOOKS)
+    node(vec![], vec![look("out").gives("twice")], f, move |k| p::new_looks(k, &c), scalar, LOOKS)
 }
 
 const SAMPLE_PLAIN: &str = "
@@ -677,30 +677,30 @@ fn $self.sample(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 }
 ";
 
-fn sample_plain() -> Component {
-    let f = over_frame("sample", Some(Access::Calls), mr_core::Out::One);
-    component(vec![list("size"), look("x")], vec![list("out")], f, |k| p::new_sample(k, false), "", SAMPLE_PLAIN)
+fn sample_plain() -> Node {
+    let f = over_rows("sample", Some(Access::Calls), mr_core::Out::One);
+    node(vec![list("size"), look("x")], vec![list("out")], f, |k| p::new_sample(k, false), "", SAMPLE_PLAIN)
 }
 
-fn sample_sum() -> Component {
-    let f = over_frame("sample", Some(Access::Calls), mr_core::Out::One);
-    component(vec![list("size"), look("x").reads("twice")], vec![list("out")], f, |k| p::new_sample(k, true), "", SAMPLE_SUM)
+fn sample_sum() -> Node {
+    let f = over_rows("sample", Some(Access::Calls), mr_core::Out::One);
+    node(vec![list("size"), look("x").reads("twice")], vec![list("out")], f, |k| p::new_sample(k, true), "", SAMPLE_SUM)
 }
 
 /// A reader of `x`, open functions, beside `read_a` of a second input (scalar code only).
-fn beside_a(name: &'static str, x: Port, new: fn(&mr_core::Knobs) -> Box<dyn DynNode>, code: &'static str) -> Component {
-    let mut f = over_frame(name, Some(Access::Calls), mr_core::Out::One);
+fn beside_a(name: &'static str, x: Port, new: fn(&mr_core::Knobs) -> Box<dyn DynInstance>, code: &'static str) -> Node {
+    let mut f = over_rows(name, Some(Access::Calls), mr_core::Out::One);
     f.reads.push(In::y.read(Access::AtOwn));
     f.apis = vec![apis().0];
-    component(vec![list("size"), x, two("y").reads("a")], vec![list("out")], f, new, code, "")
+    node(vec![list("size"), x, two("y").reads("a")], vec![list("out")], f, new, code, "")
 }
 
 /// `sample_plain`'s, and `sample_sum`'s.
-fn sample_plain_a() -> Component {
+fn sample_plain_a() -> Node {
     beside_a("sample_plain_a", look("x"), p::new_sample_plain_a, p::SAMPLE_PLAIN_A)
 }
 
-fn sample_sum_a() -> Component {
+fn sample_sum_a() -> Node {
     beside_a("sample_sum_a", look("x").reads("twice"), p::new_sample_sum_a, p::SAMPLE_SUM_A)
 }
 
@@ -740,19 +740,19 @@ fn carried(x: &One<Option<u32>>) -> u32 {
 /// [`ROOTS`], the part on demand, counted.
 struct Roots(bool, Counts);
 
-impl DynNode for Roots {
+impl DynInstance for Roots {
     fn call(&mut self, _: usize, io: &mut Io) {
         put_elements(io, Out::out, self.0, &ROOTS.map(|v| One { v, twice: () }), |x| counted(&self.1, x));
     }
 }
 
-fn roots(c: Counts) -> Component {
+fn roots(c: Counts) -> Node {
     let f = FnDecl {
         writes: vec![Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("roots", Domain::Once)
     };
-    component(vec![], vec![one("out").gives("twice")], f, move |k| Box::new(Roots(k.gives(Out::out, "twice"), c.clone())), "", "")
+    node(vec![], vec![one("out").gives("twice")], f, move |k| Box::new(Roots(k.gives(Out::out, "twice"), c.clone())), "", "")
 }
 
 /// A function over the items of input 0.
@@ -773,7 +773,7 @@ struct Halve {
     seen: bool,
 }
 
-impl DynNode for Halve {
+impl DynInstance for Halve {
     fn call(&mut self, _: usize, io: &mut Io) {
         let items = elements(io, In::r#in, self.read);
         let next: Vec<One<()>> = items.iter().filter(|x| x.v >= 2).map(|x| One { v: x.v / 2, twice: () }).collect();
@@ -799,18 +799,18 @@ $end
 }
 ";
 
-fn halve(c: Counts) -> Component {
+fn halve(c: Counts) -> Node {
     let emit = |port| Write::Output { port, how: mr_core::Out::Emit };
-    let new = move |k: &mr_core::Knobs| -> Box<dyn DynNode> {
+    let new = move |k: &mr_core::Knobs| -> Box<dyn DynInstance> {
         Box::new(Halve { counts: c.clone(), read: k.holds(In::r#in, "twice"), next: k.gives(Out::next, "twice"), seen: k.gives(Out::seen, "twice") })
     };
-    component(vec![one("in").starts_as(In::first), one("first").optional()], vec![one("next").gives("twice"), one("seen").carries(In::r#in)], over_items("halve", vec![Out::next.write(mr_core::Out::Work), emit(1)]), new, "", HALVE)
+    node(vec![one("in").starts_as(In::first), one("first").optional()], vec![one("next").gives("twice"), one("seen").carries(In::r#in)], over_items("halve", vec![Out::next.write(mr_core::Out::Work), emit(1)]), new, "", HALVE)
 }
 
 /// Its items again, carried.
 struct Again(bool, bool);
 
-impl DynNode for Again {
+impl DynInstance for Again {
     fn call(&mut self, _: usize, io: &mut Io) {
         let items = elements(io, In::x, self.0);
         put_elements(io, Out::out, self.1, &items, carried);
@@ -827,9 +827,9 @@ $end
 }
 ";
 
-fn again() -> Component {
-    let new = |k: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Again(k.holds(In::x, "twice"), k.gives(Out::out, "twice"))) };
-    component(vec![one("x")], vec![one("out").carries(In::x)], over_items("again", vec![Out::out.write(mr_core::Out::Work)]), new, "", AGAIN)
+fn again() -> Node {
+    let new = |k: &mr_core::Knobs| -> Box<dyn DynInstance> { Box::new(Again(k.holds(In::x, "twice"), k.gives(Out::out, "twice"))) };
+    node(vec![one("x")], vec![one("out").carries(In::x)], over_items("again", vec![Out::out.write(mr_core::Out::Work)]), new, "", AGAIN)
 }
 
 /// Per item v, or v + the part where that is read.
@@ -838,7 +838,7 @@ struct Word {
     reads: bool,
 }
 
-impl DynNode for Word {
+impl DynInstance for Word {
     fn call(&mut self, _: usize, io: &mut Io) {
         let items = elements(io, In::x, self.held);
         io.write(Out::out, items.iter().map(|x| if self.reads { x.v + x.twice.expect("read, so held") } else { x.v }).collect::<Vec<u32>>());
@@ -857,15 +857,15 @@ fn $self.word(i: u32, count: u32, area: vec2<u32>, x: $type.x) -> u32 {
 }
 ";
 
-fn item_plain() -> Component {
-    let new = |k: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Word { held: k.holds(In::x, "twice"), reads: false }) };
-    component(vec![one("x")], vec![list("out")], over_items("word", vec![Out::out.write(mr_core::Out::One)]), new, "", ITEM_PLAIN)
+fn item_plain() -> Node {
+    let new = |k: &mr_core::Knobs| -> Box<dyn DynInstance> { Box::new(Word { held: k.holds(In::x, "twice"), reads: false }) };
+    node(vec![one("x")], vec![list("out")], over_items("word", vec![Out::out.write(mr_core::Out::One)]), new, "", ITEM_PLAIN)
 }
 
-fn item_sum() -> Component {
-    let new = |k: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Word { held: k.holds(In::x, "twice"), reads: true }) };
+fn item_sum() -> Node {
+    let new = |k: &mr_core::Knobs| -> Box<dyn DynInstance> { Box::new(Word { held: k.holds(In::x, "twice"), reads: true }) };
     let x = one("x").reads("twice");
-    component(vec![x], vec![list("out")], over_items("word", vec![Out::out.write(mr_core::Out::One)]), new, "", ITEM_SUM)
+    node(vec![x], vec![list("out")], over_items("word", vec![Out::out.write(mr_core::Out::One)]), new, "", ITEM_SUM)
 }
 
 fn table_port(name: &'static str) -> Port {
@@ -873,76 +873,76 @@ fn table_port(name: &'static str) -> Port {
 }
 
 /// A table of open functions, compiled into its callers (scalar code only).
-fn table() -> Component {
+fn table() -> Node {
     let f = FnDecl {
         writes: vec![Out::table.write(mr_core::Out::Callable)],
         apis: vec![apis().0],
         ..FnDecl::new("table", Domain::Open)
     };
-    component(vec![], vec![table_port("table")], f, |_| Box::new(once::Giver), once::GIVE, "")
+    node(vec![], vec![table_port("table")], f, |_| Box::new(once::Giver), once::GIVE, "")
 }
 
 /// Per item `v`, its code taking no part, + what a table gives at its index (scalar code only).
-fn item_pick() -> Component {
+fn item_pick() -> Node {
     let mut f = over_items("item_pick", vec![Out::out.write(mr_core::Out::One)]);
     f.reads.push(In::p.read(Access::Calls));
     f.apis = vec![apis().0];
-    component(vec![one("x"), table_port("p")], vec![list("out")], f, p::new_item_pick, p::ITEM_PICK, "")
+    node(vec![one("x"), table_port("p")], vec![list("out")], f, p::new_item_pick, p::ITEM_PICK, "")
 }
 
 fn library(seen: &Arc<Seen>) -> Library {
     let mut lib = recorded::recording(mr_parts::library(), &seen.sources, |_| true);
     let (r1, r2) = (seen.clone(), seen.clone());
-    // A component counting the parts its nodes compute in this library's counts.
-    let counting_in = |make: fn(Counts) -> Component| {
+    // A node counting the parts its node instances compute in this library's counts.
+    let counting_in = |make: fn(Counts) -> Node| {
         let c = seen.counts.clone();
-        mr_core::component_maker(move || make(c.clone()))
+        mr_core::node_maker(move || make(c.clone()))
     };
-    lib.components_mut().extend([
-        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&SIZE, apis()))),
+    lib.nodes_mut().extend([
+        (Planted::Size.name(), mr_core::node_maker(|| planted::size(&SIZE, apis()))),
         ("give", counting_in(give)),
         ("give_anew", counting_in(give_anew)),
-        (Planted::Pass.name(), mr_core::component_maker(pass)),
-        (Planted::Plain.name(), mr_core::component_maker(plain)),
-        (Planted::Sum.name(), mr_core::component_maker(sum)),
-        (Planted::Lit.name(), mr_core::component_maker(lit)),
-        (Planted::Any.name(), mr_core::component_maker(any)),
-        (Planted::AnyPlain.name(), mr_core::component_maker(any_plain)),
+        (Planted::Pass.name(), mr_core::node_maker(pass)),
+        (Planted::Plain.name(), mr_core::node_maker(plain)),
+        (Planted::Sum.name(), mr_core::node_maker(sum)),
+        (Planted::Lit.name(), mr_core::node_maker(lit)),
+        (Planted::Any.name(), mr_core::node_maker(any)),
+        (Planted::AnyPlain.name(), mr_core::node_maker(any_plain)),
         ("kept", counting_in(kept::<true>)),
         ("stuck", counting_in(kept::<false>)),
         ("counting", counting_in(counting)),
-        (Planted::Hand.name(), mr_core::component_maker(hand)),
-        (Planted::Relay1.name(), mr_core::component_maker(move || relay::<1>(r1.clone()))),
-        ("relay2", mr_core::component_maker(move || relay::<2>(r2.clone()))),
+        (Planted::Hand.name(), mr_core::node_maker(hand)),
+        (Planted::Relay1.name(), mr_core::node_maker(move || relay::<1>(r1.clone()))),
+        ("relay2", mr_core::node_maker(move || relay::<2>(r2.clone()))),
         ("give_two", counting_in(give_two)),
-        (Planted::ReadA.name(), mr_core::component_maker(read_a)),
-        (Planted::ReadBothA.name(), mr_core::component_maker(read_both_a)),
-        (Planted::TakeNone.name(), mr_core::component_maker(take_none)),
-        ("beside_a", mr_core::component_maker(beside::<false>)),
-        ("beside_both", mr_core::component_maker(beside::<true>)),
+        (Planted::ReadA.name(), mr_core::node_maker(read_a)),
+        (Planted::ReadBothA.name(), mr_core::node_maker(read_both_a)),
+        (Planted::TakeNone.name(), mr_core::node_maker(take_none)),
+        ("beside_a", mr_core::node_maker(beside::<false>)),
+        ("beside_both", mr_core::node_maker(beside::<true>)),
         ("looks", counting_in(|c| looks(c, ""))),
         ("looks_built", counting_in(|c| looks(c, p::LOOKS))),
         ("looks_fixed", counting_in(|c| looks(c, p::LOOKS_FIXED))),
-        (Planted::SamplePlain.name(), mr_core::component_maker(sample_plain)),
-        (Planted::SampleSum.name(), mr_core::component_maker(sample_sum)),
-        (Planted::SamplePlainA.name(), mr_core::component_maker(sample_plain_a)),
-        (Planted::SampleSumA.name(), mr_core::component_maker(sample_sum_a)),
+        (Planted::SamplePlain.name(), mr_core::node_maker(sample_plain)),
+        (Planted::SampleSum.name(), mr_core::node_maker(sample_sum)),
+        (Planted::SamplePlainA.name(), mr_core::node_maker(sample_plain_a)),
+        (Planted::SampleSumA.name(), mr_core::node_maker(sample_sum_a)),
         ("roots", counting_in(roots)),
         ("halve", counting_in(halve)),
-        (Planted::Again.name(), mr_core::component_maker(again)),
-        ("item_plain", mr_core::component_maker(item_plain)),
-        ("item_sum", mr_core::component_maker(item_sum)),
-        (Planted::Table.name(), mr_core::component_maker(table)),
-        (Planted::ItemPick.name(), mr_core::component_maker(item_pick)),
+        (Planted::Again.name(), mr_core::node_maker(again)),
+        ("item_plain", mr_core::node_maker(item_plain)),
+        ("item_sum", mr_core::node_maker(item_sum)),
+        (Planted::Table.name(), mr_core::node_maker(table)),
+        (Planted::ItemPick.name(), mr_core::node_maker(item_pick)),
     ]);
     lib
 }
 
 // ---- Sources recorded by wrapping every API's back end.
 
-// ---- Running structures.
+// ---- Running pipelines.
 
-/// Where a structure's nodes run and how its edges between them are marked.
+/// Where a pipeline's nodes run and how its edges between them are marked.
 #[derive(Clone, Copy, Debug)]
 enum How {
     CpuApart,
@@ -953,10 +953,10 @@ enum How {
 
 const HOWS: [How; 4] = [How::CpuApart, How::CpuFused, How::GpuApart, How::GpuFused];
 
-fn as_how(how: How, body: impl FnOnce(&Structure)) -> BuiltStructure {
+fn as_how(how: How, body: impl FnOnce(&Pipeline)) -> BuiltPipeline {
     let mut g = built(body);
     if matches!(how, How::GpuApart | How::GpuFused) {
-        on_gpu(&mut g, |n| n.component != "size" && n.component != "roots");
+        on_gpu(&mut g, |n| n.node != "size" && n.node != "roots");
     }
     g
 }
@@ -969,56 +969,56 @@ fn marked(how: How, e: Edge) {
     };
 }
 
-/// A node of each `(id, component)` of `made`.
-fn nodes_of<'s, const N: usize>(s: &'s Structure, made: [(&str, Planted); N]) -> [Node<'s>; N] {
-    made.map(|(id, component)| s.add(component).named(id))
+/// A node of each `(id, node)` of `made`.
+fn instances_of<'s, const N: usize>(s: &'s Pipeline, made: [(&str, Planted); N]) -> [NodeInstance<'s>; N] {
+    made.map(|(id, node)| s.add(node).named(id))
 }
 
 /// Feeds the size `z` gives to each of `readers`.
-fn sizes<'s>(z: Node<'s>, readers: &[Node<'s>]) {
+fn sizes<'s>(z: NodeInstance<'s>, readers: &[NodeInstance<'s>]) {
     for n in readers {
         n.read(In::size, z.out(Out::size));
     }
 }
 
 /// `to` reading on its input `x` what `from` gives.
-fn takes<'s>(to: Node<'s>, from: Node<'s>) -> Edge<'s> {
+fn takes<'s>(to: NodeInstance<'s>, from: NodeInstance<'s>) -> Edge<'s> {
     to.read(In::x, from.out(Out::out))
 }
 
 /// The output of each of `shown`, under the name given.
-fn shows<'s>(s: &'s Structure, shown: &[(&str, Node<'s>)]) {
+fn shows<'s>(s: &'s Pipeline, shown: &[(&str, NodeInstance<'s>)]) {
     for &(name, n) in shown {
         s.output(n.out(Out::out)).named(name);
     }
 }
 
 /// `g` compiled, the sources built for it; `None` where a device does not open here.
-fn compiled(seen: &Arc<Seen>, g: &BuiltStructure) -> Option<(Program, Vec<String>)> {
+fn compiled(seen: &Arc<Seen>, g: &BuiltPipeline) -> Option<(CompiledPipeline, Vec<String>)> {
     let p = mr_testing::made(g, &library(seen), Options::default())?;
     Some((p, seen.recorded()))
 }
 
-fn refused(seen: &Arc<Seen>, g: &BuiltStructure) -> Vec<Invalid> {
-    Program::compile_with(g, &library(seen), Options::default()).err().expect("refused")
+fn refused(seen: &Arc<Seen>, g: &BuiltPipeline) -> Vec<Invalid> {
+    CompiledPipeline::compile_with(g, &library(seen), Options::default()).err().expect("refused")
 }
 
 /// The parts each edge of `p` holds, by the edge as shown (`A.x -> B.y`).
-fn held(p: &Program) -> Vec<(String, Vec<&'static str>)> {
+fn held(p: &CompiledPipeline) -> Vec<(String, Vec<&'static str>)> {
     let mut out: Vec<_> = p.edges().iter().map(|e| (e.edge.clone(), e.parts.clone())).collect();
     out.sort();
     out
 }
 
-fn holds(p: &Program, edge: &str) -> Vec<&'static str> {
+fn holds(p: &CompiledPipeline, edge: &str) -> Vec<&'static str> {
     held(p).into_iter().find(|(e, _)| e == edge).unwrap_or_else(|| panic!("no edge `{edge}`: {:?}", held(p))).1
 }
 
 /// `g` and `h`, of `give_two`, read by `r` of `read_both_a`, `x` from `g` marked as `how` says
 /// and `y` from `h` apart; `r` and `g` shown, and `h` where `both`.
-fn twins(s: &Structure, how: How, both: bool) {
+fn twins(s: &Pipeline, how: How, both: bool) {
     let made = [("z", Planted::Size), ("g", Planted::GiveTwo), ("h", Planted::GiveTwo), ("r", Planted::ReadBothA)];
-    let [z, g, h, r] = nodes_of(s, made);
+    let [z, g, h, r] = instances_of(s, made);
     sizes(z, &[g, h, r]);
     marked(how, takes(r, g));
     r.read(In::y, h.out(Out::out)).apart();
@@ -1030,10 +1030,10 @@ fn twins(s: &Structure, how: How, both: bool) {
 
 /// `kept`, `k`, relayed by `a` and then `last` into `r` over asynchronous edges, the edge into
 /// `r` asynchronous where `into`.
-fn relayed(last: &str, into: bool) -> BuiltStructure {
+fn relayed(last: &str, into: bool) -> BuiltPipeline {
     built(|s| {
         let made = [("k", Planted::Kept), ("a", Planted::Relay1), (last, Planted::Relay2), ("z", Planted::Size)];
-        let [k, a, b, z] = nodes_of(s, made);
+        let [k, a, b, z] = instances_of(s, made);
         let r = s.add(Planted::AnyPlain).named("r");
         sizes(z, &[r]);
         takes(a, k).asynchronous();
@@ -1050,20 +1050,20 @@ fn base(i: u32) -> u32 {
     (i * 7 + 3) % 61
 }
 
-/// The frame's words: `f` of each pixel's base word.
+/// The run's words: `f` of each pixel's base word.
 fn expect(f: impl Fn(u32) -> u32) -> Vec<u32> {
     (0..PIXELS as u32).map(|i| f(base(i))).collect()
 }
 
-fn calls_of(p: &Program, node: &str) -> usize {
-    p.calls().iter().filter(|c| c.starts_with(&format!("{node}."))).count()
+fn calls_of(p: &CompiledPipeline, instance: &str) -> usize {
+    p.calls().iter().filter(|c| c.starts_with(&format!("{instance}."))).count()
 }
 
 // ---- The tests.
 
 /// `g` read by `r` and through the passer `q` by `s`, none reading the part.
-fn nobody(s: &Structure, how: How) {
-    let [z, g, r, q, t] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("r", Planted::Plain), ("q", Planted::Pass), ("s", Planted::Plain)]);
+fn nobody(s: &Pipeline, how: How) {
+    let [z, g, r, q, t] = instances_of(s, [("z", Planted::Size), ("g", Planted::Give), ("r", Planted::Plain), ("q", Planted::Pass), ("s", Planted::Plain)]);
     sizes(z, &[g, r, q, t]);
     for (to, from) in [(r, g), (q, g), (t, q)] {
         marked(how, takes(to, from));
@@ -1104,12 +1104,12 @@ fn nobody_reading_the_part_holds_or_computes_none_of_it() {
     eprintln!("GPU run: {gpu_seen}");
 }
 
-/// The structure of [`one_reader_reading_it_holds_it_exactly_on_the_edges_leading_there`].
-fn one_reader(s: &Structure, how: How) {
+/// The pipeline of [`one_reader_reading_it_holds_it_exactly_on_the_edges_leading_there`].
+fn one_reader(s: &Pipeline, how: How) {
     let made = [("z", Planted::Size), ("g", Planted::Give), ("p", Planted::Pass), ("s", Planted::Sum), ("r", Planted::Plain)];
-    let [z, g, p, sum, r] = nodes_of(s, made);
+    let [z, g, p, sum, r] = instances_of(s, made);
     let made = [("q", Planted::Pass), ("t", Planted::Plain), ("h", Planted::Give), ("k", Planted::Pass), ("u", Planted::Plain)];
-    let [q, t, h, k, u] = nodes_of(s, made);
+    let [q, t, h, k, u] = instances_of(s, made);
     sizes(z, &[g, p, sum, r, q, t, h, k, u]);
     for (to, from) in [(p, g), (sum, p), (r, g), (q, g), (t, q), (k, h), (u, k)] {
         marked(how, takes(to, from));
@@ -1132,7 +1132,7 @@ fn one_reader_reading_it_holds_it_exactly_on_the_edges_leading_there() {
         let mut runs = 0u64;
         for _ in 0..2 {
             assert_eq!(sorted_words(&mut prog), want, "{how:?}");
-            // A frame reading what the one before read runs nothing again.
+            // A run reading what the one before read runs nothing again.
             runs += prog.ran().iter().any(|c| c.starts_with("g.")) as u64;
         }
         let held = held(&prog);
@@ -1140,8 +1140,8 @@ fn one_reader_reading_it_holds_it_exactly_on_the_edges_leading_there() {
         assert_eq!(with, ["g.out -> p.x", "g.out -> q.x", "g.out -> r.x", "p.out -> s.x"], "{how:?}: {held:?}");
         assert!(held.iter().all(|(_, p)| p.is_empty() || p == &["twice"]));
         if matches!(how, How::CpuApart) {
-            // Computed by `g` alone, once per pixel in a frame it runs; nothing of it on `h`'s
-            // side.
+            // Computed by `g` alone, once per pixel in a run it is called in; nothing of it on
+            // `h`'s side.
             assert_eq!(seen.counts.twice.load(Ordering::Relaxed), runs * PIXELS, "{how:?}");
             assert!(runs > 0, "{how:?}: `g` never ran");
         } else if matches!(how, How::GpuApart | How::GpuFused) {
@@ -1160,7 +1160,7 @@ fn a_port_read_both_ways_gives_one_value_and_runs_its_provider_once() {
     let seen = Arc::<Seen>::default();
     for how in HOWS {
         let both = as_how(how, |s| {
-            let [z, g, sum, r] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("s", Planted::Sum), ("r", Planted::Plain)]);
+            let [z, g, sum, r] = instances_of(s, [("z", Planted::Size), ("g", Planted::Give), ("s", Planted::Sum), ("r", Planted::Plain)]);
             sizes(z, &[g, sum, r]);
             marked(how, takes(sum, g));
             marked(how, takes(r, g));
@@ -1181,18 +1181,18 @@ fn a_port_read_both_ways_gives_one_value_and_runs_its_provider_once() {
 /// Two inputs read at their own index, each holding more than the reader takes (both shown
 /// whole), one fused, one not: the built function gives what the node object gives, each
 /// value taken through the `at` of the type holding the part read, narrowed to it. (The
-/// planted element function takes any set, so the frame alone does not tell narrowing apart.)
+/// planted element function takes any set, so the run alone does not tell narrowing apart.)
 #[test]
 fn inputs_read_at_their_own_index_are_narrowed_in_a_build() {
     let seen = Arc::<Seen>::default();
-    let mut frames = vec![];
+    let mut all_runs = vec![];
     for how in [How::CpuApart, How::CpuFused] {
         let body = as_how(how, |s| twins(s, how, true));
         let Some((mut prog, sources)) = compiled(&seen, &body) else { unreachable!() };
         assert_eq!(holds(&prog, "h.out -> r.y"), ["a", "b"], "{how:?}");
         let f = sorted_words(&mut prog);
         assert_eq!(f.iter().find(|o| o.0 == "r").expect("r").1, expect(|v| 8 * v), "{how:?}");
-        frames.push(f);
+        all_runs.push(f);
         if matches!(how, How::CpuFused) {
             let all = sources.join("\n");
             // `y`, held with both parts, narrowed to `a` and read at its index as holding it
@@ -1200,7 +1200,7 @@ fn inputs_read_at_their_own_index_are_narrowed_in_a_build() {
             assert!(all.contains("read_both_a") && all.contains("two3::narrow(v, 1)") && all.contains("two1::at("), "{all}");
         }
     }
-    assert_eq!(frames[0], frames[1], "built and unbuilt");
+    assert_eq!(all_runs[0], all_runs[1], "built and unbuilt");
 }
 
 /// A fused input computed in place holding more than its reader takes (its writer's output
@@ -1209,21 +1209,21 @@ fn inputs_read_at_their_own_index_are_narrowed_in_a_build() {
 #[test]
 fn an_element_computed_in_place_is_narrowed_in_a_build() {
     let seen = Arc::<Seen>::default();
-    let mut frames = vec![];
+    let mut all_runs = vec![];
     for how in [How::CpuApart, How::CpuFused] {
         let body = as_how(how, |s| twins(s, how, false));
         let Some((mut prog, sources)) = compiled(&seen, &body) else { unreachable!() };
         assert_eq!(holds(&prog, "g.out -> r.x"), ["a", "b"], "{how:?}");
         let f = sorted_words(&mut prog);
         assert_eq!(f.iter().find(|o| o.0 == "r").expect("r").1, expect(|v| 8 * v), "{how:?}");
-        frames.push(f);
+        all_runs.push(f);
         if matches!(how, How::CpuFused) {
             let all = sources.join("\n");
             assert!(all.contains("two3::to(&a") && all.contains("typed(::"), "{all}");
             assert!(!all.contains("two3::narrow("), "the element alone is narrowed: {all}");
         }
     }
-    assert_eq!(frames[0], frames[1], "built and unbuilt");
+    assert_eq!(all_runs[0], all_runs[1], "built and unbuilt");
 }
 
 /// A caller of open functions held with more parts than it takes (its writer, stating no scalar
@@ -1235,7 +1235,7 @@ fn an_open_value_is_narrowed_before_it_is_called_in_a_build() {
     let seen = Arc::<Seen>::default();
     let g = built(|s| {
         let made = [("z", Planted::Size), ("l", Planted::Looks), ("s", Planted::SampleSum), ("g", Planted::GiveTwo)];
-        let [z, l, sum, g] = nodes_of(s, made);
+        let [z, l, sum, g] = instances_of(s, made);
         let r = s.add(Planted::SamplePlainA).named("r");
         sizes(z, &[sum, g, r]);
         takes(sum, l);
@@ -1243,10 +1243,10 @@ fn an_open_value_is_narrowed_before_it_is_called_in_a_build() {
         r.read(In::y, g.out(Out::out)).fuse();
         shows(s, &[("s", sum), ("r", r)]);
     });
-    let mut frames = vec![];
+    let mut all_runs = vec![];
     for fuse in [false, true] {
         let options = Options { fuse, ..Options::default() };
-        let mut prog = Program::compile_with(&g, &library(&seen), options).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut prog = CompiledPipeline::compile_with(&g, &library(&seen), options).unwrap_or_else(|e| panic!("{e:?}"));
         let sources = seen.recorded();
         assert_eq!(holds(&prog, "l.out -> r.x"), ["twice"], "fuse {fuse}");
         // Called at run time, not compiled in (its writer states no scalar code), saying why.
@@ -1259,22 +1259,22 @@ fn an_open_value_is_narrowed_before_it_is_called_in_a_build() {
         assert!(edge.to_string().contains("not compiled in: "), "{edge}");
         let f = sorted_words(&mut prog);
         assert_eq!(f.iter().find(|o| o.0 == "r").expect("r").1, expect(|v| 5 * v), "fuse {fuse}");
-        frames.push(f);
+        all_runs.push(f);
         if fuse {
             let all = sources.join("\n");
             let wanted = ["sample_plain_a(", "look::narrow(v, 0)", "look::open(n"];
             assert!(wanted.iter().all(|w| all.contains(w)), "{all}");
         }
     }
-    assert_eq!(frames[0], frames[1], "built and unbuilt");
+    assert_eq!(all_runs[0], all_runs[1], "built and unbuilt");
 }
 
-/// `looks` (a component) held with its part and called by two readers built for a fused read
+/// `looks` (a node) held with its part and called by two readers built for a fused read
 /// each: `s` takes the part, `r` takes none.
-fn asked_twice(looks: Planted) -> BuiltStructure {
+fn asked_twice(looks: Planted) -> BuiltPipeline {
     built(|s| {
         let made = [("z", Planted::Size), ("l", looks), ("g", Planted::GiveTwo), ("r", Planted::SamplePlainA), ("s", Planted::SampleSumA)];
-        let [z, l, g, r, sum] = nodes_of(s, made);
+        let [z, l, g, r, sum] = instances_of(s, made);
         sizes(z, &[g, r, sum]);
         for n in [r, sum] {
             takes(n, l);
@@ -1293,7 +1293,7 @@ fn open_functions_compiled_in_answer_the_set_each_caller_takes() {
     let g = asked_twice(Planted::LooksBuilt);
     for fuse in [false, true] {
         let options = Options { fuse, ..Options::default() };
-        let mut prog = Program::compile_with(&g, &library(&seen), options).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut prog = CompiledPipeline::compile_with(&g, &library(&seen), options).unwrap_or_else(|e| panic!("{e:?}"));
         let all = seen.recorded().join("\n");
         assert_eq!(holds(&prog, "l.out -> r.x"), ["twice"], "fuse {fuse}");
         for e in ["l.out -> r.x", "l.out -> s.x"] {
@@ -1316,7 +1316,7 @@ fn open_functions_compiled_in_answer_the_set_each_caller_takes() {
 fn open_functions_fixed_to_one_set_are_refused_by_their_providers_name() {
     let seen = Arc::<Seen>::default();
     let options = Options::default();
-    let e = Program::compile_with(&asked_twice(Planted::LooksFixed), &library(&seen), options).err().expect("refused");
+    let e = CompiledPipeline::compile_with(&asked_twice(Planted::LooksFixed), &library(&seen), options).err().expect("refused");
     assert!(e.iter().any(|e| *e == (Why::Build, "r.sample_plain_a") && e.reason.contains("`l.looks`")), "{e:?}");
 }
 
@@ -1327,28 +1327,28 @@ fn open_functions_fixed_to_one_set_are_refused_by_their_providers_name() {
 fn the_items_a_build_runs_over_are_the_narrowed_ones() {
     let seen = Arc::<Seen>::default();
     let g = built(|s| {
-        let [z, g, t, r] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("t", Planted::Table), ("r", Planted::ItemPick)]);
+        let [z, g, t, r] = instances_of(s, [("z", Planted::Size), ("g", Planted::Give), ("t", Planted::Table), ("r", Planted::ItemPick)]);
         sizes(z, &[g]);
         takes(r, g);
         r.read(In::p, t.out(Out::table));
         shows(s, &[("g", g), ("r", r)]);
     });
-    let mut frames = vec![];
+    let mut all_runs = vec![];
     for fuse in [false, true] {
         let options = Options { fuse, ..Options::default() };
-        let mut prog = Program::compile_with(&g, &library(&seen), options).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut prog = CompiledPipeline::compile_with(&g, &library(&seen), options).unwrap_or_else(|e| panic!("{e:?}"));
         let all = seen.recorded().join("\n");
         assert_eq!(holds(&prog, "g.out -> r.x"), ["twice"], "fuse {fuse}");
         let f = sorted_words(&mut prog);
         let want: Vec<u32> = (0..PIXELS as u32).map(|i| base(i) + 7 * i + 3).collect();
         assert_eq!(named(&f, "r"), &want, "fuse {fuse}");
-        frames.push(f);
+        all_runs.push(f);
         if fuse {
             assert!(all.contains("item_pick(") && all.contains("one0::len(n"), "{all}");
             assert_eq!(all.matches("one1::narrow(v, 0)").count(), 1, "narrowed once: {all}");
         }
     }
-    assert_eq!(frames[0], frames[1], "built and unbuilt");
+    assert_eq!(all_runs[0], all_runs[1], "built and unbuilt");
 }
 
 /// Two readers of one value in one build (the one computed in place in the other), the first
@@ -1364,10 +1364,10 @@ fn readers_of_one_value_in_a_build_each_have_the_form_they_take() {
         (Planted::BesideBoth, |v| 6 * v + 100, &["two3::narrow(v, 0)", "two0::at(n", "two3::at(b"]),
     ];
     for (reader, want, wanted) in cases {
-        let mut frames = vec![];
+        let mut all_runs = vec![];
         for how in [How::CpuApart, How::CpuFused] {
             let g = as_how(how, |s| {
-                let [z, g, b, r] = nodes_of(s, [("z", Planted::Size), ("g", Planted::GiveTwo), ("b", Planted::TakeNone), ("r", reader)]);
+                let [z, g, b, r] = instances_of(s, [("z", Planted::Size), ("g", Planted::GiveTwo), ("b", Planted::TakeNone), ("r", reader)]);
                 sizes(z, &[g, b, r]);
                 takes(b, g).apart();
                 marked(how, takes(r, b));
@@ -1378,21 +1378,21 @@ fn readers_of_one_value_in_a_build_each_have_the_form_they_take() {
             assert_eq!(holds(&prog, "g.out -> b.x"), ["a", "b"], "{reader:?} {how:?}");
             let f = sorted_words(&mut prog);
             assert_eq!(named(&f, "r"), &expect(want), "{reader:?} {how:?}");
-            frames.push(f);
+            all_runs.push(f);
             if matches!(how, How::CpuFused) {
                 let all = sources.join("\n");
                 assert!(all.contains("take_none(") && wanted.iter().all(|w| all.contains(w)), "{reader:?}: {all}");
             }
         }
-        assert_eq!(frames[0], frames[1], "{reader:?}: built and unbuilt");
+        assert_eq!(all_runs[0], all_runs[1], "{reader:?}: built and unbuilt");
     }
 }
 
 #[test]
 fn of_two_parts_only_the_one_read_is_computed_and_held() {
     let seen = Arc::<Seen>::default();
-    fn body<'s>(s: &'s Structure, how: How) -> Node<'s> {
-        let [z, g, r] = nodes_of(s, [("z", Planted::Size), ("g", Planted::GiveTwo), ("r", Planted::ReadA)]);
+    fn body<'s>(s: &'s Pipeline, how: How) -> NodeInstance<'s> {
+        let [z, g, r] = instances_of(s, [("z", Planted::Size), ("g", Planted::GiveTwo), ("r", Planted::ReadA)]);
         sizes(z, &[g, r]);
         marked(how, takes(r, g));
         shows(s, &[("r", r)]);
@@ -1441,7 +1441,7 @@ fn a_part_read_only_with_a_feature_is_held_only_with_it_on() {
         for (shine, parts, want) in [(1, vec!["twice"], expect(|v| 3 * v + 1)), (0, vec![], expect(|v| v))] {
             let viewed = as_how(how, |s| {
                 let v = s.input("Vec<Sight<0>>").named("v").field("shine", shine);
-                let [z, g, l] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("l", Planted::Lit)]);
+                let [z, g, l] = instances_of(s, [("z", Planted::Size), ("g", Planted::Give), ("l", Planted::Lit)]);
                 sizes(z, &[g, l]);
                 l.read(In::glow, z.out(Out::size));
                 marked(how, takes(l, g));
@@ -1466,7 +1466,7 @@ fn the_demand_crosses_a_late_edge() {
     let seen = Arc::<Seen>::default();
     for how in [How::CpuApart, How::GpuApart] {
         let late = as_how(how, |s| {
-            let [z, g, sum] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("s", Planted::Sum)]);
+            let [z, g, sum] = instances_of(s, [("z", Planted::Size), ("g", Planted::Give), ("s", Planted::Sum)]);
             sizes(z, &[g, sum]);
             takes(sum, g).late();
             shows(s, &[("s", sum)]);
@@ -1487,7 +1487,7 @@ fn items_of_the_rounds() -> (Vec<u32>, Vec<u32>) {
 
 #[test]
 fn the_demand_crosses_an_iterated_edge() {
-    // Its many programs find the devices open.
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let state = Arc::<Seen>::default();
     let (seen, next) = items_of_the_rounds();
@@ -1505,7 +1505,7 @@ fn the_demand_crosses_an_iterated_edge() {
             for how in [How::CpuApart, How::GpuApart] {
                 let ran = |readers: &[Planted]| {
                     let body = as_how(how, |s| {
-                        let [r, t] = nodes_of(s, [("r", Planted::Roots), ("t", Planted::Halve)]);
+                        let [r, t] = instances_of(s, [("r", Planted::Roots), ("t", Planted::Halve)]);
                         if two {
                             let a = s.add(Planted::Again).named("a");
                             t.read(In::first, r.out(Out::out));
@@ -1567,7 +1567,7 @@ fn the_demand_crosses_an_asynchronous_edge() {
     let seen = Arc::<Seen>::default();
     let body = built(|s| {
         let made = [("y", Planted::Size), ("z", Planted::Size), ("g", Planted::Give), ("a", Planted::Any)];
-        let [y, z, g, a] = nodes_of(s, made);
+        let [y, z, g, a] = instances_of(s, made);
         sizes(y, &[g]);
         sizes(z, &[a]);
         takes(a, g).asynchronous();
@@ -1587,7 +1587,7 @@ fn the_demand_crosses_a_gate_which_carries_the_bytes_held() {
     let seen = Arc::<Seen>::default();
     let bytes = |reader: Planted| {
         let body = built(|s| {
-            let [z, g, r] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("r", reader)]);
+            let [z, g, r] = instances_of(s, [("z", Planted::Size), ("g", Planted::Give), ("r", reader)]);
             sizes(z, &[g, r]);
             takes(r, g).gate(Gate::default().knob("piece", 100_000_000));
             shows(s, &[("r", r)]);
@@ -1616,8 +1616,8 @@ fn open_functions_carry_the_demand_into_their_callers() {
     for how in [How::CpuApart, How::GpuApart] {
         let called = as_how(how, |s| {
             let made = [("z", Planted::Size), ("l", Planted::Looks), ("s", Planted::SampleSum), ("r", Planted::SamplePlain)];
-            let [z, l, sum, r] = nodes_of(s, made);
-            let [m, n] = nodes_of(s, [("m", Planted::Looks), ("n", Planted::SamplePlain)]);
+            let [z, l, sum, r] = instances_of(s, made);
+            let [m, n] = instances_of(s, [("m", Planted::Looks), ("n", Planted::SamplePlain)]);
             sizes(z, &[sum, r, n]);
             takes(sum, l);
             takes(r, l);
@@ -1645,15 +1645,15 @@ fn open_functions_carry_the_demand_into_their_callers() {
 /// the element without).
 #[test]
 fn an_input_node_gives_the_parts_its_readers_read() {
-    // Its many programs find the devices open.
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let seen = Arc::<Seen>::default();
-    // `s`, of component `reader`, reading `i`: through the passer `p` where `passed` (the edge
+    // `s`, of node `reader`, reading `i`: through the passer `p` where `passed` (the edge
     // into `s` marked as `how` says), else the edge from `i` marked by `mark`.
     let body = |how: How, reader: Planted, passed: bool, mark: fn(Edge<'_>)| {
         as_how(how, |s| {
             let i = s.input("Vec<One<()>>").named("i");
-            let [z, sum] = nodes_of(s, [("z", Planted::Size), ("s", reader)]);
+            let [z, sum] = instances_of(s, [("z", Planted::Size), ("s", reader)]);
             sizes(z, &[sum]);
             if passed {
                 let p = s.add(Planted::Pass).named("p");
@@ -1699,7 +1699,7 @@ fn an_input_node_gives_the_parts_its_readers_read() {
     let (mut prog, _) = compiled(&seen, &direct(Planted::Any)).unwrap();
     let (with, without) = (InputElement::of("Vec<One<()>>", &["twice"]), InputElement::of("Vec<One<()>>", &[]));
     assert!(prog.set_input("i", &with, vec![1]).unwrap_err().contains("elements of 2 words"));
-    let refused = |p: &mut Program, given: &InputElement| p.set_input("i", given, wide.clone()).unwrap_err();
+    let refused = |p: &mut CompiledPipeline, given: &InputElement| p.set_input("i", given, wide.clone()).unwrap_err();
     assert_eq!(refused(&mut prog, &without), "input node `i` holds `Vec<One<()>>` with twice, given `Vec<One<()>>`");
     let (mut narrow, _) = compiled(&seen, &direct(Planted::Plain)).unwrap();
     // A value with parts besides is dropped by the fields the stored forms name; these name none.
@@ -1713,32 +1713,32 @@ fn an_input_node_gives_the_parts_its_readers_read() {
 
 /// Observes, under `seen`, the edge of `p` (compiled from `g`) that `from` is the source of,
 /// or no longer.
-fn observe(p: &mut Program, g: &BuiltStructure, from: &str, on: bool) -> Result<(), String> {
+fn observe(p: &mut CompiledPipeline, g: &BuiltPipeline, from: &str, on: bool) -> Result<(), String> {
     let k = g.edges.iter().position(|e| e.from.to_string() == from).unwrap_or_else(|| panic!("no edge from {from}"));
     p.observe(k, on.then_some("seen"))
 }
 
-/// How many values of node `of` the part reading it took so far.
-fn taken(p: &Program, of: &str) -> u64 {
+/// How many values of node instance `of` the part reading it took so far.
+fn taken(p: &CompiledPipeline, of: &str) -> u64 {
     p.arrived().iter().find(|a| a.0 == of).map_or(0, |a| a.1)
 }
 
-/// The output `name` of a frame's.
-fn named<'a>(frame: &'a [(String, Vec<u32>)], name: &str) -> &'a Vec<u32> {
-    &frame.iter().find(|o| o.0 == name).unwrap_or_else(|| panic!("no output {name}")).1
+/// The output `name` of a run's.
+fn named<'a>(run: &'a [(String, Vec<u32>)], name: &str) -> &'a Vec<u32> {
+    &run.iter().find(|o| o.0 == name).unwrap_or_else(|| panic!("no output {name}")).1
 }
 
-/// An edge whose readers read no part, observed while the program runs, then no longer: it
-/// holds every part, then none; the frames stay as they were, of a generator and of what
+/// An edge whose readers read no part, observed while the pipeline runs, then no longer: it
+/// holds every part, then none; the runs stay as they were, of a generator and of what
 /// carries its value alike.
 #[test]
 fn a_generator_s_edge_observed_while_running_holds_all_parts() {
-    // Its many programs find the devices open.
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let seen = Arc::<Seen>::default();
     let body = |how: How, passed: bool| {
         as_how(how, |s| {
-            let [z, g] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give)]);
+            let [z, g] = instances_of(s, [("z", Planted::Size), ("g", Planted::Give)]);
             let p = passed.then(|| s.add(Planted::Pass).named("p"));
             let r = s.add(Planted::Plain).named("r");
             sizes(z, &[g, r]);
@@ -1777,14 +1777,14 @@ fn a_generator_s_edge_observed_while_running_holds_all_parts() {
 }
 
 /// A node whose values hold other parts from now on is made anew with its state; one whose
-/// state no words are taken of is not, and the observation is refused, the program as it was.
-/// The value a late edge held before is none of the parts now held: the empty value for a frame.
+/// state no words are taken of is not, and the observation is refused, the pipeline as it was.
+/// The value a late edge held before is none of the parts now held: the empty value for a run.
 #[test]
 fn a_node_made_anew_by_an_observation_keeps_its_state() {
     let seen = Arc::<Seen>::default();
-    let text = |node: Planted, late: bool| {
+    let text = |instance: Planted, late: bool| {
         built(|s| {
-            let [z, k, r] = nodes_of(s, [("z", Planted::Size), ("k", node), ("r", Planted::AnyPlain)]);
+            let [z, k, r] = instances_of(s, [("z", Planted::Size), ("k", instance), ("r", Planted::AnyPlain)]);
             sizes(z, &[r]);
             let read = takes(r, k);
             if late {
@@ -1793,7 +1793,7 @@ fn a_node_made_anew_by_an_observation_keeps_its_state() {
             shows(s, &[("r", r)]);
         })
     };
-    let first = |p: &mut Program| named(&sorted_words(p), "r")[0];
+    let first = |p: &mut CompiledPipeline| named(&sorted_words(p), "r")[0];
     let plain = text(Planted::Kept, false);
     let (mut p, _) = compiled(&seen, &plain).unwrap();
     assert_eq!([first(&mut p), first(&mut p)], [1, 2]);
@@ -1815,9 +1815,9 @@ fn a_node_made_anew_by_an_observation_keeps_its_state() {
     assert_eq!(first(&mut p), 2);
 }
 
-/// An input's edge observed while the program runs: the input holds every part, and tells so;
+/// An input's edge observed while the pipeline runs: the input holds every part, and tells so;
 /// the value set before is none of it (the empty value until set again); no longer observed,
-/// it holds none again. Read in the frame, or by a program of its own (the caller the
+/// it holds none again. Read in the run, or by a pipeline of its own (the caller the
 /// producer), where what waited is dropped.
 #[test]
 fn an_input_s_edge_observed_while_running_holds_all_parts() {
@@ -1835,7 +1835,7 @@ fn an_input_s_edge_observed_while_running_holds_all_parts() {
         for (mark, set) in marks {
             let text = built(|s| {
                 let i = s.input("Vec<One<()>>").named("i");
-                let [z, sum] = nodes_of(s, [("z", Planted::Size), ("s", Planted::AnyPlain)]);
+                let [z, sum] = instances_of(s, [("z", Planted::Size), ("s", Planted::AnyPlain)]);
                 sizes(z, &[sum]);
                 set(sum.read(In::x, i));
                 shows(s, &[("s", sum)]);
@@ -1872,7 +1872,7 @@ fn a_producer_s_edge_observed_while_running_holds_all_parts() {
     let wide: Vec<u32> = (0..PIXELS as u32).flat_map(|i| [base(i), 2 * base(i) + 1]).collect();
     let body = built(|s| {
         let made = [("y", Planted::Size), ("z", Planted::Size), ("g", Planted::GiveAnew), ("p", Planted::Pass)];
-        let [y, z, g, p] = nodes_of(s, made);
+        let [y, z, g, p] = instances_of(s, made);
         let a = s.add(Planted::AnyPlain).named("a");
         sizes(y, &[g, p]);
         sizes(z, &[a]);
@@ -1882,8 +1882,8 @@ fn a_producer_s_edge_observed_while_running_holds_all_parts() {
     });
     for from in ["g.out", "p.out"] {
         let (mut p, _) = compiled(&seen, &body).unwrap();
-        // Frames until the output's value, and the observed one's, are seen.
-        let arrives = |p: &mut Program, seen: bool, at: &str| {
+        // Runs until the output's value, and the observed one's, are seen.
+        let arrives = |p: &mut CompiledPipeline, seen: bool, at: &str| {
             let (mut value, mut shown) = (false, !seen);
             let start = std::time::Instant::now();
             while !(value && shown) {
@@ -1910,9 +1910,9 @@ fn a_producer_s_edge_observed_while_running_holds_all_parts() {
     }
 }
 
-/// What the handle of the observed open functions gives in one frame beside `r`, what their
+/// What the handle of the observed open functions gives in one run beside `r`, what their
 /// reader gave: the same value at each index, with its part; or the empty value, 0.
-fn seen_through_the_handle(p: &Program, r: &[u32], at: &str) {
+fn seen_through_the_handle(p: &CompiledPipeline, r: &[u32], at: &str) {
     let h = p.handle("seen").unwrap_or_else(|e| panic!("{at}: {e}"));
     let look = h.downcast_ref::<p::Looks<W>>().unwrap_or_else(|| panic!("{at}: not the functions with the part"));
     for (i, &v) in r.iter().enumerate() {
@@ -1921,19 +1921,19 @@ fn seen_through_the_handle(p: &Program, r: &[u32], at: &str) {
     }
 }
 
-/// Open functions on an edge whose reader reads no part, observed while the program runs, then
+/// Open functions on an edge whose reader reads no part, observed while the pipeline runs, then
 /// no longer: they hold every part, then none, over a state that goes on (counted natively or
-/// on the GPU, called natively or there); a late edge's are empty for a frame, as no functions
-/// of the parts now held were there the frame before.
+/// on the GPU, called natively or there); a late edge's are empty for a run, as no functions
+/// of the parts now held were there the run before.
 #[test]
 fn open_functions_observed_while_running_hold_all_parts_over_the_state_they_had() {
-    // Its many programs find the devices open.
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let seen = Arc::<Seen>::default();
     let body = |how: How, timing: fn(Edge<'_>)| {
         as_how(how, |s| {
             let made = [("z", Planted::Size), ("k", Planted::Counting), ("s", Planted::SamplePlain)];
-            let [z, k, sum] = nodes_of(s, made);
+            let [z, k, sum] = instances_of(s, made);
             sizes(z, &[sum]);
             timing(sum.read(In::x, k.out(Out::look)));
             shows(s, &[("s", sum)]);
@@ -1951,18 +1951,18 @@ fn open_functions_observed_while_running_hold_all_parts_over_the_state_they_had(
                 let mut text = body(how, mark);
                 for (id, here) in ["k", "s"].into_iter().zip(placed) {
                     if !here {
-                        node_mut(&mut text, id).unit = None;
+                        instance_mut(&mut text, id).unit = None;
                     }
                 }
                 let Some((mut p, _)) = compiled(&seen, &text) else { continue };
-                // The count the reader's functions are over in frame `n` (from 1), 0 empty.
+                // The count the reader's functions are over in run `n` (from 1), 0 empty.
                 let mut n = 0;
-                let mut step = |p: &mut Program, empty: bool, at: &str| {
+                let mut step = |p: &mut CompiledPipeline, empty: bool, at: &str| {
                     n += 1;
                     let count = if empty { 0 } else { n - late };
                     let want = if count == 0 { vec![0; PIXELS as usize] } else { expect(|v| v + count) };
                     let got = sorted_words(p);
-                    assert_eq!(*named(&got, "s"), want, "{at}, frame {n}");
+                    assert_eq!(*named(&got, "s"), want, "{at}, run {n}");
                     want
                 };
                 for round in 0..2 {
@@ -1986,7 +1986,7 @@ fn open_functions_observed_while_running_hold_all_parts_over_the_state_they_had(
     }
 }
 
-/// Open functions between programs or within a producer, observed while it runs: each value
+/// Open functions between pipelines or within a producer, observed while it runs: each value
 /// arrives in order over the state that goes on, with every part; none of the parts before
 /// is called.
 #[test]
@@ -1997,21 +1997,21 @@ fn open_functions_of_a_producer_observed_while_running_hold_all_parts() {
         let mut g = as_how(how, |s| {
             if inside {
                 let made = [("z", Planted::Size), ("k", Planted::Counting), ("r", Planted::SamplePlain), ("h", Planted::Hand)];
-                let [z, k, r, h] = nodes_of(s, made);
+                let [z, k, r, h] = instances_of(s, made);
                 sizes(z, &[r]);
                 r.read(In::x, k.out(Out::look));
                 takes(h, r).asynchronous();
                 s.output(h.out(Out::out)).named("s");
             } else {
                 let made = [("y", Planted::Size), ("z", Planted::Size), ("k", Planted::Counting), ("s", Planted::SamplePlain)];
-                let [_, z, k, sum] = nodes_of(s, made);
+                let [_, z, k, sum] = instances_of(s, made);
                 sizes(z, &[sum]);
                 sum.read(In::x, k.out(Out::look)).asynchronous();
                 shows(s, &[("s", sum)]);
             }
         });
-        let here = |n: &mut NodeSpec| n.component == "hand" || n.component == "counting";
-        g.nodes.iter_mut().filter_map(|n| here(n).then_some(n)).for_each(|n| n.unit = None);
+        let here = |n: &mut InstanceSpec| n.node == "hand" || n.node == "counting";
+        g.instances.iter_mut().filter_map(|n| here(n).then_some(n)).for_each(|n| n.unit = None);
         g
     };
     for how in [How::CpuApart, How::GpuApart] {
@@ -2019,7 +2019,7 @@ fn open_functions_of_a_producer_observed_while_running_hold_all_parts() {
             let text = body(how, inside);
             let Some((mut p, _)) = compiled(&seen, &text) else { continue };
             let (mut last, mut last_seen) = (0, 0);
-            let mut arrive = |p: &mut Program, seen: bool, at: &str| {
+            let mut arrive = |p: &mut CompiledPipeline, seen: bool, at: &str| {
                 let start = std::time::Instant::now();
                 let (mut came, mut shown) = (0, 0);
                 while came < 3 || (seen && shown < 2) {
@@ -2068,7 +2068,7 @@ fn open_functions_of_a_producer_observed_while_running_hold_all_parts() {
 }
 
 /// A node whose state is the GPU's, made anew as its values hold other parts, goes on from that
-/// state, read as a value (in the frame and late) and by open functions called natively.
+/// state, read as a value (in the run and late) and by open functions called natively.
 #[test]
 fn a_node_whose_state_is_the_gpus_is_made_anew_with_it() {
     let seen = Arc::<Seen>::default();
@@ -2077,7 +2077,7 @@ fn a_node_whose_state_is_the_gpus_is_made_anew_with_it() {
             let gpu = s.unit(&["gpu"]);
             let z = s.add(Planted::Size).named("z");
             let k = s.add(Planted::Counting).named("k").within(gpu);
-            let [r, sum] = nodes_of(s, [("r", Planted::AnyPlain), ("s", Planted::SamplePlain)]);
+            let [r, sum] = instances_of(s, [("r", Planted::AnyPlain), ("s", Planted::SamplePlain)]);
             sizes(z, &[r, sum]);
             let read = takes(r, k);
             if late == 1 {
@@ -2088,14 +2088,14 @@ fn a_node_whose_state_is_the_gpus_is_made_anew_with_it() {
         });
         let Some((mut p, _)) = compiled(&seen, &text) else { return eprintln!("SKIPPED: no GPU") };
         let mut n = 0;
-        let mut step = |p: &mut Program, empty: bool, observed: bool, at: &str| {
+        let mut step = |p: &mut CompiledPipeline, empty: bool, observed: bool, at: &str| {
             n += 1;
             let got = sorted_words(p);
             let count = if empty { 0 } else { n - late };
-            assert_eq!(named(&got, "r")[0], count, "{at}, frame {n}");
-            assert_eq!(*named(&got, "s"), expect(|v| v + n), "{at}, frame {n}");
+            assert_eq!(named(&got, "r")[0], count, "{at}, run {n}");
+            assert_eq!(*named(&got, "s"), expect(|v| v + n), "{at}, run {n}");
             if observed && count > 0 {
-                assert_eq!(*named(&got, "seen"), [count, 2 * count + 1], "{at}, frame {n}");
+                assert_eq!(*named(&got, "seen"), [count, 2 * count + 1], "{at}, run {n}");
             }
         };
         for round in 0..2 {
@@ -2112,19 +2112,19 @@ fn a_node_whose_state_is_the_gpus_is_made_anew_with_it() {
     }
 }
 
-/// An observation changing what two producers and the frame hold, where making a node of one
+/// An observation changing what two producers and the run hold, where making a node of one
 /// of them anew with its state crashes: refused, every one of them as it was (no value lost,
 /// the edges as before), and made where it crashes no more. Where a node crashes when the
-/// object running before is dropped, all have taken over: the next frame gives the crash.
+/// object running before is dropped, all have taken over: the next run gives the crash.
 #[test]
 fn an_observation_changes_every_producer_or_none() {
     let seen = Arc::<Seen>::default();
     let free = seen.clone();
     // Over twenty steps, each failing after 30 s of its own.
     within(std::time::Duration::from_secs(240), move || free.let_go(), move || {
-        // `k`'s producer is read by that of `a`, whose values reach `b` in the frame.
+        // `k`'s producer is read by that of `a`, whose values reach `b` in the run.
         let text = &relayed("b", false);
-        let arrive = |p: &mut Program, last: &mut u32, each: bool, at: &str| {
+        let arrive = |p: &mut CompiledPipeline, last: &mut u32, each: bool, at: &str| {
             let start = std::time::Instant::now();
             let mut came = 0;
             while came < 3 {
@@ -2137,15 +2137,15 @@ fn an_observation_changes_every_producer_or_none() {
                 }
             }
         };
-        for node in [1, 2] {
+        for instance in [1, 2] {
             for how in [1, 2, 3] {
-                let at = format!("node {node}, crash {how}");
+                let at = format!("node instance {instance}, crash {how}");
                 let (mut p, _) = compiled(&seen, text).unwrap();
                 let mut last = 0;
                 for on in [true, false] {
                     arrive(&mut p, &mut last, false, &at);
                     let before = held(&p);
-                    seen.crash.store(10 * node + how, Ordering::SeqCst);
+                    seen.crash.store(10 * instance + how, Ordering::SeqCst);
                     let why = observe(&mut p, text, "b.out", on).expect_err("made anew");
                     assert!(why.contains("planted crash"), "{at}: {why}");
                     assert_eq!(seen.crash.load(Ordering::SeqCst), 0, "{at}");
@@ -2174,18 +2174,18 @@ fn an_observation_changes_every_producer_or_none() {
 }
 
 /// An observation asked while a run of one of two producers is under way, which then crashes:
-/// refused saying why, the program as it was, and failed by that crash.
+/// refused saying why, the pipeline as it was, and failed by that crash.
 #[test]
 fn an_observation_is_refused_where_a_run_under_way_fails() {
     let seen = Arc::<Seen>::default();
     let free = seen.clone();
     within(std::time::Duration::from_secs(60), move || free.let_go(), move || {
         let text = &relayed("c", true);
-        for (node, at) in [(1, "a.relay"), (2, "c.relay")] {
+        for (instance, at) in [(1, "a.relay"), (2, "c.relay")] {
             let (mut p, _) = compiled(&seen, text).unwrap();
             seen.held.store(false, Ordering::SeqCst);
             seen.go_on.store(false, Ordering::SeqCst);
-            seen.hold.store(node, Ordering::SeqCst);
+            seen.hold.store(instance, Ordering::SeqCst);
             let start = std::time::Instant::now();
             while !seen.held.load(Ordering::SeqCst) {
                 assert!(start.elapsed().as_secs() < 30, "{at}: no run");
@@ -2207,7 +2207,7 @@ fn an_observation_is_refused_where_a_run_under_way_fails() {
             assert!(why.contains(at) && why.contains("planted crash of a run"), "{why}");
             assert_eq!(held(&p), before, "{at}");
             assert!(p.edges().iter().all(|e| e.observed.is_none()), "{at}");
-            // A producer's failure reaches the frame through the producer reading it.
+            // A producer's failure reaches the run through the producer reading it.
             let failure = loop {
                 match p.next_values() {
                     Ok(_) => assert!(start.elapsed().as_secs() < 30, "{at}: the crash was not shown"),
@@ -2228,7 +2228,7 @@ fn an_input_of_another_type_is_refused_for_the_type() {
     for (ty, why, at) in [("Vec<u32>", Why::TypeMismatch, "i.value -> s.x"), ("NoSuchType", Why::Unknown, "i")] {
         let e = refused(&seen, &built(|s| {
             let i = s.input(ty).named("i");
-            let [z, sum] = nodes_of(s, [("z", Planted::Size), ("s", Planted::Sum)]);
+            let [z, sum] = instances_of(s, [("z", Planted::Size), ("s", Planted::Sum)]);
             sizes(z, &[sum]);
             sum.read(In::x, i);
             shows(s, &[("s", sum)]);
@@ -2269,27 +2269,27 @@ fn a_part_not_given_on_demand_is_refused_as_unfit() {
     let seen = Arc::<Seen>::default();
     let mut lib = library(&seen);
     let c = seen.counts.clone();
-    lib.components_mut().push((
+    lib.nodes_mut().push((
         Planted::Bare.name(),
-        mr_core::component_maker(move || Component { outputs: vec![one("out")], ..give(c.clone()) }),
+        mr_core::node_maker(move || Node { outputs: vec![one("out")], ..give(c.clone()) }),
     ));
     let g = built(|s| {
-        let [z, b, sum] = nodes_of(s, [("z", Planted::Size), ("b", Planted::Bare), ("s", Planted::Sum)]);
+        let [z, b, sum] = instances_of(s, [("z", Planted::Size), ("b", Planted::Bare), ("s", Planted::Sum)]);
         sizes(z, &[b, sum]);
         takes(sum, b);
         shows(s, &[("s", sum)]);
     });
-    let e = Program::compile_with(&g, &lib, Options::default()).err().expect("refused");
+    let e = CompiledPipeline::compile_with(&g, &lib, Options::default()).err().expect("refused");
     assert!(!e.is_empty() && e.iter().all(|i| *i == (Why::PartsNotGiven, "s.x") && i.why.unfit()), "{e:?}");
 }
 
-/// A reader of a part bound to a node of no known component: refused for the component, not
+/// A reader of a part bound to a node instance of no known node: refused for the node, not
 /// for a part nobody gives.
 #[test]
 fn an_unknown_giver_is_refused_for_itself_not_for_the_part() {
     let seen = Arc::<Seen>::default();
     let unknown = built(|s| {
-        let [z, g, sum] = nodes_of(s, [("z", Planted::Size), ("g", Planted::NoSuchComponent), ("s", Planted::Sum)]);
+        let [z, g, sum] = instances_of(s, [("z", Planted::Size), ("g", Planted::NoSuchNode), ("s", Planted::Sum)]);
         sizes(z, &[sum]);
         takes(sum, g);
         shows(s, &[("s", sum)]);
@@ -2300,14 +2300,14 @@ fn an_unknown_giver_is_refused_for_itself_not_for_the_part() {
 
 /// The library's first technique with `has`: never a reference, whose copy planted beside it
 /// would be a second one, nothing saying which judges.
-fn technique(has: impl Fn(&Component) -> bool) -> Option<Component> {
+fn technique(has: impl Fn(&Node) -> bool) -> Option<Node> {
     let of = mr_core::meta::meanings(&mr_parts::library());
     of.into_iter().find(|(_, c, m)| *m == Some(mr_core::Meaning::Compared) && has(c)).map(|(_, c, _)| c)
 }
 
 /// A technique of the library reading a part only with a feature, changed by `change`; it states no
 /// rounding, which may be one without a feature the change takes away.
-fn reading_with(change: impl FnOnce(&mut Component)) -> Component {
+fn reading_with(change: impl FnOnce(&mut Node)) -> Node {
     let with = |p: &Port| p.reads.iter().any(|(_, f)| f.is_some());
     let mut c = technique(|c| c.inputs.iter().any(with)).expect("a part read only with a feature");
     c.loss = mr_core::Loss::Design;
@@ -2317,14 +2317,14 @@ fn reading_with(change: impl FnOnce(&mut Component)) -> Component {
 
 /// A part its providers give on demand, read only with a feature, declares that feature, as a
 /// port existing only with it does: also one nothing else declares, or one its ports exist with
-/// no longer. A part its input nodes state, read only with a feature none of the component's
+/// no longer. A part its input nodes state, read only with a feature none of the node's
 /// ports declares, is refused, naming port, part and feature.
 #[test]
 fn a_part_read_with_a_feature_declares_it() {
-    fn undeclared() -> Component {
+    fn undeclared() -> Node {
         reading_with(|c| c.inputs.iter_mut().flat_map(|p| &mut p.reads).for_each(|(_, f)| *f = f.map(|_| SHINE)))
     }
-    fn of_others() -> Component {
+    fn of_others() -> Node {
         // Its optional inputs existing only with a feature go (they count to no node type, and
         // would once they exist always); the others exist always.
         reading_with(|c| {
@@ -2332,10 +2332,10 @@ fn a_part_read_with_a_feature_declares_it() {
             c.inputs.iter_mut().chain(&mut c.outputs).for_each(|p| p.only_with.clear())
         })
     }
-    fn as_read() -> Component {
+    fn as_read() -> Node {
         reading_with(|_| ())
     }
-    fn stated() -> Component {
+    fn stated() -> Node {
         let of_view = |p: &Port| p.reads.iter().any(|(r, _)| p.parts.as_ref().is_some_and(|t| t.stated.contains(r)));
         let mut c = technique(|c| c.inputs.iter().any(of_view)).expect("a stated part read");
         let p = c.inputs.iter_mut().find(|p| of_view(p)).expect("found");
@@ -2343,12 +2343,12 @@ fn a_part_read_with_a_feature_declares_it() {
         p.reads.iter_mut().filter(|(r, _)| stated.contains(r)).for_each(|(_, f)| *f = Some(SHINE));
         c
     }
-    let said = |make: fn() -> Component| {
+    let said = |make: fn() -> Node| {
         let mut lib = mr_parts::library();
-        lib.components_mut().push(("planted", mr_core::component_maker(make)));
+        lib.nodes_mut().push(("planted", mr_core::node_maker(make)));
         mr_core::meta::refused(&lib)
     };
-    let read = |c: &Component| -> (&'static str, &'static str, Feature) {
+    let read = |c: &Node| -> (&'static str, &'static str, Feature) {
         c.inputs.iter().find_map(|p| p.reads.iter().find_map(|(part, f)| f.map(|f| (p.name, *part, f)))).expect("a read")
     };
     for make in [as_read, undeclared, of_others] {
@@ -2376,8 +2376,8 @@ fn a_part_read_with_a_feature_declares_it() {
 fn a_feature_read_with_is_supported_only_where_what_exists_with_it_is_fed() {
     use mr_core::features::supported_by;
     let lib = mr_parts::library();
-    // A component, an output, the input reading a part on demand with a feature, the feature.
-    let found = lib.components().iter().map(|(_, c)| c()).find_map(|c| {
+    // A node, an output, the input reading a part on demand with a feature, the feature.
+    let found = lib.nodes().iter().map(|(_, c)| c()).find_map(|c| {
         let (i, f) = c.inputs.iter().enumerate().find_map(|(i, input)| {
             let needed = |f: &Feature| c.inputs.iter().any(|o| o.need == mr_core::Need::Optional && o.exists_with() == [*f]);
             input.read_with().into_iter().find(needed).filter(|_| input.need != mr_core::Need::Optional).map(|f| (i, f))
@@ -2406,7 +2406,7 @@ fn an_input_of_two_features_left_unbound_loses_the_one_it_adds() {
         let reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
         let writes = vec![Write::Output { port: 0, how: mr_core::Out::One }];
         let functions = vec![FnDecl { reads, writes, ..FnDecl::new("f", Domain::Once) }];
-        let c = Component { inputs, outputs: vec![word("out")], functions, ..mr_parts::library().component("face_shade").unwrap() };
+        let c = Node { inputs, outputs: vec![word("out")], functions, ..mr_parts::library().node("face_shade").unwrap() };
         Vec::from_iter(supported_by(&c, 0, |_| bound))
     };
     let [shine, other] = [SHINE, OTHER].map(|f| move || word(f.name).only_with(f));
@@ -2427,9 +2427,9 @@ fn hits_and_their_node_objects_are_one_type_for_every_set_of_parts() {
     use mr_core::AsAny;
     let lib = mr_parts::library();
     // The field of hits: what the shipped spine's walk of rays gives, so this file names no part.
-    let spine = mr_testing::structure("spine");
+    let spine = mr_testing::pipeline("spine");
     let end = &spine.edges.iter().find(|e| e.from.port == "hits").expect("hits in the spine").from;
-    let giver = lib.component(&spine.nodes.iter().find(|n| n.id == end.node).expect("a node").component).expect("listed");
+    let giver = lib.node(&spine.instances.iter().find(|n| n.id == end.instance).expect("a node instance").node).expect("listed");
     let field = giver.outputs.into_iter().find(|p| p.name == end.port).expect("its output");
     let parts = field.parts.clone().expect("a type stating parts");
     let names: Vec<&'static str> = parts.parts.iter().map(|p| p.name).collect();
@@ -2449,7 +2449,7 @@ fn hits_and_their_node_objects_are_one_type_for_every_set_of_parts() {
         p.parts.as_ref().is_some_and(|ps| ps.parts.iter().map(|t| t.name).eq(names.iter().copied()))
     };
     let mut holding = 0;
-    for (name, make) in lib.components() {
+    for (name, make) in lib.nodes() {
         let c = make();
         let ins: Vec<usize> = (0..c.inputs.len()).filter(|&i| of_hits(&c.inputs[i])).collect();
         let outs: Vec<usize> = (0..c.outputs.len()).filter(|&o| of_hits(&c.outputs[o])).collect();
@@ -2466,7 +2466,7 @@ fn hits_and_their_node_objects_are_one_type_for_every_set_of_parts() {
             (c.new)(&knobs).as_any().type_id()
         };
         let types = sets.iter().map(|&b| made(b)).collect();
-        assert!(one(types), "component `{name}`: a type of node object per set of {names:?}");
+        assert!(one(types), "node `{name}`: a type of node object per set of {names:?}");
     }
-    assert!(holding >= 40, "the library's components reading or giving hits: {holding}");
+    assert!(holding >= 40, "the library's nodes reading or giving hits: {holding}");
 }

@@ -1,24 +1,24 @@
-//! Every function shape the facts can state runs in wgsl as on the CPU: planted components,
+//! Every function shape the facts can state runs in wgsl as on the CPU: planted nodes,
 //! each with trivial code in scalar (its Rust object) and wgsl, state combinations of domain,
 //! reads and writes, and the GPU's results equal the CPU's (skipped without a GPU). An items
 //! function reading one input at its own index and an optional one at any index (connected
 //! and not), writing two values at its own index and emitting; a grid function reading at any
-//! index and scattering uniquely into two grids beside a nearest-wins scatter; a frame
+//! index and scattering uniquely into two grids beside a nearest-wins scatter; a run
 //! function reading and writing state and an input at any index, writing one value at its own
 //! index and emitting; a once function reading that state and an input at any index.
 //!
 //! The same kinds of readers fed through a pure writer of one value over the same grid (the
 //! node objects and their scalar code planted in the library, `mr_parts::planted`), the edge
 //! marked `fuse`: compiled fused and built by the scalar API, every output they write equal to
-//! the structure's with the edges marked `apart`, a planted mismatch caught.
+//! the pipeline's with the edges marked `apart`, a planted mismatch caught.
 //! The grid reader and its writer also in wgsl on the GPU: fused, equal to apart and the CPU.
-//! A reader refusing a value it reads (`mr_core::refuse`) fails the frame alike fused into the
-//! build and apart: naming it, `refused: REASON`, the program staying failed.
+//! A reader refusing a value it reads (`mr_core::refuse`) fails the run alike fused into the
+//! build and apart: naming it, `refused: REASON`, the pipeline staying failed.
 //!
 //! Drawn functions (the raster form, on the hardware rasteriser), over stored items and over
 //! items counted on the device: a unique scatter beside state and items emitted beyond the
 //! first room, and a nearest-wins scatter beside a unique one, equal the CPU's over two
-//! frames; values at the function's own index are refused (the form runs per covered pixel),
+//! runs; values at the function's own index are refused (the form runs per covered pixel),
 //! and so is state beside a nearest-wins scatter (which runs the function several times), both
 //! as having no implementation in wgsl.
 //!
@@ -39,19 +39,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use mr_core::{
-    Role as _, Access, ApiType, Combine, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, GridSize,
-    BuiltStructure, InputRole, Io, Options, Port, Program, Read, Stored, Value, Write, Why,
+    Role as _, Access, ApiType, Combine, Node, Domain, DynInstance, EdgeHow, Extent, FnDecl, GridSize,
+    BuiltPipeline, InputRole, Io, Options, Port, CompiledPipeline, Read, Stored, Value, Write, Why,
 };
 use mr_parts::planted;
 use mr_testing::recorded::{Sources, recording};
 use mr_testing::{built, placed};
-use mr_core::structure::{Part, Placed};
-use mr_core::structure::generic::Join;
+use mr_core::pipeline::{Part, Placed};
+use mr_core::pipeline::generic::Join;
 
 mr_core::roles! {
     in { a, b, v, c, size, table }
     out {
-        a, b, size, c, out, twice, big, u1, u2, near, total, odd, v, u, sums, frame, flat, cheap,
+        a, b, size, c, out, twice, big, u1, u2, near, total, odd, v, u, sums, run, flat, cheap,
         dear, nth, runs, table, x, hi, lo,
     }
 }
@@ -94,9 +94,9 @@ fn list(name: &'static str) -> Port {
     stored(name).code(apis().0, planted::grid::CODE)
 }
 
-/// A list of words over the frame, row by row.
-fn frame(name: &'static str) -> Port {
-    stored(name).code(apis().0, planted::frame::CODE)
+/// A list of words over the image, row by row.
+fn run(name: &'static str) -> Port {
+    stored(name).code(apis().0, planted::rows::CODE)
 }
 
 fn stored(name: &'static str) -> Port {
@@ -113,8 +113,8 @@ fn decl(name: &'static str, domain: Domain, reads: Vec<Read>, writes: Vec<Write>
     FnDecl { reads, writes, apis: vec![apis().0, apis().1], ..FnDecl::new(name, domain) }
 }
 
-fn component(inputs: Vec<Port>, outputs: Vec<Port>, functions: Vec<FnDecl>, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static, wgsl: &'static str) -> Component {
-    planted::component(inputs, outputs, functions, new, "", wgsl, apis())
+fn node(inputs: Vec<Port>, outputs: Vec<Port>, functions: Vec<FnDecl>, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static, wgsl: &'static str) -> Node {
+    planted::node(inputs, outputs, functions, new, "", wgsl, apis())
 }
 
 const fn at(input: usize, how: Access) -> Read {
@@ -125,9 +125,9 @@ const fn out(port: usize, how: mr_core::Out) -> Write {
     Write::Output { port, how }
 }
 
-/// The frame (one index per pixel, row by row) stated from input `input`, the seed's `size`.
-const fn frame_of(input: usize) -> GridSize {
-    Extent { input, shape: &planted::FRAME }
+/// The run (one index per pixel, row by row) stated from input `input`, the seed's `size`.
+const fn rows_of(input: usize) -> GridSize {
+    Extent { input, shape: &planted::ROWS }
 }
 
 /// The flat grid (one row of one index per pixel) stated from input `input`.
@@ -138,7 +138,7 @@ const fn flat_of(input: usize) -> GridSize {
 /// The two lists every shape reads.
 struct Seed;
 
-impl DynNode for Seed {
+impl DynInstance for Seed {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::a, (0..A as u32).map(|i| (i * 37 + 11) % 97).collect::<Vec<u32>>());
         io.write(Out::b, (0..B as u32).map(|i| (i * 53 + 5) % 89).collect::<Vec<u32>>());
@@ -147,20 +147,20 @@ impl DynNode for Seed {
     }
 }
 
-/// The lists every shape reads, the frame's size (width, height) every grid is stated from,
+/// The lists every shape reads, the image's size (width, height) every grid is stated from,
 /// and a list longer than two bands.
-fn seed() -> Component {
+fn seed() -> Node {
     let writes = (0..4).map(|p| out(p, mr_core::Out::One)).collect();
     let mut f = decl("seed", Domain::Once, vec![], writes);
     f.apis = vec![apis().0];
-    component(vec![], vec![list("a"), list("b"), list("size"), list("c")], vec![f], |_| Box::new(Seed), "")
+    node(vec![], vec![list("a"), list("b"), list("size"), list("c")], vec![f], |_| Box::new(Seed), "")
 }
 
 /// Items over `a`, `b` read at any index (optional): `out` = a + b[a % |b|], `twice` = 2 out,
 /// `big` the outs divisible by 3.
 struct Gather;
 
-impl DynNode for Gather {
+impl DynInstance for Gather {
     fn call(&mut self, _: usize, io: &mut Io) {
         let a: &Vec<u32> = io.read(In::a);
         let b = io.read_if::<Vec<u32>>(In::b);
@@ -187,8 +187,8 @@ fn $self.gather(i: u32, count: u32, area: vec2<u32>, a: u32) -> u32 {
 }
 ";
 
-fn gather() -> Component {
-    component(
+fn gather() -> Node {
+    node(
         vec![list("a"), list("b").optional()],
         vec![list("out"), list("twice"), list("big")],
         vec![decl(
@@ -207,7 +207,7 @@ fn gather() -> Component {
 /// b[i % |b|] % 7, nearest wins (among equally near ones the lowest i).
 struct Scatters;
 
-impl DynNode for Scatters {
+impl DynInstance for Scatters {
     fn call(&mut self, _: usize, io: &mut Io) {
         let b: &Vec<u32> = io.read(In::b);
         let count = (io.extent[0] * io.extent[1]) as usize;
@@ -241,8 +241,8 @@ fn $self.scatter(px: vec2<u32>, extent: vec2<u32>) {
 }
 ";
 
-fn scatters() -> Component {
-    component(
+fn scatters() -> Node {
+    node(
         vec![list("b"), list("size")],
         vec![list("u1"), list("u2"), list("near")],
         vec![decl(
@@ -260,7 +260,7 @@ fn scatters() -> Component {
     )
 }
 
-/// State: a base (5) and a count. Over the frame: `out` = b[i % |b|] + base at pixel index i;
+/// State: a base (5) and a count. Over the image: `out` = b[i % |b|] + base at pixel index i;
 /// odd ones emitted (their index) into `odd` and counted. Once: `total` = the count + |b| +
 /// b's last.
 struct Paint {
@@ -268,7 +268,7 @@ struct Paint {
     odd: u32,
 }
 
-impl DynNode for Paint {
+impl DynInstance for Paint {
     fn call(&mut self, function: usize, io: &mut Io) {
         let b: &Vec<u32> = io.read(In::b);
         if function == 1 {
@@ -311,14 +311,14 @@ fn $self.total() -> u32 {
 }
 ";
 
-fn paint() -> Component {
-    component(
+fn paint() -> Node {
+    node(
         vec![list("b"), list("size")],
         vec![list("out"), list("odd"), list("total")],
         vec![
             decl(
                 "paint",
-                Domain::Grid(frame_of(1)),
+                Domain::Grid(rows_of(1)),
                 vec![at(0, Access::AtAny), Read::State],
                 vec![out(0, mr_core::Out::One), Write::State, out(1, mr_core::Out::Emit)],
             ),
@@ -329,21 +329,21 @@ fn paint() -> Component {
     )
 }
 
-/// A planted component in the native API only, with scalar code `code`.
-fn native(inputs: Vec<Port>, outputs: Vec<Port>, mut functions: Vec<FnDecl>, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static, code: &'static str) -> Component {
+/// A planted node in the native API only, with scalar code `code`.
+fn native(inputs: Vec<Port>, outputs: Vec<Port>, mut functions: Vec<FnDecl>, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static, code: &'static str) -> Node {
     for f in &mut functions {
         f.apis = vec![apis().0];
     }
-    Component { code: vec![(apis().0, code)], ..component(inputs, outputs, functions, new, "") }
+    Node { code: vec![(apis().0, code)], ..node(inputs, outputs, functions, new, "") }
 }
 
-fn ramp() -> Component {
-    let f = decl("ramp", Domain::Grid(frame_of(0)), vec![], vec![out(0, mr_core::Out::One)]);
-    native(vec![list("size")], vec![frame("v")], vec![f], |_| Box::new(planted::Ramp), planted::RAMP)
+fn ramp() -> Node {
+    let f = decl("ramp", Domain::Grid(rows_of(0)), vec![], vec![out(0, mr_core::Out::One)]);
+    native(vec![list("size")], vec![run("v")], vec![f], |_| Box::new(planted::Ramp), planted::RAMP)
 }
 
-/// A planted component in both APIs, with scalar code `scalar` and wgsl code `wgsl`.
-fn both(c: Component, wgsl: &'static str) -> Component {
+/// A planted node in both APIs, with scalar code `scalar` and wgsl code `wgsl`.
+fn both(c: Node, wgsl: &'static str) -> Node {
     let mut c = c;
     for f in &mut c.functions {
         f.apis = vec![apis().0, apis().1];
@@ -358,18 +358,18 @@ fn $self.ramp_grid(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 }
 ";
 
-fn ramp_grid() -> Component {
+fn ramp_grid() -> Node {
     let f = decl("ramp_grid", Domain::Grid(flat_of(0)), vec![], vec![out(0, mr_core::Out::One)]);
     both(native(vec![list("size")], vec![list("v")], vec![f], |_| Box::new(planted::RampGrid), planted::RAMP_GRID), RAMP_GRID)
 }
 
-fn split_with(new: fn(&mr_core::Knobs) -> Box<dyn DynNode>) -> Component {
+fn split_with(new: fn(&mr_core::Knobs) -> Box<dyn DynInstance>) -> Node {
     native(
-        vec![frame("v"), list("size")],
-        vec![frame("lo"), frame("hi"), list("big")],
+        vec![run("v"), list("size")],
+        vec![run("lo"), run("hi"), list("big")],
         vec![decl(
             "split",
-            Domain::Grid(frame_of(1)),
+            Domain::Grid(rows_of(1)),
             vec![at(0, Access::AtOwn)],
             vec![out(0, mr_core::Out::One), out(1, mr_core::Out::One), out(2, mr_core::Out::Emit)],
         )],
@@ -380,28 +380,28 @@ fn split_with(new: fn(&mr_core::Knobs) -> Box<dyn DynNode>) -> Component {
 
 /// Refuses one of the values `v` it reads at its own index (`planted::Picky`), its nodes'
 /// calls counted in `calls`.
-fn picky(calls: Arc<AtomicUsize>) -> Component {
-    let f = decl("picky", Domain::Grid(frame_of(1)), vec![at(0, Access::AtOwn)], vec![out(0, mr_core::Out::One)]);
-    let new = move |_: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(planted::Picky(calls.clone())) };
-    native(vec![frame("v"), list("size")], vec![frame("out")], vec![f], new, planted::PICKY)
+fn picky(calls: Arc<AtomicUsize>) -> Node {
+    let f = decl("picky", Domain::Grid(rows_of(1)), vec![at(0, Access::AtOwn)], vec![out(0, mr_core::Out::One)]);
+    let new = move |_: &mr_core::Knobs| -> Box<dyn DynInstance> { Box::new(planted::Picky(calls.clone())) };
+    native(vec![run("v"), list("size")], vec![run("out")], vec![f], new, planted::PICKY)
 }
 
-fn split() -> Component {
+fn split() -> Node {
     split_with(|_| Box::new(planted::Split { skew: 0 }))
 }
 
-fn skewed() -> Component {
+fn skewed() -> Node {
     split_with(|_| Box::new(planted::Split { skew: 1 }))
 }
 
-fn tally() -> Component {
+fn tally() -> Node {
     native(
-        vec![frame("v"), list("b"), list("size")],
-        vec![frame("out"), list("odd"), list("total")],
+        vec![run("v"), list("b"), list("size")],
+        vec![run("out"), list("odd"), list("total")],
         vec![
             decl(
                 "tally",
-                Domain::Grid(frame_of(2)),
+                Domain::Grid(rows_of(2)),
                 vec![at(0, Access::AtOwn), at(1, Access::AtAny), Read::State],
                 vec![out(0, mr_core::Out::One), Write::State, out(1, mr_core::Out::Emit)],
             ),
@@ -413,14 +413,14 @@ fn tally() -> Component {
 }
 
 /// `tally` with a second function writing its state: the count set to 0 once it was counted.
-fn tally_reset() -> Component {
+fn tally_reset() -> Node {
     let mut c = tally();
     c.functions.push(FnDecl { apis: vec![apis().0], ..decl("reset", Domain::Once, vec![], vec![Write::State]) });
     c
 }
 
 /// `tally` whose function takes its arguments in another order than its inputs (planted).
-fn tally_swapped() -> Component {
+fn tally_swapped() -> Node {
     let mut c = tally();
     c.code = vec![(apis().0, planted::swapped::TALLY)];
     c
@@ -432,27 +432,27 @@ fn table_port(name: &'static str) -> Port {
 }
 
 /// The provider of a table: an open function reading nothing.
-fn table() -> Component {
+fn table() -> Node {
     let f = decl("table", Domain::Open, vec![], vec![out(0, mr_core::Out::Callable)]);
     native(vec![], vec![table_port("table")], vec![f], |_| Box::new(planted::once::Giver), planted::once::GIVE)
 }
 
 /// An open function of a list (read at any index) and the table it calls, giving a table: the
 /// list's input first.
-fn relay() -> Component {
+fn relay() -> Node {
     let f = decl("relay", Domain::Open, vec![at(0, Access::AtAny), at(1, Access::Calls)], vec![out(0, mr_core::Out::Callable)]);
     native(vec![list("b"), table_port("table")], vec![table_port("out")], vec![f], |_| Box::new(planted::relay::Relay), planted::relay::GIVE)
 }
 
 /// `relay` whose function takes its arguments in another order than its inputs (planted).
-fn relay_swapped() -> Component {
+fn relay_swapped() -> Node {
     let mut c = relay();
     c.code = vec![(apis().0, planted::relay::swapped::GIVE)];
     c
 }
 
 /// The caller of a table's open functions over once.
-fn asker() -> Component {
+fn asker() -> Node {
     let f = decl("ask", Domain::Once, vec![at(0, Access::Calls)], vec![out(0, mr_core::Out::One)]);
     native(vec![table_port("table")], vec![list("out")], vec![f], |_| Box::new(planted::once::Asker), planted::once::ASK)
 }
@@ -468,21 +468,21 @@ fn $self.spread(px: vec2<u32>, extent: vec2<u32>, v: u32) {
 }
 ";
 
-fn spread() -> Component {
+fn spread() -> Node {
     both(spread_cpu(), {
         static CODE: OnceLock<String> = OnceLock::new();
         CODE.get_or_init(|| SPREAD.replace("SKEW", "0u"))
     })
 }
 
-fn spread_skewed() -> Component {
+fn spread_skewed() -> Node {
     both(spread_cpu(), {
         static CODE: OnceLock<String> = OnceLock::new();
         CODE.get_or_init(|| SPREAD.replace("SKEW", "1u"))
     })
 }
 
-fn spread_cpu() -> Component {
+fn spread_cpu() -> Node {
     native(
         vec![list("v"), list("b"), list("size")],
         vec![list("u1"), list("u2"), list("near")],
@@ -504,7 +504,7 @@ fn spread_cpu() -> Component {
 /// Items over `a`, each emitted on: items counted where they were emitted.
 struct Hand;
 
-impl DynNode for Hand {
+impl DynInstance for Hand {
     fn call(&mut self, _: usize, io: &mut Io) {
         let a = io.read::<Vec<u32>>(In::a).clone();
         io.write(Out::v, a);
@@ -515,13 +515,13 @@ const HAND: &str = "
 fn $self.hand(i: u32, count: u32, area: vec2<u32>, a: u32) { $emit.v(a); }
 ";
 
-fn hand() -> Component {
+fn hand() -> Node {
     let f = decl("hand", In::a.items(), vec![at(0, Access::AtOwn)], vec![out(0, mr_core::Out::Emit)]);
-    component(vec![list("a")], vec![list("v")], vec![f], |_| Box::new(Hand), HAND)
+    node(vec![list("a")], vec![list("v")], vec![f], |_| Box::new(Hand), HAND)
 }
 
 /// The pixels (row by row) an item of value `v` covers: one or two of its own row of the
-/// frame's 2-pixel blocks, none from the 96th value on.
+/// run's 2-pixel blocks, none from the 96th value on.
 fn covered(v: u32, extent: [u32; 2]) -> Vec<u32> {
     if v >= 96 {
         return vec![];
@@ -546,7 +546,7 @@ struct Drawn {
     sum: u32,
 }
 
-impl DynNode for Drawn {
+impl DynInstance for Drawn {
     fn call(&mut self, function: usize, io: &mut Io) {
         if function == 1 {
             io.write(Out::total, vec![1000 * self.sum + self.pixels]);
@@ -587,13 +587,13 @@ fn $self.total() -> u32 {
 }
 ";
 
-/// `COVER` followed by `at`, as code that lives as long as the program.
+/// `COVER` followed by `at`, as code that lives as long as the pipeline.
 fn raster(at: &'static str) -> &'static str {
     Box::leak(format!("{COVER}{at}").into_boxed_str())
 }
 
-fn drawn() -> Component {
-    component(
+fn drawn() -> Node {
+    node(
         vec![list("v"), list("b"), list("size")],
         vec![list("u"), list("odd"), list("total")],
         vec![
@@ -601,7 +601,7 @@ fn drawn() -> Component {
                 "draw",
                 In::v.items(),
                 vec![at(0, Access::AtOwn), at(1, Access::AtAny), Read::State],
-                vec![out(0, mr_core::Out::Scatter(Combine::Unique, frame_of(2))), Write::State, out(1, mr_core::Out::Emit)],
+                vec![out(0, mr_core::Out::Scatter(Combine::Unique, rows_of(2))), Write::State, out(1, mr_core::Out::Emit)],
             ),
             decl("total", Domain::Once, vec![Read::State], vec![out(2, mr_core::Out::One)]),
         ],
@@ -614,7 +614,7 @@ fn drawn() -> Component {
 /// `near[k / 4]` the value v + 1 at distance v, nearest wins.
 struct Near;
 
-impl DynNode for Near {
+impl DynInstance for Near {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v: &Vec<u32> = io.read(In::v);
         let count = (io.extent[0] * io.extent[1]) as usize;
@@ -643,42 +643,42 @@ fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, v: u32, px: vec2<u32>) {
 }
 ";
 
-fn drawn_near_writing(more: Option<Write>) -> Component {
-    let mut writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique, frame_of(1))), out(1, mr_core::Out::Scatter(Combine::Nearest, frame_of(1)))];
+fn drawn_near_writing(more: Option<Write>) -> Node {
+    let mut writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique, rows_of(1))), out(1, mr_core::Out::Scatter(Combine::Nearest, rows_of(1)))];
     writes.extend(more);
     let f = decl("draw", In::v.items(), vec![at(0, Access::AtOwn)], writes);
-    component(vec![list("v"), list("size")], vec![list("u"), list("near")], vec![f], |_| Box::new(Near), raster(NEAR))
+    node(vec![list("v"), list("size")], vec![list("u"), list("near")], vec![f], |_| Box::new(Near), raster(NEAR))
 }
 
-fn drawn_near() -> Component {
+fn drawn_near() -> Node {
     drawn_near_writing(None)
 }
 
-fn drawn_near_state() -> Component {
+fn drawn_near_state() -> Node {
     drawn_near_writing(Some(Write::State))
 }
 
 /// A drawn function writing `values` values at its own index.
-fn drawn_values(values: usize) -> Component {
+fn drawn_values(values: usize) -> Node {
     let writes = (0..values).map(|p| out(p, mr_core::Out::One)).collect();
     let f = decl("draw", In::v.items(), vec![at(0, Access::AtOwn)], writes);
     let outputs = [list("x"), list("y")].into_iter().take(values).collect();
     let code = raster("fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, v: u32, px: vec2<u32>) {}\n");
-    component(vec![list("v"), list("size")], outputs, vec![f], |_| Box::new(Hand), code)
+    node(vec![list("v"), list("size")], outputs, vec![f], |_| Box::new(Hand), code)
 }
 
-fn drawn_one() -> Component {
+fn drawn_one() -> Node {
     drawn_values(1)
 }
 
-fn drawn_two() -> Component {
+fn drawn_two() -> Node {
     drawn_values(2)
 }
 
 /// A once function stating a read at its own index, which it does not have.
-fn once_own() -> Component {
+fn once_own() -> Node {
     let f = decl("total", Domain::Once, vec![at(0, Access::AtOwn)], vec![out(0, mr_core::Out::One)]);
-    component(vec![list("v")], vec![list("total")], vec![f], |_| Box::new(Hand), "fn $self.total() {}\n")
+    node(vec![list("v")], vec![list("total")], vec![f], |_| Box::new(Hand), "fn $self.total() {}\n")
 }
 
 /// In bands of 64 calls: over the items of `c` (read at any index) `sums[i]` = the sum of
@@ -688,7 +688,7 @@ struct Bands {
     grid: bool,
 }
 
-impl DynNode for Bands {
+impl DynInstance for Bands {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v: Vec<u32> = if self.grid {
             assert_eq!(io.count() as u32, io.extent[0] * io.extent[1], "a band is never split");
@@ -739,62 +739,62 @@ fn banded(domain: Domain, how: Access, band: u32) -> FnDecl {
 }
 
 /// [`Bands`] over the items of `c`, in bands of `band`, `c` read as `how`.
-fn bands_with(how: Access, band: u32) -> Component {
+fn bands_with(how: Access, band: u32) -> Node {
     let f = banded(In::c.items(), how, band);
-    component(vec![list("c")], vec![list("sums")], vec![f], |_| Box::new(Bands { grid: false }), BANDS)
+    node(vec![list("c")], vec![list("sums")], vec![f], |_| Box::new(Bands { grid: false }), BANDS)
 }
 
-fn bands() -> Component {
+fn bands() -> Node {
     bands_with(Access::AtAny, 64)
 }
 
-/// [`Bands`] over a grid of `extent`, the frame or the flat one.
-fn bands_over(extent: GridSize) -> Component {
+/// [`Bands`] over a grid of `extent`, the run or the flat one.
+fn bands_over(extent: GridSize) -> Node {
     let f = banded(Domain::Grid(extent), Access::AtAny, 64);
-    component(vec![list("b"), list("size")], vec![list("sums")], vec![f], |_| Box::new(Bands { grid: true }), BANDS_GRID)
+    node(vec![list("b"), list("size")], vec![list("sums")], vec![f], |_| Box::new(Bands { grid: true }), BANDS_GRID)
 }
 
 /// Facts a band cannot have, each refused by name: no call, a once function, a read at its own
 /// index, more calls than wgsl's band.
-fn bands_none() -> Component {
+fn bands_none() -> Node {
     bands_with(Access::AtAny, 0)
 }
 
-fn bands_once() -> Component {
+fn bands_once() -> Node {
     let mut c = bands();
     c.functions[0].domain = Domain::Once;
     c
 }
 
-fn bands_own() -> Component {
+fn bands_own() -> Node {
     bands_with(Access::AtOwn, 64)
 }
 
-fn bands_wide() -> Component {
+fn bands_wide() -> Node {
     bands_with(Access::AtAny, 512)
 }
 
 /// Bands drawn in the raster form, which runs per pixel an item covers.
-fn bands_drawn() -> Component {
+fn bands_drawn() -> Node {
     let f = FnDecl {
         band: 64,
-        ..decl("draw", In::v.items(), vec![at(0, Access::AtAny)], vec![out(0, mr_core::Out::Scatter(Combine::Unique, frame_of(1)))])
+        ..decl("draw", In::v.items(), vec![at(0, Access::AtAny)], vec![out(0, mr_core::Out::Scatter(Combine::Unique, rows_of(1)))])
     };
     let at = "fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, px: vec2<u32>) {}\n";
-    component(vec![list("v"), list("size")], vec![list("u")], vec![f], |_| Box::new(Hand), raster(at))
+    node(vec![list("v"), list("size")], vec![list("u")], vec![f], |_| Box::new(Hand), raster(at))
 }
 
-/// Over the items `a`: `frame[i]` and `flat[i]` tell the grid the call knows, the first it
-/// scatters into (the frame's; the second's is one row): 1000 width + height + a.
+/// Over the items `a`: `run[i]` and `flat[i]` tell the grid the call knows, the first it
+/// scatters into (the image's; the second's is one row): 1000 width + height + a.
 struct Areas;
 
-impl DynNode for Areas {
+impl DynInstance for Areas {
     fn call(&mut self, _: usize, io: &mut Io) {
         let a: &Vec<u32> = io.read(In::a);
         let [w, h] = io.extent;
         let mut told = vec![0; (w * h) as usize];
         told.iter_mut().zip(a).for_each(|(t, a)| *t = 1000 * w + h + a);
-        io.write(Out::frame, told.clone());
+        io.write(Out::run, told.clone());
         io.write(Out::flat, told);
     }
 }
@@ -802,30 +802,30 @@ impl DynNode for Areas {
 const AREAS: &str = "
 fn $self.areas(i: u32, count: u32, area: vec2<u32>, a: u32) {
     let v = 1000u * area.x + area.y + a;
-    $scatter.frame(i, 0.0, v);
+    $scatter.run(i, 0.0, v);
     $scatter.flat(i, 0.0, v);
 }
 ";
 
-fn areas() -> Component {
-    let writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique, frame_of(1))), out(1, mr_core::Out::Scatter(Combine::Unique, flat_of(1)))];
+fn areas() -> Node {
+    let writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique, rows_of(1))), out(1, mr_core::Out::Scatter(Combine::Unique, flat_of(1)))];
     let f = decl("areas", In::a.items(), vec![at(0, Access::AtOwn)], writes);
-    component(vec![list("a"), list("size")], vec![list("frame"), list("flat")], vec![f], |_| Box::new(Areas), AREAS)
+    node(vec![list("a"), list("size")], vec![list("run"), list("flat")], vec![f], |_| Box::new(Areas), AREAS)
 }
 
 /// `spread` whose first scatter is into a grid half as long: the others keep their own.
-fn spread_half() -> Component {
+fn spread_half() -> Node {
     const HALF: mr_core::Shape = mr_core::Shape::new("half", |w| [w[0] * w[1] / 2, 1]);
     let mut c = spread_cpu();
     c.functions[0].writes[0] = out(0, mr_core::Out::Scatter(Combine::Unique, Extent { input: 2, shape: &HALF }));
     c
 }
 
-/// Over the frame, in the native API: `cheap` = i, and `dear` = 7 i + 1, worked out only where
+/// Over the image, in the native API: `cheap` = i, and `dear` = 7 i + 1, worked out only where
 /// the call is told it is read, its values counted in the counter.
 struct Thrifty(Arc<AtomicUsize>);
 
-impl DynNode for Thrifty {
+impl DynInstance for Thrifty {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::cheap, io.indices().collect::<Vec<u32>>());
         if io.wanted(Out::dear) {
@@ -835,17 +835,17 @@ impl DynNode for Thrifty {
     }
 }
 
-fn thrifty(worked: Arc<AtomicUsize>) -> Component {
-    let f = decl("thrifty", Domain::Grid(frame_of(0)), vec![], vec![out(0, mr_core::Out::One), out(1, mr_core::Out::One)]);
-    let new = move |_: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Thrifty(worked.clone())) };
-    native(vec![list("size")], vec![frame("cheap"), frame("dear")], vec![f], new, "")
+fn thrifty(worked: Arc<AtomicUsize>) -> Node {
+    let f = decl("thrifty", Domain::Grid(rows_of(0)), vec![], vec![out(0, mr_core::Out::One), out(1, mr_core::Out::One)]);
+    let new = move |_: &mr_core::Knobs| -> Box<dyn DynInstance> { Box::new(Thrifty(worked.clone())) };
+    native(vec![list("size")], vec![run("cheap"), run("dear")], vec![f], new, "")
 }
 
-/// Over the frame, two outputs dividing into shares in two ways: `nth` = 3 i + 1 (every n-th
+/// Over the image, two outputs dividing into shares in two ways: `nth` = 3 i + 1 (every n-th
 /// cell a share's), `runs` = 5 i + 2 (each share one run).
 struct TwoWays;
 
-impl DynNode for TwoWays {
+impl DynInstance for TwoWays {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::nth, io.indices().map(|i| 3 * i + 1).collect::<Vec<u32>>());
         io.write(Out::runs, io.indices().map(|i| 5 * i + 2).collect::<Vec<u32>>());
@@ -860,61 +860,61 @@ fn $self.two_ways(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 }
 ";
 
-fn two_ways() -> Component {
-    let f = decl("two_ways", Domain::Grid(frame_of(0)), vec![], vec![out(0, mr_core::Out::One), out(1, mr_core::Out::One)]);
+fn two_ways() -> Node {
+    let f = decl("two_ways", Domain::Grid(rows_of(0)), vec![], vec![out(0, mr_core::Out::One), out(1, mr_core::Out::One)]);
     let outputs = vec![planted::divided::<planted::EveryNth>(list("nth")), list("runs").splits_as_stored(mr_core::Across::Never)];
-    component(vec![list("size")], outputs, vec![f], |_| Box::new(TwoWays), TWO_WAYS)
+    node(vec![list("size")], outputs, vec![f], |_| Box::new(TwoWays), TWO_WAYS)
 }
 
 fn library() -> mr_core::Library {
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([
-        (Planted::Seed.name(), mr_core::component_maker(seed)),
-        (Planted::Gather.name(), mr_core::component_maker(gather)),
-        (Planted::Scatters.name(), mr_core::component_maker(scatters)),
-        (Planted::Paint.name(), mr_core::component_maker(paint)),
-        (Planted::Ramp.name(), mr_core::component_maker(ramp)),
-        (Planted::RampGrid.name(), mr_core::component_maker(ramp_grid)),
-        (Planted::Split.name(), mr_core::component_maker(split)),
-        (Planted::Picky.name(), mr_core::component_maker(|| picky(Arc::default()))),
-        (Planted::Skewed.name(), mr_core::component_maker(skewed)),
-        (Planted::Tally.name(), mr_core::component_maker(tally)),
-        (Planted::TallyReset.name(), mr_core::component_maker(tally_reset)),
-        (Planted::TallySwapped.name(), mr_core::component_maker(tally_swapped)),
-        (Planted::Table.name(), mr_core::component_maker(table)),
-        (Planted::Relay.name(), mr_core::component_maker(relay)),
-        (Planted::RelaySwapped.name(), mr_core::component_maker(relay_swapped)),
-        (Planted::Asker.name(), mr_core::component_maker(asker)),
-        (Planted::Spread.name(), mr_core::component_maker(spread)),
-        (Planted::SpreadSkewed.name(), mr_core::component_maker(spread_skewed)),
-        (Planted::Hand.name(), mr_core::component_maker(hand)),
-        (Planted::Drawn.name(), mr_core::component_maker(drawn)),
-        (Planted::DrawnNear.name(), mr_core::component_maker(drawn_near)),
-        (Planted::DrawnNearState.name(), mr_core::component_maker(drawn_near_state)),
-        (Planted::DrawnOne.name(), mr_core::component_maker(drawn_one)),
-        (Planted::DrawnTwo.name(), mr_core::component_maker(drawn_two)),
-        (Planted::OnceOwn.name(), mr_core::component_maker(once_own)),
-        (Planted::Bands.name(), mr_core::component_maker(bands)),
-        (Planted::BandsGrid.name(), mr_core::component_maker(|| bands_over(frame_of(1)))),
-        (Planted::BandsFlat.name(), mr_core::component_maker(|| bands_over(flat_of(1)))),
-        (Planted::BandsNone.name(), mr_core::component_maker(bands_none)),
-        (Planted::BandsOnce.name(), mr_core::component_maker(bands_once)),
-        (Planted::BandsOwn.name(), mr_core::component_maker(bands_own)),
-        (Planted::BandsWide.name(), mr_core::component_maker(bands_wide)),
-        (Planted::BandsDrawn.name(), mr_core::component_maker(bands_drawn)),
-        (Planted::Areas.name(), mr_core::component_maker(areas)),
-        ("spread_half", mr_core::component_maker(spread_half)),
-        (Planted::Thrifty.name(), mr_core::component_maker(|| thrifty(Arc::default()))),
-        (Planted::TwoWays.name(), mr_core::component_maker(two_ways)),
+    lib.nodes_mut().extend([
+        (Planted::Seed.name(), mr_core::node_maker(seed)),
+        (Planted::Gather.name(), mr_core::node_maker(gather)),
+        (Planted::Scatters.name(), mr_core::node_maker(scatters)),
+        (Planted::Paint.name(), mr_core::node_maker(paint)),
+        (Planted::Ramp.name(), mr_core::node_maker(ramp)),
+        (Planted::RampGrid.name(), mr_core::node_maker(ramp_grid)),
+        (Planted::Split.name(), mr_core::node_maker(split)),
+        (Planted::Picky.name(), mr_core::node_maker(|| picky(Arc::default()))),
+        (Planted::Skewed.name(), mr_core::node_maker(skewed)),
+        (Planted::Tally.name(), mr_core::node_maker(tally)),
+        (Planted::TallyReset.name(), mr_core::node_maker(tally_reset)),
+        (Planted::TallySwapped.name(), mr_core::node_maker(tally_swapped)),
+        (Planted::Table.name(), mr_core::node_maker(table)),
+        (Planted::Relay.name(), mr_core::node_maker(relay)),
+        (Planted::RelaySwapped.name(), mr_core::node_maker(relay_swapped)),
+        (Planted::Asker.name(), mr_core::node_maker(asker)),
+        (Planted::Spread.name(), mr_core::node_maker(spread)),
+        (Planted::SpreadSkewed.name(), mr_core::node_maker(spread_skewed)),
+        (Planted::Hand.name(), mr_core::node_maker(hand)),
+        (Planted::Drawn.name(), mr_core::node_maker(drawn)),
+        (Planted::DrawnNear.name(), mr_core::node_maker(drawn_near)),
+        (Planted::DrawnNearState.name(), mr_core::node_maker(drawn_near_state)),
+        (Planted::DrawnOne.name(), mr_core::node_maker(drawn_one)),
+        (Planted::DrawnTwo.name(), mr_core::node_maker(drawn_two)),
+        (Planted::OnceOwn.name(), mr_core::node_maker(once_own)),
+        (Planted::Bands.name(), mr_core::node_maker(bands)),
+        (Planted::BandsGrid.name(), mr_core::node_maker(|| bands_over(rows_of(1)))),
+        (Planted::BandsFlat.name(), mr_core::node_maker(|| bands_over(flat_of(1)))),
+        (Planted::BandsNone.name(), mr_core::node_maker(bands_none)),
+        (Planted::BandsOnce.name(), mr_core::node_maker(bands_once)),
+        (Planted::BandsOwn.name(), mr_core::node_maker(bands_own)),
+        (Planted::BandsWide.name(), mr_core::node_maker(bands_wide)),
+        (Planted::BandsDrawn.name(), mr_core::node_maker(bands_drawn)),
+        (Planted::Areas.name(), mr_core::node_maker(areas)),
+        ("spread_half", mr_core::node_maker(spread_half)),
+        (Planted::Thrifty.name(), mr_core::node_maker(|| thrifty(Arc::default()))),
+        (Planted::TwoWays.name(), mr_core::node_maker(two_ways)),
     ]);
     lib
 }
 
-fn structure(gpu: bool, gathered: bool) -> BuiltStructure {
+fn pipeline(gpu: bool, gathered: bool) -> BuiltPipeline {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
         let seed = s.add(Planted::Seed).named("s");
-        let part = |component: Planted, name: &str| placed(s.add(component).named(name), gpu);
+        let part = |node: Planted, name: &str| placed(s.add(node).named(name), gpu);
         let (g, c, p) = (part(Planted::Gather, "g"), part(Planted::Scatters, "c"), part(Planted::Paint, "p"));
         g.read(In::a, seed.out(Out::a));
         c.read(In::b, seed.out(Out::b));
@@ -924,7 +924,7 @@ fn structure(gpu: bool, gathered: bool) -> BuiltStructure {
         if gathered {
             g.read(In::b, seed.out(Out::b));
         }
-        for (name, node, port) in [
+        for (name, instance, port) in [
             ("out", g, Out::out),
             ("twice", g, Out::twice),
             ("big", g, Out::big),
@@ -935,13 +935,13 @@ fn structure(gpu: bool, gathered: bool) -> BuiltStructure {
             ("odd", p, Out::odd),
             ("total", p, Out::total),
         ] {
-            s.output(node.out(port)).named(name);
+            s.output(instance.out(port)).named(name);
         }
     })
 }
 
-/// Every output of one frame, emitted ones sorted (they land in any order).
-fn outputs(p: &mut Program) -> Vec<(String, Vec<u32>)> {
+/// Every output of one run, emitted ones sorted (they land in any order).
+fn outputs(p: &mut CompiledPipeline) -> Vec<(String, Vec<u32>)> {
     let mut got: Vec<(String, Vec<u32>)> = mr_testing::words(p.next_stored().unwrap_or_else(|f| panic!("{f}")));
     for (n, w) in &mut got {
         if ["big", "odd", "sbig", "todd"].contains(&n.as_str()) {
@@ -956,11 +956,11 @@ fn outputs(p: &mut Program) -> Vec<(String, Vec<u32>)> {
 fn every_shape_runs_in_wgsl_as_on_the_cpu() {
     let lib = library();
     for gathered in [true, false] {
-        let cpu = outputs(&mut Program::compile(&structure(false, gathered), &lib).unwrap_or_else(|e| panic!("{e:?}")));
+        let cpu = outputs(&mut CompiledPipeline::compile(&pipeline(false, gathered), &lib).unwrap_or_else(|e| panic!("{e:?}")));
         assert_eq!(cpu.len(), 9);
         let total = &cpu.iter().find(|(n, _)| n == "total").unwrap().1;
         assert!(total[0] > B as u32, "some pixels odd: {total:?}");
-        let made = Program::compile_with(&structure(true, gathered), &lib, Options::default());
+        let made = CompiledPipeline::compile_with(&pipeline(true, gathered), &lib, Options::default());
         let mut gpu = match made {
             Err(e) if unopened(&e) => {
                 eprintln!("no GPU: skipped");
@@ -977,22 +977,22 @@ fn every_shape_runs_in_wgsl_as_on_the_cpu() {
 }
 
 /// The readers fed through pure writers over the same grid, the edges from the writers marked
-/// `fuse`, else `apart`; the frame reader writing several values is `split` (or another of its
-/// shape), the one gathering over the frame `tally`.
-fn fused_structure(fuse: bool, split: impl Part, tally: Planted) -> BuiltStructure {
+/// `fuse`, else `apart`; the run reader writing several values is `split` (or another of its
+/// shape), the one gathering over the image `tally`.
+fn fused_pipeline(fuse: bool, split: impl Part, tally: Planted) -> BuiltPipeline {
     built(|s| {
         let (seed, r, rg) = (s.add(Planted::Seed).named("s"), s.add(Planted::Ramp).named("r"), s.add(Planted::RampGrid).named("rg"));
-        let (sp, t, d) = (s.add(split).node().named("sp"), s.add(tally).named("t"), s.add(Planted::Spread).named("d"));
+        let (sp, t, d) = (s.add(split).instance().named("sp"), s.add(tally).named("t"), s.add(Planted::Spread).named("d"));
         for (writer, reader) in [(r, sp), (r, t), (rg, d)] {
             let edge = reader.read(In::v, writer.out(Out::v));
             if fuse { edge.fuse() } else { edge.apart() };
         }
         t.read(In::b, seed.out(Out::b));
         d.read(In::b, seed.out(Out::b));
-        for node in [r, rg, sp, t, d] {
-            node.read(In::size, seed.out(Out::size));
+        for instance in [r, rg, sp, t, d] {
+            instance.read(In::size, seed.out(Out::size));
         }
-        for (name, node, port) in [
+        for (name, instance, port) in [
             ("lo", sp, Out::lo),
             ("hi", sp, Out::hi),
             ("sbig", sp, Out::big),
@@ -1003,28 +1003,28 @@ fn fused_structure(fuse: bool, split: impl Part, tally: Planted) -> BuiltStructu
             ("u2", d, Out::u2),
             ("near", d, Out::near),
         ] {
-            s.output(node.out(port)).named(name);
+            s.output(instance.out(port)).named(name);
         }
     })
 }
 
-/// Two frames of `g` fused (built before the first frame) against `g` with every edge apart:
+/// Two runs of `g` fused (built before the first run) against `g` with every edge apart:
 /// equal, or the first output that differs.
 fn fused_against_apart(lib: &mr_core::Library, split: Planted) -> Result<(), String> {
     let wait = Options::default();
-    let mut fused = Program::compile_with(&fused_structure(true, split, Planted::Tally), lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut fused = CompiledPipeline::compile_with(&fused_pipeline(true, split, Planted::Tally), lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
     let marked: Vec<&EdgeHow> = fused.edges().iter().filter(|e| ["r.v", "rg.v"].iter().any(|w| e.edge.starts_with(w))).map(|e| &e.how).collect();
     assert_eq!(marked, [&EdgeHow::Fused; 3], "{:?}", fused.edges());
     let mut built: Vec<&str> = fused.builds().iter().map(|b| b.function.as_str()).collect();
     built.sort();
     assert_eq!(built, ["d.spread", "sp.split", "t.tally"]);
-    let mut apart = Program::compile(&fused_structure(false, split, Planted::Tally), lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut apart = CompiledPipeline::compile(&fused_pipeline(false, split, Planted::Tally), lib).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(apart.builds().is_empty());
-    for frame in 0..2 {
+    for run in 0..2 {
         let (f, a) = (outputs(&mut fused), outputs(&mut apart));
         assert_eq!(f.len(), 9);
         if let Some(((n, x), (_, y))) = f.iter().zip(&a).find(|(x, y)| x != y) {
-            return Err(format!("frame {frame}: `{n}` fused {x:?}, apart {y:?}"));
+            return Err(format!("run {run}: `{n}` fused {x:?}, apart {y:?}"));
         }
     }
     Ok(())
@@ -1040,17 +1040,17 @@ fn every_reader_of_a_fused_writer_builds_as_it_runs_apart() {
 }
 
 /// A pure writer's reader refusing a value it reads, the edge marked `fuse` (its function
-/// built by the scalar API) and `apart`: the frame
+/// built by the scalar API) and `apart`: the run
 /// fails alike, naming the reader's calls and the reason as `refused: REASON`, and so does
-/// every later frame.
+/// every later run.
 #[test]
-fn a_refusal_inside_a_fused_build_fails_the_frame_as_apart() {
+fn a_refusal_inside_a_fused_build_fails_the_run_as_apart() {
     let calls = Arc::<AtomicUsize>::default();
     let mut lib = library();
     let counted = calls.clone();
-    lib.components_mut().retain(|(n, _)| *n != "picky");
-    lib.components_mut().push((Planted::Picky.name(), mr_core::component_maker(move || picky(counted.clone()))));
-    let structure = |mark: &str| {
+    lib.nodes_mut().retain(|(n, _)| *n != "picky");
+    lib.nodes_mut().push((Planted::Picky.name(), mr_core::node_maker(move || picky(counted.clone()))));
+    let pipeline = |mark: &str| {
         built(|s| {
             let (seed, r, k) = (s.add(Planted::Seed).named("s"), s.add(Planted::Ramp).named("r"), s.add(Planted::Picky).named("k"));
             let edge = k.read(In::v, r.out(Out::v));
@@ -1063,17 +1063,17 @@ fn a_refusal_inside_a_fused_build_fails_the_frame_as_apart() {
     let mut seen = vec![];
     for mark in ["fuse", "apart"] {
         let options = Options::default();
-        let mut p = Program::compile_with(&structure(mark), &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = CompiledPipeline::compile_with(&pipeline(mark), &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
         let built: Vec<&str> = p.builds().iter().map(|b| b.function.as_str()).collect();
         assert_eq!(built, if mark == "fuse" { vec!["k.picky"] } else { vec![] }, "{mark}");
         let before = calls.load(Ordering::SeqCst);
-        let failure = p.next_stored().map(|_| ()).expect_err("the refused value gave a frame");
+        let failure = p.next_stored().map(|_| ()).expect_err("the refused value gave a run");
         // Fused, the node's own object never ran: the refusal came from the build.
         let ran = calls.load(Ordering::SeqCst) > before;
-        assert_eq!(ran, mark == "apart", "{mark}: the node's own object ran: {ran}");
+        assert_eq!(ran, mark == "apart", "{mark}: the node instance's own object ran: {ran}");
         assert_eq!(failure.reason, format!("refused: {} is not taken", planted::PICKY_REFUSES), "{mark}");
-        let again = p.next_stored().map(|_| ()).expect_err("a later frame of a failed program");
-        assert_eq!(again, failure, "{mark}: a later frame");
+        let again = p.next_stored().map(|_| ()).expect_err("a later run of a failed pipeline");
+        assert_eq!(again, failure, "{mark}: a later run");
         seen.push(failure);
     }
     assert_eq!(seen[0], seen[1], "fused and apart");
@@ -1081,7 +1081,7 @@ fn a_refusal_inside_a_fused_build_fails_the_frame_as_apart() {
 
 /// The grid reader `spread` (or another of its shape) fed by the pure grid writer, the edge
 /// marked `mark`, both in unit `gpu` if `gpu`.
-fn grid_structure(gpu: bool, mark: &str, spread: Planted) -> BuiltStructure {
+fn grid_pipeline(gpu: bool, mark: &str, spread: Planted) -> BuiltPipeline {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
         let seed = s.add(Planted::Seed).named("s");
@@ -1101,8 +1101,8 @@ fn grid_structure(gpu: bool, mark: &str, spread: Planted) -> BuiltStructure {
 #[test]
 fn a_grid_reader_of_a_fused_writer_runs_in_wgsl_as_apart_and_on_the_cpu() {
     let lib = library();
-    let cpu = outputs(&mut Program::compile(&grid_structure(false, "apart", Planted::Spread), &lib).unwrap_or_else(|e| panic!("{e:?}")));
-    let gpu = |mark: &str, spread: Planted| mr_testing::made(&grid_structure(true, mark, spread), &lib, Options::default());
+    let cpu = outputs(&mut CompiledPipeline::compile(&grid_pipeline(false, "apart", Planted::Spread), &lib).unwrap_or_else(|e| panic!("{e:?}")));
+    let gpu = |mark: &str, spread: Planted| mr_testing::made(&grid_pipeline(true, mark, spread), &lib, Options::default());
     let Some(mut fused) = gpu("fuse", Planted::Spread) else {
         eprintln!("no GPU: skipped");
         return;
@@ -1123,7 +1123,7 @@ fn a_grid_reader_of_a_fused_writer_runs_in_wgsl_as_apart_and_on_the_cpu() {
 
 /// The drawn functions over the seed's `a`, handed on as emitted items if `counted`, both in
 /// unit `gpu` if `gpu`.
-fn drawn_structure(gpu: bool, counted: bool) -> BuiltStructure {
+fn drawn_pipeline(gpu: bool, counted: bool) -> BuiltPipeline {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
         let seed = s.add(Planted::Seed).named("s");
@@ -1153,15 +1153,15 @@ fn drawn_structure(gpu: bool, counted: bool) -> BuiltStructure {
 fn drawn_functions_write_on_the_rasteriser_as_on_the_cpu() {
     let lib = library();
     for counted in [false, true] {
-        let mut cpu = Program::compile(&drawn_structure(false, counted), &lib).unwrap_or_else(|e| panic!("{e:?}"));
-        let mut gpu = match Program::compile(&drawn_structure(true, counted), &lib) {
+        let mut cpu = CompiledPipeline::compile(&drawn_pipeline(false, counted), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut gpu = match CompiledPipeline::compile(&drawn_pipeline(true, counted), &lib) {
             Err(e) if unopened(&e) => {
                 eprintln!("no GPU: skipped");
                 return;
             }
             made => made.unwrap_or_else(|e| panic!("{e:?}")),
         };
-        for frame in 0..2 {
+        for run in 0..2 {
             let (c, g) = (outputs(&mut cpu), outputs(&mut gpu));
             assert_eq!(c.len(), 5);
             let of = |n: &str| &c.iter().find(|o| o.0 == n).unwrap().1;
@@ -1169,7 +1169,7 @@ fn drawn_functions_write_on_the_rasteriser_as_on_the_cpu() {
             assert!(of("odd").len() > 64, "{}", of("odd").len());
             assert!(of("u").contains(&0) && of("total")[0] > 0 && of("near") != of("nu"));
             for ((n, x), (_, y)) in c.iter().zip(&g) {
-                assert_eq!(x, y, "frame {frame}, {n} (counted: {counted})");
+                assert_eq!(x, y, "run {run}, {n} (counted: {counted})");
             }
             assert_eq!(c, g);
         }
@@ -1182,27 +1182,27 @@ fn what_a_drawn_function_cannot_write_is_refused() {
     // A nearest-wins scatter beside other writes in wgsl, which runs such a function several
     // times per call (its stated fact), is a wrong declaration, refused for the node.
     // Each node's first output is read: of a node nothing reads, code it lacks is not asked for.
-    for (component, read, why, at) in [
+    for (node, read, why, at) in [
         (Planted::DrawnOne, Out::x, Why::Unfit, "d.draw"),
         (Planted::DrawnTwo, Out::x, Why::Unfit, "d.draw"),
         (Planted::DrawnNearState, Out::u, Why::Part, "d"),
     ] {
         let g = built(|s| {
             let gpu = s.unit(&["gpu"]);
-            let (seed, d) = (s.add(Planted::Seed).named("s"), s.add(component).named("d").within(gpu));
+            let (seed, d) = (s.add(Planted::Seed).named("s"), s.add(node).named("d").within(gpu));
             d.read(In::v, seed.out(Out::a));
             d.read(In::size, seed.out(Out::size));
             s.output(d.out(read)).named("o");
         });
-        let e = match Program::compile(&g, &lib) {
+        let e = match CompiledPipeline::compile(&g, &lib) {
             Err(e) if unopened(&e) => {
                 eprintln!("no GPU: skipped");
                 return;
             }
-            made => made.err().unwrap_or_else(|| panic!("{component:?} compiled")),
+            made => made.err().unwrap_or_else(|| panic!("{node:?} compiled")),
         };
-        println!("{component:?}: {}", e[0]);
-        assert_eq!(e, [(why, at)], "{component:?}");
+        println!("{node:?}: {}", e[0]);
+        assert_eq!(e, [(why, at)], "{node:?}");
     }
 }
 
@@ -1215,7 +1215,7 @@ fn a_once_function_reading_at_its_own_index_mismatches_its_facts() {
             let (seed, d) = (s.add(Planted::Seed).named("s"), placed(s.add(Planted::OnceOwn).named("d"), gpu));
             d.read(In::v, seed.out(Out::a));
         });
-        let e = Program::compile(&g, &lib).err().expect("once_own compiled");
+        let e = CompiledPipeline::compile(&g, &lib).err().expect("once_own compiled");
         println!("{}", e[0]);
         assert!(e[0] == (Why::Part, "d") && e[0].reason.contains("`total`") && e[0].reason.contains("`v`"), "{e:?}");
         e[0].reason.clone()
@@ -1225,16 +1225,16 @@ fn a_once_function_reading_at_its_own_index_mismatches_its_facts() {
 
 /// A function taking its arguments in another order than its inputs is named by the type check
 /// of every scalar function's build (unfused, none made): the planted `tally_swapped` is, its
-/// sibling `tally` and the others of the structure are not.
+/// sibling `tally` and the others of the pipeline are not.
 #[test]
 fn a_scalar_function_with_swapped_arguments_is_named() {
     let lib = library();
-    let structure = fused_structure(false, Planted::Split, Planted::TallySwapped);
+    let pipeline = fused_pipeline(false, Planted::Split, Planted::TallySwapped);
     let backend = mr_testing::fusing_backend(&lib).expect("a native API that fuses");
-    let program = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let compiled = CompiledPipeline::compile(&pipeline, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     let (mut units, mut left) = (vec![], vec![]);
-    for node in ["t", "sp", "d"] {
-        let (made, not) = backend.sources_of(program.plan(), node);
+    for instance in ["t", "sp", "d"] {
+        let (made, not) = backend.sources_of(compiled.plan(), instance);
         units.extend(made);
         left.extend(not);
     }
@@ -1245,13 +1245,13 @@ fn a_scalar_function_with_swapped_arguments_is_named() {
 }
 
 /// An open function taking its arguments in another order than its inputs is refused where the
-/// structure is compiled, inside the build of its caller (`a.ask`), which calls it: the same
-/// structure with the ordinary `relay` is built.
+/// pipeline is compiled, inside the build of its caller (`a.ask`), which calls it: the same
+/// pipeline with the ordinary `relay` is built.
 #[test]
 fn an_open_function_with_swapped_arguments_is_named_inside_its_caller() {
     let lib = library();
     let refused = |relay: Planted| {
-        let structure = built(|s| {
+        let pipeline = built(|s| {
             let (seed, t) = (s.add(Planted::Seed).named("s"), s.add(Planted::Table).named("t"));
             let (r, a) = (s.add(relay).named("r"), s.add(Planted::Asker).named("a"));
             r.read(In::b, seed.out(Out::b));
@@ -1259,7 +1259,7 @@ fn an_open_function_with_swapped_arguments_is_named_inside_its_caller() {
             a.read(In::table, r.out(Out::out));
             s.output(a.out(Out::out)).named("ask");
         });
-        Program::compile_with(&structure, &lib, Options::default()).err().unwrap_or_default()
+        CompiledPipeline::compile_with(&pipeline, &lib, Options::default()).err().unwrap_or_default()
     };
     assert_eq!(refused(Planted::Relay), Vec::<mr_core::Invalid>::new());
     let swapped = refused(Planted::RelaySwapped);
@@ -1267,8 +1267,8 @@ fn an_open_function_with_swapped_arguments_is_named_inside_its_caller() {
     assert!(*e == (mr_core::Why::Build, "a.ask") && e.reason.contains("mismatched types") && e.reason.contains("relay"), "{e:?}");
 }
 
-/// The bands over items and over the frame, on the CPU or the GPU.
-fn bands_structure(gpu: bool) -> BuiltStructure {
+/// The bands over items and over the image, on the CPU or the GPU.
+fn bands_pipeline(gpu: bool) -> BuiltPipeline {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
         let seed = s.add(Planted::Seed).named("s");
@@ -1282,18 +1282,18 @@ fn bands_structure(gpu: bool) -> BuiltStructure {
 }
 
 /// Calls in bands of 64 sharing room and waiting for each other (a running sum within each
-/// band: over 150 items, two whole bands and a part; over the frame of 16 by 12, three bands of
+/// band: over 150 items, two whole bands and a part; over the image of 16 by 12, three bands of
 /// four rows each) give in wgsl, one workgroup a band, what their node's own code gives on the
 /// CPU, word for word.
 #[test]
 fn calls_in_bands_run_in_wgsl_as_on_the_cpu() {
     let lib = library();
-    let cpu = outputs(&mut Program::compile(&bands_structure(false), &lib).unwrap_or_else(|e| panic!("{e:?}")));
+    let cpu = outputs(&mut CompiledPipeline::compile(&bands_pipeline(false), &lib).unwrap_or_else(|e| panic!("{e:?}")));
     let items = &cpu.iter().find(|(n, _)| n == "items").expect("items").1;
     assert_eq!(items.len(), C);
     assert!(items[64] < items[63] && items[128] < items[127], "each band sums its own: {items:?}");
     assert_eq!(cpu.iter().find(|(n, _)| n == "grid").expect("grid").1.len(), (SCREEN[0] * SCREEN[1]) as usize);
-    let made = Program::compile_with(&bands_structure(true), &lib, Options::default());
+    let made = CompiledPipeline::compile_with(&bands_pipeline(true), &lib, Options::default());
     let mut gpu = match made {
         Err(e) if unopened(&e) => {
             eprintln!("no GPU: skipped");
@@ -1312,7 +1312,7 @@ fn what_a_band_cannot_be_is_refused_by_name() {
     let lib = library();
     let wgsl = apis().1;
     let wide = format!("`sums` runs its calls in bands of 512, and API `{wgsl}` runs bands of at most 256");
-    for (component, says) in [
+    for (node, says) in [
         (Planted::BandsNone, "mismatch of facts: `sums` runs its calls in bands of 0 calls"),
         (Planted::BandsOnce, "mismatch of facts: `sums` runs its calls in bands of 64, and is over Once"),
         (Planted::BandsOwn, "mismatch of facts: `sums` runs its calls in bands of 64 and reads input `c` at its own index"),
@@ -1320,11 +1320,11 @@ fn what_a_band_cannot_be_is_refused_by_name() {
     ] {
         let g = built(|s| {
             let seed = s.add(Planted::Seed).named("s");
-            s.add(component).named("d").read(In::c, seed.out(Out::c));
+            s.add(node).named("d").read(In::c, seed.out(Out::c));
         });
-        let e = Program::compile(&g, &lib).err().unwrap_or_else(|| panic!("{component:?} compiled"));
-        println!("{component:?}: {}", e[0]);
-        assert!(e.iter().any(|e| *e == (Why::Part, "d") && e.reason.contains(says)), "{component:?}: {e:?}");
+        let e = CompiledPipeline::compile(&g, &lib).err().unwrap_or_else(|| panic!("{node:?} compiled"));
+        println!("{node:?}: {}", e[0]);
+        assert!(e.iter().any(|e| *e == (Why::Part, "d") && e.reason.contains(says)), "{node:?}: {e:?}");
     }
     let fused = built(|s| {
         let seed = s.add(Planted::Seed).named("s");
@@ -1336,7 +1336,7 @@ fn what_a_band_cannot_be_is_refused_by_name() {
         d.read(In::size, seed.out(Out::size));
         s.output(d.out(Out::u1)).named("u1");
     });
-    let e = Program::compile(&fused, &lib).err().expect("a band fused into its reader");
+    let e = CompiledPipeline::compile(&fused, &lib).err().expect("a band fused into its reader");
     println!("fused: {}", e[0]);
     assert!(e.iter().any(|e| *e == (Why::Conflict, "w.sums -> d.v") && e.reason.contains("bands of 64")), "{e:?}");
     let grouped = built(|s| {
@@ -1346,7 +1346,7 @@ fn what_a_band_cannot_be_is_refused_by_name() {
         d.read(In::c, seed.out(Out::c));
         s.output(d.out(Out::sums)).named("o");
     });
-    let e = Program::refused(&grouped, &lib, Options::default());
+    let e = CompiledPipeline::refused(&grouped, &lib, Options::default());
     assert!(e.iter().any(|e| *e == (Why::Unfit, "d") && e.reason.contains("`sums`") && e.reason.contains("bands of 64")), "{e:?}");
     let drawn = built(|s| {
         let gpu = s.unit(&["gpu"]);
@@ -1355,7 +1355,7 @@ fn what_a_band_cannot_be_is_refused_by_name() {
         d.read(In::size, seed.out(Out::size));
         s.output(d.out(Out::u)).named("o");
     });
-    let e = match Program::compile(&drawn, &lib) {
+    let e = match CompiledPipeline::compile(&drawn, &lib) {
         Err(e) if unopened(&e) => {
             eprintln!("no GPU: skipped");
             return;
@@ -1367,7 +1367,7 @@ fn what_a_band_cannot_be_is_refused_by_name() {
 }
 
 /// `g` giving its output `name` alone.
-fn alone(g: &BuiltStructure, name: &str) -> BuiltStructure {
+fn alone(g: &BuiltPipeline, name: &str) -> BuiltPipeline {
     let mut g = g.clone();
     g.outputs.retain(|o| o.0 == name);
     g
@@ -1386,25 +1386,25 @@ fn bound(sources: &[String]) -> Vec<String> {
     names.filter(|n| ["sys_out", "sys_emit", "sys_grid"].iter().any(|w| n.starts_with(w))).map(String::from).collect()
 }
 
-/// The words of an output in each of some frames, and the sources built for the program.
+/// The words of an output in each of some runs, and the sources built for the pipeline.
 type Alone = (Vec<Vec<u32>>, Vec<String>);
 
-/// Two frames of `g` giving its output `name` alone.
-fn frames_alone(g: &BuiltStructure, name: &str) -> Result<Alone, Vec<mr_core::Invalid>> {
+/// Two runs of `g` giving its output `name` alone.
+fn runs_alone(g: &BuiltPipeline, name: &str) -> Result<Alone, Vec<mr_core::Invalid>> {
     let (lib, sources) = recorded();
-    let mut p = Program::compile_with(&alone(g, name), &lib, Options::default())?;
+    let mut p = CompiledPipeline::compile_with(&alone(g, name), &lib, Options::default())?;
     let got = (0..2).map(|_| outputs(&mut p)).map(|o| <[_; 1]>::try_from(o).expect("one output")[0].1.clone()).collect();
     let built = sources.lock().unwrap().clone();
     Ok((got, built))
 }
 
-fn areas_structure(gpu: bool) -> BuiltStructure {
+fn areas_pipeline(gpu: bool) -> BuiltPipeline {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
         let (seed, r) = (s.add(Planted::Seed).named("s"), placed(s.add(Planted::Areas).named("r"), gpu));
         r.read(In::a, seed.out(Out::a));
         r.read(In::size, seed.out(Out::size));
-        s.output(r.out(Out::frame)).named("frame");
+        s.output(r.out(Out::run)).named("run");
         s.output(r.out(Out::flat)).named("flat");
     })
 }
@@ -1416,27 +1416,27 @@ fn areas_structure(gpu: bool) -> BuiltStructure {
 #[test]
 fn an_output_read_alone_is_what_it_is_beside_the_others_and_the_only_one_bound() {
     let _keep = mr_core::Keep::new();
-    type Made = fn(bool) -> BuiltStructure;
+    type Made = fn(bool) -> BuiltPipeline;
     let shapes: [(Made, &[(&str, &str)]); 3] = [
-        (|gpu| structure(gpu, true), &[
+        (|gpu| pipeline(gpu, true), &[
             ("out", "sys_out0"), ("twice", "sys_out1"), ("big", "sys_emit2"),
             ("u1", "sys_grid0"), ("u2", "sys_grid1"), ("near", "sys_grid2"),
             ("painted", "sys_out0"), ("odd", "sys_emit1"), ("total", "sys_out2"),
         ]),
-        (|gpu| drawn_structure(gpu, true), &[
+        (|gpu| drawn_pipeline(gpu, true), &[
             ("u", "sys_grid0"), ("odd", "sys_emit1"), ("total", "sys_out2"), ("nu", "sys_grid0"), ("near", "sys_grid1"),
         ]),
-        (areas_structure, &[("frame", "sys_grid0"), ("flat", "sys_grid1")]),
+        (areas_pipeline, &[("run", "sys_grid0"), ("flat", "sys_grid1")]),
     ];
     for (made, ports) in shapes {
-        let mut all = Program::compile(&made(false), &library()).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut all = CompiledPipeline::compile(&made(false), &library()).unwrap_or_else(|e| panic!("{e:?}"));
         let all = [outputs(&mut all), outputs(&mut all)];
         assert_eq!(all[0].len(), ports.len());
         for &(name, buffer) in ports {
             let want: Vec<_> = all.iter().map(|o| o.iter().find(|o| o.0 == name).expect("given").1.clone()).collect();
-            let (cpu, _) = frames_alone(&made(false), name).unwrap_or_else(|e| panic!("{e:?}"));
+            let (cpu, _) = runs_alone(&made(false), name).unwrap_or_else(|e| panic!("{e:?}"));
             assert_eq!(cpu, want, "{name} alone on the CPU");
-            let (gpu, sources) = match frames_alone(&made(true), name) {
+            let (gpu, sources) = match runs_alone(&made(true), name) {
                 Err(e) if unopened(&e) => {
                     eprintln!("no GPU: skipped");
                     continue;
@@ -1462,21 +1462,21 @@ fn an_output_read_alone_is_what_it_is_beside_the_others_and_the_only_one_bound()
 /// every edge apart and all read, the built code storing that value and no other; each scatter over its own grid, the one before it unread.
 #[test]
 fn an_output_read_alone_is_the_only_one_built_code_stores() {
-    let mut apart = Program::compile(&fused_structure(false, Planted::Split, Planted::Tally), &library()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut apart = CompiledPipeline::compile(&fused_pipeline(false, Planted::Split, Planted::Tally), &library()).unwrap_or_else(|e| panic!("{e:?}"));
     let all = [outputs(&mut apart), outputs(&mut apart)];
-    let mut half = fused_structure(true, Planted::Split, Planted::Tally);
-    mr_testing::node_mut(&mut half, "d").component = "spread_half".into();
-    let whole = fused_structure(true, Planted::Split, Planted::Tally);
+    let mut half = fused_pipeline(true, Planted::Split, Planted::Tally);
+    mr_testing::instance_mut(&mut half, "d").node = "spread_half".into();
+    let whole = fused_pipeline(true, Planted::Split, Planted::Tally);
     let names = all[0].iter().map(|o| (&whole, o.0.as_str()));
     for (g, name) in names.chain([(&half, "u2"), (&half, "near")]) {
         let (lib, sources) = recorded();
         let mut g = alone(g, name);
         // Of the readers, the one giving it alone: an edge marked to fuse is of a function run.
-        let of = g.outputs[0].1.node.clone();
-        g.nodes.retain(|n| n.id == of || !["sp", "t", "d"].contains(&n.id.as_str()));
-        g.edges.retain(|e| e.to.node == of || !["sp", "t", "d"].contains(&e.to.node.as_str()));
+        let of = g.outputs[0].1.instance.clone();
+        g.instances.retain(|n| n.id == of || !["sp", "t", "d"].contains(&n.id.as_str()));
+        g.edges.retain(|e| e.to.instance == of || !["sp", "t", "d"].contains(&e.to.instance.as_str()));
         let options = Options::default();
-        let mut p = Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let mut p = CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         for want in &all {
             let got = outputs(&mut p);
             assert_eq!(got[0].1, want.iter().find(|o| o.0 == name).expect("given").1, "{name}");
@@ -1489,14 +1489,14 @@ fn an_output_read_alone_is_the_only_one_built_code_stores() {
 }
 
 /// A node's own code told an output is unread works out nothing for it; the output left out while
-/// the program runs, then asked for again, is worked out and given.
+/// the pipeline runs, then asked for again, is worked out and given.
 #[test]
 fn a_node_told_an_output_is_unread_does_no_work_for_it() {
     let worked = Arc::new(AtomicUsize::new(0));
     let mut lib = library();
     let counted = worked.clone();
-    lib.components_mut().retain(|c| c.0 != "thrifty");
-    lib.components_mut().push((Planted::Thrifty.name(), mr_core::component_maker(move || thrifty(counted.clone()))));
+    lib.nodes_mut().retain(|c| c.0 != "thrifty");
+    lib.nodes_mut().push((Planted::Thrifty.name(), mr_core::node_maker(move || thrifty(counted.clone()))));
     let g = built(|s| {
         let (seed, t) = (s.add(Planted::Seed).named("s"), s.add(Planted::Thrifty).named("t"));
         t.read(In::size, seed.out(Out::size));
@@ -1506,11 +1506,11 @@ fn a_node_told_an_output_is_unread_does_no_work_for_it() {
     let n = (SCREEN[0] * SCREEN[1]) as usize;
     let dear: Vec<u32> = (0..n as u32).map(|i| 7 * i + 1).collect();
     let work = || worked.swap(0, Ordering::SeqCst);
-    let mut one = Program::compile(&alone(&g, "cheap"), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut one = CompiledPipeline::compile(&alone(&g, "cheap"), &lib).unwrap_or_else(|e| panic!("{e:?}"));
     outputs(&mut one);
     assert_eq!(work(), 0, "read by nothing");
     let options = Options { narrow_after: 0, ..Options::default() };
-    let mut p = Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(outputs(&mut p)[1], ("dear".to_string(), dear.clone()));
     assert_eq!(work(), n);
     p.want_outputs(Some(&["cheap"])).unwrap();
@@ -1552,10 +1552,10 @@ fn shares_divide_alike_whichever_output_is_read() {
             }
         })
     };
-    let one = outputs(&mut Program::compile(&made(&[], false), &lib).unwrap_or_else(|e| panic!("{e:?}")));
+    let one = outputs(&mut CompiledPipeline::compile(&made(&[], false), &lib).unwrap_or_else(|e| panic!("{e:?}")));
     for (units, group) in [(&["cpu", "cpu"][..], true), (&["cpu", "gpu"], false)] {
         let g = made(units, group);
-        let mut all = match Program::compile(&g, &lib) {
+        let mut all = match CompiledPipeline::compile(&g, &lib) {
             Err(e) if unopened(&e) => return eprintln!("no GPU: skipped"),
             p => p.unwrap_or_else(|e| panic!("{units:?}: {e:?}")),
         };
@@ -1563,9 +1563,9 @@ fn shares_divide_alike_whichever_output_is_read() {
         for want in &one {
             let mut g = alone(&g, &want.0);
             // The join of the output not read goes with it.
-            g.nodes.retain(|n| !n.id.starts_with("join_") || n.id == format!("join_{}", want.0));
-            g.edges.retain(|e| !e.to.node.starts_with("join_") || e.to.node == format!("join_{}", want.0));
-            let mut p = Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{units:?}, {}: {e:?}", want.0));
+            g.instances.retain(|n| !n.id.starts_with("join_") || n.id == format!("join_{}", want.0));
+            g.edges.retain(|e| !e.to.instance.starts_with("join_") || e.to.instance == format!("join_{}", want.0));
+            let mut p = CompiledPipeline::compile(&g, &lib).unwrap_or_else(|e| panic!("{units:?}, {}: {e:?}", want.0));
             for _ in 0..2 {
                 assert_eq!(&outputs(&mut p)[..], std::slice::from_ref(want), "{units:?}: read alone");
             }

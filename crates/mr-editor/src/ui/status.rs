@@ -1,4 +1,4 @@
-//! How the open programs run: an open program's state as a line and the reasons it does not
+//! How the open pipelines run: an open pipeline's state as a line and the reasons it does not
 //! compile; the pane of every one's status.
 use crate::ui::tip::Tip;
 use std::time::Duration;
@@ -14,8 +14,8 @@ use crate::{
     session::{SEEN, State},
 };
 
-/// The state of program `id`, named `name`, in one row whatever it says (whole on hover), so what is
-/// under it stays where it is; and the reasons.
+/// The state of pipeline `id`, named `name`, in one row whatever it says (whole on hover), so what
+/// is under it stays where it is; and the reasons.
 pub fn state(editor: &mut Editor, id: u64, name: &str, ui: &mut egui::Ui) {
     let Some(open) = editor.graphs.iter().find(|o| o.id == id) else { return };
     let state = open.session.state();
@@ -111,10 +111,10 @@ fn group(editor: &Editor, ui: &mut egui::Ui, g: &Group, pushed: &mut Vec<Command
     }
 }
 
-/// Every open program's status.
+/// Every open pipeline's status.
 pub fn pane(editor: &mut Editor, ui: &mut egui::Ui) {
     if editor.graphs.is_empty() {
-        ui.label("No program is open.");
+        ui.label("No pipeline is open.");
         return;
     }
     let mut pushed = vec![];
@@ -134,7 +134,7 @@ pub fn pane(editor: &mut Editor, ui: &mut egui::Ui) {
                         pushed.push(Command::Restart(Which::Id(open.id)));
                     }
                     if runs_another {
-                        ui.weak("What follows is of the last program that compiled.");
+                        ui.weak("What follows is of the last pipeline that compiled.");
                     }
                     for g in report::groups(open, open.doc.library(), editor.disk.now()) {
                         group(editor, ui, &g, &mut pushed, |ui, pushed| {
@@ -148,7 +148,7 @@ pub fn pane(editor: &mut Editor, ui: &mut egui::Ui) {
                                 "kept" if ui.button("clear").tip("removes every build kept on disk: the next that is needed is built anew").clicked() => {
                                     pushed.push(Command::ClearBuilds);
                                 }
-                                "data" if ui.button("clear").tip("removes all data nodes keep on disk, and no build: what is needed again is made anew").clicked() => {
+                                "data" if ui.button("clear").tip("removes all data node instances keep on disk, and no build: what is needed again is made anew").clicked() => {
                                     pushed.push(Command::ClearData);
                                 }
                                 _ => {}

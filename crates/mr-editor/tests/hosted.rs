@@ -1,12 +1,12 @@
-//! A program's Rust source not built in, opened, runs in the worker of its host: what it shows
-//! is what the same structure shows run here, its own component known to the editor. Its source
+//! A pipeline's Rust source not built in, opened, runs in the worker of its host: what it shows
+//! is what the same pipeline shows run here, its own node known to the editor. Its source
 //! edited, the host is built anew and its worker swapped in once it gave a frame, the old one
-//! giving frames until then, the knobs set live set again (said where its nodes no longer take
-//! them); a source that does not build keeps the old one running, cargo's diagnostic its
-//! reason. A structural edit of its document is refused, naming the line that made the node.
-//! The document is the source's text: typed, saved (which builds it), drafted, copied, its
-//! file's changes on disk under the text typed held apart; a source that does not build opens
-//! all the same, nothing running until it builds; the first edit of a shipped program is made in
+//! giving frames until then, the knobs set live set again (said where its node instances no longer
+//! take them); a source that does not build keeps the old one running, cargo's diagnostic its
+//! reason. A structural edit of its document is refused, naming the line that made the node
+//! instance. The document is the source's text: typed, saved (which builds it), drafted, copied,
+//! its file's changes on disk under the text typed held apart; a source that does not build opens
+//! all the same, nothing running until it builds; the first edit of a shipped pipeline is made in
 //! the user's own copy of it.
 use mr_testing::Scratch;
 use std::{
@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mr_core::{BuiltStructure, structure::Build};
+use mr_core::{BuiltPipeline, pipeline::Build};
 use mr_editor::{
     App,
     boundary::Around,
@@ -33,7 +33,7 @@ use common::{Hand, Replaced, until};
 
 const SIZE: [u32; 2] = [48, 30];
 
-/// A copy of the test source with a component of its own, named `name`, in a directory of its
+/// A copy of the test source with a node of its own, named `name`, in a directory of its
 /// own.
 fn scratch(name: &str) -> Scratch {
     scratch_of("own", name)
@@ -66,43 +66,43 @@ fn edit(file: &Path, from: &str, to: &str) {
     fs::write(file, text.replaced(from, to)).unwrap();
 }
 
-/// The node knob `knob` of node `node` of `g`.
-fn knob(g: &BuiltStructure, node: &str, knob: &str) -> Option<f64> {
-    g.nodes.iter().find(|n| n.id == node)?.knobs.iter().find(|k| k.0 == knob).map(|k| k.1)
+/// The node knob `knob` of node instance `instance` of `g`.
+fn knob(g: &BuiltPipeline, instance: &str, knob: &str) -> Option<f64> {
+    g.instances.iter().find(|n| n.id == instance)?.knobs.iter().find(|k| k.0 == knob).map(|k| k.1)
 }
 
 #[test]
-fn the_node_defining_a_component_is_kept_while_another_node_has_it() {
-    // By `own_node`, and by `add` of a value of the program's own.
-    let cases = [("kept-own", "own", "toned", "s.own_node("), ("kept-added", "own_conversion", "bright", "s.add(Brighten { by: 2.0 })")];
+fn the_node_instance_defining_a_node_is_kept_while_another_node_instance_has_it() {
+    // By `own_instance`, and by `add` of a value of the pipeline's own.
+    let cases = [("kept-own", "own", "toned", "s.own_instance("), ("kept-added", "own_conversion", "bright", "s.add(Brighten { by: 2.0 })")];
     for (name, source, output, defining) in cases {
         let file = scratch_of(source, name);
         let mut doc = Document::open(&file).unwrap();
         // The node the output shows.
-        let node = doc.graph().outputs.iter().find(|o| o.0 == output).unwrap().1.node.clone();
-        let node = node.as_str();
-        let component = doc.graph().nodes.iter().find(|n| n.id == node).unwrap().component.clone();
+        let instance = doc.graph().outputs.iter().find(|o| o.0 == output).unwrap().1.instance.clone();
+        let instance = instance.as_str();
+        let node = doc.graph().instances.iter().find(|n| n.id == instance).unwrap().node.clone();
         doc.edit(&Edit::RemoveOutput { name: output.into() }).unwrap();
         let alone = doc.text().to_string();
-        doc.edit(&Edit::AddNode { id: "again".into(), component: component.clone() }).unwrap();
+        doc.edit(&Edit::AddInstance { id: "again".into(), node: node.clone() }).unwrap();
         let text = doc.text().to_string();
-        let at = format!("{name}.rs:{}: `again` is a node of `{component}`, which is defined there", line(&text, defining));
-        for edit in [Edit::RemoveNode { id: node.into() }, Edit::SetComponent { id: node.into(), component: "vignette".into() }] {
+        let at = format!("{name}.rs:{}: `again` is a node instance of `{node}`, which is defined there", line(&text, defining));
+        for edit in [Edit::RemoveInstance { id: instance.into() }, Edit::SetNode { id: instance.into(), node: "vignette".into() }] {
             let refused = doc.edit(&edit).unwrap_err();
             assert!(refused.contains(&at), "{refused}");
             assert_eq!(doc.text(), text);
         }
         // Both taken out at once, nothing has it left.
-        doc.edit(&Edit::Several(vec![Edit::RemoveNode { id: node.into() }, Edit::RemoveNode { id: "again".into() }])).unwrap();
+        doc.edit(&Edit::Several(vec![Edit::RemoveInstance { id: instance.into() }, Edit::RemoveInstance { id: "again".into() }])).unwrap();
         assert!(!doc.text().contains(defining), "{}", doc.text());
         assert!(doc.undo());
-        // With no other node of it: taken out; a change of its component is refused as before,
+        // With no other node instance of it: taken out; a change of its node is refused as before,
         // for what the call itself says.
         assert!(doc.undo());
         assert_eq!(doc.text(), alone);
-        let changed = doc.edit(&Edit::SetComponent { id: node.into(), component: "vignette".into() }).unwrap_err();
+        let changed = doc.edit(&Edit::SetNode { id: instance.into(), node: "vignette".into() }).unwrap_err();
         assert!(!changed.contains("defined there"), "{changed}");
-        doc.edit(&Edit::RemoveNode { id: node.into() }).unwrap();
+        doc.edit(&Edit::RemoveInstance { id: instance.into() }).unwrap();
         assert!(!doc.text().contains(defining), "{}", doc.text());
     }
 }
@@ -113,16 +113,16 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     let mut doc = Document::open(&file).unwrap();
     assert_eq!(doc.hosted(), Some(file.canonicalize().unwrap().as_path()));
     let here = mr_parts::assembled(|s| own::Renderer.build(s)).unwrap();
-    assert_eq!(*doc.graph(), here.structure);
-    let around = Around { world: mr_testing::worlds_chosen(&here.structure).first().map(|c| c.1.clone()), ..Around::default() };
+    assert_eq!(*doc.graph(), here.pipeline);
+    let around = Around { world: mr_testing::worlds_chosen(&here.pipeline).first().map(|c| c.1.clone()), ..Around::default() };
 
     // A structural edit the source cannot take plainly is refused at its line; a knob is taken.
     let text = fs::read_to_string(&file).unwrap();
-    let line = text.lines().position(|l| l.contains("s.own_node(")).unwrap() + 1;
-    let refused = doc.edit(&Edit::SetComponent { id: "curve".into(), component: "face_shade".into() }).unwrap_err();
+    let line = text.lines().position(|l| l.contains("s.own_instance(")).unwrap() + 1;
+    let refused = doc.edit(&Edit::SetNode { id: "curve".into(), node: "face_shade".into() }).unwrap_err();
     assert!(refused.contains(&format!("toned.rs:{line}:")), "{refused}");
     let used = text.lines().position(|l| l.contains("s.output(curve")).unwrap() + 1;
-    let refused = doc.edit(&Edit::RemoveNode { id: "curve".into() }).unwrap_err();
+    let refused = doc.edit(&Edit::RemoveInstance { id: "curve".into() }).unwrap_err();
     assert!(refused.contains(&format!("toned.rs:{used}: `curve` is used there")), "{refused}");
     // The description is the source's head comment.
     doc.edit(&Edit::Describe("Another.\n\nAnd more.".into())).unwrap();
@@ -131,15 +131,15 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     assert!(doc.undo());
     assert_eq!(doc.text(), text);
 
-    // Run in its host's worker, it shows what the same structure shows run here.
-    // Paused, each gives the first frame of its program and one asked for, of the size shown,
-    // alone: the same frames.
+    // Run in its host's worker, it shows what the same pipeline shows run here.
+    // Paused, each gives the first frame of its pipeline's code and one asked for, of the size
+    // shown, alone: the same frames.
     let drive = Drive { launch: Launch::TestThread, held: true, ..Drive::default() };
     let paused = Drive { paused: true, ..drive };
     let leaving = Leaving::default();
     let source = doc.take_source().expect("run by its host");
     let mut s = Session::hosted("toned", source, &around, &paused, leaving.clone());
-    let mut direct = Session::with_library("here", &here.structure, here.library.clone(), &around, &paused, leaving.clone());
+    let mut direct = Session::with_library("here", &here.pipeline, here.library.clone(), &around, &paused, leaving.clone());
     for s in [&mut s, &mut direct] {
         s.shown_at(SIZE);
         until(s, &paused, "a frame", |s| s.counts().1 == 1);
@@ -150,13 +150,13 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     assert_eq!((words(&s, "image"), words(&s, "toned")), (words(&direct, "image"), words(&direct, "toned")));
     assert!(toned(&s, own::WHITE));
     drop(direct);
-    // Its own component is known by its declaration.
-    let held = s.library().component("own_curve").expect("declared");
+    // Its own node is known by its declaration.
+    let held = s.library().node("own_curve").expect("declared");
     assert_eq!(held.knobs[0].name, "white");
 
-    // A knob set live: the same program.
+    // A knob set live: the same pipeline.
     let mut set = doc.graph().clone();
-    set.nodes.iter_mut().find(|n| n.id == "curve").unwrap().knobs = vec![("white".into(), 3.0)];
+    set.instances.iter_mut().find(|n| n.id == "curve").unwrap().knobs = vec![("white".into(), 3.0)];
     s.follow(&set, &drive);
     until(&mut s, &drive, "the knob's frame", |s| toned(s, 3.0));
     assert_eq!(s.counts().0, 1);
@@ -169,15 +169,15 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     until(&mut s, &drive, "frames of the old one", |s| s.counts().1 > frames + 1 || s.counts().0 == 2);
     assert!(s.counts().1 > frames + 1, "no frame while built anew");
     until(&mut s, &drive, "the swap", |s| s.counts().0 == 2 && !matches!(s.state(), State::Compiling { .. }));
-    let rebuilt = s.rebuilt().expect("its structure, built anew");
+    let rebuilt = s.rebuilt().expect("its pipeline, built anew");
     let lighting = rebuilt.graph.inputs.iter().find(|i| i.name == "view").unwrap().fields.iter().find(|f| f.0 == "lighting").unwrap().1;
     assert_eq!((lighting, knob(&rebuilt.graph, "curve", "white")), (0.0, Some(3.0)));
     until(&mut s, &drive, "a frame of the new one", |s| toned(s, 3.0));
     doc.rebuilt(rebuilt);
     assert_eq!(knob(doc.graph(), "curve", "white"), Some(3.0));
 
-    // A source that does not build: the program running stays, the diagnostic its reason.
-    edit(&file, "let curve = s.own_node(", "let curve = s.own_node(42, ");
+    // A source that does not build: the pipeline running stays, the diagnostic its reason.
+    edit(&file, "let curve = s.own_instance(", "let curve = s.own_instance(42, ");
     until(&mut s, &drive, "the diagnostic", |s| !s.reasons().is_empty());
     assert!(s.reasons().iter().any(|r| r.at.contains("toned.rs:")), "{:?}", s.reasons());
     assert_eq!(s.state(), State::NotAsShown(s.reasons().len()));
@@ -185,11 +185,11 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     until(&mut s, &drive, "frames of the old one", |s| s.counts().1 > frames + 1);
 
     // Built again, its node renamed: the knob set live is said not set again.
-    // (The program may have been started anew meanwhile: the swap is the next start.)
+    // (The pipeline may have been started anew meanwhile: the swap is the next start.)
     let started = s.counts().0;
-    edit(&file, "s.own_node(42, \"own_curve\", component).named(\"curve\")", "s.own_node(\"own_curve\", component).named(\"steps\")");
+    edit(&file, "s.own_instance(42, \"own_curve\", node).named(\"curve\")", "s.own_instance(\"own_curve\", node).named(\"steps\")");
     let said = until(&mut s, &drive, "the swap", |s| s.counts().0 == started + 1 && !matches!(s.state(), State::Compiling { .. }));
-    assert!(said.iter().any(|l| l.text.contains("knob white of node curve")), "{said:?}");
+    assert!(said.iter().any(|l| l.text.contains("knob white of node instance curve")), "{said:?}");
     assert!(s.reasons().is_empty());
     let rebuilt = s.rebuilt().expect("built anew");
     assert_eq!(knob(&rebuilt.graph, "steps", "white"), Some(own::WHITE));
@@ -205,7 +205,7 @@ fn a_source_opened_with_settings_keeps_them_in_every_worker_started_for_it() {
     let mut doc = Document::open_with(&path, &settings).unwrap();
     assert_eq!(knob(doc.graph(), "curve", "white"), Some(6.0));
     let here = mr_parts::assembled(|s| own::Renderer.build(s)).unwrap();
-    let around = Around { world: mr_testing::worlds_chosen(&here.structure).first().map(|c| c.1.clone()), ..Around::default() };
+    let around = Around { world: mr_testing::worlds_chosen(&here.pipeline).first().map(|c| c.1.clone()), ..Around::default() };
     let drive = Drive { launch: Launch::TestThread, held: true, ..Drive::default() };
     let leaving = Leaving::default();
     let mut s = Session::hosted("settled", doc.take_source().expect("run by its host"), &around, &drive, leaving.clone());
@@ -213,7 +213,7 @@ fn a_source_opened_with_settings_keeps_them_in_every_worker_started_for_it() {
     until(&mut s, &drive, "a frame", |s| s.counts().1 > 0);
     until(&mut s, &drive, "a frame of the colour 6", |s| toned(s, 6.0));
 
-    // Restarted, its worker is handed the structure shown: the settings stay.
+    // Restarted, its worker is handed the pipeline shown: the settings stay.
     s.restart(&drive);
     until(&mut s, &drive, "the restart", |s| s.counts().0 == 2 && !matches!(s.state(), State::Compiling { .. }));
     until(&mut s, &drive, "a frame of the restarted one", |s| toned(s, 6.0));
@@ -221,14 +221,14 @@ fn a_source_opened_with_settings_keeps_them_in_every_worker_started_for_it() {
     // Its source edited: the worker of the host built anew is given them too.
     edit(&file, ".field(\"lighting\", 1)", ".field(\"lighting\", 0)");
     until(&mut s, &drive, "the swap", |s| s.counts().0 == 3 && !matches!(s.state(), State::Compiling { .. }));
-    let rebuilt = s.rebuilt().expect("its structure, built anew");
+    let rebuilt = s.rebuilt().expect("its pipeline, built anew");
     assert_eq!(knob(&rebuilt.graph, "curve", "white"), Some(6.0));
     until(&mut s, &drive, "a frame of the new one", |s| toned(s, 6.0));
     drop(s);
     leaving.wait();
 }
 
-/// A source fed a world using what it lacks: refused where its view asks, though the structure its
+/// A source fed a world using what it lacks: refused where its view asks, though the pipeline its
 /// host built says nothing of it; said not to be asked for it runs, and no more once back at the
 /// default.
 #[test]
@@ -253,16 +253,16 @@ fn a_source_is_asked_for_what_its_world_uses() {
     settle(&mut app, &ctx, "refused again", |a| refused(a, "transparency") && !refused(a, "textures"));
 }
 
-/// A program opened with settings is there again the next time with them.
+/// A pipeline opened with settings is there again the next time with them.
 #[test]
-fn what_is_kept_of_a_program_holds_its_settings() {
+fn what_is_kept_of_a_pipeline_holds_its_settings() {
     let ctx = egui::Context::default();
     let dir = Scratch::new("hosted-kept").file("config");
     let start = || App::kept(&[], None, dir.to_path_buf(), Launch::TestThread);
     let mut app = start();
     common::make(&mut app.editor, &["open spine walk=brute_walk"]);
     let was = app.editor.shown().unwrap().doc.graph().clone();
-    assert!(was.nodes.iter().any(|n| n.component == "brute_walk"));
+    assert!(was.instances.iter().any(|n| n.node == "brute_walk"));
     app.editor.push(Command::Quit);
     app.logic(&ctx);
     drop(app);
@@ -299,7 +299,7 @@ fn settle(app: &mut App, ctx: &egui::Context, what: &str, done: impl Fn(&App) ->
     }
 }
 
-/// The program open of the file `file`.
+/// The pipeline open of the file `file`.
 fn of<'a>(app: &'a App, file: &Path) -> &'a Open {
     app.editor.graphs.iter().find(|o| o.doc.path.as_ref().is_some_and(|p| p.canonicalize().ok() == file.canonicalize().ok())).expect("open")
 }
@@ -319,7 +319,7 @@ fn killed(app: App, dir: &Path) {
 }
 
 /// The lighting of input `view` of `g`.
-fn lighting(g: &BuiltStructure) -> f64 {
+fn lighting(g: &BuiltPipeline) -> f64 {
     g.inputs.iter().find(|i| i.name == "view").unwrap().fields.iter().find(|f| f.0 == "lighting").unwrap().1
 }
 
@@ -332,19 +332,19 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
     let mut app = App::kept(&[file.display().to_string()], None, dir.to_path_buf(), Launch::TestThread);
     settle(&mut app, &ctx, "opened", |a| a.editor.graphs.len() == 1);
     let open = of(&app, &file);
-    let code = open.doc.code().expect("a program's source");
+    let code = open.doc.code().expect("a pipeline's source");
     assert_eq!((code.text.as_str(), code.shipped, open.doc.dirty()), (first.as_str(), false, false));
     settle(&mut app, &ctx, "running", |a| of(a, &file).running() == Some(Running::AsShown));
 
     // A node to the line that made it, and the line to its node; a line of an edge to it.
-    let made = line(&first, "s.own_node(");
+    let made = line(&first, "s.own_instance(");
     let open = of(&app, &file);
-    assert_eq!(open.doc.lines_of(&[Item::Node("curve".into())]), [made]);
-    assert_eq!(open.doc.made_on(made), [Item::Node("curve".into())]);
+    assert_eq!(open.doc.lines_of(&[Item::NodeInstance("curve".into())]), [made]);
+    assert_eq!(open.doc.made_on(made), [Item::NodeInstance("curve".into())]);
     let read = line(&first, "curve.read(In::colour");
-    assert!(matches!(&open.doc.made_on(read)[..], [Item::Edge(e)] if e.to.node == "curve"), "{:?}", open.doc.made_on(read));
+    assert!(matches!(&open.doc.made_on(read)[..], [Item::Edge(e)] if e.to.instance == "curve"), "{:?}", open.doc.made_on(read));
     // Copied, what is selected is the source's lines that made it.
-    app.editor.push(Command::Pick { items: vec![Item::Node("curve".into())], add: false });
+    app.editor.push(Command::Pick { items: vec![Item::NodeInstance("curve".into())], add: false });
     app.editor.push(Command::Copy);
     // Made, not yet drawn (drawn, it is the window's).
     app.logic(&ctx);
@@ -365,14 +365,14 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
     assert_eq!((open.doc.code().unwrap().text.as_str(), open.doc.dirty()), (lit.as_str(), true));
     assert_eq!(fs::read_to_string(&file).unwrap(), first);
 
-    // Saved: built and swapped in, the new structure shown, what runs is what is shown.
+    // Saved: built and swapped in, the new pipeline shown, what runs is what is shown.
     app.editor.push(Command::Save);
     settle(&mut app, &ctx, "the swap", |a| lighting(of(a, &file).doc.graph()) == 0.0);
     assert_eq!(fs::read_to_string(&file).unwrap(), lit);
     settle(&mut app, &ctx, "as shown", |a| of(a, &file).running() == Some(Running::AsShown));
 
-    // A text that does not build, saved: the old program runs, the diagnostic at its line.
-    let broken = lit.replaced("let curve = s.own_node(", "let curve = s.own_node(42, ");
+    // A text that does not build, saved: the old pipeline runs, the diagnostic at its line.
+    let broken = lit.replaced("let curve = s.own_instance(", "let curve = s.own_instance(42, ");
     app.editor.push(Command::Code(Which::Shown, Typing::Text(broken)));
     app.editor.push(Command::Save);
     settle(&mut app, &ctx, "the diagnostic", |a| matches!(of(a, &file).running(), Some(Running::Broken(_))));
@@ -414,13 +414,13 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
     settle(&mut app, &ctx, "the file's taken", |a| !of(a, &file).doc.dirty());
     assert_eq!(of(&app, &file).doc.code().unwrap().text, theirs);
 
-    // A shipped program's source, written to a file of the user's, that is opened, is their own;
-    // never saved as any file but a program's.
+    // A shipped pipeline's source, written to a file of the user's, that is opened, is their own;
+    // never saved as any file but a pipeline's.
     app.editor.push(Command::Open { path: "spine".into(), beside: false });
     settle(&mut app, &ctx, "spine", |a| a.editor.graphs.len() == 2);
     let shipped = app.editor.shown().unwrap().doc.code().expect("its source").clone();
     assert!(shipped.shipped);
-    assert_eq!(shipped.text, mr_parts::program("spine").unwrap().text);
+    assert_eq!(shipped.text, mr_parts::pipeline("spine").unwrap().text);
     app.editor.refused = None;
     app.editor.push(Command::SaveAs(file.with_file_name("spine-mine.txt").display().to_string()));
     settle(&mut app, &ctx, "refused", |a| a.editor.refused.as_ref().is_some_and(|r| r.contains(".rs")));
@@ -432,33 +432,33 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
     assert_eq!(fs::read_to_string(&copy).unwrap(), shipped.text);
     let own = of(&app, &copy);
     assert_eq!((own.doc.code().map(|c| c.shipped), own.doc.hosted().is_some()), (Some(false), true));
-    assert_eq!(own.doc.graph().nodes.len(), mr_testing::structure("spine").nodes.len());
+    assert_eq!(own.doc.graph().instances.len(), mr_testing::pipeline("spine").instances.len());
 }
 
-/// The first edit of a shipped program, by a command or typed, makes the user's own copy: its
-/// source in a new file where their programs are, no file there written over, opened in its
+/// The first edit of a shipped pipeline, by a command or typed, makes the user's own copy: its
+/// source in a new file where their pipelines are, no file there written over, opened in its
 /// place with how it was fed and shown, and the edit made there, unsaved, said once. A second
-/// edit is of that copy. An edit that cannot be made of the program makes none.
+/// edit is of that copy. An edit that cannot be made of the pipeline makes none.
 #[test]
-fn the_first_edit_of_a_shipped_program_makes_the_users_own_copy() {
+fn the_first_edit_of_a_shipped_pipeline_makes_the_users_own_copy() {
     let ctx = egui::Context::default();
     let dir = Scratch::new("hosted-first-edit").file("config");
     let mut app = App::kept(&["spine".into()], None, dir.to_path_buf(), Launch::TestThread);
-    let programs = app.editor.programs.clone();
+    let pipelines = app.editor.pipelines.clone();
     settle(&mut app, &ctx, "opened", |a| a.editor.graphs.len() == 1);
     // A file of the user's of that name, which stays theirs.
-    fs::write(programs.join("spine.rs"), "// Not to be written.\n").unwrap();
-    let files = || fs::read_dir(&programs).unwrap().count();
-    let text = mr_parts::program("spine").unwrap().text;
+    fs::write(pipelines.join("spine.rs"), "// Not to be written.\n").unwrap();
+    let files = || fs::read_dir(&pipelines).unwrap().count();
+    let text = mr_parts::pipeline("spine").unwrap().text;
     let id = app.editor.shown().unwrap().id;
     let parse = |line: &str| Command::parse(line).unwrap();
 
-    app.editor.push(parse("rename-node nobody mine"));
+    app.editor.push(parse("rename-instance nobody mine"));
     settle(&mut app, &ctx, "refused", |a| a.editor.refused.is_some());
     assert!(app.editor.refused.as_ref().unwrap().contains("nobody"), "{:?}", app.editor.refused);
     assert_eq!((files(), app.editor.shown().unwrap().doc.shipped()), (1, Some("spine")));
 
-    let node = app.editor.shown().unwrap().doc.graph().nodes[0].id.clone();
+    let instance = app.editor.shown().unwrap().doc.graph().instances[0].id.clone();
     for line in ["world forest", "goes image nowhere"] {
         app.editor.push(parse(line));
     }
@@ -467,23 +467,23 @@ fn the_first_edit_of_a_shipped_program_makes_the_users_own_copy() {
         app.editor.shown().unwrap().doc.around().clone()
     };
     // Two at once: the second waits, and is of the same copy.
-    app.editor.push(parse(&format!("rename-node {node} mine")));
+    app.editor.push(parse(&format!("rename-instance {instance} mine")));
     app.editor.push(parse("rename-output image picture"));
-    let own = programs.join("spine2.rs");
+    let own = pipelines.join("spine2.rs");
     settle(&mut app, &ctx, "both made", |a| a.editor.shown().unwrap().doc.graph().outputs.iter().any(|o| o.0 == "picture"));
     let open = app.editor.shown().unwrap();
     assert_eq!((open.id, app.editor.graphs.len(), files()), (id, 1, 2));
     assert_eq!(open.doc.path.as_deref(), Some(own.as_path()));
-    assert!(open.doc.graph().nodes.iter().any(|n| n.id == "mine") && open.doc.dirty());
+    assert!(open.doc.graph().instances.iter().any(|n| n.id == "mine") && open.doc.dirty());
     assert_eq!(open.doc.around().world, around.world);
     assert_eq!(app.editor.refused, None);
     let code = open.doc.code().unwrap();
     assert!(code.text.contains(".named(\"mine\")") && code.text.contains(".named(\"picture\")"), "{}", code.text);
     assert_eq!(fs::read_to_string(&own).unwrap(), text, "the edits are unsaved");
-    assert_eq!(fs::read_to_string(programs.join("spine.rs")).unwrap(), "// Not to be written.\n");
+    assert_eq!(fs::read_to_string(pipelines.join("spine.rs")).unwrap(), "// Not to be written.\n");
     let said = |app: &App| app.editor.log.iter().filter(|l| l.text.contains("your own copy")).count();
     assert_eq!(said(&app), 1);
-    // Undone, the copy is the program as it was shipped.
+    // Undone, the copy is the pipeline as it was shipped.
     app.editor.push(Command::Undo);
     app.editor.push(Command::Undo);
     settle(&mut app, &ctx, "undone", |a| !a.editor.shown().unwrap().doc.dirty());
@@ -497,7 +497,7 @@ fn the_first_edit_of_a_shipped_program_makes_the_users_own_copy() {
     app.editor.push(Command::Code(Which::Id(id), Typing::Text(typed.clone())));
     settle(&mut app, &ctx, "typed", |a| a.editor.shown().unwrap().doc.code().unwrap().text == typed);
     let open = app.editor.shown().unwrap();
-    assert_eq!((open.id, open.doc.path.clone(), files()), (id, Some(programs.join("spine3.rs")), 3));
+    assert_eq!((open.id, open.doc.path.clone(), files()), (id, Some(pipelines.join("spine3.rs")), 3));
     assert_eq!((said(&app), app.editor.refused.clone()), (2, None));
 }
 
@@ -506,8 +506,8 @@ fn a_source_that_does_not_build_opens_all_the_same() {
     let ctx = egui::Context::default();
     let file = scratch("broken");
     let good = fs::read_to_string(&file).unwrap();
-    let made = line(&good, "s.own_node(");
-    let broken = good.replaced("let curve = s.own_node(", "let curve = s.own_node(42, ");
+    let made = line(&good, "s.own_instance(");
+    let broken = good.replaced("let curve = s.own_instance(", "let curve = s.own_instance(42, ");
     fs::write(&file, &broken).unwrap();
     let dir = Scratch::new("hosted-broken").file("config");
     let mut app = App::kept(&[file.display().to_string()], None, dir.to_path_buf(), Launch::TestThread);
@@ -516,7 +516,7 @@ fn a_source_that_does_not_build_opens_all_the_same() {
     // Its text, its reasons at their lines and in the log; no node, nothing runs.
     let open = of(&app, &file);
     assert_eq!((open.doc.code().unwrap().text.as_str(), open.doc.dirty()), (broken.as_str(), false));
-    assert_eq!(open.doc.graph(), &BuiltStructure::default());
+    assert_eq!(open.doc.graph(), &BuiltPipeline::default());
     assert!(matches!(open.running(), Some(Running::Unbuilt(_))), "{:?}", open.running());
     assert!(matches!(open.session.state(), State::NothingRuns(n) if n > 0), "{}", open.session.state());
     let said = open.doc.diagnosed(open.session.reasons());
@@ -538,24 +538,24 @@ fn a_source_that_does_not_build_opens_all_the_same() {
     settle(&mut app, &ctx, "opened again", |a| a.editor.graphs.len() == 1);
     let open = of(&app, &file);
     assert_eq!((open.doc.code().unwrap().text.as_str(), open.doc.dirty()), (good.as_str(), true));
-    assert!(open.doc.graph().nodes.is_empty());
+    assert!(open.doc.graph().instances.is_empty());
 
-    // Saved, it builds: its program runs, its structure the document's.
+    // Saved, it builds: its pipeline's code runs, its pipeline the document's.
     app.editor.push(Command::Save);
     settle(&mut app, &ctx, "built", |a| of(a, &file).running() == Some(Running::AsShown));
     let open = of(&app, &file);
-    assert!(open.doc.graph().nodes.iter().any(|n| n.id == "curve"));
+    assert!(open.doc.graph().instances.iter().any(|n| n.id == "curve"));
     assert!(open.session.reasons().is_empty());
     settle(&mut app, &ctx, "its frames", |a| of(a, &file).session.counts().1 > 0);
 }
 
-/// The value of knob `knob` of node `node` of what `app` shows.
-fn shown_knob(app: &App, file: &Path, node: &str, name: &str) -> Option<f64> {
-    knob(of(app, file).doc.graph(), node, name)
+/// The value of knob `knob` of node instance `instance` of what `app` shows.
+fn shown_knob(app: &App, file: &Path, instance: &str, name: &str) -> Option<f64> {
+    knob(of(app, file).doc.graph(), instance, name)
 }
 
 #[test]
-fn an_edit_of_the_structure_is_an_edit_of_the_source() {
+fn an_edit_of_the_pipeline_is_an_edit_of_the_source() {
     let ctx = egui::Context::default();
     let file = scratch("edited");
     let first = fs::read_to_string(&file).unwrap();
@@ -569,7 +569,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
         app.editor.push(Command::Edit(Which::Shown, e));
         app.logic(&ctx);
     };
-    let set = |node: &str, knob: &str, value: f64| Edit::SetKnob { id: node.into(), knob: knob.into(), value: Some(value) };
+    let set = |instance: &str, knob: &str, value: f64| Edit::SetKnob { id: instance.into(), knob: knob.into(), value: Some(value) };
 
     // A knob no call states: set live, and a call added after those naming its node.
     edit(&mut app, set("outline", "strength", 0.625));
@@ -596,7 +596,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
 
     // A knob whose value is computed: set live, not written, the line computing it said.
     edit(&mut app, set("curve", "white", 3.0));
-    let made = line(&first, "s.own_node(");
+    let made = line(&first, "s.own_instance(");
     let code = of(&app, &file).doc.code().unwrap();
     assert_eq!(code.text, written);
     let said = code.said.clone().expect("said where it is computed");
@@ -616,21 +616,21 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     assert_eq!(values, [Some(0.375), Some(0.0), Some(own::WHITE)]);
 
     // A node added, bound, renamed; an edge rebound, taken out and bound again: each statement
-    // added at the end of the function building the structure, as a paste puts it.
+    // added at the end of the function building the pipeline, as a paste puts it.
     let toned = "        s.output(curve.out(Out::colour)).named(\"toned\");\n";
     let last = |t: &str, line: &str| {
         let close = t.find(toned).unwrap() + toned.len();
         let close = close + t[close..].find("    }\n").unwrap();
         format!("{}        {line}\n{}", &t[..close], &t[close..])
     };
-    edit(&mut app, Edit::AddNode { id: "more".into(), component: "face_shade".into() });
+    edit(&mut app, Edit::AddInstance { id: "more".into(), node: "face_shade".into() });
     let more = "let more = s.add(mr_parts::parts::Shading::FaceShade).named(\"more\");";
     let added = last(&written, more);
     assert_eq!(text(&app), added, "{:?}", app.editor.refused);
-    assert!(of(&app, &file).doc.graph().nodes.iter().any(|n| n.id == "more"), "shown at once");
+    assert!(of(&app, &file).doc.graph().instances.iter().any(|n| n.id == "more"), "shown at once");
     assert_eq!(of(&app, &file).running(), Some(Running::Unsaved));
-    let end = |node: &str, port: &str| mr_core::structure::End { node: node.into(), port: port.into() };
-    let input = |name: &str| end(name, mr_core::structure::INPUT_PORT);
+    let end = |instance: &str, port: &str| mr_core::pipeline::End { instance: instance.into(), port: port.into() };
+    let input = |name: &str| end(name, mr_core::pipeline::INPUT_PORT);
     let into = [(end("raster", "hits"), "hits"), (input("world"), "materials"), (input("world"), "lights"), (input("world"), "sky"), (input("view"), "view")];
     for (from, port) in &into {
         edit(&mut app, Edit::Bind(EdgeId { from: from.clone(), to: end("more", port) }));
@@ -638,7 +638,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     let reads = ["more.hits(raster.hits);", "more.materials(world);", "more.lights(world);", "more.sky(world);", "more.view(view);"];
     let bound = reads.iter().fold(added.clone(), |t, r| last(&t, r));
     assert_eq!(text(&app), bound, "{:?}", app.editor.refused);
-    edit(&mut app, Edit::RenameNode { id: "cam".into(), to: "eye".into() });
+    edit(&mut app, Edit::RenameInstance { id: "cam".into(), to: "eye".into() });
     let renamed = bound.replaced(".named(\"cam\")", ".named(\"eye\")");
     assert_eq!(text(&app), renamed);
     // Rebound: taken out where it was, bound at the end; taken back.
@@ -659,14 +659,14 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     // Saved and built: the node added is there; removed, its edges with it, the text is as
     // before it was added.
     app.editor.push(Command::Save);
-    settle(&mut app, &ctx, "built anew", |a| of(a, &file).running() == Some(Running::AsShown) && of(a, &file).doc.graph().nodes.iter().any(|n| n.id == "more"));
-    assert!(of(&app, &file).doc.graph().nodes.iter().any(|n| n.id == "eye"));
-    edit(&mut app, Edit::RemoveNode { id: "more".into() });
+    settle(&mut app, &ctx, "built anew", |a| of(a, &file).running() == Some(Running::AsShown) && of(a, &file).doc.graph().instances.iter().any(|n| n.id == "more"));
+    assert!(of(&app, &file).doc.graph().instances.iter().any(|n| n.id == "eye"));
+    edit(&mut app, Edit::RemoveInstance { id: "more".into() });
     let removed = last(&unbound(&written).replaced(".named(\"cam\")", ".named(\"eye\")"), "curve.read(In::view, view);");
     assert_eq!(text(&app), removed, "{:?}", app.editor.refused);
 
-    // Source lines pasted at the end of the function building the structure, on its
-    // structure, a name bound and a name given there already made free; taken back; a line
+    // Source lines pasted at the end of the function building the pipeline, on its
+    // pipeline, a name bound and a name given there already made free; taken back; a line
     // using a name bound nowhere refused at its line.
     edit(&mut app, Edit::Paste("let cam = t.add(ViewCamera::PinholeCamera).named(\"eye\");\ncam.view(view);".into()));
     let put = last(&last(&removed, "let cam2 = s.add(ViewCamera::PinholeCamera).named(\"eye2\");"), "cam2.view(view);");
@@ -678,7 +678,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     assert!(app.editor.refused.as_ref().is_some_and(|r| r.starts_with("line 2 of what is pasted: `nowhere`")), "{:?}", app.editor.refused);
     assert_eq!(text(&app), removed);
 
-    // A node duplicated: added with its knobs; one of the program's own component refused at
+    // A node instance duplicated: added with its knobs; one of the pipeline's own node refused at
     // the line making it.
     let undone = |app: &mut App, to: &str| {
         while text(app) != to {
@@ -686,12 +686,12 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
             app.logic(&ctx);
         }
     };
-    edit(&mut app, Edit::DuplicateNode { id: "outline".into(), to: "outline2".into() });
+    edit(&mut app, Edit::DuplicateInstance { id: "outline".into(), to: "outline2".into() });
     let copy = "let outline2 = s.add(mr_parts::parts::Tone::EdgeOutline).named(\"outline2\").knob(\"strength\", 0.375);";
     assert_eq!(text(&app), last(&removed, copy), "{:?}", app.editor.refused);
     undone(&mut app, &removed);
-    edit(&mut app, Edit::DuplicateNode { id: "curve".into(), to: "curve2".into() });
-    let own_at = format!(":{}: ", line(&removed, "s.own_node("));
+    edit(&mut app, Edit::DuplicateInstance { id: "curve".into(), to: "curve2".into() });
+    let own_at = format!(":{}: ", line(&removed, "s.own_instance("));
     assert!(app.editor.refused.as_ref().is_some_and(|r| r.contains(&own_at)), "{:?}", app.editor.refused);
     assert_eq!(text(&app), removed);
 
@@ -725,7 +725,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     let shown = removed.replaced("s.output(outline.colour).named(\"image\")", "s.output(raster.hits).named(\"image\")");
     assert_eq!(text(&app), shown, "{:?}", app.editor.refused);
     undone(&mut app, &removed);
-    edit(&mut app, Edit::AddNode { id: "late".into(), component: "face_shade".into() });
+    edit(&mut app, Edit::AddInstance { id: "late".into(), node: "face_shade".into() });
     let added = text(&app);
     edit(&mut app, Edit::SetOutputFrom { name: "image".into(), from: end("late", "colour") });
     let at_output = format!(":{}: `late` is not bound before", line(&added, ".named(\"image\")"));
@@ -780,22 +780,22 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     }
 }
 
-/// A node of a conversion the program defines is shown unchecked, of the type the program
+/// A node of a conversion the pipeline defines is shown unchecked, of the type the pipeline
 /// defines, refused by nothing; a node the library's checks compare is not.
 #[test]
-fn a_conversion_of_the_program_is_shown_unchecked() {
+fn a_conversion_of_the_pipeline_is_shown_unchecked() {
     let ctx = egui::Context::default();
     let file = scratch_of("own_conversion", "converted");
     let dir = Scratch::new("hosted-converted").file("config");
     let mut app = App::kept(&[file.display().to_string()], None, dir.to_path_buf(), Launch::TestThread);
     settle(&mut app, &ctx, "running", |a| a.editor.shown().is_some_and(|o| o.running() == Some(Running::AsShown)));
-    let mut shown = |node: &str| {
-        app.editor.push(Command::Pick { items: vec![Item::Node(node.into())], add: false });
+    let mut shown = |instance: &str| {
+        app.editor.push(Command::Pick { items: vec![Item::NodeInstance(instance.into())], add: false });
         frame(&mut app, &ctx);
         frame(&mut app, &ctx)
     };
-    for node in ["brighten", "brighten2"] {
-        let texts = shown(node);
+    for instance in ["brighten", "brighten2"] {
+        let texts = shown(instance);
         assert!(texts.iter().any(|t| t == "unchecked") && texts.iter().any(|t| t == "Brightened"), "{texts:?}");
         assert!(!texts.iter().any(|t| t.contains("states no node type")), "{texts:?}");
     }
@@ -803,11 +803,11 @@ fn a_conversion_of_the_program_is_shown_unchecked() {
     assert!(!texts.iter().any(|t| t == "unchecked") && texts.iter().any(|t| t == "tested by"), "{texts:?}");
 }
 
-/// A source's program that can be handed the chain's nodes shows its first frame with them; one
-/// whose structure cannot be handed (it holds what only the system sets) is shown without, saying
+/// A source's pipeline that can be handed the chain's nodes shows its first frame with them; one
+/// whose pipeline cannot be handed (it holds what only the system sets) is shown without, saying
 /// so, and runs on.
 #[test]
-fn a_sources_program_shows_the_chain_or_says_it_does_not() {
+fn a_sources_pipeline_shows_the_chain_or_says_it_does_not() {
     let file = scratch("chained");
     let effect = mr_editor::chain::Effect::new("temporal_accumulate", &[]);
     let chain = mr_editor::chain::Setting { effects: vec![effect], refines: Some("image".into()), ..Default::default() };
@@ -815,7 +815,7 @@ fn a_sources_program_shows_the_chain_or_says_it_does_not() {
     for handed in [true, false] {
         let mut doc = Document::open(&file).unwrap();
         let mut source = doc.take_source().expect("run by its host");
-        source.reported.structure.checked = !handed;
+        source.reported.pipeline.checked = !handed;
         let around = Around { world: mr_testing::worlds_chosen(doc.graph()).first().map(|c| c.1.clone()), ..Around::default() };
         let mut s = Session::hosted("chained", source, &around, &drive, Leaving::default());
         s.shown_at(SIZE);
@@ -828,13 +828,13 @@ fn a_sources_program_shows_the_chain_or_says_it_does_not() {
     }
 }
 
-/// Beside each line that makes a node stand its component, swapped at a click, its knobs, its time
-/// and errors, what it reads and who reads it, each a way to the line of that; an edge is observed
-/// there. What a loop makes stands side by side at its line; it, and what another file makes, shows
-/// its place and is not changed there.
+/// Beside each line that makes a node instance stand its node, swapped at a click, its knobs, its
+/// time and errors, what it reads and who reads it, each a way to the line of that; an edge is
+/// observed there. What a loop makes stands side by side at its line; it, and what another file
+/// makes, shows its place and is not changed there.
 #[test]
 fn beside_each_line_stands_what_it_makes() {
-    let extra = common::shared("extra-", "use mr_core::structure::{Input, Structure};\nuse mr_parts::parts::ViewCamera;\n\n/// Another camera.\npub fn extra(s: &Structure, view: Input) {\n    s.add(ViewCamera::PinholeCamera).named(\"far\").view(view);\n}\n");
+    let extra = common::shared("extra-", "use mr_core::pipeline::{Input, Pipeline};\nuse mr_parts::parts::ViewCamera;\n\n/// Another camera.\npub fn extra(s: &Pipeline, view: Input) {\n    s.add(ViewCamera::PinholeCamera).named(\"far\").view(view);\n}\n");
     let change = |text: String| {
         let text = text.replaced("/// The renderer.", &format!("#[path = {extra:?}]\nmod extra;\n\n/// The renderer."));
         let more = "        for name in [\"one\", \"two\"] {\n            s.add(ViewCamera::PinholeCamera).named(name).view(view);\n        }\n        extra::extra(s, view);\n";
@@ -846,13 +846,13 @@ fn beside_each_line_stands_what_it_makes() {
     let text = h.app.editor.shown().unwrap().doc.code().unwrap().text.clone();
     let lines = |of: &str| line(&text, of);
 
-    // Each plain node at its line, with its component.
-    let nodes = h.graph().nodes;
-    let plain: Vec<_> = nodes.iter().filter(|n| !["one", "two", "far"].contains(&n.id.as_str())).collect();
-    assert_eq!((plain.len(), nodes.len()), (5, 8));
+    // Each plain node instance at its line, with its node.
+    let instances = h.graph().instances;
+    let plain: Vec<_> = instances.iter().filter(|n| !["one", "two", "far"].contains(&n.id.as_str())).collect();
+    assert_eq!((plain.len(), instances.len()), (5, 8));
     for n in &plain {
         let at = lines(&format!(".named(\"{}\")", n.id));
-        for words in [n.id.clone(), format!("{} ⏷", n.component)] {
+        for words in [n.id.clone(), format!("{} ⏷", n.node)] {
             let stands = h.beside(at, &words);
             assert!(h.band(at).contains(stands.center().y), "{words} at {stands:?}, not in {:?} of line {at}", h.band(at));
         }
@@ -861,23 +861,23 @@ fn beside_each_line_stands_what_it_makes() {
     let made = lines("named(name)");
     assert!(h.beside(made, "one").right() < h.beside(made, "two").left());
     assert!(h.texts.iter().any(|t| t.0.starts_with("extra-") && t.0.ends_with(".rs:6")), "{:?}", h.texts);
-    let hand = h.app.editor.shown().unwrap().doc.by_hand(&Made::Item(Item::Node("two".into())));
+    let hand = h.app.editor.shown().unwrap().doc.by_hand(&Made::Item(Item::NodeInstance("two".into())));
     assert!(hand.unwrap().contains(&format!(":{made}: one call there makes several")));
     h.click(h.beside(made, "pinhole_camera ⏷").center());
     assert!(h.asked().is_none(), "{:?}", h.asked());
 
-    // A component swapped: its picker, opened there, writes it into its line.
+    // A node swapped: its picker, opened there, writes it into its line.
     let walk = lines(".named(\"walk\")");
-    let was = h.component("walk");
+    let was = h.node("walk");
     let at = h.beside(walk, &format!("{was} ⏷")).center();
     h.click(at);
-    assert_eq!(h.asked(), Some(&Asked::Pick(Choice::Component { id: "walk".into() })));
+    assert_eq!(h.asked(), Some(&Asked::Pick(Choice::Node { id: "walk".into() })));
     h.frames(2);
     let library = &h.app.editor.library;
-    let ty = library.component(&was).unwrap().node_type.map(|t| t.0);
-    let other = library.components().into_iter().find(|(n, c)| **n != was && c.node_type.map(|t| t.0) == ty).unwrap().0.to_string();
+    let ty = library.node(&was).unwrap().node_type.map(|t| t.0);
+    let other = library.nodes().into_iter().find(|(n, c)| **n != was && c.node_type.map(|t| t.0) == ty).unwrap().0.to_string();
     h.run(&format!("choose {other}"));
-    assert_eq!(h.component("walk"), other);
+    assert_eq!(h.node("walk"), other);
     let now = h.app.editor.shown().unwrap().doc.code().unwrap().text.clone();
     let changed: Vec<usize> = text.lines().zip(now.lines()).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i + 1).collect();
     assert_eq!(changed, [walk as usize]);
@@ -887,11 +887,11 @@ fn beside_each_line_stands_what_it_makes() {
     let prim = lines(".named(\"prim\")");
     h.click(h.beside(walk, "prim").center());
     h.frames(4);
-    assert_eq!(h.selected(), [Item::Node("prim".into())]);
+    assert_eq!(h.selected(), [Item::NodeInstance("prim".into())]);
 
     // An edge observed from a node at its end, and no more at another click; one whose value has
     // no stored form says so.
-    let edge = h.graph().edges.into_iter().find(|e| e.from.node == "prim" && e.to.node == "shade").unwrap();
+    let edge = h.graph().edges.into_iter().find(|e| e.from.instance == "prim" && e.to.instance == "shade").unwrap();
     let after = |h: &Hand, words: &str| {
         let to = h.beside(prim, &edge.to.to_string());
         let there = h.clipped.iter().find(|t| t.0 == words && (t.1.center().y - to.center().y).abs() < 6.0 && t.1.left() > to.right());
@@ -909,8 +909,8 @@ fn beside_each_line_stands_what_it_makes() {
     assert_eq!(observed(&h), None);
 
     // A knob set in its row is written into the line.
-    let knob = h.graph().nodes.iter().find(|n| n.id == "prim").map(|n| n.component.clone()).unwrap();
-    assert!(h.app.editor.library.component(&knob).unwrap().knobs.iter().any(|k| k.name == "seed"));
+    let knob = h.graph().instances.iter().find(|n| n.id == "prim").map(|n| n.node.clone()).unwrap();
+    assert!(h.app.editor.library.node(&knob).unwrap().knobs.iter().any(|k| k.name == "seed"));
     h.click(h.beside(prim, "1").center());
     h.ctrl(egui::Key::A);
     h.write("7");
@@ -921,7 +921,7 @@ fn beside_each_line_stands_what_it_makes() {
 
     // Named anew from its menu, in place.
     h.menu(h.beside(prim, "prim").center());
-    assert_eq!(h.asked(), Some(&Asked::Menu(Of::Item(Item::Node("prim".into())))));
+    assert_eq!(h.asked(), Some(&Asked::Menu(Of::Item(Item::NodeInstance("prim".into())))));
     h.press("rename");
     h.ctrl(egui::Key::A);
     h.write("first");
@@ -939,14 +939,14 @@ fn beside_each_line_stands_what_it_makes() {
     }
 }
 
-/// A program that does not compile: what the compile says of a node stands at the line that makes
+/// A pipeline that does not compile: what the compile says of a node stands at the line that makes
 /// the node, marked beside it, and goes with the line as text is typed over it.
 #[test]
 fn a_fault_stands_at_the_line_of_what_it_names() {
     let mut h = Hand::changed("spine", |text| text.replaced("        store.changes(world);\n", ""), "collapse left on");
     h.settle();
     let open = h.app.editor.shown().unwrap();
-    let store = Made::Item(Item::Node("store".into()));
+    let store = Made::Item(Item::NodeInstance("store".into()));
     let made = open.doc.line_of(&store).unwrap();
     assert_eq!(made, line(&open.doc.code().unwrap().text, ".named(\"store\")"));
     let said = open.doc.diagnosed(open.session.reasons());
@@ -958,7 +958,7 @@ fn a_fault_stands_at_the_line_of_what_it_names() {
     h.app.editor.push(Command::Code(Which::Shown, Typing::Text(typed)));
     h.frames(3);
     let doc = &h.app.editor.shown().unwrap().doc;
-    assert_eq!((doc.line_of(&store), doc.made_on(made + 1)), (Some(made + 1), vec![Item::Node("store".into())]));
+    assert_eq!((doc.line_of(&store), doc.made_on(made + 1)), (Some(made + 1), vec![Item::NodeInstance("store".into())]));
     assert!(h.band(made + 1).contains(h.beside(made + 1, "⚠").center().y));
 }
 
@@ -972,7 +972,7 @@ fn darkened(count: usize, more: &str) -> impl Fn(String) -> String {
     }
 }
 
-/// A program of [`darkened`] in a file of the test's own, in a window wide enough, and the line of
+/// A pipeline of [`darkened`] in a file of the test's own, in a window wide enough, and the line of
 /// its call.
 fn looped(count: usize, more: &str) -> (Hand, u32) {
     let mut h = Hand::own_changed("plain", darkened(count, more), "collapse left on\ncollapse right on\ncollapse bottom on");
@@ -985,7 +985,7 @@ fn looped(count: usize, more: &str) -> (Hand, u32) {
 /// The knob `strength` of each vignette, in the order made.
 fn strengths(h: &Hand) -> Vec<Option<f64>> {
     let g = h.graph();
-    let dark = g.nodes.iter().filter(|n| n.component == "vignette");
+    let dark = g.instances.iter().filter(|n| n.node == "vignette");
     dark.map(|n| knob(&g, &n.id, "strength")).collect()
 }
 
@@ -1022,24 +1022,24 @@ fn what_a_loop_makes_stands_side_by_side_at_its_line() {
 
     // One of them selected: its knob is its own.
     h.click(cells[1].center());
-    assert_eq!(h.selected(), [Item::Node("dark_1".into())]);
+    assert_eq!(h.selected(), [Item::NodeInstance("dark_1".into())]);
     strengthen(&mut h, made, "0.25");
     assert_eq!(strengths(&h), [None, Some(0.25), None]);
     // All of them, by the count: where they differ the row says so; set, it is every one's.
     h.click(h.beside(made, "3 ×").center());
-    assert_eq!(h.selected(), [0, 1, 2].map(|k| Item::Node(format!("dark_{k}"))));
+    assert_eq!(h.selected(), [0, 1, 2].map(|k| Item::NodeInstance(format!("dark_{k}"))));
     h.beside(made, "≠");
     strengthen(&mut h, made, "0.5");
     assert_eq!(strengths(&h), [Some(0.5); 3]);
     assert!(!h.texts.iter().any(|t| t.0 == "≠"));
-    // Live, no program made for it; the source says nothing of it: which line would, said.
+    // Live, no pipeline made for it; the source says nothing of it: which line would, said.
     let open = h.app.editor.shown().unwrap();
     assert_eq!((open.doc.text(), open.session.counts().0), was);
     let said = open.doc.code().unwrap().said.clone().expect("not written");
-    assert!(said.contains("strength of 3 nodes (dark_0 to dark_2)") && said.contains(&format!("line {made}: ")), "{said}");
+    assert!(said.contains("strength of 3 node instances (dark_0 to dark_2)") && said.contains(&format!("line {made}: ")), "{said}");
     // A click on it leads there, and so does the mark of what is edited by hand.
     for words in [said.as_str(), "by hand"] {
-        h.run("pick node cam");
+        h.run("pick instance cam");
         h.click(h.find(words).center());
         assert_eq!(h.app.editor.refused, None);
         let field = h.ctx.memory(|m| m.focused()).unwrap_or_else(|| panic!("no caret after a click on {words}"));
@@ -1063,7 +1063,7 @@ fn many_made_by_one_line_are_a_group_opened_by_a_click() {
     let text = h.app.editor.shown().unwrap().doc.text();
     h.app.editor.push(Command::Code(Which::Shown, Typing::Text(text.replaced("0..3", "0..50"))));
     h.app.editor.push(Command::Save);
-    while h.graph().nodes.len() < 50 {
+    while h.graph().instances.len() < 50 {
         h.frame(vec![]);
     }
     h.settle();
@@ -1072,12 +1072,12 @@ fn many_made_by_one_line_are_a_group_opened_by_a_click() {
     assert_eq!(strengths(&h), kept);
 
     // Folded, but for the one selected.
-    h.run("pick node cam");
+    h.run("pick instance cam");
     h.settle();
     let head = h.beside(made, "50 ×");
     assert!(h.band(made).contains(head.center().y));
     assert_eq!(cells(&h), [""; 0]);
-    h.run("pick node dark_30");
+    h.run("pick instance dark_30");
     h.settle();
     strengthen(&mut h, made, "0.75");
     kept[30] = Some(0.75);
@@ -1117,7 +1117,7 @@ fn many_made_by_one_line_are_a_group_opened_by_a_click() {
 }
 
 /// The time beside a line stands from the first frame measured on, however rarely the window looks
-/// and whatever ran since: between two looks the program goes on, and a frame that ran nothing
+/// and whatever ran since: between two looks the pipeline goes on, and a frame that ran nothing
 /// takes no time measured away.
 #[test]
 fn a_time_beside_a_line_stands_however_rarely_it_is_looked_at() {
@@ -1128,7 +1128,7 @@ fn a_time_beside_a_line_stands_however_rarely_it_is_looked_at() {
         let value = Some(if look % 2 == 0 { 0.25 } else { 0.125 });
         h.app.editor.push(Command::Edit(Which::Shown, Edit::SetKnob { id: "dark_0".into(), knob: "strength".into(), value }));
         h.frame(vec![]);
-        // Longer than the program is asked what it ran: a frame of nothing new is told of too.
+        // Longer than the pipeline is asked what it ran: a frame of nothing new is told of too.
         std::thread::sleep(Duration::from_millis(700));
         h.frame(vec![]);
         let at = h.beside(made, "3 ×").center().y;
@@ -1137,7 +1137,7 @@ fn a_time_beside_a_line_stands_however_rarely_it_is_looked_at() {
     }
 }
 
-/// The vignettes that stand beside the lines each by itself (its name, its component after it), as
+/// The vignettes that stand beside the lines each by itself (its name, its node after it), as
 /// read: rows from the top, each from the left.
 fn cells(h: &Hand) -> Vec<String> {
     let mut own: Vec<(i32, f32, String)> = vec![];
@@ -1151,11 +1151,11 @@ fn cells(h: &Hand) -> Vec<String> {
     own.into_iter().map(|c| c.2).collect()
 }
 
-/// A program states how many a loop makes as a knob of its own: the editor sets it at the group and
-/// beside the line that states it, in the process running, and shows what it makes; one step of the
-/// history, in no source.
+/// A pipeline states how many a loop makes as a knob of its own: the editor sets it at the group
+/// and beside the line that states it, in the process running, and shows what it makes; one step of
+/// the history, in no source.
 #[test]
-fn a_count_that_is_a_knob_of_the_program_is_set_at_its_group() {
+fn a_count_that_is_a_knob_of_the_pipeline_is_set_at_its_group() {
     let knob = "mr_core::KnobDecl { name: \"layers\", default: Some(3.0), doc: \"how many\", range: Some((1.0, 8.0)), step: 1.0, ..mr_core::KnobDecl::NONE }";
     let change = darkened(3, "dark.view(view);");
     let mut h = Hand::own_changed("plain", |text| change(text).replaced("        for k in 0..3 {", &format!("        let layers = {knob};\n        for k in s.times(layers) {{")), "collapse left on\ncollapse right on\ncollapse bottom on");
@@ -1231,13 +1231,13 @@ fn a_fault_of_one_of_many_is_shown_on_their_group() {
     assert!(opened.iter().any(|m| (m.center().y - name.center().y).abs() < 2.0 && m.right() <= name.left()), "{opened:?}, {name:?}");
 }
 
-/// A generic node's component is made for what is bound to it: the panel lists its knobs as any
+/// A generic node instance's node is made for what is bound to it: the panel lists its knobs as any
 /// other's, and one set there is written into the source.
 #[test]
 fn a_generic_nodes_way_and_its_knobs_are_listed_and_written_into_the_source() {
-    let write = "        let edits = s.input(\"world changes\").named(\"edits\");\n        s.add(mr_core::structure::generic::Write).named(\"written\").value(edits);\n";
+    let write = "        let edits = s.input(\"world changes\").named(\"edits\");\n        s.add(mr_core::pipeline::generic::Write).named(\"written\").value(edits);\n";
     let changed = move |text: String| text.replaced("        s.output(shade.colour)", &format!("{write}        s.output(shade.colour)"));
-    let mut h = Hand::own_changed("spine", changed, "collapse left on\ncollapse bottom on\npick node written");
+    let mut h = Hand::own_changed("spine", changed, "collapse left on\ncollapse bottom on\npick instance written");
     h.size = egui::vec2(2000.0, 900.0);
     h.settle();
     let listed = |h: &Hand, name: &str| h.texts.iter().any(|t| t.0 == name);
@@ -1253,16 +1253,16 @@ fn a_generic_nodes_way_and_its_knobs_are_listed_and_written_into_the_source() {
     h.press("x");
     h.settle();
     written(&h, ".knob(\"axis\", 0)");
-    // Set in the running program, none made anew.
+    // Set in the running pipeline, none made anew.
     let open = h.app.editor.shown().unwrap();
     assert_eq!((open.running(), open.session.counts().0), (Some(Running::Live), made));
 }
 
-/// Two programs open, each defining the way `mine` and the component `own_turned` with knobs of its
+/// Two pipelines open, each defining the way `mine` and the node `own_turned` with knobs of its
 /// own: of each the panel lists its own knobs, whichever was opened last, and also once the other
 /// is closed.
 #[test]
-fn a_definition_is_the_programs_that_states_it_whatever_others_are_open() {
+fn a_definition_is_the_pipelines_that_states_it_whatever_others_are_open() {
     let ctx = egui::Context::default();
     let files = ["own-way-one", "own-way-two"].map(|name| scratch_of("own_way", name));
     edit(&files[1], "\"way_turns\"", "\"way_shift\"");
@@ -1274,8 +1274,8 @@ fn a_definition_is_the_programs_that_states_it_whatever_others_are_open() {
     }
     let listed = |app: &mut App, file: &Path| {
         app.editor.push(Command::Open { path: file.display().to_string(), beside: false });
-        let found = ["written", "kept"].map(|node| {
-            app.editor.push(Command::Pick { items: vec![Item::Node(node.into())], add: false });
+        let found = ["written", "kept"].map(|instance| {
+            app.editor.push(Command::Pick { items: vec![Item::NodeInstance(instance.into())], add: false });
             frame(app, &ctx);
             let texts = frame(app, &ctx);
             let all = ["way_turns", "way_shift", "own_turns", "own_shift"];
@@ -1292,18 +1292,18 @@ fn a_definition_is_the_programs_that_states_it_whatever_others_are_open() {
     assert_eq!(app.editor.graphs.len(), 1);
 }
 
-/// A mode is set by its name on a node of the program's own component, and on one given a way of
-/// the program's own: found in what the program defines, written into its source.
+/// A mode is set by its name on a node instance of the pipeline's own node, and on one given a way
+/// of the pipeline's own: found in what the pipeline defines, written into its source.
 #[test]
-fn a_mode_of_a_programs_own_definition_is_set_by_name() {
+fn a_mode_of_a_pipelines_own_definition_is_set_by_name() {
     let file = scratch_of("own_way", "own-way-mode");
     let mut doc = Document::open(&file).unwrap();
-    for (node, name, mode, value) in [("kept", "end", "far", 1.0), ("written", "way", "mine", 1.0)] {
-        let set = Edit::SetKnobMode { id: node.into(), knob: name.into(), mode: mode.into() };
-        assert_eq!(doc.edit(&set), Ok(()), "{node}");
-        assert_eq!(knob(doc.graph(), node, name), Some(value), "{node}");
+    for (instance, name, mode, value) in [("kept", "end", "far", 1.0), ("written", "way", "mine", 1.0)] {
+        let set = Edit::SetKnobMode { id: instance.into(), knob: name.into(), mode: mode.into() };
+        assert_eq!(doc.edit(&set), Ok(()), "{instance}");
+        assert_eq!(knob(doc.graph(), instance, name), Some(value), "{instance}");
         assert!(doc.text().contains(&format!(".knob({name:?}, {mode:?})")), "{}", doc.text());
-        let none = Edit::SetKnobMode { id: node.into(), knob: name.into(), mode: "no such mode".into() };
+        let none = Edit::SetKnobMode { id: instance.into(), knob: name.into(), mode: "no such mode".into() };
         assert!(doc.edit(&none).unwrap_err().contains("no such mode"));
     }
 }

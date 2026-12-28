@@ -1,7 +1,7 @@
 //! One world found two ways at once: by a ray per pixel through its cells and by drawing its
 //! faces, each shaded alike and handed out as a picture of its own, `rays` and `raster`, to be
 //! held against each other. Nothing is lost by either.
-use mr_core::structure::{Build, Structure};
+use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
     ChangesFaces, ChangesVolume, FaceHits, QueryHits, Shading, ViewCamera, VolumeQuery,
 };
@@ -12,7 +12,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let world = s.input("world").named("world");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");

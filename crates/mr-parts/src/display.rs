@@ -1,9 +1,9 @@
-//! The program's one mapping to a display: what the structure gives out, in the common form of the
+//! The pipeline's one mapping to a display: what the pipeline gives out, in the common form of the
 //! colour (linear light, 1.0 the full white of SDR), turned into the codes a display takes. It
 //! applies the display's curve, clips to the headroom the display states and rounds to its codes;
-//! it only converts (a tone curve is a post effect, before it). Not a node of any structure: the
-//! program runs it after the structure, on whatever it shows or saves.
-use mr_core::{BuiltStructure, Library, input};
+//! it only converts (a tone curve is a post effect, before it). Not a node of any pipeline: the
+//! pipeline's code runs it after the pipeline, on whatever it shows or saves.
+use mr_core::{BuiltPipeline, Library, input};
 
 /// The default white point, in cd/m2: BT.2408's reference white. The view states the user's
 /// offset from it; the mapping reads their sum.
@@ -13,16 +13,16 @@ pub const WHITE_POINT: f64 = 203.0;
 /// cd/m2.
 pub const WHITE: &str = "white";
 
-/// The light of full white in output `output` of `structure`, in cd/m2: the default white point
+/// The light of full white in output `output` of `pipeline`, in cd/m2: the default white point
 /// and the user's offset from it, as the view handed in whose picture it is states it (its knob
 /// [`WHITE`]); the default where no view reaches it.
-pub fn white(structure: &BuiltStructure, lib: &Library, output: &str) -> f64 {
+pub fn white(pipeline: &BuiltPipeline, lib: &Library, output: &str) -> f64 {
     let offset = |name: String| {
-        let node = structure.inputs.iter().find(|i| i.name == name)?;
-        let port = input::stored_type(lib, &node.ty).ok()?;
-        input::knobs(&port, &node.fields).into_iter().find(|(k, _)| k.knob.name == WHITE).map(|k| k.1)
+        let instance = pipeline.inputs.iter().find(|i| i.name == name)?;
+        let port = input::stored_type(lib, &instance.ty).ok()?;
+        input::knobs(&port, &instance.fields).into_iter().find(|(k, _)| k.knob.name == WHITE).map(|k| k.1)
     };
-    WHITE_POINT + crate::chain::viewed(structure, lib, output).into_iter().find_map(offset).unwrap_or(0.0)
+    WHITE_POINT + crate::chain::viewed(pipeline, lib, output).into_iter().find_map(offset).unwrap_or(0.0)
 }
 
 /// How a display turns its codes into light, read the other way: the code of a light, and the form
@@ -85,7 +85,7 @@ pub struct Display {
 }
 
 impl Display {
-    /// The display the program shows and saves with: SDR, 8-bit codes, the sRGB curve (the SDR
+    /// The display the pipeline shows and saves with: SDR, 8-bit codes, the sRGB curve (the SDR
     /// display's curve by its definition, applied here once on every way to a screen or a file).
     pub const SDR: Display = Display { curve: Curve::Srgb { bits: 8 }, headroom: 0 };
 

@@ -1,9 +1,9 @@
-//! Light followed by chance, gathered over frames: rays moved within their pixels and one bounce to
-//! the light other surfaces send, both drawn anew each frame, a ray to each light, and without
-//! bounces how open the sky is along directions that stay, averaged with the frames before over a
+//! Light followed by chance, gathered over runs: rays moved within their pixels and one bounce to
+//! the light other surfaces send, both drawn anew each run, a ray to each light, and without
+//! bounces how open the sky is along directions that stay, averaged with the runs before over a
 //! late edge. Lossy: one bounce and no more, noise that the averaging lessens and never ends (the
-//! less a new frame weighs in `kept`, the calmer), and a trail behind what moves.
-use mr_core::structure::{Build, Structure};
+//! less a new run weighs in `kept`, the calmer), and a trail behind what moves.
+use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
     ArrivingLights, ChangesVolume, ColourHistory, LightShares, LitShading, QueryHits, SkyOpennesses,
     ViewCamera, VolumeQuery,
@@ -15,7 +15,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s
             .input("camera data")
             .named("view")

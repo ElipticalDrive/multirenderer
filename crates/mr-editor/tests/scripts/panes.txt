@@ -1,4 +1,4 @@
-# The Status, Library and Log panes: a CPU and a GPU program while building and after, a component,
+# The Status, Library and Log panes: a CPU and a GPU program while building and after, a node,
 # an edge type and an API open, the log after a refused knob and a failure.
 window 1700 1000
 dock status centre
@@ -40,10 +40,10 @@ shot target/editor/k-status-docked.png
 show library
 collapse bottom on
 filter dense_grid
-section library/component dense_grid on
+section library/node dense_grid on
 wait 1 s
-shot target/editor/k-library-component.png
-section library/components off
+shot target/editor/k-library-node.png
+section library/nodes off
 filter
 section library/edge type voxel volumes on
 wait 1 s
@@ -63,7 +63,7 @@ wait 2 s
 collapse left on
 dock-size bottom 0.4
 show log
-pick node n of nothing
+pick instance n of nothing
 wait 1 s
 shot target/editor/k-log.png
 quit

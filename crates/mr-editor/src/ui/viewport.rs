@@ -1,4 +1,4 @@
-//! The view: a tile per output and observed edge of every open program that goes there, but for
+//! The view: a tile per output and observed edge of every open pipeline that goes there, but for
 //! those taken out of it, each in a pane of its own.
 use eframe::wgpu;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureId, TextureOptions, Vec2};
@@ -33,8 +33,8 @@ pub struct Picture {
     asked: Asked<Made>,
     /// The frames shown no more: large, they are let go of by the thread making the next.
     spent: Vec<Arc<Vec<Output>>>,
-    /// The window's device could not open what the program of this number gave ([`Session::counts`]):
-    /// it is asked for as words.
+    /// The window's device could not open what the pipeline of this number gave
+    /// ([`Session::counts`]): it is asked for as words.
     ///
     /// [`Session::counts`]: crate::session::Session::counts
     refused: Option<u64>,
@@ -172,7 +172,7 @@ enum Of {
     Nothing,
 }
 
-/// One tile: a program, and a value its program gives.
+/// One tile: a pipeline, and a value its pipeline gives.
 struct Tile {
     graph: u64,
     name: String,
@@ -209,7 +209,7 @@ fn columns(n: usize, size: Vec2) -> usize {
 }
 
 impl Ui {
-    /// Every tile of pane `pane`: of the View, those of the open programs not taken out of it;
+    /// Every tile of pane `pane`: of the View, those of the open pipelines not taken out of it;
     /// else the one of the value taken out.
     fn tiles(&mut self, editor: &Editor, pane: Pane) -> Vec<Tile> {
         let mut tiles = vec![];
@@ -234,7 +234,7 @@ impl Ui {
                 tiles.push(Tile { graph: o.id, name: name.clone(), of: Of::Value(v.name.clone(), v.ty.clone()) });
             }
             for (edge, handle) in open {
-                let why = handle.as_ref().map_or_else(Clone::clone, |()| "its functions are called by the program outside; there is no value to show".into());
+                let why = handle.as_ref().map_or_else(Clone::clone, |()| "its functions are called by the pipeline outside; there is no value to show".into());
                 tiles.push(Tile { graph: o.id, name: name.clone(), of: Of::Open(edge.clone(), why) });
             }
         }
@@ -253,7 +253,7 @@ impl Ui {
             Some(n) if n < tiles.len() => vec![n],
             _ => (0..tiles.len()).collect(),
         };
-        // Of a program with no value yet there is nothing to name: whatever it gives is asked for.
+        // Of a pipeline with no value yet there is nothing to name: whatever it gives is asked for.
         let of = |t: &Tile| match &t.of {
             Of::Value(name, _) | Of::Awaited(name) => Some((t.graph, Some(name.clone()))),
             Of::Open(..) => None,
@@ -267,7 +267,7 @@ impl Ui {
         editor.view.drawn.get_or_insert_default().extend(drawn);
         if tiles.is_empty() {
             let why = match editor.graphs.is_empty() {
-                true => "No program is open: 📂 Open",
+                true => "No pipeline is open: 📂 Open",
                 false if editor.docks.taken().is_empty() => "No output goes to the view",
                 false => "Every output shown is in a pane of its own",
             };
@@ -285,8 +285,8 @@ impl Ui {
             let ppp = ui.ctx().pixels_per_point();
             let snap = |p: Pos2| (p * ppp).round() / ppp;
             let rect = Rect::from_min_max(snap(rect.min), snap(rect.max));
-            // A program's frames are of the size of the tile of the first of its values drawn,
-            // whatever pane that is in; those of a program whose frames are not shown stay of the
+            // A pipeline's frames are of the size of the tile of the first of its values drawn,
+            // whatever pane that is in; those of a pipeline whose frames are not shown stay of the
             // last.
             let open = editor.graphs.iter().find(|o| o.id == tiles[i].graph);
             let given = open.is_some_and(|o| !o.session.outputs().is_empty());
@@ -382,7 +382,7 @@ impl Ui {
         // What of the value's way here is new: its words read back, a frame to ask for, why.
         let (mut worded, mut again, mut told, mut shared) = (None, false, None, None);
         if let (Some(v), Some((stored, look, max)), Some(key)) = (value, &shown, &key) {
-            let ((program, frame), size) = (session.counts(), session.size());
+            let ((pipeline, frame), size) = (session.counts(), session.size());
             let pointed_by = editor.view.pointed.filter(|(t, _)| Some(*t) == counted.map(|c| c.0)).map(|p| p.1);
             let points = overlays && (pointed_by.is_some() || r.hover_pos().is_some() && !r.dragged());
             // The observer's picture alone is made of no words here.
@@ -397,7 +397,7 @@ impl Ui {
                     None => (None, None, None),
                 };
                 if let Some(why) = refused {
-                    picture.refused = Some(program);
+                    picture.refused = Some(pipeline);
                     told = Some(why);
                 }
                 match image {
@@ -423,7 +423,7 @@ impl Ui {
                 }
                 picture.shown = Some(Drawn { texture, made: of, outputs, field, not });
             }
-            let refused = picture.refused == Some(program);
+            let refused = picture.refused == Some(pipeline);
             let output = |d: &Drawn| d.outputs.iter().find(|o| o.name == v.name).cloned();
             let lacks = |d: &Drawn| words && !refused && output(d).is_some_and(|o| wordless(&o));
             let stale = picture.shown.as_ref().is_none_or(|p| (&p.made.1, p.made.2) != (look, *max) || p.made.0 != frame && frozen.is_none() || lacks(p));

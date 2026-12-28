@@ -1,7 +1,7 @@
 //! The boundary: input nodes set by the caller, output nodes handed to it. Names no part: a
-//! planted pass-through component is made for each stored type of the library; the structures
-//! with a pose are the shipped ones and their input found by what the program says of it.
-use mr_testing::{frame, structure};
+//! planted pass-through node is made for each stored type of the library; the pipelines
+//! with a pose are the shipped ones and their input found by what the pipeline's code says of it.
+use mr_testing::{run_at, pipeline};
 use mr_parts::image::Image;
 use std::{
     env,
@@ -10,8 +10,8 @@ use std::{
 };
 
 use mr_core::{
-    Access, Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, InputRole,
-    InputValue, Io, Isolated, Library, Options, OutputRole, Port, Program, Renderer, Stored, Worker,
+    Access, Node, Domain, DynInstance, FnDecl, BuiltPipeline, InputElement, InputRole,
+    InputValue, Io, Isolated, Library, Options, OutputRole, Port, CompiledPipeline, RendererThread, Stored, Worker,
     input, worker, Why,
 };
 use mr_testing::built;
@@ -22,7 +22,7 @@ mr_core::roles! { in { r#in } out { out } }
 mr_core::parts! { Planted { Pass0 = "pass_0" } }
 
 const SCREEN: [u32; 2] = [4, 3];
-/// What a worker started by this test serves: a structure's text.
+/// What a worker started by this test serves: a pipeline's text.
 const CHILD: &str = "MR_BOUNDARY_CHILD";
 
 /// Every stored type of the library, by name.
@@ -37,7 +37,7 @@ fn types() -> &'static [(String, Port)] {
 /// A planted node reading its input whole and writing it again through the stored form.
 struct Pass(Stored);
 
-impl DynNode for Pass {
+impl DynInstance for Pass {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = &self.0;
         let words = (stored.upload)(io.read_value(In::r#in).expect("connected"));
@@ -48,12 +48,12 @@ impl DynNode for Pass {
 /// The planted pass-through of the `k`-th stored type: input `in`, output `out`, the type as
 /// declared (stating no parts given on demand: it passes the declared element's words), existing
 /// with no feature (a view requests none here).
-fn pass(k: usize) -> Component {
+fn pass(k: usize) -> Node {
     let port = |name| Port { name, parts: None, only_with: vec![], ..types()[k].1.clone() };
     let stored = types()[k].1.stored.unwrap();
     // It hands on any words, whatever its type's checks find in them.
     let taking = stored.checks.expect("said").iter().fold(port("in"), |p, check| p.goes_on(*check, "it as it is"));
-    Component {
+    Node {
         inputs: vec![taking],
         outputs: vec![port("out")],
         functions: vec![FnDecl {
@@ -62,10 +62,8 @@ fn pass(k: usize) -> Component {
             apis: mr_parts::library().native_apis(),
             ..FnDecl::new("pass", Domain::Once)
         }],
-        ..Component::new(
-            "Passes its input on.",
-            mr_core::node_maker(move |_| Box::new(Pass(stored))),
-        )
+        doc: "Passes its input on.",
+        ..Node::new(mr_core::instance_maker(move |_| Box::new(Pass(stored))))
     }
     .passive()
 }
@@ -74,7 +72,7 @@ fn pass(k: usize) -> Component {
 fn planted() -> Library {
     let mut lib = mr_parts::library();
     for k in 0..types().len() {
-        lib.components_mut().push((Box::leak(format!("pass_{k}").into_boxed_str()), mr_core::component_maker(move || pass(k))));
+        lib.nodes_mut().push((Box::leak(format!("pass_{k}").into_boxed_str()), mr_core::node_maker(move || pass(k))));
     }
     lib
 }
@@ -87,16 +85,16 @@ fn value(port: &Port, salt: u32) -> Vec<u32> {
     (0..n as u32).map(|i| (i * 7 + salt) % 5 + 1).collect()
 }
 
-/// The words of the one output of the frame `p` makes.
-fn output(p: &mut Program) -> std::sync::Arc<[u32]> {
+/// The words of the one output of the run `p` makes.
+fn output(p: &mut CompiledPipeline) -> std::sync::Arc<[u32]> {
     let mut out = p.next_stored().unwrap();
     assert_eq!(out.len(), 1);
     out.remove(0).1
 }
 
-/// An input node `i` of type `ty`, its `fields` given, read by the planted node `pass_{k}`,
-/// whose output is the structure's.
-fn passed(ty: &str, k: usize, fields: &[(&str, i32)]) -> BuiltStructure {
+/// An input node `i` of type `ty`, its `fields` given, read by the planted node instance
+/// `pass_{k}`, whose output is the pipeline's.
+fn passed(ty: &str, k: usize, fields: &[(&str, i32)]) -> BuiltPipeline {
     built(|s| {
         let mut i = s.input(ty).named("i");
         for &(field, v) in fields {
@@ -108,10 +106,10 @@ fn passed(ty: &str, k: usize, fields: &[(&str, i32)]) -> BuiltStructure {
     })
 }
 
-/// An input of each stored type, read by a planted node whose output is the structure's: unset it
-/// is the type's empty value; set by the caller, the next frame's output is it and holds, but for
-/// a type of changes, which one run receives: the frame after has the empty change; set
-/// again, the next frame changes. The output (of any stored type) is handed over as its stored
+/// An input of each stored type, read by a planted node whose output is the pipeline's: unset it
+/// is the type's empty value; set by the caller, the next run's output is it and holds, but for
+/// a type of changes, which one run receives: the run after has the empty change; set
+/// again, the next run changes. The output (of any stored type) is handed over as its stored
 /// words, shown as an image only where an observer of its type exists. A type with fields
 /// given in the text starts with them, as the type stores them.
 #[test]
@@ -119,7 +117,7 @@ fn an_input_of_each_stored_type_reaches_its_reader_and_holds() {
     let lib = planted();
     for (k, (name, port)) in types().iter().enumerate() {
         let text = passed(name, k, &[]);
-        let mut p = Program::compile(&text, &lib).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let mut p = CompiledPipeline::compile(&text, &lib).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         assert_eq!(p.inputs(), vec![("i".to_string(), name.clone())], "{name}");
         assert_eq!(p.outputs(), vec![("o".to_string(), name.clone())], "{name}");
         let empty = input::empty(port);
@@ -142,7 +140,7 @@ fn an_input_of_each_stored_type_reaches_its_reader_and_holds() {
         let (a, b) = (value(port, 0), value(port, 3));
         let element = InputElement::of(name, &[]);
         p.set_input("i", &element, a.clone()).unwrap();
-        assert_eq!(*output(&mut p), canonical(&a), "{name}: set, the next frame");
+        assert_eq!(*output(&mut p), canonical(&a), "{name}: set, the next run");
         let after = if port.changes.is_some() { empty } else { canonical(&a) };
         assert_eq!(*output(&mut p), after, "{name}: held, or changes received once");
         p.set_input("i", &element, b.clone()).unwrap();
@@ -153,10 +151,10 @@ fn an_input_of_each_stored_type_reaches_its_reader_and_holds() {
         assert!(p.set_input("nobody", &element, a).is_err());
         if let Some(f) = stored.fields.first() {
             let given = passed(name, k, &[(f.name, 3)]);
-            let mut p = Program::compile(&given, &lib).unwrap();
+            let mut p = CompiledPipeline::compile(&given, &lib).unwrap();
             let words = output(&mut p);
             // As the type itself stores an element holding the field alone (a type whose words
-            // form one structure stores the canonical form of what it is given, as above).
+            // form one pipeline stores the canonical form of what it is given, as above).
             let kept = |x: f64| {
                 let mut e = vec![0; stored.words];
                 e[f.word] = f.word_of(x).unwrap();
@@ -196,7 +194,7 @@ fn counted(name: &'static str, goes: Option<bool>) -> Port {
 
 /// A value is held to its type's checks once as it is set, whoever many nodes read it and however
 /// many runs do; each reader does what it says: one going on is a warning naming it, the input and
-/// what is wrong, standing until another value is set; one saying nothing fails the program; one
+/// what is wrong, standing until another value is set; one saying nothing fails the pipeline; one
 /// leaving the check out is told nothing, and where all do the check is never asked. An input nobody
 /// set is held to nothing.
 #[test]
@@ -204,7 +202,7 @@ fn a_value_is_checked_once_as_it_is_set_for_each_reader() {
     let asked = || ASKED.swap(0, std::sync::atomic::Ordering::SeqCst);
     let mut lib = mr_parts::library();
     for (name, goes) in [("goes", Some(true)), ("stops", Some(false)), ("leaves", None)] {
-        lib.components_mut().push((name, mr_core::component_maker(move || Component {
+        lib.nodes_mut().push((name, mr_core::node_maker(move || Node {
             inputs: vec![counted("in", goes)],
             outputs: vec![counted("out", Some(false))],
             functions: vec![FnDecl {
@@ -213,19 +211,20 @@ fn a_value_is_checked_once_as_it_is_set_for_each_reader() {
                 apis: mr_parts::library().native_apis(),
                 ..FnDecl::new("pass", Domain::Once)
             }],
-            ..Component::new("Passes numbers on.", mr_core::node_maker(|_| Box::new(First)))
+            doc: "Passes numbers on.",
+            ..Node::new(mr_core::instance_maker(|_| Box::new(First)))
         })));
     }
-    let reading = |nodes: &[(&str, &str)]| {
-        let edges: Vec<(String, String)> = nodes.iter().map(|(n, _)| ("i.value".into(), format!("{n}.in"))).collect();
+    let reading = |instances: &[(&str, &str)]| {
+        let edges: Vec<(String, String)> = instances.iter().map(|(n, _)| ("i.value".into(), format!("{n}.in"))).collect();
         let edges: Vec<(&str, &str)> = edges.iter().map(|(a, b)| (&**a, &**b)).collect();
-        mr_testing::wired(nodes, &edges, |g| {
-            g.inputs.push(mr_testing::input_node("i", &counted("", Some(false)).category_name(), &[]));
-            nodes.iter().for_each(|(n, _)| mr_testing::show(g, n, &format!("{n}.out")));
+        mr_testing::wired(instances, &edges, |g| {
+            g.inputs.push(mr_testing::input_instance("i", &counted("", Some(false)).category_name(), &[]));
+            instances.iter().for_each(|(n, _)| mr_testing::show(g, n, &format!("{n}.out")));
         })
     };
     let element = InputElement::of(&counted("", Some(false)).category_name(), &[]);
-    let mut p = Program::compile(&reading(&[("one", "goes"), ("two", "goes")]), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&reading(&[("one", "goes"), ("two", "goes")]), &lib).unwrap_or_else(|e| panic!("{e:?}"));
     p.next_stored().unwrap();
     assert_eq!((asked(), p.warned()), (0, vec![]), "unset");
     p.set_input("i", &element, vec![1, 9]).unwrap();
@@ -236,24 +235,24 @@ fn a_value_is_checked_once_as_it_is_set_for_each_reader() {
     }
     let warned = p.warned();
     assert_eq!((asked(), warned.len()), (1, 2), "{warned:?}");
-    for (node, (at, said)) in ["one", "two"].iter().zip(&warned) {
-        assert!(at == node && [node, "`i`", "`in`", "item 1 is 9", "it as it is"].iter().all(|w| said.contains(w)), "{said}");
+    for (instance, (at, said)) in ["one", "two"].iter().zip(&warned) {
+        assert!(at == instance && [instance, "`i`", "`in`", "item 1 is 9", "it as it is"].iter().all(|w| said.contains(w)), "{said}");
     }
-    // Another structure taken: its new reader is told of what was given before, one gone no more;
+    // Another pipeline taken: its new reader is told of what was given before, one gone no more;
     // one refused changes nothing of it.
-    let at = |p: &Program| p.warned().into_iter().map(|w| w.0).collect::<std::collections::BTreeSet<_>>();
-    for (nodes, refused) in [([("one", "goes"), ("three", "goes")], false), ([("one", "goes"), ("four", "nowhere")], true)] {
-        p.take_structure(&reading(&nodes));
+    let at = |p: &CompiledPipeline| p.warned().into_iter().map(|w| w.0).collect::<std::collections::BTreeSet<_>>();
+    for (instances, refused) in [([("one", "goes"), ("three", "goes")], false), ([("one", "goes"), ("four", "nowhere")], true)] {
+        p.take_pipeline(&reading(&instances));
         p.finish_builds();
         p.next_stored().unwrap();
-        assert_eq!(p.took_structure().map(|t| t.is_err()), Some(refused));
-        assert_eq!(at(&p), ["one", "three"].map(String::from).into(), "{nodes:?}");
+        assert_eq!(p.took_pipeline().map(|t| t.is_err()), Some(refused));
+        assert_eq!(at(&p), ["one", "three"].map(String::from).into(), "{instances:?}");
     }
     asked();
     p.set_input("i", &element, vec![1]).unwrap();
     p.next_stored().unwrap();
     assert_eq!((asked(), p.warned()), (1, vec![]), "set right");
-    let mut p = Program::compile(&reading(&[("one", "goes"), ("two", "stops")]), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&reading(&[("one", "goes"), ("two", "stops")]), &lib).unwrap_or_else(|e| panic!("{e:?}"));
     p.set_input("i", &element, vec![1]).unwrap();
     p.next_stored().unwrap();
     assert!(p.set_input("i", &element, vec![9]).is_err());
@@ -263,12 +262,12 @@ fn a_value_is_checked_once_as_it_is_set_for_each_reader() {
     }
     // Left out by one, it is asked for the other alone; by both, not at all.
     asked();
-    for (nodes, times, warned) in [([("one", "leaves"), ("two", "goes")], 1, 1), ([("one", "leaves"), ("two", "leaves")], 0, 0)] {
-        let mut p = Program::compile(&reading(&nodes), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    for (instances, times, warned) in [([("one", "leaves"), ("two", "goes")], 1, 1), ([("one", "leaves"), ("two", "leaves")], 0, 0)] {
+        let mut p = CompiledPipeline::compile(&reading(&instances), &lib).unwrap_or_else(|e| panic!("{e:?}"));
         p.set_input("i", &element, vec![1, 9]).unwrap();
         assert_eq!(&*p.settled_values().unwrap()[0].words, [1, 9]);
         let said = p.warned();
-        assert_eq!((asked(), said.len()), (times, warned), "{nodes:?}: {said:?}");
+        assert_eq!((asked(), said.len()), (times, warned), "{instances:?}: {said:?}");
         assert!(said.iter().all(|w| w.0 == "two"), "{said:?}");
     }
 }
@@ -276,7 +275,7 @@ fn a_value_is_checked_once_as_it_is_set_for_each_reader() {
 /// Passes its first input on.
 struct First;
 
-impl DynNode for First {
+impl DynInstance for First {
     fn call(&mut self, _: usize, io: &mut Io) {
         let numbers = io.read::<Vec<u32>>(In::r#in).clone();
         io.write(Out::out, numbers);
@@ -296,19 +295,19 @@ fn unread_mismatched_and_shown_inputs() {
         p.read(In::r#in, i);
         s.output(p.out(Out::out)).named("o");
     });
-    let mut p = Program::compile(&text, &lib).unwrap();
+    let mut p = CompiledPipeline::compile(&text, &lib).unwrap();
     assert_eq!(p.inputs().len(), 1);
     assert!(p.set_input("unused", &InputElement::of(b, &[]), vec![]).is_err());
     let wrong = passed(b, 0, &[]);
-    let errors = Program::compile(&wrong, &lib).err().expect("a mismatch compiled");
+    let errors = CompiledPipeline::compile(&wrong, &lib).err().expect("a mismatch compiled");
     assert_eq!(errors, [(Why::TypeMismatch, "i.value -> p.in")]);
     let shown = |ty: &str| {
         built(|s| {
             s.output(s.input(ty).named("i")).named("o");
         })
     };
-    let mut p = Program::compile(&shown(a), &lib).unwrap();
-    // A structure output asks every part its type states, so the value holds them all.
+    let mut p = CompiledPipeline::compile(&shown(a), &lib).unwrap();
+    // A pipeline output asks every part its type states, so the value holds them all.
     let port = types()[0].1.holding(mr_core::PartBits::MAX);
     let words = value(&port, 1);
     let element = InputElement::of(a, &port.parts.map_or(vec![], |p| p.names(mr_core::PartBits::MAX)));
@@ -316,13 +315,13 @@ fn unread_mismatched_and_shown_inputs() {
     let stored = port.stored.unwrap();
     assert_eq!(*output(&mut p), (stored.upload)(&(stored.download)(&words, None, stored.held)));
     let unknown = shown("NoSuchType");
-    let errors = Program::compile(&unknown, &lib).err().expect("an unknown type compiled");
+    let errors = CompiledPipeline::compile(&unknown, &lib).err().expect("an unknown type compiled");
     assert_eq!(errors, [(Why::Unknown, "i")]);
 }
 
 /// The input of `g` (it has one) and the words of its value with its type's first field set
-/// to `v`, as the structure would give it.
-fn moved(g: &BuiltStructure, lib: &Library, v: f64) -> InputValue {
+/// to `v`, as the pipeline would give it.
+fn moved(g: &BuiltPipeline, lib: &Library, v: f64) -> InputValue {
     let i = g.inputs.iter().find(|i| i.name == "view").expect("an input `view`");
     let port = input::stored_type(lib, &i.ty).unwrap();
     let f = port.stored.unwrap().fields[0];
@@ -330,26 +329,26 @@ fn moved(g: &BuiltStructure, lib: &Library, v: f64) -> InputValue {
 }
 
 /// The spine's pose given through its input by the caller equals the same pose given in the
-/// structure, frame by frame; setting it builds nothing (fused code built before the first
-/// frame) and the next frame moves.
+/// pipeline, run by run; setting it builds nothing (fused code built before the first
+/// run) and the next run moves.
 #[test]
-fn a_pose_set_by_the_caller_equals_one_given_in_the_structure() {
+fn a_pose_set_by_the_caller_equals_one_given_in_the_pipeline() {
     let lib = mr_parts::library();
     let wait = Options::default();
-    let g = structure("spine");
+    let g = pipeline("spine");
     let (name, element, words) = moved(&g, &lib, 3.0);
     let mut text = g.clone();
     let f = input::stored_type(&lib, &g.inputs[0].ty).unwrap().stored.unwrap().fields[0];
     text.inputs[0].fields.push((f.name.into(), 3.0));
-    let mut given = mr_testing::fed(Program::compile_with(&text, &lib, wait).unwrap());
-    let mut set = mr_testing::fed(Program::compile_with(&g, &lib, wait).unwrap());
+    let mut given = mr_testing::fed(CompiledPipeline::compile_with(&text, &lib, wait).unwrap());
+    let mut set = mr_testing::fed(CompiledPipeline::compile_with(&g, &lib, wait).unwrap());
     let before = set.builds().len();
-    let unmoved = frame(&mut set, SCREEN).unwrap();
+    let unmoved = run_at(&mut set, SCREEN).unwrap();
     set.set_input(&name, &element, words.clone()).unwrap();
     for k in 0..3 {
-        let (a, b) = (frame(&mut given, SCREEN).unwrap(), frame(&mut set, SCREEN).unwrap());
-        assert_eq!(a, b, "frame {k}");
-        assert_ne!(b, unmoved, "frame {k}: the pose did not move");
+        let (a, b) = (run_at(&mut given, SCREEN).unwrap(), run_at(&mut set, SCREEN).unwrap());
+        assert_eq!(a, b, "run {k}");
+        assert_ne!(b, unmoved, "run {k}: the pose did not move");
         set.set_input(&name, &element, words.clone()).unwrap();
     }
     assert_eq!(set.builds().len(), before, "setting an input built something");
@@ -362,21 +361,21 @@ fn child() {
         return;
     }
     worker::serve(|name| {
-        Program::compile(&structure(name), &mr_parts::library()).map_err(|e| format!("{e:?}"))
+        CompiledPipeline::compile(&pipeline(name), &mr_parts::library()).map_err(|e| format!("{e:?}"))
     })
     .unwrap();
 }
 
 /// An input set on a renderer in a worker process (its value crossing in its stored form) and
-/// on one on a thread: equal frames, and the value shows.
+/// on one on a thread: equal runs, and the value shows.
 #[test]
 fn an_input_set_in_a_worker_equals_one_set_on_a_thread() {
     let lib = mr_parts::library();
-    let g = structure("spine");
+    let g = pipeline("spine");
     let (name, element, words) = moved(&g, &lib, 3.0);
     let source = g.clone();
-    let thread = Renderer::start("thread", move || {
-        Program::compile(&source, &mr_parts::library()).map_err(|e| format!("{e:?}"))
+    let thread = RendererThread::start("thread", move || {
+        CompiledPipeline::compile(&source, &mr_parts::library()).map_err(|e| format!("{e:?}"))
     });
     let mut command = Command::new(env::current_exe().unwrap());
     command.args(["--exact", mr_testing::test_name(module_path!(), "child").as_str(), "--nocapture", "--test-threads=1"]).env(CHILD, "1").stdout(Stdio::null());
@@ -397,19 +396,19 @@ fn an_input_set_in_a_worker_equals_one_set_on_a_thread() {
         let b = process.shoot_with(vec![], inputs, true).wait().unwrap();
         assert!(a.refused.is_empty() && b.refused.is_empty(), "{:?} {:?}", a.refused, b.refused);
         let (a, b) = (a.outputs.unwrap(), b.outputs.unwrap());
-        assert_eq!(a, b, "frame {k}");
-        assert_ne!(a, unmoved, "frame {k}: the pose did not move");
+        assert_eq!(a, b, "run {k}");
+        assert_ne!(a, unmoved, "run {k}: the pose did not move");
     }
     let refused = thread.shoot_with(vec![], vec![("nobody".into(), element, vec![])], false).wait().unwrap();
     assert_eq!(refused.refused.len(), 1);
 }
 
-/// Two cameras' data of different output sizes feed two outputs in one structure: each output is a
+/// Two cameras' data of different output sizes feed two outputs in one pipeline: each output is a
 /// grid of its own camera's size and the same pixels as the spine at that size.
 #[test]
 fn two_cameras_of_two_sizes_feed_two_outputs() {
     let lib = mr_parts::library();
-    let spine = structure("plain");
+    let spine = pipeline("plain");
     let two = built(|s| {
         let view = |name: &str, w: i32, h: i32| {
             s.input("camera data").named(name).field("w", w).field("h", h).field("lighting", 1)
@@ -436,20 +435,20 @@ fn two_cameras_of_two_sizes_feed_two_outputs() {
             s.output(shade.colour).named(&format!("{size}_image"));
         }
     });
-    let mut p = mr_testing::fed(Program::compile(&two, &lib).unwrap_or_else(|e| panic!("{e:?}")));
+    let mut p = mr_testing::fed(CompiledPipeline::compile(&two, &lib).unwrap_or_else(|e| panic!("{e:?}")));
     for fused in p.edges().iter().filter(|e| e.edge.contains(".hits")) {
         assert_eq!(fused.how, mr_core::EdgeHow::Fused, "{fused}");
     }
     for _ in 0..2 {
-        let out = p.frame().unwrap();
+        let out = p.run_once().unwrap();
         for (name, [w, h]) in [("big_image", [40, 30]), ("small_image", [16, 8])] {
             let o = out.iter().find(|o| o.name == name).unwrap();
             assert_eq!(o.extent, Some([w, h]), "{name}");
             assert_eq!(o.words.len(), (w * h * 3) as usize, "{name}");
-            let mut alone = mr_testing::fed(Program::compile(&spine, &lib).unwrap());
+            let mut alone = mr_testing::fed(CompiledPipeline::compile(&spine, &lib).unwrap());
             mr_parts::set_size(&mut alone, [w, h]).unwrap();
-            alone.frame().unwrap();
-            let theirs = alone.frame().unwrap().into_iter().find(|o| o.name == "image").unwrap();
+            alone.run_once().unwrap();
+            let theirs = alone.run_once().unwrap().into_iter().find(|o| o.name == "image").unwrap();
             assert_eq!(o.words, theirs.words, "{name}: the spine's pixels at {w}x{h}");
         }
     }
@@ -475,20 +474,20 @@ fn kept(name: &str) -> (u32, u32, Vec<[u8; 3]>) {
     (fields[1].parse().unwrap(), fields[2].parse().unwrap(), pixels)
 }
 
-/// The world given through spine's input by the program (the test world, 24 edits a
-/// frame after the first) equals the world the structure's own world node made before the world
-/// became an input: four frames at 64x40, pixel for pixel the frames kept from then
+/// The world given through spine's input by the pipeline's code (the test world, 24 edits a
+/// run after the first) equals the world the pipeline's own world node made before the world
+/// became an input: four runs at 64x40, pixel for pixel the runs kept from then
 /// (`tests/fixtures/world/`); the edits change the image.
 #[test]
 fn a_world_given_through_the_input_equals_the_node_it_replaced() {
-    let mut p = mr_testing::fed(Program::compile(&structure("plain"), &mr_parts::library()).unwrap());
+    let mut p = mr_testing::fed(CompiledPipeline::compile(&pipeline("plain"), &mr_parts::library()).unwrap());
     p.feeder.set("world", "edits", 24.0).unwrap();
     let mut images = vec![];
     for k in 0..4 {
-        let image = frame(&mut p, [64, 40]).unwrap().remove(0).1;
+        let image = run_at(&mut p, [64, 40]).unwrap().remove(0).1;
         let (w, h, rgb) = kept(&format!("world/spine-edits-{k}.ppm"));
-        assert_eq!((image.w, image.h), (w, h), "frame {k}");
-        assert!(image.rgb == rgb, "frame {k}: {} of the pixels kept", image.matching(&Image { w, h, rgb: rgb.clone() }));
+        assert_eq!((image.w, image.h), (w, h), "run {k}");
+        assert!(image.rgb == rgb, "run {k}: {} of the pixels kept", image.matching(&Image { w, h, rgb: rgb.clone() }));
         images.push(image);
     }
     assert!(images[0].rgb != images[3].rgb, "the edits left the image as it was");
@@ -496,24 +495,24 @@ fn a_world_given_through_the_input_equals_the_node_it_replaced() {
 
 /// The view's height in cells is said with the view, as its field of view is: it changes what a
 /// camera of parallel rays shows, a camera of a field of view does not read it, and it stays
-/// when the camera of the structure holding it is exchanged.
+/// when the camera of the pipeline holding it is exchanged.
 #[test]
 fn the_view_s_height_is_said_with_the_view_whatever_camera_reads_it() {
     let lib = mr_parts::library();
-    let shot = |g: &BuiltStructure| {
-        let mut p = mr_testing::fed(Program::compile(g, &lib).unwrap_or_else(|e| panic!("{e:?}")));
-        frame(&mut p, [64, 40]).unwrap().remove(0).1
+    let shot = |g: &BuiltPipeline| {
+        let mut p = mr_testing::fed(CompiledPipeline::compile(g, &lib).unwrap_or_else(|e| panic!("{e:?}")));
+        run_at(&mut p, [64, 40]).unwrap().remove(0).1
     };
-    let with = |component: &str, height: Option<f64>| {
-        let mut g = structure("spine");
+    let with = |node: &str, height: Option<f64>| {
+        let mut g = pipeline("spine");
         let view = g.inputs.iter_mut().find(|i| i.name == "view").expect("a view");
         view.fields.extend(height.map(|h| ("height".into(), h)));
-        g.nodes.iter_mut().find(|n| n.id == "cam").expect("a camera").component = component.into();
+        g.instances.iter_mut().find(|n| n.id == "cam").expect("a camera").node = node.into();
         g
     };
     let mut swapped = with("pinhole_camera", Some(8.0));
     assert!(shot(&swapped) == shot(&with("pinhole_camera", None)), "a pinhole camera reads the height");
-    swapped.nodes.iter_mut().find(|n| n.id == "cam").expect("a camera").component = "orthographic_camera".into();
+    swapped.instances.iter_mut().find(|n| n.id == "cam").expect("a camera").node = "orthographic_camera".into();
     let near = shot(&swapped);
     assert!(near == shot(&with("orthographic_camera", Some(8.0))), "the height was lost with the camera");
     let unsaid = shot(&with("orthographic_camera", None));
@@ -521,42 +520,42 @@ fn the_view_s_height_is_said_with_the_view_whatever_camera_reads_it() {
     assert!(unsaid == shot(&with("orthographic_camera", Some(32.0))), "unsaid, the view is 32 cells high");
 }
 
-/// The camera data's size changed between frames: each frame is a grid of the size it was
-/// given and the same pixels as a program given that size from its first frame.
+/// The camera data's size changed between runs: each run is a grid of the size it was
+/// given and the same pixels as a pipeline given that size from its first run.
 #[test]
-fn the_size_changes_between_frames() {
+fn the_size_changes_between_runs() {
     let lib = mr_parts::library();
-    let mut p = mr_testing::fed(Program::compile(&structure("spine"), &lib).unwrap());
+    let mut p = mr_testing::fed(CompiledPipeline::compile(&pipeline("spine"), &lib).unwrap());
     for s in [[40, 30], [16, 8], [16, 8], [40, 30], [7, 5]] {
-        let got = frame(&mut p, s).unwrap().remove(0).1;
+        let got = run_at(&mut p, s).unwrap().remove(0).1;
         assert_eq!([got.w, got.h], s);
-        let mut fresh = mr_testing::fed(Program::compile(&structure("spine"), &lib).unwrap());
-        assert!(frame(&mut fresh, s).unwrap().remove(0).1 == got, "at {s:?}");
+        let mut fresh = mr_testing::fed(CompiledPipeline::compile(&pipeline("spine"), &lib).unwrap());
+        assert!(run_at(&mut fresh, s).unwrap().remove(0).1 == got, "at {s:?}");
     }
 }
 
-/// How the world ideally looks enters through input nodes the program feeds from the world (the
+/// How the world ideally looks enters through input nodes the pipeline feeds from the world (the
 /// test world: its colours, sky and side lights). A material's colour and the sky changed there
-/// change the frame, on the CPU and on the GPU alike.
+/// change the run, on the CPU and on the GPU alike.
 #[test]
-fn the_look_the_world_feeds_shades_the_frame() {
+fn the_look_the_world_feeds_shades_the_run() {
     let lib = mr_parts::library();
     let s = [64, 40];
     let (colours, sky) = ("world.materials.colours", "world.lighting.sky");
     let changed: &[(&str, &str, f64)] = &[(colours, "r", 0.0), (colours, "b", 1.0), (sky, "r", 1.0), (sky, "yp", 0.5)];
     let shot = |name: &str, set: &[(&str, &str, f64)]| {
-        let made = mr_testing::compiled(&structure(name), &lib, Options::default())?;
+        let made = mr_testing::compiled(&pipeline(name), &lib, Options::default())?;
         let mut p = mr_testing::fed(made.unwrap());
         mr_parts::set_size(&mut p, s).unwrap();
         // What the world gives is set as a run begins: its fields are set over it after that.
-        p.frame().unwrap();
+        p.run_once().unwrap();
         for (input, field, v) in set {
-            p.program.set_input_field(input, field, *v).unwrap();
+            p.compiled.set_input_field(input, field, *v).unwrap();
         }
-        Some(mr_parts::images(&p.program.next_values().unwrap(), Some(s)).remove(0).1)
+        Some(mr_parts::images(&p.compiled.next_values().unwrap(), Some(s)).remove(0).1)
     };
     let [plain, other] = [&[][..], changed].map(|set| shot("spine", set).expect("on the CPU"));
-    assert!(plain.rgb != other.rgb, "the changed look left the frame as it was");
+    assert!(plain.rgb != other.rgb, "the changed look left the run as it was");
     for (what, set, want) in [("as fed", &[][..], &plain), ("with the look changed", changed, &other)] {
         let Some(got) = shot("spine walk.place=gpu prim.place=gpu shade.place=gpu", set) else {
             return eprintln!("SKIPPED on the GPU: none can be opened here");
@@ -568,15 +567,15 @@ fn the_look_the_world_feeds_shades_the_frame() {
 /// A world that offers no look leaves nothing to feed a shading node's inputs of it: the spine
 /// without those input nodes is refused, saying which inputs its shading node lacks.
 #[test]
-fn a_structure_without_the_look_cannot_shade() {
-    let mut g = structure("spine");
-    g.edges.retain(|e| e.from.node != "world" || e.to.node != "shade");
-    let err = Program::compile(&g, &mr_parts::library()).err().expect("refused");
+fn a_pipeline_without_the_look_cannot_shade() {
+    let mut g = pipeline("spine");
+    g.edges.retain(|e| e.from.instance != "world" || e.to.instance != "shade");
+    let err = CompiledPipeline::compile(&g, &mr_parts::library()).err().expect("refused");
     let missing = |input: &str| err.iter().any(|e| *e == (Why::MissingInput, "shade") && e.reason.contains(&format!("`{input}`")));
     assert!(missing("materials") && missing("sky"), "{err:?}");
 }
 
-/// One output named with several sinks goes to every one, by the program run: here a words file
+/// One output named with several sinks goes to every one, by the pipeline run: here a words file
 /// and an image file. Nowhere beside another sink is refused, naming the output.
 #[test]
 fn an_output_goes_to_every_sink_named() {
@@ -599,27 +598,27 @@ fn an_output_goes_to_every_sink_named() {
 
 /// An input whose empty value states a grid of nothing, never given a size, gives an empty picture
 /// as before, and that is said once, naming the input and the fields setting the size, whatever
-/// else of it was given; a size given, though of nothing, by the caller or in the structure, says
+/// else of it was given; a size given, though of nothing, by the caller or in the pipeline, says
 /// nothing.
 #[test]
 fn an_output_empty_for_an_input_never_given_a_size_says_so_once() {
     let lib = mr_parts::library();
-    let mut g = structure("spine");
+    let mut g = pipeline("spine");
     let (name, d) = mr_parts::dimensioned(&mr_parts::inputs_of(&g)).remove(0);
     let [w, h] = d.fields;
     let at = g.inputs.iter().position(|i| i.name == name).unwrap();
     g.inputs[at].fields.retain(|f| !d.fields.contains(&f.0.as_str()));
     let element = InputElement::of(&g.inputs[at].ty, &[]);
-    let fed = |g: &BuiltStructure| mr_testing::fed(Program::compile(g, &lib).unwrap());
-    let frame = |p: &mut mr_parts::feed::Fed| {
-        let o = p.frame().unwrap().remove(0);
+    let fed = |g: &BuiltPipeline| mr_testing::fed(CompiledPipeline::compile(g, &lib).unwrap());
+    let run_at = |p: &mut mr_parts::feed::Fed| {
+        let o = p.run_once().unwrap().remove(0);
         (o.extent, o.words.len())
     };
     let mut p = fed(&g);
     p.set_input_field(&name, "x", 1.0).unwrap();
-    assert_eq!(p.sizeless(), [], "before a frame");
+    assert_eq!(p.sizeless(), [], "before a run");
     for _ in 0..3 {
-        assert_eq!(frame(&mut p), (Some([0, 0]), 0));
+        assert_eq!(run_at(&mut p), (Some([0, 0]), 0));
         let said = p.sizeless();
         assert_eq!(said.len(), 1, "{said:?}");
         for named in [format!("input node `{name}`"), format!("`{w}` and `{h}` of `{name}`")] {
@@ -627,8 +626,8 @@ fn an_output_empty_for_an_input_never_given_a_size_says_so_once() {
         }
     }
     mr_parts::set_size(&mut p, SCREEN).unwrap();
-    assert_eq!(frame(&mut p).0, Some(SCREEN));
-    // Given a size of nothing: by a field, whole, or in the structure.
+    assert_eq!(run_at(&mut p).0, Some(SCREEN));
+    // Given a size of nothing: by a field, whole, or in the pipeline.
     let mut by_field = fed(&g);
     by_field.set_input_field(&name, w, 0.0).unwrap();
     let mut whole = fed(&g);
@@ -636,28 +635,28 @@ fn an_output_empty_for_an_input_never_given_a_size_says_so_once() {
     whole.set_input(&name, &element, words).unwrap();
     let mut stated = g.clone();
     stated.inputs[at].fields.push((h.into(), 0.0));
-    for (how, mut p) in [("a field", by_field), ("whole", whole), ("the structure", fed(&stated))] {
-        assert_eq!(frame(&mut p), (Some([0, 0]), 0), "{how}");
+    for (how, mut p) in [("a field", by_field), ("whole", whole), ("the pipeline", fed(&stated))] {
+        assert_eq!(run_at(&mut p), (Some([0, 0]), 0), "{how}");
         assert_eq!(p.sizeless(), [], "{how}");
     }
 }
 
 /// The same renderer, unchanged, run with its output connected to nothing, to a words file,
-/// to an image file and (where a display exists) to a window: by the program here through
+/// to an image file and (where a display exists) to a window: by the pipeline here through
 /// `sink`, and by `multirenderer run` with `OUTPUT=SINK` arguments (the renderer in a worker
-/// process, the caller connecting the sink). The words handed over are the program's words
+/// process, the caller connecting the sink). The words handed over are the pipeline's words
 /// each time; a window, which shows them, is given them by the same worker.
 #[test]
-fn the_same_structure_runs_headless_to_a_file_and_to_a_window() {
+fn the_same_pipeline_runs_headless_to_a_file_and_to_a_window() {
     use mr_parts::sink::{self, Sink};
     let lib = mr_parts::library();
     let path = "spine";
-    let g = mr_testing::structure(path);
+    let g = mr_testing::pipeline(path);
     let size = [64, 40];
     let run = || {
-        let mut p = mr_testing::fed(Program::compile(&g, &lib).unwrap());
+        let mut p = mr_testing::fed(CompiledPipeline::compile(&g, &lib).unwrap());
         mr_parts::set_size(&mut p, size).unwrap();
-        p.frame().unwrap()
+        p.run_once().unwrap()
     };
     let headless = run().remove(0);
     let dir = mr_testing::Scratch::new("boundary-sinks");
@@ -690,7 +689,7 @@ fn the_same_structure_runs_headless_to_a_file_and_to_a_window() {
     assert!(sink::connect(&named, &[("nobody".into(), Sink::Nowhere)], true, &dir, false).is_err());
     // The window's renderer on a thread gives the same words.
     let source = g.clone();
-    let thread = Renderer::start("window", move || Program::compile(&source, &mr_parts::library()).map_err(|e| format!("{e:?}")));
+    let thread = RendererThread::start("window", move || CompiledPipeline::compile(&source, &mr_parts::library()).map_err(|e| format!("{e:?}")));
     let mut inputs = mr_parts::sized(&g, size).unwrap();
     inputs.extend(mr_testing::feeder(&mr_parts::inputs_of(&g)).values(&[]));
     let shot = thread.shoot_with(vec![], inputs, true).wait().unwrap().outputs.unwrap();
@@ -717,12 +716,12 @@ fn the_same_structure_runs_headless_to_a_file_and_to_a_window() {
     let file = out(&to_words, true);
     assert!(file.status.success(), "{}", String::from_utf8_lossy(&file.stderr));
     assert_eq!(sink::words_of(&std::fs::read(dir.join("bin/image.words")).unwrap()), *headless.words, "the binary's words file");
-    // Unconnected and no display: the image file, as the program here writes it.
+    // Unconnected and no display: the image file, as the pipeline here writes it.
     let headless_default = out("--option=fuse=off", false);
     assert!(headless_default.status.success(), "{}", String::from_utf8_lossy(&headless_default.stderr));
     assert!(std::fs::read(dir.join("bin/image.ppm")).unwrap() == ppm, "the binary's default image file");
-    // A window is drawn on an adapter: told by a structure whose nodes run on one.
-    let gpu = mr_testing::structure("plain walk.place=gpu prim.place=gpu shade.place=gpu");
+    // A window is drawn on an adapter: told by a pipeline whose nodes run on one.
+    let gpu = mr_testing::pipeline("plain walk.place=gpu prim.place=gpu shade.place=gpu");
     let adapter = mr_testing::compiled(&gpu, &lib, Default::default()).is_some();
     if !adapter {
         eprintln!("SKIPPED: no GPU adapter draws a window: the window connection left out, 1 of the sinks");

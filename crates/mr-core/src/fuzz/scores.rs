@@ -1,11 +1,11 @@
 //! The distributions of the scores fuzzed: per key of the guard ([`crate::guard::key`]), output
 //! and measure, the seeds counted and how often each score occurred, as plain text in
-//! [`FUZZ_SCORES`], a file per component (`COMPONENT.txt`, its `next` line and its keys alone,
-//! written only for the components a run asked). Two measures are taken now: `equal` (the share of elements equal, as the
-//! guard records it) and, per kind of difference, `kind NAME` (the seeds at which it occurred).
-//! A measure this code does not know is kept as it stands.
+//! [`FUZZ_SCORES`], a file per node (`NODE.txt`, its `next` line and its keys alone,
+//! written only for the nodes a run asked). Two measures are taken now: `equal` (the share of
+//! elements equal, as the guard records it) and, per kind of difference, `kind NAME` (the seeds at
+//! which it occurred). A measure this code does not know is kept as it stands.
 //!
-//! The text: `next`, a component and the next seed to fuzz it at, tab-separated; a line of a
+//! The text: `next`, a node and the next seed to fuzz it at, tab-separated; a line of a
 //! key; under it, one tab in, `OUTPUT  MEASURE  SEEDS` (`4-9,12`); under that, two tabs in,
 //! `EQUAL/TOTAL  HOW OFTEN` per score, worst first; `#` starting a comment.
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,7 +14,7 @@ use std::path::Path;
 use super::Set;
 
 /// Where the distributions live, from the repository's root: a directory holding a file per
-/// component.
+/// node.
 pub const FUZZ_SCORES: &str = "records/fuzz-scores";
 
 /// The measure of a score: the share of elements equal.
@@ -153,10 +153,10 @@ fn count(measures: &mut Measures, seed: u32, o: &crate::guard::Output) {
     }
 }
 
-/// The record: per component the next seed to fuzz it at, and per key its measures.
+/// The record: per node the next seed to fuzz it at, and per key its measures.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Distributions {
-    /// Per component, the next seed to fuzz it at.
+    /// Per node, the next seed to fuzz it at.
     pub next: BTreeMap<String, u32>,
     /// Per key, its measures (by output and measure's name).
     pub keys: BTreeMap<String, Measures>,
@@ -206,8 +206,8 @@ impl Distributions {
         for (n, l) in text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty() && !l.starts_with('#')) {
             let bad = |what: &str| format!("line {}: {what}: {l}", n + 1);
             match l.split('\t').collect::<Vec<_>>().as_slice() {
-                ["next", component, seed] => {
-                    d.next.insert(component.to_string(), seed.parse().map_err(|_| bad("not a seed"))?);
+                ["next", node, seed] => {
+                    d.next.insert(node.to_string(), seed.parse().map_err(|_| bad("not a seed"))?);
                 }
                 ["", "", share, count] => {
                     let (Some(k), Some(m)) = (&key, &measure) else { return Err(bad("a score of no measure")) };
@@ -244,26 +244,26 @@ impl Distributions {
     }
 
     /// Reads the record at `path`: a file, or a directory whose `.txt` files are merged (each
-    /// holding one component's); none there is an empty record.
+    /// holding one node's); none there is an empty record.
     pub fn load(path: &Path) -> Result<Distributions, String> {
         let merge = |all: &mut Distributions, own: Distributions| {
             all.next.extend(own.next);
             all.keys.extend(own.keys);
         };
-        crate::guard::read_per_component(path, Distributions::parse, |d| d.components(), merge)
+        crate::guard::read_per_node(path, Distributions::parse, |d| d.nodes(), merge)
     }
 
-    /// The components it holds anything of.
-    pub fn components(&self) -> BTreeSet<String> {
-        let keys = self.keys.keys().map(|k| crate::guard::component_of(k).to_string());
+    /// The nodes it holds anything of.
+    pub fn nodes(&self) -> BTreeSet<String> {
+        let keys = self.keys.keys().map(|k| crate::guard::node_of(k).to_string());
         self.next.keys().cloned().chain(keys).collect()
     }
 
-    /// What it holds of `component` alone.
-    pub fn of(&self, component: &str) -> Distributions {
-        let mine = |k: &String| crate::guard::component_of(k) == component;
+    /// What it holds of `node` alone.
+    pub fn of(&self, node: &str) -> Distributions {
+        let mine = |k: &String| crate::guard::node_of(k) == node;
         Distributions {
-            next: self.next.iter().filter(|(c, _)| *c == component).map(|(c, n)| (c.clone(), *n)).collect(),
+            next: self.next.iter().filter(|(c, _)| *c == node).map(|(c, n)| (c.clone(), *n)).collect(),
             keys: self.keys.iter().filter(|(k, _)| mine(k)).map(|(k, m)| (k.clone(), m.clone())).collect(),
         }
     }
@@ -271,7 +271,7 @@ impl Distributions {
     /// The record as text, everything sorted.
     pub fn text(&self) -> String {
         let mut s = String::from(
-            "# Scores fuzzed, each key's distribution: `next`, COMPONENT, NEXT SEED; KEY; under it OUTPUT, MEASURE, SEEDS; under that EQUAL/TOTAL, HOW OFTEN; tab-separated.\n\
+            "# Scores fuzzed, each key's distribution: `next`, NODE, NEXT SEED; KEY; under it OUTPUT, MEASURE, SEEDS; under that EQUAL/TOTAL, HOW OFTEN; tab-separated.\n\
              # Written by `multirenderer fuzz`; a key's set with a finding is not counted. A key whose lines are removed is recorded anew.\n",
         );
         for (c, n) in &self.next {
@@ -289,10 +289,10 @@ impl Distributions {
         s
     }
 
-    /// Writes it into directory `dir`, a file per component, of the components in `only`
-    /// (all when none; [`crate::guard::write_per_component`]).
+    /// Writes it into directory `dir`, a file per node, of the nodes in `only`
+    /// (all when none; [`crate::guard::write_per_node`]).
     pub fn save(&self, dir: &Path, only: Option<&[&str]>) -> Result<(), String> {
-        let texts = self.components().into_iter().map(|c| (c.clone(), self.of(&c).text())).collect();
-        crate::guard::write_per_component(dir, &texts, only)
+        let texts = self.nodes().into_iter().map(|c| (c.clone(), self.of(&c).text())).collect();
+        crate::guard::write_per_node(dir, &texts, only)
     }
 }

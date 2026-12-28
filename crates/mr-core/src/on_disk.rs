@@ -1,4 +1,4 @@
-//! What is kept on disk to be used again: the builds APIs make and the data nodes make.
+//! What is kept on disk to be used again: the builds APIs make and the data node instances make.
 //!
 //! Both are files under a key, a build's or a label ([`Files`]): listed, marked as used, removed
 //! one by one, cleared, and written beside their place and renamed into it, so that no process
@@ -6,12 +6,12 @@
 //! recently used going first, and one is cleared without the other.
 //!
 //! Builds are an API's, which says where they lie and what keys them ([`Cache`]). Data is the
-//! system's ([`Data`]): what a node made, under a label, the digest of all it was made from and
-//! by. It lies in the user's cache directory ([`data_dir`]). A file's header says the label, the
-//! component that made it, the extent and the length, and a digest of all that and the data,
+//! system's ([`Data`]): what a node instance made, under a label, the digest of all it was made
+//! from and by. It lies in the user's cache directory ([`data_dir`]). A file's header says the
+//! label, the node that made it, the extent and the length, and a digest of all that and the data,
 //! checked on reading. A label not found is only nothing kept. A damaged file is a failure naming
 //! the file and its maker: nothing is made anew silently in its place, and clearing the data mends
-//! it. What cannot be written is a warning, never the failure of a program. It is written in the
+//! it. What cannot be written is a warning, never the failure of a pipeline. It is written in the
 //! background ([`write_later`]), one file at a time; a process about to end waits for it ([`written`]).
 
 use std::ffi::OsString;
@@ -24,7 +24,7 @@ use std::time::SystemTime;
 /// Whether something keeps files on disk, to load them again. An API that does keeps its builds
 /// under the user's size limit ([`BUILDS_LIMIT`]), one for all APIs' builds together: adding a
 /// build, it removes the least recently used of all ([`trim_kept`] of [`crate::Plan::caches`]).
-/// The data nodes keep is one more, under a limit of its own ([`DATA`]).
+/// The data node instances keep is one more, under a limit of its own ([`DATA`]).
 #[derive(Clone, Copy, Debug)]
 pub enum Cache {
     /// It keeps none of its own; why (its driver caches compiled code, or it builds nothing).
@@ -42,7 +42,7 @@ pub enum Cache {
     },
 }
 
-/// What an API keeps on disk of its builds, or the system of nodes' data.
+/// What an API keeps on disk of its builds, or the system of node instances' data.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kept {
     /// The directory holding the files.
@@ -58,7 +58,7 @@ impl Kept {
     }
 }
 
-/// One build, or one node's data, kept on disk.
+/// One build, or one node instance's data, kept on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptFile {
     /// What names it among those kept with it.
@@ -300,10 +300,10 @@ pub fn data_dir(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     Some(cache?.join("multirenderer"))
 }
 
-/// What a node made, as kept on disk.
+/// What a node instance made, as kept on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Value {
-    /// The component that made it.
+    /// The node that made it.
     pub maker: String,
     /// Its extent, a number per dimension.
     pub extent: Vec<u32>,
@@ -311,7 +311,7 @@ pub struct Value {
     pub bytes: Vec<u8>,
 }
 
-/// The data nodes keep on disk, a file per label, under a size limit.
+/// The data node instances keep on disk, a file per label, under a size limit.
 pub struct Data {
     files: Files,
     limit: u64,
@@ -380,7 +380,7 @@ impl Data {
             Err(e) if [ErrorKind::NotFound, ErrorKind::NotADirectory].contains(&e.kind()) => return Ok(None),
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
-        let maker = maker_in(&bytes).map_or("a component its header no longer names".into(), |m| format!("`{m}`"));
+        let maker = maker_in(&bytes).map_or("a node its header no longer names".into(), |m| format!("`{m}`"));
         let value = whole(bytes, label).map_err(|why| {
             format!("{}, data kept by {maker}, is damaged: {why}; clearing the data kept on disk mends it", path.display())
         })?;
@@ -388,7 +388,7 @@ impl Data {
         Ok(Some(value))
     }
 
-    /// The labels beginning with `beginning` something is kept under, each with the component that
+    /// The labels beginning with `beginning` something is kept under, each with the node that
     /// made it, in the order of the labels.
     pub fn under(&self, beginning: &str) -> Vec<(String, String)> {
         let named = |p: &PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(beginning));
@@ -398,9 +398,9 @@ impl Data {
         all
     }
 
-    /// Keeps under `label` what the component `maker` made, of `extent` with the stored form
+    /// Keeps under `label` what the node `maker` made, of `extent` with the stored form
     /// `bytes`, in the place of what was there, and removes the least recently used data over the
-    /// limit. An error is a warning to be said, never the failure of a program: what was made is
+    /// limit. An error is a warning to be said, never the failure of a pipeline: what was made is
     /// good and only not kept.
     pub fn write(&self, label: &str, maker: &str, extent: &[u32], bytes: &[u8]) -> Result<(), String> {
         self.put(label, maker, extent, bytes)
@@ -443,9 +443,9 @@ impl Data {
     }
 }
 
-/// What a node made, to be written as the user's data ([`write_later`]).
+/// What a node instance made, to be written as the user's data ([`write_later`]).
 pub(crate) struct Later {
-    /// The label it is kept under, and the component that made it.
+    /// The label it is kept under, and the node that made it.
     pub(crate) file: String,
     pub(crate) maker: String,
     pub(crate) extent: Vec<u32>,
@@ -454,7 +454,7 @@ pub(crate) struct Later {
     pub(crate) instead: Vec<String>,
 }
 
-/// Which node of which program made a value.
+/// Which node instance of which pipeline made a value.
 type By = (u64, String);
 
 /// What waits to be written, the oldest first, and whether a thread is writing.
@@ -473,7 +473,8 @@ fn waiting() -> MutexGuard<'static, Waiting> {
 }
 
 /// `later`, made by `by`, is written in the background, after what waits: one value at a time, one
-/// that still waits replaced by a newer of the same node. What cannot be written is a warning.
+/// that still waits replaced by a newer of the same node instance. What cannot be written is a
+/// warning.
 pub(crate) fn write_later(by: By, mut later: Later) {
     let mut all = waiting();
     if let Some((_, before)) = all.values.iter_mut().find(|v| v.0 == by) {
@@ -490,7 +491,7 @@ pub(crate) fn write_later(by: By, mut later: Later) {
         Ok(_) => all.writing = true,
         Err(e) => {
             all.values.clear();
-            eprintln!("warning: what nodes made is not kept on disk: no thread to write it: {e}");
+            eprintln!("warning: what node instances made is not kept on disk: no thread to write it: {e}");
         }
     }
 }

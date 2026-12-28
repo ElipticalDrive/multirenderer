@@ -6,11 +6,11 @@ What its parts hold: [lights, media, textures](world-parts.md).
 
 - The world's input only provides information: it states what exists and selects nothing for a view
   (owner, 2026-12-09). Choosing what matters for a view (which lights reach a pixel, how much
-  detail) is rendering, done by components in the structure. How its regions are loaded: below.
+  detail) is rendering, done by nodes in the pipeline. How its regions are loaded: below.
 - Only what supplies an authoritative world can give a measure of completeness, and only where that
   world may be compared with another (owner, 2026-12-24).
-- **◇** Which world feeds an input is chosen by whatever uses the renderer (its program, the
-  worker, a viewer, a command, a test), never by the structure. There is no default world: where
+- **◇** Which world feeds an input is chosen by whatever uses the renderer (its pipeline's code, the
+  worker, a viewer, a command, a test), never by the pipeline. There is no default world: where
   several worlds could feed an input and none is chosen, the input is refused, naming it and those
   worlds; where one could, it does.
 - The world keeps the data of what it ideally looks like (the colours of its materials, its sky, its
@@ -18,7 +18,7 @@ What its parts hold: [lights, media, textures](world-parts.md).
   accurately. A world may hold whatever kinds of data it wants; where it lacks some, the nodes that
   need them cannot be supported, since nothing provides their inputs (owner, 2026-11-30).
 - The world is one edge that contains the edges describing its parts, each of an edge type of its
-  own: volume, meshes, materials and lighting. A structure has one world input, the world's changes
+  own: volume, meshes, materials and lighting. A pipeline has one world input, the world's changes
   arriving with it; a node states which parts it reads, as with any type's parts given on demand,
   and a part no node reads costs nothing. What the world uses of each part it states itself, by the
   rule of features.
@@ -30,7 +30,7 @@ What its parts hold: [lights, media, textures](world-parts.md).
 - Saving a world is an operation in the contract of the world's storage: it gives out what the
   storage holds in a raw form, to memory or straight to a file in a format others can read. So what
   is saved is what that storage holds (owner, 2026-12-26). **◇** It leaves by an output node and the
-  program writes the file, so the renderer still changes no world. Materials and lights are saved by
+  pipeline writes the file, so the renderer still changes no world. Materials and lights are saved by
   the world's other parts.
 
 ## Loading a world in parts
@@ -82,7 +82,7 @@ What its parts hold: [lights, media, textures](world-parts.md).
   a loading algorithm can be smart, using inside knowledge of the world's storage (owner,
   2026-12-26).
   - **◇** A side states what it knows as optional hints in terms common to all: the unit it takes in
-    cheapest, the room left, what a region costs to give, take or drop; never which component it is.
+    cheapest, the room left, what a region costs to give, take or drop; never which node it is.
     So nothing is written per pair, and a strategy using the hints does better. A side stating none
     loses nothing but speed.
   - **◇** What is too much for one answer a side may ask for piece by piece: it states the size of a
@@ -100,14 +100,14 @@ What its parts hold: [lights, media, textures](world-parts.md).
   uses is a knob of that node (owner, 2026-12-26). **◇** Written in the common terms, one strategy
   serves every storage that takes strategies.
 - A strategy is part of its storage. The storage offers a place where its behaviour is extended
-  without changing the library: a program's own strategy goes there from the program's Rust (owner,
+  without changing the library: a pipeline's own strategy goes there from the pipeline's Rust (owner,
   2026-12-26).
   - **◇** A strategy is a further function of its storage whose body is supplied. No node stands for
-    it: none a program sees, wires or names, and none the system places.
-  - **◇** The knob's values are the strategies the node states and those the program gave that node,
+    it: none a pipeline sees, wires or names, and none the system places.
+  - **◇** The knob's values are the strategies the node states and those the pipeline gave that node,
     with parameters as an edge type's ways have them. The place is the one a type's ways stand in
     ([Splitting and
-    serialization](splitting-and-serialization.md)), so a program gives a generic node a way of its own
+    serialization](splitting-and-serialization.md)), so a pipeline gives a generic node a way of its own
     likewise. What a strategy needs beside the storage's own inputs it states as optional inputs,
     shown as the node's own as its parameters are.
 
@@ -135,7 +135,7 @@ What its parts hold: [lights, media, textures](world-parts.md).
 - A heuristic informs the strategy, so that whoever writes one need not find out what matters: from
   the view it can be computed approximately, without rendering, what is visible and what affects the
   image (owner, 2026-12-26).
-- The heuristic is given by a node or by the program. That node is one like any other: it reads
+- The heuristic is given by a node or by the pipeline. That node is one like any other: it reads
   anything from its inputs, and requests another optional input where it needs one (owner,
   2026-12-26).
   - **◇** A storage knows no view: its strategy reads the heuristic and what the other side states,
@@ -149,8 +149,8 @@ What its parts hold: [lights, media, textures](world-parts.md).
   What is made from a storage and not from the world edge follows that storage.
 - Every technique is agnostic to whether it reads part of a world or all of it, and is never told
   that something is missing. What stands in the place of an absent part is decided by what supplies
-  the world, written in the program's Rust (owner, 2026-12-24). Worlds larger than memory may be
-  queried and serialised by nodes and by the program's code (owner, 2026-12-23). A program's own
+  the world, written in the pipeline's Rust (owner, 2026-12-24). Worlds larger than memory may be
+  queried and serialised by nodes and by the pipeline's code (owner, 2026-12-23). A pipeline's own
   supplier gives what changes and, to a reader made anew, all that is held now, as a shipped world's
   does.
 - The renderer knows of no server: the parts of a world arrive as changes of the world input,

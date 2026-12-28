@@ -1,15 +1,15 @@
 //! A renderer built through its host in the tests with nodes of its own laid out as the library's
 //! are, in their node type's directory beside this source (`laid_out/nodes/tone/`): a view's
 //! colours halved, and the reference of that, found by the host's build.
-use mr_core::structure::{Build, Structure};
+use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::{
     edges::{camera_data::View, the_world::World},
     nodes::tone::{In, Out},
     parts::{ChangesFaces, FaceHits, Shading, ViewCamera},
 };
 
-mod nodes {
-    include!(concat!(env!("OUT_DIR"), "/laid_out.nodes.rs"));
+mod instances {
+    include!(concat!(env!("OUT_DIR"), "/laid_out.instances.rs"));
 }
 
 /// The renderer.
@@ -18,7 +18,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 32).field("h", 20).field("lighting", 1).holding::<View>();
         let world = s.input("world").named("world").holding::<World>();
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
@@ -31,12 +31,12 @@ impl Build for Renderer {
         raster.view(view);
         let shade = s.add(Shading::FaceShade).named("shade").view(view).materials(world).lights(world).sky(world);
         shade.hits(raster.hits);
-        let halved = s.own_node("halved", nodes::tone::halved).named("halved");
-        let held = s.own_node("halved_reference", nodes::tone::references::halved_reference).named("held");
-        for (node, name) in [(halved, "image"), (held, "held")] {
-            node.read(In::colour, shade.colour);
-            node.read(In::view, view);
-            s.output(node.out(Out::colour)).named(name);
+        let halved = s.own_instance("halved", nodes::tone::halved).named("halved");
+        let held = s.own_instance("halved_reference", nodes::tone::references::halved_reference).named("held");
+        for (instance, name) in [(halved, "image"), (held, "held")] {
+            instance.read(In::colour, shade.colour);
+            instance.read(In::view, view);
+            s.output(instance.out(Out::colour)).named(name);
         }
     }
 }

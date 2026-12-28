@@ -6,7 +6,7 @@ use std::{
 
 /// The calls given to a device and not known to be finished, oldest first, each with its time
 /// limit; `I` is what tells whether a call is finished. The device runs them one after another,
-/// whichever program gave them, so a call's time begins once the one before it is finished, and
+/// whichever pipeline gave them, so a call's time begins once the one before it is finished, and
 /// all of them may take the sum of their limits.
 #[derive(Debug)]
 pub(crate) struct Owed<I> {

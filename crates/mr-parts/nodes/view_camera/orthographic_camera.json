@@ -1,0 +1,4 @@
+{
+  "does": "An orthographic camera as the camera data gives it (pose, lens shift, the view's height); y is up.",
+  "reference": "references/orthographic_reference"
+}

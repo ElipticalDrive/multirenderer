@@ -1,7 +1,7 @@
 //! A feature that changes nothing, by the media told (`told_stretch`), which tell the same
 //! whatever lets light through: what the check of a technique says of it.
-use mr_core::known::{Expect, Frame, Known};
-use mr_core::{Component, DynNode, Io, Ray};
+use mr_core::known::{Expect, KnownRun, Known};
+use mr_core::{Node, DynInstance, Io, Ray};
 use mr_parts::edges::medium_stretch::{Seen, Stretches, Value, put};
 
 use crate::features::told_of;
@@ -17,7 +17,7 @@ impl Stretches for Clear {
     }
 }
 
-impl DynNode for Clear {
+impl DynInstance for Clear {
     fn call(&mut self, _: usize, io: &mut Io) {
         put(io, Out::stretch, Clear);
     }
@@ -32,7 +32,7 @@ fn answers() -> Vec<Known> {
             let right = (got.kept, got.added) == (kept, added);
             (!right).then(|| format!("{got:?}, not {kept:?} and {added:?}")).into_iter().collect()
         });
-        Known { name, at: vec![], frames: vec![Frame { inputs: (0..6).map(|_| None).collect(), expect: vec![Some(expect)] }] }
+        Known { name, at: vec![], runs: vec![KnownRun { inputs: (0..6).map(|_| None).collect(), expect: vec![Some(expect)] }] }
     };
     // What the direction and the origin's distance from the middle of its cell add along z.
     let (l, z) = (1.0 / 128.0, 0.0625 + 0.015625);
@@ -51,10 +51,10 @@ fn a_feature_changing_nothing_is_stated_by_the_code_alone() {
     let mut lib = mr_parts::library();
     // Reads the sky's light with what lets light through too, where it tells the same, and says
     // so; its reference as it is.
-    let mut told = lib.component("told_stretch").unwrap();
-    let through = lib.component("lit_shade").unwrap().inputs.iter().flat_map(mr_core::Port::features).find(|f| f.name == "transparency").unwrap();
-    let truth = Component { meta: &[("is", "reference"), ("scattering", "told")], known: mr_core::known_maker(answers), ..told.clone() };
-    mr_testing::remade(&mut lib, "lit_medium_reference", mr_core::component_maker(move || truth.clone()));
+    let mut told = lib.node("told_stretch").unwrap();
+    let through = lib.node("lit_shade").unwrap().inputs.iter().flat_map(mr_core::Port::features).find(|f| f.name == "transparency").unwrap();
+    let truth = Node { meta: &[("is", "reference"), ("scattering", "told")], known: mr_core::known_maker(answers), ..told.clone() };
+    mr_testing::remade(&mut lib, "lit_medium_reference", mr_core::node_maker(move || truth.clone()));
     for input in &mut told.inputs {
         *input = match input.name {
             "sky" => input.clone().reads_with("lighting.sky", through),
@@ -65,10 +65,10 @@ fn a_feature_changing_nothing_is_stated_by_the_code_alone() {
     for (_, text) in &mut told.code {
         *text = format!("{EMPTY}{text}").leak();
     }
-    let with = |code: Vec<(&'static str, &'static str)>, new: Option<mr_core::MakeNode>| {
-        let c = Component { code, new: new.unwrap_or(told.new.clone()), meta: &[], tested: Some("lit_medium_reference"), ..told.clone() };
+    let with = |code: Vec<(&'static str, &'static str)>, new: Option<mr_core::MakeInstance>| {
+        let c = Node { code, new: new.unwrap_or(told.new.clone()), meta: &[], tested: Some("lit_medium_reference"), ..told.clone() };
         let mut lib = lib.clone();
-        lib.components_mut().push(("planted_stretch", mr_core::component_maker(move || c.clone())));
+        lib.nodes_mut().push(("planted_stretch", mr_core::node_maker(move || c.clone())));
         lib
     };
     let planted = |code, new| {
@@ -83,7 +83,7 @@ fn a_feature_changing_nothing_is_stated_by_the_code_alone() {
         "scalar" => format!("$with transparency\n{0}\n$else\n{0}\n$end\n", text.replace(EMPTY, "")),
         _ => text.replace(EMPTY, "$with transparency\nconst planted = 0u;\n$end\n"),
     };
-    let usual = mr_core::check::check(&with(told.code.clone(), None), "planted_stretch", &mr_core::check::Sampling { seeds: vec![1], frames: 2, ways: 4 });
+    let usual = mr_core::scoring::check(&with(told.code.clone(), None), "planted_stretch", &mr_core::scoring::Sampling { seeds: vec![1], runs: 2, ways: 4 });
     let reached = |api: &str| usual.iter().any(|s| s.placement.starts_with(&format!("{api} on ")) && s.outcome.is_ok());
     assert!(reached("scalar"));
     for (at, (api, _)) in told.code.iter().enumerate() {
@@ -94,7 +94,7 @@ fn a_feature_changing_nothing_is_stated_by_the_code_alone() {
     }
     // Made without the feature, natively another node.
     let own = told.new.clone();
-    let changing = mr_core::node_maker(move |k| if k.with("transparency") { own(k) } else { Box::new(Clear) });
+    let changing = mr_core::instance_maker(move |k| if k.with("transparency") { own(k) } else { Box::new(Clear) });
     let said = planted(told.code.clone(), Some(changing));
     assert!(said.len() == 1 && said[0].starts_with(mr_core::guard::MISSTATED) && said[0].contains("(scalar on "), "{said:#?}");
 }

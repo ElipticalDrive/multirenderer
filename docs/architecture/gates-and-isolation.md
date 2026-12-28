@@ -32,7 +32,7 @@
 
 - A gate keeps its edge's timing: a synchronous edge waits for what crosses, so the gate's latency
   is added to its section's run; an asynchronous edge does not wait (owner, 2026-11-30). **◇** Its
-  mode is its type's or the program's to say ([G12]), with no option of the gate's own.
+  mode is its type's or the pipeline's to say ([G12]), with no option of the gate's own.
 - A gate's waits cannot be known in advance, so a gate needs an asynchronous input itself: a gate
   and the node it gives values to are together simply an asynchronous node with an asynchronous
   input (owner, 2026-12-02). So values a caller sets on an input led through a gate to an
@@ -40,13 +40,13 @@
 
 ### I5, I6 Isolation and time limits
 
-- A renderer is isolated by its worker process (see [The program](program.md)): a process survives
+- A renderer is isolated by its worker process (see [The pipeline](pipeline.md)): a process survives
   any crash and costs a copy of the world and the transfers of its inputs and outputs.
 - A worker that hangs is not timed out by the system (a run may take any time); a limit, if wanted,
   is the user's setting, never a number built in (owner, 2026-11-30).
 - A call of a function that runs on a GPU under the CPU's management (a draw or a dispatch the host
   submits, the GPU having no unit of its own in charge) has a time limit as a knob, in milliseconds,
-  and the limit is enforced: a call that exceeds it fails the program, naming the call; 0 is no
+  and the limit is enforced: a call that exceeds it fails the pipeline, naming the call; 0 is no
   limit (owner, 2026-12-24). **◇** The knob has a default far beyond any honest call, so that a hung
   driver is reported; calls submitted together may take the sum of their limits, and have none if
   one of them has none. A device computed on the processor is no GPU: it is slow without being

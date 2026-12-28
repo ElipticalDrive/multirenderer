@@ -1,11 +1,12 @@
 //! What enters at the input nodes, and what arrives from another machine, held against its type's
 //! checks for whoever reads it ([`crate::DataCheck`]).
 //!
-//! Each reader of an input node, in whatever part of the program, says what it does where a check
-//! finds something. Where it cannot go on the program fails, at that reader's node, in the words a
-//! node refusing an input while it runs gives ([`crate::refuse`]); where it goes on, what is wrong
-//! and what it goes on with is a warning at that node ([`Program::warned`]), standing until the
-//! input is given another value. Nothing is mended on the way.
+//! Each reader of an input node, in whatever part of the pipeline, says what it does where a check
+//! finds something. Where it cannot go on the pipeline fails, at that reader's node instance, in
+//! the words a node instance refusing an input while it runs gives ([`crate::refuse`]); where it
+//! goes on, what is wrong and what it goes on with is a warning at that node instance
+//! ([`CompiledPipeline::warned`]), standing until the input is given another value. Nothing is
+//! mended on the way.
 //!
 //! A value is looked at once, as it enters, however many read it and however many runs do: one set
 //! whole where it is set, before any part has it; one whose fields are set, and one held beside
@@ -22,11 +23,11 @@ use std::{any::TypeId, collections::BTreeSet, sync::Arc};
 use crate::{
     DataCheck, DataTest, InputElement, Library, OnBroken, Port, Stored, far,
     input::Input,
-    structure::{BuiltStructure, End, INPUT_PORT},
+    pipeline::{BuiltPipeline, End, INPUT_PORT},
 };
-use super::{Failure, Program};
+use super::{Failure, CompiledPipeline};
 
-/// An input node of the structure and who reads it.
+/// An input node of the pipeline and who reads it.
 pub(super) struct Entering {
     input: Input,
     readers: Vec<Reader>,
@@ -35,20 +36,20 @@ pub(super) struct Entering {
 /// One input reading a value entering or arriving.
 #[derive(Clone, PartialEq)]
 struct Reader {
-    node: String,
+    instance: String,
     port: String,
     checks: Vec<(DataCheck, OnBroken)>,
-    /// The other such values the same node reads, each by its type and what gives it.
+    /// The other such values the same node instance reads, each by its type and what gives it.
     others: Vec<(TypeId, String)>,
 }
 
 impl Reader {
-    /// The input `to` of `structure`, reading a value of `port`'s form beside `others`.
-    fn of(structure: &BuiltStructure, lib: &Library, to: &End, port: &Port, others: Vec<(TypeId, String)>) -> Reader {
-        let component = structure.nodes.iter().find(|n| n.id == to.node).and_then(|n| crate::parts::component(lib, structure, n));
-        let own = component.and_then(|c| c.inputs.into_iter().find(|p| p.name == to.port));
+    /// The input `to` of `pipeline`, reading a value of `port`'s form beside `others`.
+    fn of(pipeline: &BuiltPipeline, lib: &Library, to: &End, port: &Port, others: Vec<(TypeId, String)>) -> Reader {
+        let node = pipeline.instances.iter().find(|n| n.id == to.instance).and_then(|n| crate::parts::node(lib, pipeline, n));
+        let own = node.and_then(|c| c.inputs.into_iter().find(|p| p.name == to.port));
         Reader {
-            node: to.node.clone(),
+            instance: to.instance.clone(),
             port: to.port.split('.').next().unwrap_or(&to.port).into(),
             // The value is of the form it is given in, whatever of it this one reads.
             checks: Port { on_broken: own.map_or(vec![], |p| p.on_broken), ..port.clone() }.data_checks(),
@@ -62,13 +63,13 @@ impl Reader {
     }
 }
 
-/// A warning standing ([`Program::warned`]).
+/// A warning standing ([`CompiledPipeline::warned`]).
 #[derive(Clone, PartialEq)]
 pub(super) struct Standing {
     input: String,
     /// Of a check beside another input's value.
     beside: bool,
-    node: String,
+    instance: String,
     said: String,
 }
 
@@ -87,29 +88,29 @@ pub(super) enum Due {
     Beside,
 }
 
-/// The input nodes `inputs` of `structure`, standing as nodes there ([`crate::input::expand`]),
-/// each with its readers.
-pub(super) fn entering(structure: &BuiltStructure, lib: &Library, inputs: &[Input]) -> Vec<Entering> {
+/// The input nodes `inputs` of `pipeline`, standing as node instances there
+/// ([`crate::input::expand`]), each with its readers.
+pub(super) fn entering(pipeline: &BuiltPipeline, lib: &Library, inputs: &[Input]) -> Vec<Entering> {
     let given = |i: &&Input| i.opened().is_none() && i.port().stored.is_some();
-    let edges = |i: &Input| structure.edges.iter().filter(|e| e.from.node == i.name() && e.from.port == INPUT_PORT).collect::<Vec<_>>();
+    let edges = |i: &Input| pipeline.edges.iter().filter(|e| e.from.instance == i.name() && e.from.port == INPUT_PORT).collect::<Vec<_>>();
     let reader = |i: &Input, to: &End| {
-        let of_node = |j: &&Input| edges(j).iter().any(|e| e.to.node == to.node);
-        let others = inputs.iter().filter(given).filter(of_node).map(|j| (j.port().ty, j.name().into())).collect();
-        Reader::of(structure, lib, to, i.port(), others)
+        let of_instance = |j: &&Input| edges(j).iter().any(|e| e.to.instance == to.instance);
+        let others = inputs.iter().filter(given).filter(of_instance).map(|j| (j.port().ty, j.name().into())).collect();
+        Reader::of(pipeline, lib, to, i.port(), others)
     };
     inputs.iter().filter(given).map(|i| Entering { input: i.clone(), readers: edges(i).iter().map(|e| reader(i, &e.to)).collect() }).collect()
 }
 
-/// What far run `run` of `structure` gives, each value with those of this machine reading it.
-pub(super) fn arriving(structure: &BuiltStructure, lib: &Library, run: &far::Run) -> Arrivals {
+/// What far run `run` of `pipeline` gives, each value with those of this machine reading it.
+pub(super) fn arriving(pipeline: &BuiltPipeline, lib: &Library, run: &far::Run) -> Arrivals {
     let values = run.values();
-    let here = |e: &&crate::structure::EdgeSpec| far::machine_of(structure, &e.to.node).far().is_none();
-    let edges = |from: &End| structure.edges.iter().filter(|e| e.from == *from).filter(here).collect::<Vec<_>>();
+    let here = |e: &&crate::pipeline::EdgeSpec| far::machine_of(pipeline, &e.to.instance).far().is_none();
+    let edges = |from: &End| pipeline.edges.iter().filter(|e| e.from == *from).filter(here).collect::<Vec<_>>();
     let readers = |from: &End, port: &Port| {
-        let reader = |e: &crate::structure::EdgeSpec| {
-            let of_node = |(o, _): &&(&End, &Port)| edges(o).iter().any(|d| d.to.node == e.to.node);
-            let others = values.iter().filter(of_node).map(|(o, p)| (p.ty, o.to_string())).collect();
-            Reader::of(structure, lib, &e.to, port, others)
+        let reader = |e: &crate::pipeline::EdgeSpec| {
+            let of_instance = |(o, _): &&(&End, &Port)| edges(o).iter().any(|d| d.to.instance == e.to.instance);
+            let others = values.iter().filter(of_instance).map(|(o, p)| (p.ty, o.to_string())).collect();
+            Reader::of(pipeline, lib, &e.to, port, others)
         };
         edges(from).into_iter().map(reader).collect()
     };
@@ -122,7 +123,8 @@ pub(super) fn arriving(structure: &BuiltStructure, lib: &Library, run: &far::Run
 pub(crate) struct Arrivals {
     machine: String,
     values: Vec<Arriving>,
-    /// What stands wrong in what the far machine's own nodes were given ([`Program::warned`] there).
+    /// What stands wrong in what the far machine's own node instances were given
+    /// ([`CompiledPipeline::warned`] there).
     there: Vec<(String, String)>,
 }
 
@@ -133,7 +135,8 @@ struct Arriving {
     readers: Vec<Reader>,
     /// The value last looked at.
     looked: Option<Arc<[u32]>>,
-    /// Per check looking at it alone (`false`) or beside another (`true`): the node, the warning.
+    /// Per check looking at it alone (`false`) or beside another (`true`): the node instance, the
+    /// warning.
     warned: Vec<(bool, String, String)>,
 }
 
@@ -149,9 +152,10 @@ impl Arrivals {
         }
     }
 
-    /// What stands wrong, there and here: per warning the node reading it, and the warning.
+    /// What stands wrong, there and here: per warning the node instance reading it, and the
+    /// warning.
     pub(crate) fn warned(&self) -> impl Iterator<Item = (String, String)> {
-        let here = self.values.iter().flat_map(|v| &v.warned).map(|(_, node, said)| (node.clone(), said.clone()));
+        let here = self.values.iter().flat_map(|v| &v.warned).map(|(_, instance, said)| (instance.clone(), said.clone()));
         self.there.iter().cloned().chain(here)
     }
 
@@ -176,8 +180,8 @@ impl Arrivals {
                 let found = ask(&v.readers, (&form, &by), words, others);
                 // A change leaves what those before it brought.
                 v.warned.retain(|w| port.changes.is_some() || w.0 != others.is_some());
-                for (node, said) in found.goes_on {
-                    let warning = (others.is_some(), node, said);
+                for (instance, said) in found.goes_on {
+                    let warning = (others.is_some(), instance, said);
                     if !v.warned.contains(&warning) {
                         v.warned.push(warning);
                     }
@@ -193,7 +197,7 @@ impl Arrivals {
 
 /// What the checks of a value found.
 struct Found {
-    /// Per reader going on: its node, and the warning.
+    /// Per reader going on: its node instance, and the warning.
     goes_on: Vec<(String, String)>,
     /// Where the first that cannot go on stands, and why.
     stops: Option<Failure>,
@@ -229,8 +233,8 @@ fn ask(readers: &[Reader], (form, by): (&Stored, &str), words: &[u32], others: O
             let Some(wrong) = wrong else { continue };
             let read = format!("its input `{}`, given by {by}: {wrong}", r.port);
             match does {
-                OnBroken::Stops => _ = found.stops.get_or_insert_with(|| Failure::new(&*r.node, format!("refused: {read}"))),
-                OnBroken::GoesOn(with) => found.goes_on.push((r.node.clone(), format!("`{}` goes on with {with}: {read}", r.node))),
+                OnBroken::Stops => _ = found.stops.get_or_insert_with(|| Failure::new(&*r.instance, format!("refused: {read}"))),
+                OnBroken::GoesOn(with) => found.goes_on.push((r.instance.clone(), format!("`{}` goes on with {with}: {read}", r.instance))),
                 OnBroken::LeftOut(_) => {}
             }
         }
@@ -238,16 +242,17 @@ fn ask(readers: &[Reader], (form, by): (&Stored, &str), words: &[u32], others: O
     found
 }
 
-impl Program {
+impl CompiledPipeline {
     /// What stands wrong in the values its input nodes were given, or that arrived from another
-    /// machine, and their readers go on without: per warning the node reading it, and the warning.
+    /// machine, and their readers go on without: per warning the node instance reading it, and the
+    /// warning.
     pub fn warned(&self) -> Vec<(String, String)> {
-        let entered = self.caller.warned.iter().map(|s| (s.node.clone(), s.said.clone()));
+        let entered = self.caller.warned.iter().map(|s| (s.instance.clone(), s.said.clone()));
         entered.chain(self.every_far_run().flat_map(|run| run.arrivals().warned().collect::<Vec<_>>())).collect()
     }
 
     /// `words`, of `element`, about to be set whole at input node `name`: what is wrong in them for
-    /// who reads them. An error is the program's failure from here on.
+    /// who reads them. An error is the pipeline's failure from here on.
     pub(super) fn look_at(&mut self, name: &str, element: &InputElement, words: &Arc<[u32]>) -> Result<(), String> {
         let Some(at) = self.entering.iter().position(|e| e.input.name() == name).filter(|_| self.failed.is_none()) else { return Ok(()) };
         let input = &self.entering[at].input;
@@ -291,7 +296,7 @@ impl Program {
         }
     }
 
-    /// What input node `name` was given, by its caller or in the structure; `None` where nothing
+    /// What input node `name` was given, by its caller or in the pipeline; `None` where nothing
     /// was, or changes, each looked at as it entered.
     fn held_at(&self, name: &str) -> Option<Arc<[u32]>> {
         let input = &self.entering.iter().find(|e| e.input.name() == name)?.input;
@@ -313,7 +318,7 @@ impl Program {
         let Entering { input, readers } = &self.entering[at];
         let (name, form) = (input.name(), input.port().stored.expect("an input's type is stored"));
         let Found { goes_on, stops } = ask(readers, (&form, &format!("input node `{name}`")), words, others);
-        let standing = |(node, said)| Standing { input: name.into(), beside: others.is_some(), node, said };
+        let standing = |(instance, said)| Standing { input: name.into(), beside: others.is_some(), instance, said };
         let standing: Vec<Standing> = goes_on.into_iter().map(standing).collect();
         // A change leaves what those before it brought.
         let (name, stays) = (name.to_string(), input.port().changes.is_some());
@@ -332,15 +337,15 @@ impl Program {
         }
     }
 
-    /// It is made, taking over from a program whose input nodes were read as `was` says (none: from
-    /// none): what an input node holds is looked at for readers it had not, and what was said of
-    /// one it has no more is gone.
+    /// It is made, taking over from a pipeline whose input nodes were read as `was` says (none:
+    /// from none): what an input node holds is looked at for readers it had not, and what was said
+    /// of one it has no more is gone.
     pub(super) fn entering_anew(&mut self, was: &[Entering]) {
         let had = |e: &Entering| was.iter().any(|w| w.input.name() == e.input.name() && w.readers == e.readers);
         let new: Vec<String> = self.entering.iter().filter(|e| !had(e)).map(|e| e.input.name().into()).collect();
         new.iter().for_each(|name| self.due(name));
         let entering = &self.entering;
-        let read = |s: &Standing| entering.iter().any(|e| e.input.name() == s.input && e.readers.iter().any(|r| r.node == s.node));
+        let read = |s: &Standing| entering.iter().any(|e| e.input.name() == s.input && e.readers.iter().any(|r| r.instance == s.instance));
         self.caller.warned.retain(read);
     }
 }

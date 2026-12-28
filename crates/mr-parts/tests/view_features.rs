@@ -7,14 +7,14 @@
 //! holds none of its work. A passer carries the set forward; two
 //! views of different sets give two nodes built differently; a node whose inputs of one type
 //! hold different sets is refused, and so is a view requesting what none of its readers reads.
-use mr_core::structure::{Edge, Input, Node, Part as _, Structure};
+use mr_core::pipeline::{Edge, Input, NodeInstance, Part as _, Pipeline};
 use mr_testing::{built, on_gpu};
 use mr_testing::{recorded, sorted_words};
 use std::sync::OnceLock;
 
 use mr_core::{
-    Access, ApiType, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
-    InputRole, Io, Kind, Knobs, Library, Options, Port, Program, Read, Stored, Value, Write, Why,
+    Access, ApiType, Category, Node, Domain, DynInstance, Feature, FnDecl, BuiltPipeline,
+    InputRole, Io, InformationKind, Knobs, Library, Options, Port, CompiledPipeline, Read, Stored, Value, Write, Why,
     Invalid,
 };
 use mr_parts::planted;
@@ -32,7 +32,7 @@ mr_core::parts! {
 const SIZE: [u32; 2] = [16, 12];
 const PIXELS: u32 = SIZE[0] * SIZE[1];
 /// The planted kind of information the planted features concern, carried by a list.
-const LOOK: Kind = Kind { name: "look", doc: "planted" };
+const LOOK: InformationKind = InformationKind { name: "look", doc: "planted" };
 const SHINE: Feature = Feature { name: "shine", doc: "planted", concerns: &[LOOK] };
 const GLEAM: Feature = Feature { name: "gleam", doc: "planted", concerns: &[LOOK] };
 
@@ -46,13 +46,13 @@ fn sight(name: &'static str) -> Port {
     planted::sight::sight(name, apis().0, apis().1)
 }
 
-/// A list of words over the frame (or a size), one `u32` per element, carrying the planted kind.
+/// A list of words over the image (or a size), one `u32` per element, carrying the planted kind.
 fn list(name: &'static str) -> Port {
     let category = Category::new("Vec<u32>", "A planted list of words.").carrying(&[LOOK]);
     planted::list(name, apis()).category(category)
 }
 
-/// Words over the frame carrying no kind of information: no feature concerns them.
+/// Words over the image carrying no kind of information: no feature concerns them.
 struct Marks(Vec<u32>);
 
 fn marks(name: &'static str) -> Port {
@@ -67,22 +67,22 @@ fn marks(name: &'static str) -> Port {
         .code(apis().0, planted::grid::CODE)
 }
 
-// ---- The planted components.
+// ---- The planted nodes.
 
-fn component(
+fn node(
     inputs: Vec<Port>,
     outputs: Vec<Port>,
     f: FnDecl,
-    new: impl Fn(&Knobs) -> Box<dyn DynNode> + Send + Sync + 'static,
+    new: impl Fn(&Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static,
     scalar: &'static str,
     wgsl: &'static str,
-) -> Component {
-    planted::component(inputs, outputs, vec![f], new, scalar, wgsl, apis())
+) -> Node {
+    planted::node(inputs, outputs, vec![f], new, scalar, wgsl, apis())
 }
 
-/// A function over the frame reading `reads` and writing `to`.
-fn over_frame(name: &'static str, reads: Vec<Read>, to: Out) -> FnDecl {
-    planted::over_frame(name, reads, to, apis())
+/// A function over the image reading `reads` and writing `to`.
+fn over_rows(name: &'static str, reads: Vec<Read>, to: Out) -> FnDecl {
+    planted::over_rows(name, reads, to, apis())
 }
 
 fn once(name: &'static str, reads: &[usize]) -> FnDecl {
@@ -94,8 +94,8 @@ fn once(name: &'static str, reads: &[usize]) -> FnDecl {
     }
 }
 
-fn size() -> Component {
-    component(vec![], vec![list("size")], once("size", &[]), |_| Box::new(planted::Given(SIZE.to_vec())), "", "")
+fn size() -> Node {
+    node(vec![], vec![list("size")], once("size", &[]), |_| Box::new(planted::Given(SIZE.to_vec())), "", "")
 }
 
 const RAMP: &str = "
@@ -104,8 +104,8 @@ fn $self.ramp(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 }
 ";
 
-fn ramp() -> Component {
-    component(vec![list("size")], vec![list("v")], over_frame("ramp", vec![], Out::v), |_| Box::new(planted::Ramp), planted::RAMP, RAMP)
+fn ramp() -> Node {
+    node(vec![list("size")], vec![list("v")], over_rows("ramp", vec![], Out::v), |_| Box::new(planted::Ramp), planted::RAMP, RAMP)
 }
 
 const GLINT: &str = "
@@ -133,17 +133,17 @@ fn glint_inputs() -> Vec<Port> {
 }
 
 /// `planted::glint` with an input `view` reading both features: made with those its view holds.
-fn vglint() -> Component {
+fn vglint() -> Node {
     let mut inputs = glint_inputs();
     inputs.push(sight("view").reads("shine").reads("gleam"));
-    let f = over_frame("glint", [In::x, In::glow, In::gleam].map(|i| i.read(Access::AtOwn)).to_vec(), Out::out);
-    component(inputs, vec![list("out")], f, planted::glint::new, planted::glint::CODE, GLINT)
+    let f = over_rows("glint", [In::x, In::glow, In::gleam].map(|i| i.read(Access::AtOwn)).to_vec(), Out::out);
+    node(inputs, vec![list("out")], f, planted::glint::new, planted::glint::CODE, GLINT)
 }
 
 /// Its input `view` passed on whole, as its output holds it.
 struct PassSight(fn(&mut Io));
 
-impl DynNode for PassSight {
+impl DynInstance for PassSight {
     fn call(&mut self, _: usize, io: &mut Io) {
         (self.0)(io)
     }
@@ -154,24 +154,24 @@ fn pass_as<const B: u32>(io: &mut Io) {
     io.write(Out::view, v);
 }
 
-fn pass_sight() -> Component {
-    let new = |k: &Knobs| -> Box<dyn DynNode> {
+fn pass_sight() -> Node {
+    let new = |k: &Knobs| -> Box<dyn DynInstance> {
         let held = u32::from(k.holds(In::view, "shine")) | u32::from(k.holds(In::view, "gleam")) << 1;
         Box::new(PassSight([pass_as::<0>, pass_as::<1>, pass_as::<2>, pass_as::<3>][held as usize]))
     };
-    component(vec![sight("view")], vec![sight("view").carries(In::view)], once("pass", &[0]), new, "", "")
+    node(vec![sight("view")], vec![sight("view").carries(In::view)], once("pass", &[0]), new, "", "")
 }
 
-/// A node over the frame with two views, reading neither (the ramp's words).
-fn two_views() -> Component {
-    let new = |_: &Knobs| -> Box<dyn DynNode> { Box::new(planted::Ramp) };
+/// A node over the image with two views, reading neither (the ramp's words).
+fn two_views() -> Node {
+    let new = |_: &Knobs| -> Box<dyn DynInstance> { Box::new(planted::Ramp) };
     let inputs = vec![list("size"), sight("a"), sight("b")];
-    component(inputs, vec![list("v")], over_frame("ramp", vec![], Out::v), new, planted::RAMP, RAMP)
+    node(inputs, vec![list("v")], over_rows("ramp", vec![], Out::v), new, planted::RAMP, RAMP)
 }
 
 /// `two_views` whose output's type carries no kind of information `shine` concerns (a
 /// diagnostic's): asked nothing.
-fn unshining() -> Component {
+fn unshining() -> Node {
     let mut c = two_views();
     c.outputs[0] = marks("v");
     c
@@ -179,18 +179,18 @@ fn unshining() -> Component {
 
 fn library(sources: &recorded::Sources) -> Library {
     let mut lib = recorded::recording(mr_parts::library(), sources, |_| true);
-    lib.components_mut().extend([
-        (Planted::Size.name(), mr_core::component_maker(size)),
-        (Planted::Ramp.name(), mr_core::component_maker(ramp)),
-        (Planted::Vglint.name(), mr_core::component_maker(vglint)),
-        (Planted::PassSight.name(), mr_core::component_maker(pass_sight)),
-        (Planted::TwoViews.name(), mr_core::component_maker(two_views)),
-        (Planted::Unshining.name(), mr_core::component_maker(unshining)),
+    lib.nodes_mut().extend([
+        (Planted::Size.name(), mr_core::node_maker(size)),
+        (Planted::Ramp.name(), mr_core::node_maker(ramp)),
+        (Planted::Vglint.name(), mr_core::node_maker(vglint)),
+        (Planted::PassSight.name(), mr_core::node_maker(pass_sight)),
+        (Planted::TwoViews.name(), mr_core::node_maker(two_views)),
+        (Planted::Unshining.name(), mr_core::node_maker(unshining)),
     ]);
     lib
 }
 
-// ---- Running structures.
+// ---- Running pipelines.
 
 /// Where the nodes run and how the edges between them are marked.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -203,12 +203,12 @@ enum How {
 
 const HOWS: [How; 4] = [How::CpuApart, How::CpuFused, How::GpuApart, How::GpuFused];
 
-/// The structure `body` builds, as `how` says: on the GPU the readers of the frame (`ramp`,
+/// The pipeline `body` builds, as `how` says: on the GPU the readers of the run (`ramp`,
 /// `glint`, `vglint`) in unit `gpu`.
-fn as_how(how: How, body: impl FnOnce(&Structure)) -> BuiltStructure {
+fn as_how(how: How, body: impl FnOnce(&Pipeline)) -> BuiltPipeline {
     let mut g = built(body);
     if matches!(how, How::GpuApart | How::GpuFused) {
-        on_gpu(&mut g, |n| ["ramp", "glint", "vglint"].contains(&n.component.as_str()));
+        on_gpu(&mut g, |n| ["ramp", "glint", "vglint"].contains(&n.node.as_str()));
     }
     g
 }
@@ -222,13 +222,13 @@ fn marked(e: Edge, how: How) {
 }
 
 /// The input node `name` of views, `knobs` set on it.
-fn sight_input<'s>(s: &'s Structure, name: &str, knobs: &[(&str, i32)]) -> Input<'s> {
+fn sight_input<'s>(s: &'s Pipeline, name: &str, knobs: &[(&str, i32)]) -> Input<'s> {
     let input = s.input("Vec<Sight<0>>").named(name);
     knobs.iter().fold(input, |input, &(knob, v)| input.field(knob, v))
 }
 
-/// `z = size` and `r = ramp`, the frame's words over it.
-fn sized(s: &Structure) -> (Node<'_>, Node<'_>) {
+/// `z = size` and `r = ramp`, the run's words over it.
+fn sized(s: &Pipeline) -> (NodeInstance<'_>, NodeInstance<'_>) {
     let z = s.add(Planted::Size).named("z");
     let r = s.add(Planted::Ramp).named("r");
     r.read(In::size, z.out(Out::size));
@@ -236,20 +236,20 @@ fn sized(s: &Structure) -> (Node<'_>, Node<'_>) {
 }
 
 /// `n` reading `z`'s size and `r`'s words on each of `ports`, those edges given to `mark`.
-fn reads<'s>(n: Node<'s>, z: Node<'s>, r: Node<'s>, ports: &[In], mark: impl Fn(Edge<'s>)) {
+fn reads<'s>(n: NodeInstance<'s>, z: NodeInstance<'s>, r: NodeInstance<'s>, ports: &[In], mark: impl Fn(Edge<'s>)) {
     n.read(In::size, z.out(Out::size));
     ports.iter().for_each(|port| mark(n.read(*port, r.out(Out::v))));
 }
 
 /// `g` compiled and its sources built; `None` where a device does not open here.
-fn compiled(g: &BuiltStructure) -> Option<(Program, String)> {
+fn compiled(g: &BuiltPipeline) -> Option<(CompiledPipeline, String)> {
     let sources = recorded::Sources::default();
     let p = mr_testing::made(g, &library(&sources), Options::default())?;
     Some((p, std::mem::take(&mut *sources.lock().unwrap()).join("\n")))
 }
 
-fn refused(g: &BuiltStructure) -> Vec<Invalid> {
-    Program::compile_with(g, &library(&Default::default()), Options::default()).err().expect("refused")
+fn refused(g: &BuiltPipeline) -> Vec<Invalid> {
+    CompiledPipeline::compile_with(g, &library(&Default::default()), Options::default()).err().expect("refused")
 }
 
 /// Whether `e` holds a refusal of kind `why` at `at`, naming each of `named`.
@@ -258,7 +258,7 @@ fn holds_one(e: &[Invalid], why: Why, at: &str, named: &[&str]) -> bool {
 }
 
 /// The parts the edge shown `edge` holds.
-fn holds(p: &Program, edge: &str) -> Vec<&'static str> {
+fn holds(p: &CompiledPipeline, edge: &str) -> Vec<&'static str> {
     let edges = p.edges();
     edges.iter().find(|e| e.edge == edge).unwrap_or_else(|| panic!("no edge `{edge}`")).parts.clone()
 }
@@ -267,12 +267,12 @@ fn expect(shine: u32, gleam: u32) -> Vec<u32> {
     (0..PIXELS).map(|i| (i * 7 + 3) % 61).map(|v| v + 2 * shine * v + 100 * gleam * v).collect()
 }
 
-/// The ports of `vglint` that read the frame's words.
+/// The ports of `vglint` that read the run's words.
 const FED: [In; 3] = [In::x, In::glow, In::gleam];
 
 /// Two views of different sets, `lit` and `plain`, each read by its own `vglint` over one ramp,
 /// those edges marked as `how` says.
-fn lit_and_plain(how: How) -> BuiltStructure {
+fn lit_and_plain(how: How) -> BuiltPipeline {
     as_how(how, |s| {
         let (z, r) = sized(s);
         let m = s.add(Planted::Vglint).named("m");
@@ -289,8 +289,8 @@ fn lit_and_plain(how: How) -> BuiltStructure {
 }
 
 /// A view `v` requesting shine, read by `n = vglint` over a ramp and passed on by `q` to both
-/// inputs of `t`, a node of component `t`.
-fn passed(t: Planted) -> BuiltStructure {
+/// inputs of `t`, a node instance of node `t`.
+fn passed(t: Planted) -> BuiltPipeline {
     built(|s| {
         let (z, r) = sized(s);
         let n = s.add(Planted::Vglint).named("n");
@@ -309,7 +309,7 @@ fn passed(t: Planted) -> BuiltStructure {
 }
 
 /// `t = two_views`, its two inputs reading the views `a` and `b`.
-fn into_two(a: (&str, &[(&str, i32)]), b: (&str, &[(&str, i32)])) -> BuiltStructure {
+fn into_two(a: (&str, &[(&str, i32)]), b: (&str, &[(&str, i32)])) -> BuiltPipeline {
     built(|s| {
         let z = s.add(Planted::Size).named("z");
         let t = s.add(Planted::TwoViews).named("t");
@@ -326,7 +326,7 @@ const WAYS: [(u32, u32); 4] = [(1, 1), (1, 0), (0, 1), (0, 0)];
 
 // ---- The tests.
 
-/// A view requesting both features, either or none gives the frames of what it requests, on the
+/// A view requesting both features, either or none gives the runs of what it requests, on the
 /// CPU apart and fused and on the GPU, and the output says what the view leaves out; its edge's
 /// type holds the features requested; the built source of a feature not requested holds none of
 /// its work.
@@ -443,21 +443,21 @@ fn a_request_an_inner_edge_cannot_support_is_refused_naming_it() {
 /// of a type carrying such a kind is refused (above).
 #[test]
 fn an_output_of_a_type_no_feature_concerns_is_asked_nothing() {
-    let made = Program::compile_with(&passed(Planted::Unshining), &library(&Default::default()), Options::default());
+    let made = CompiledPipeline::compile_with(&passed(Planted::Unshining), &library(&Default::default()), Options::default());
     assert!(made.is_ok(), "{:?}", made.err());
 }
 
 /// A fact of the fusion rule as it is (`other_grid` in the compiler's fusion): two grids are one
 /// when their extents are the same value (one slot), never by equal contents. Two views give two
 /// nodes each fusing what it reads on its own grid; but where each view states the grid of what
-/// follows it (as the spine's camera takes the frame from its view), two values of equal size
+/// follows it (as the spine's camera takes the run from its view), two values of equal size
 /// are two grids, and a reader over one does not fuse a writer over the other: "the writer ... is
 /// not over the same grid". Shown with two sizes of equal contents.
 #[test]
 fn two_equal_extents_are_two_grids_to_fusion() {
     for how in [How::CpuFused, How::GpuFused] {
         let Some((p, _)) = compiled(&lit_and_plain(how)) else { continue };
-        let said = |p: &Program, e: &str| p.edges().iter().find(|x| x.edge == e).map(|x| x.to_string()).unwrap_or_default();
+        let said = |p: &CompiledPipeline, e: &str| p.edges().iter().find(|x| x.edge == e).map(|x| x.to_string()).unwrap_or_default();
         for e in ["r.v -> m.x", "r.v -> n.x"] {
             assert_eq!(said(&p, e), format!("{e}: fused"), "{how:?}");
         }

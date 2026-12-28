@@ -4,18 +4,19 @@
 //! Nobody states one. A value entering at an input node is labelled by its content; one of a type
 //! of changes ([`crate::Port::changes`]) by the content of every change since the first, each not
 //! empty chained to those before as it enters, so how a run finds them joined changes nothing. A
-//! node's output is labelled by the code of its maker ([`crate::far::Code`]), what the maker is made
-//! with (its knobs, the features it does without, the parts its values hold), and the labels of the inputs
-//! it reads, the empty value of an input nothing came for among them. Two values of one label hold
-//! the same; two holding the same may have two labels (a world edited and edited back). What was
-//! kept of the very value and given back ([`crate::Port::kept_as`](fn@crate::Port::kept_as)) is that value, and no
-//! input of the label; what another component kept is, so a value made from it says so.
+//! node instance's output is labelled by the code of its maker ([`crate::far::Code`]), what the
+//! maker is made with (its knobs, the features it does without, the parts its values hold), and the
+//! labels of the inputs it reads, the empty value of an input nothing came for among them. Two
+//! values of one label hold the same; two holding the same may have two labels (a world edited and
+//! edited back). What was kept of the very value and given back
+//! ([`crate::Port::kept_as`](fn@crate::Port::kept_as)) is that value, and no input of the label;
+//! what another node kept is, so a value made from it says so.
 //!
 //! What depends on more than that has no label, and why is said: a value over a late edge or made
 //! on a cycle, a state going on from itself by anything but changes, what one run alone received of
 //! changes, a function stated not pure, code the build derived no digest of. So has the state of a
 //! node made partly before and partly after a knob was set further back, and one that started over,
-//! until its changes are given whole ([`crate::Program::restarted`]).
+//! until its changes are given whole ([`crate::CompiledPipeline::restarted`]).
 //!
 //! Digested is only what a node asks for ([`crate::Port::labelled`](fn@crate::Port::labelled)) and
 //! what that is made of: where none asks, no value is looked at.
@@ -26,9 +27,9 @@ use std::{
 };
 
 use crate::{
-    Component, Library,
+    Node, Library,
     input::{Input, InputElement},
-    structure::{BuiltStructure, NodeSpec},
+    pipeline::{BuiltPipeline, InstanceSpec},
 };
 
 /// A digest of all a value was made from and by, the same in every process. Shown as 32 hexadecimal
@@ -148,7 +149,8 @@ pub(crate) struct Made {
     /// values of one. None where nothing came yet.
     pub(crate) by: Option<Label>,
     /// Per input node of changes it is made of, when that was last given whole
-    /// ([`crate::Program::restarted`]), by a number growing with each (0: never but at the start).
+    /// ([`crate::CompiledPipeline::restarted`]), by a number growing with each (0: never but at the
+    /// start).
     pub(crate) whole: Arc<BTreeMap<String, u64>>,
     /// Whether anything but empty changes, and what arrived of nothing, is in it.
     pub(crate) any: bool,
@@ -173,11 +175,11 @@ impl Labelled {
     }
 }
 
-/// The nodes and input nodes of a structure whose values are labelled: those stating so, those
+/// The nodes and input nodes of a pipeline whose values are labelled: those stating so, those
 /// keeping what they make on disk, and all they are made of. None where no node does.
 #[derive(Debug, Default)]
 pub(crate) struct Asking {
-    nodes: HashSet<String>,
+    instances: HashSet<String>,
     inputs: HashMap<String, Start>,
 }
 
@@ -188,7 +190,7 @@ struct Start {
     changes: bool,
     /// Open functions enter by it.
     opened: bool,
-    /// The digest of its value as the structure gives it.
+    /// The digest of its value as the pipeline gives it.
     given: Label,
     /// That value is empty.
     empty: bool,
@@ -212,14 +214,14 @@ impl Entered {
 }
 
 impl Asking {
-    /// Of `structure`, its input nodes `inputs` nodes of it, `component` declaring each node.
-    pub(crate) fn of(structure: &BuiltStructure, inputs: &[Input], component: impl Fn(&NodeSpec) -> Option<Component>) -> Asking {
-        let asks = |n: &&NodeSpec| component(n).is_some_and(|c| c.outputs.iter().any(|o| o.labelled) || c.inputs.iter().any(|i| i.kept_as.is_some()));
-        let mut todo: Vec<&str> = structure.nodes.iter().filter(asks).map(|n| n.id.as_str()).collect();
-        let mut nodes = HashSet::new();
+    /// Of `pipeline`, its input nodes `inputs` nodes of it, `node` declaring each node.
+    pub(crate) fn of(pipeline: &BuiltPipeline, inputs: &[Input], node: impl Fn(&InstanceSpec) -> Option<Node>) -> Asking {
+        let asks = |n: &&InstanceSpec| node(n).is_some_and(|c| c.outputs.iter().any(|o| o.labelled) || c.inputs.iter().any(|i| i.kept_as.is_some()));
+        let mut todo: Vec<&str> = pipeline.instances.iter().filter(asks).map(|n| n.id.as_str()).collect();
+        let mut instances = HashSet::new();
         while let Some(id) = todo.pop() {
-            if nodes.insert(id.to_string()) {
-                todo.extend(structure.edges.iter().filter(|e| e.to.node == id).map(|e| e.from.node.as_str()));
+            if instances.insert(id.to_string()) {
+                todo.extend(pipeline.edges.iter().filter(|e| e.to.instance == id).map(|e| e.from.instance.as_str()));
             }
         }
         let start = |i: &Input| Start {
@@ -229,17 +231,17 @@ impl Asking {
             empty: i.given().is_none_or(|w| w.is_empty()),
             knobs: i.knob_values().into_iter().fold(Digest::of("knobs"), Digest::bits).end(),
         };
-        let asked = inputs.iter().filter(|i| nodes.contains(&i.node)).map(|i| (i.node.clone(), start(i))).collect();
-        Asking { nodes, inputs: asked }
+        let asked = inputs.iter().filter(|i| instances.contains(&i.instance)).map(|i| (i.instance.clone(), start(i))).collect();
+        Asking { instances, inputs: asked }
     }
 
     pub(crate) fn none(&self) -> bool {
-        self.nodes.is_empty()
+        self.instances.is_empty()
     }
 
-    /// Whether the values of node `id` are labelled.
+    /// Whether the values of node instance `id` are labelled.
     pub(crate) fn has(&self, id: &str) -> bool {
-        self.nodes.contains(id)
+        self.instances.contains(id)
     }
 
     /// The input nodes labelled, by name.
@@ -288,7 +290,7 @@ impl Asking {
         Some(if start.changes { Entered { of: before.of.map(after), ..before } } else { before })
     }
 
-    /// Input node `name` holds from now on what the structure gives it alone, given whole by the
+    /// Input node `name` holds from now on what the pipeline gives it alone, given whole by the
     /// number `whole`.
     pub(crate) fn as_given(&self, name: &str, whole: u64) -> Option<Entered> {
         let start = self.inputs.get(name)?;
@@ -327,8 +329,8 @@ fn value(element: &InputElement, words: &[u32]) -> Label {
     parts.into_iter().fold(Digest::of("value").text(&element.ty), |d, p| d.text(p)).words(words).end()
 }
 
-/// The digest of the code component `name` runs, as `lib`'s build derived it: every part it runs
-/// and every part each program does, with the features the library was built with; or that it is
+/// The digest of the code node `name` runs, as `lib`'s build derived it: every part it runs
+/// and every part each pipeline does, with the features the library was built with; or that it is
 /// not known.
 pub(crate) fn code(lib: &Library, name: &str) -> Result<Label, Arc<str>> {
     let code = lib.code();

@@ -1,14 +1,14 @@
-//! What a run starts from and what crosses: late values, the states of the nodes made again
-//! for late, crossing and arriving open functions.
+//! What a run starts from and what crosses: late values, the states of the node instances made
+//! again for late, crossing and arriving open functions.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::asynchronous::{Gift, Tap};
-use super::{Program, Slot, arrived::FarOpen, failure::Failure, over_gates::OverGate};
+use super::{CompiledPipeline, Slot, arrived::FarOpen, failure::Failure, over_gates::OverGate};
 
-/// The state words of several nodes ([`Program::closure_of`]) as their layout (per entry its
-/// count of bindings and each one's length) and all their words after each other.
+/// The state words of several node instances ([`CompiledPipeline::closure_of`]) as their layout
+/// (per entry its count of bindings and each one's length) and all their words after each other.
 fn laid_out(states: &[Vec<Vec<u32>>]) -> (Vec<u32>, Vec<u32>) {
     let (mut layout, mut words) = (vec![], vec![]);
     for bindings in states {
@@ -33,8 +33,8 @@ fn taken_apart(layout: &[u32], mut words: &[u32]) -> Vec<Vec<Vec<u32>>> {
     states
 }
 
-/// The state words of several nodes as one sequence ([`Program::closure_words`]): their
-/// layout's length, their layout, their words.
+/// The state words of several node instances as one sequence ([`CompiledPipeline::closure_words`]):
+/// their layout's length, their layout, their words.
 fn encode_states(states: &[Vec<Vec<u32>>]) -> Vec<u32> {
     let (layout, words) = laid_out(states);
     [vec![layout.len() as u32], layout, words].concat()
@@ -56,11 +56,11 @@ fn knobs_of(words: &[u32]) -> Vec<f64> {
     words.as_chunks::<2>().0.iter().map(|w| f64::from_bits(w[0] as u64 | (w[1] as u64) << 32)).collect()
 }
 
-impl Program {
+impl CompiledPipeline {
     /// Gives each late slot the value its source held at the end of the run before, or the
     /// empty value of its type where it held none (the first run). One whose reader states what
     /// it starts as is given that, and a grid's that changed size is made empty, where it is
-    /// read ([`Program::fit_late`]).
+    /// read ([`CompiledPipeline::fit_late`]).
     pub(super) fn carry_late(&mut self) {
         self.starting.clear();
         let mut late: Vec<(usize, usize)> = self.plan.late.iter().map(|(&l, &s)| (l, s)).collect();
@@ -98,12 +98,12 @@ impl Program {
     /// Gives each slot a late edge carrying open functions binds (`Plan::empty`) the value its
     /// source gave at the end of the run before (natively: that value, which holds the state
     /// it was made over), its type's empty value where its source held that value as the run
-    /// before ended ([`Program::begin_empty`]), or where what it held then is nowhere
-    /// ([`Program::begins_late`]); and each shadow its
+    /// before ended ([`CompiledPipeline::begin_empty`]), or where what it held then is nowhere
+    /// ([`CompiledPipeline::begins_late`]); and each shadow its
     /// original's state as it stands now, at the run's start, on every engine code calling it
     /// runs on: those words themselves, or a copy where they are written in place before a
-    /// caller runs ([`Program::shadow_copy`]). One given it in a run left, which its original may
-    /// have gone on from since, holds it ([`super::gone_on`]).
+    /// caller runs ([`CompiledPipeline::shadow_copy`]). One given it in a run left, which its
+    /// original may have gone on from since, holds it ([`super::gone_on`]).
     pub(super) fn carry_open(&mut self) {
         self.counted.runs_begun += 1;
         let held_empty = std::mem::take(&mut self.empty_now);
@@ -113,7 +113,7 @@ impl Program {
         for (s, o) in late {
             self.give_knobs(s, self.words_knobs(o));
         }
-        let mut kept: Vec<usize> = self.kept_nodes.iter().copied().filter(|&s| !self.stands.holds_before(s)).collect();
+        let mut kept: Vec<usize> = self.kept_instances.iter().copied().filter(|&s| !self.stands.holds_before(s)).collect();
         kept.sort_by(|a, b| b.cmp(a));
         for s in kept {
             let words = self.words_now(self.plan.shadow[&s]);
@@ -126,8 +126,8 @@ impl Program {
             if self.plan.shadow[&s] == s {
                 continue;
             }
-            let port = self.plan.nodes[s].slots.iter().position(|&x| x == slot).expect("its writer's slot");
-            let source = self.plan.nodes[self.plan.shadow[&s]].slots[port];
+            let port = self.plan.instances[s].slots.iter().position(|&x| x == slot).expect("its writer's slot");
+            let source = self.plan.instances[self.plan.shadow[&s]].slots[port];
             let before = std::mem::take(&mut self.last[source]).native;
             let nothing = held_empty.contains(&source) || self.begins_late(s);
             let native = match before {
@@ -148,8 +148,9 @@ impl Program {
             let o = self.plan.shadow[&s];
             self.state_on(e, o);
             if !self.states[o].copies.contains_key(&e) {
-                // Made again for what crosses or arrives, and given nothing yet: its node's own.
-                let words = self.with_node(o, |d| d.words());
+                // Made again for what crosses or arrives, and given nothing yet: its node
+                // instance's own.
+                let words = self.with_instance(o, |d| d.words());
                 let buffers = self.upload_all(e, &words);
                 self.states[o].copies.entry(e).or_default().buffers = buffers;
             }
@@ -173,15 +174,17 @@ impl Program {
         }
     }
 
-    /// Gives the nodes made again for open functions that arrive from another program
+    /// Gives the node instances made again for open functions that arrive from another pipeline
     /// (`arrived_shadows`) the state words that arrived this run: natively taken by the node
-    /// object, on each engine holding words calling them uploaded there. Where none arrived
-    /// and none is held, the slot holds its type's empty value and they are not called natively.
+    /// instance object, on each engine holding words calling them uploaded there. Where none
+    /// arrived and none is held, the slot holds its type's empty value and they are not called
+    /// natively.
     pub(super) fn carry_arrived(&mut self) {
         for k in 0..self.arriving.len() {
             let mut held = self.arriving[k].held.take();
             let arrived = match &self.arriving[k].tap {
-                // Given as the far machine's run ends, within the run (`Program::cross_far`).
+                // Given as the far machine's run ends, within the run
+                // (`CompiledPipeline::cross_far`).
                 Tap::Run(..) => continue,
                 Tap::Input(name) => {
                     let name = name.clone();
@@ -195,34 +198,35 @@ impl Program {
     }
 
     /// Runs function `f` of the far run `far_open[k]` on engine `e`: given first the state words
-    /// of the nodes the open functions entering it are made over, as they stand now; as it ends,
-    /// the nodes made again for those leaving it take the words it was given.
+    /// of the node instances the open functions entering it are made over, as they stand now; as it
+    /// ends, the node instances made again for those leaving it take the words it was given.
     pub(super) fn cross_far(&mut self, k: usize, f: usize, e: usize) {
-        let FarOpen { node, gifts, .. } = self.far_open[k].clone();
+        let FarOpen { instance, gifts, .. } = self.far_open[k].clone();
         let words = gifts.iter().map(|(_, gift)| match gift {
             Gift::Open(ids, values, empties) => self.closure_state(ids, values, empties),
             Gift::Stored(_) => unreachable!("open functions entering"),
         });
         let words: Vec<Vec<u32>> = words.collect();
-        fn run(p: &mut Program, node: usize) -> &mut crate::far::Running {
-            p.dynamic[node].as_any_mut().downcast_mut().expect("a far run")
+        fn run(p: &mut CompiledPipeline, instance: usize) -> &mut crate::far::Running {
+            p.dynamic[instance].as_any_mut().downcast_mut().expect("a far run")
         }
-        run(self, node).give_open(words);
-        self.run_on(node, f, e, None);
-        let left = run(self, node).left_open().to_vec();
-        self.left_there(node, &left);
+        run(self, instance).give_open(words);
+        self.run_on(instance, f, e, None);
+        let left = run(self, instance).left_open().to_vec();
+        self.left_there(instance, &left);
     }
 
-    /// The nodes made again for the open functions leaving far run `node` take `left`, the state
-    /// words each is made over there.
-    pub(super) fn left_there(&mut self, node: usize, left: &[Vec<u32>]) {
-        let of = self.far_open.iter().find(|o| o.node == node).map_or(vec![], |o| o.arriving.clone());
+    /// The node instances made again for the open functions leaving far run `instance` take `left`,
+    /// the state words each is made over there.
+    pub(super) fn left_there(&mut self, instance: usize, left: &[Vec<u32>]) {
+        let of = self.far_open.iter().find(|o| o.instance == instance).map_or(vec![], |o| o.arriving.clone());
         for (words, k) in left.iter().zip(of) {
             self.give_arrived(k, Some(words));
         }
     }
 
-    /// Gives the nodes made again for the arriving open functions `arriving[k]` the state words
+    /// Gives the node instances made again for the arriving open functions `arriving[k]` the state
+    /// words
     /// `arrived`; none: their slot holds its type's empty value.
     fn give_arrived(&mut self, k: usize, arrived: Option<&[u32]>) {
         let (root, shadows) = (self.arriving[k].root, self.arriving[k].shadows.clone());
@@ -247,19 +251,19 @@ impl Program {
         }
     }
 
-    /// Gives `shadows`, nodes made again for open functions, the state words that crossed or
-    /// arrived for them (per node, in their order): natively taken by the node object, on each
-    /// engine holding words calling them uploaded there. Given none, each not given words yet
-    /// takes its node object's own where it is called.
+    /// Gives `shadows`, node instances made again for open functions, the state words that crossed
+    /// or arrived for them (per node instance, in their order): natively taken by the node instance
+    /// object, on each engine holding words calling them uploaded there. Given none, each not given
+    /// words yet takes its node instance object's own where it is called.
     fn give_states(&mut self, shadows: &[usize], states: Option<&[Vec<Vec<u32>>]>) {
         for (i, &s) in shadows.iter().enumerate() {
             let words = match states {
                 Some(states) => states[i].clone(),
-                None if self.states[s].copies.is_empty() => self.with_node(s, |d| d.words()),
+                None if self.states[s].copies.is_empty() => self.with_instance(s, |d| d.words()),
                 None => continue,
             };
             if states.is_some() && self.dynamic[s].takes_words() {
-                self.with_node(s, |d| d.take_words(words.clone()));
+                self.with_instance(s, |d| d.take_words(words.clone()));
             }
             let engines: Vec<usize> = self.shadow_engines.get(&s).map_or(vec![], |e| e.iter().copied().collect());
             for e in engines {
@@ -274,23 +278,23 @@ impl Program {
         }
     }
 
-    /// Runs function `f` of gate `over_gates[k]` on engine `e`: the state words of the nodes the
-    /// open functions it carries are made over, as they stand now, cross it, and the nodes made
-    /// again past it take what arrived.
+    /// Runs function `f` of gate `over_gates[k]` on engine `e`: the state words of the node
+    /// instances the open functions it carries are made over, as they stand now, cross it, and the
+    /// node instances made again past it take what arrived.
     pub(super) fn cross_closure(&mut self, k: usize, f: usize, e: usize) {
         let OverGate { gate, closure, values, empties, .. } = self.over_gates[k].clone();
         let near: Vec<usize> = empties.into_iter().map(|e| e.0).collect();
         let (layout, words) = laid_out(&self.closure_of(&closure, &values, &near));
-        self.with_node(gate, |d| d.take_words(vec![layout, words]));
+        self.with_instance(gate, |d| d.take_words(vec![layout, words]));
         self.run_on(gate, f, e, None);
         self.crossed(k);
     }
 
-    /// The nodes made again past gate `over_gates[k]` take what arrived there in this run.
+    /// The node instances made again past gate `over_gates[k]` take what arrived there in this run.
     pub(super) fn crossed(&mut self, k: usize) {
         let OverGate { gate, closure, shadows, carried, empties, .. } = self.over_gates[k].clone();
         let far: Vec<usize> = empties.into_iter().map(|e| e.1).collect();
-        let states = self.with_node(gate, |d| {
+        let states = self.with_instance(gate, |d| {
             let [layout, words] = &d.words()[..] else { unreachable!("a gate of open functions") };
             taken_apart(layout, words)
         });
@@ -303,7 +307,7 @@ impl Program {
     }
 
     /// Gives each of `carried` (`Carried`) its value's words, the entries of `states` after
-    /// the first `after` (the nodes').
+    /// the first `after` (the node instances').
     fn give_carried(&mut self, carried: &[usize], states: &[Vec<Vec<u32>>], after: usize) {
         for (j, &c) in carried.iter().enumerate() {
             let words = states[after + j][0].clone();
@@ -311,28 +315,30 @@ impl Program {
         }
     }
 
-    /// The state words of nodes `ids`, as they stand after a run, then the stored words of the
-    /// values `values` their open functions read (node id, input), then whether each output
-    /// `empties` (node id, output) holds its type's empty value, then the knobs each node's
-    /// state was made with, in one sequence the program reading them takes apart ([`decode_states`]): how open functions over them cross to
-    /// another program.
+    /// The state words of node instances `ids`, as they stand after a run, then the stored words of
+    /// the values `values` their open functions read (node instance id, input), then whether each
+    /// output
+    /// `empties` (node instance id, output) holds its type's empty value, then the knobs each node
+    /// instance's state was made with, in one sequence the pipeline reading them takes apart
+    /// ([`decode_states`]): how open functions over them cross to another pipeline.
     pub(crate) fn closure_words(&mut self, ids: &[String], values: &[(String, usize)], empties: &[(String, usize)]) -> Result<Vec<u32>, Failure> {
         self.contained(|p| p.closure_state(ids, values, empties))
     }
 
-    /// [`Program::closure_words`], without containing a crash.
+    /// [`CompiledPipeline::closure_words`], without containing a crash.
     pub(super) fn closure_state(&mut self, ids: &[String], values: &[(String, usize)], empties: &[(String, usize)]) -> Vec<u32> {
-        let at = |id: &str| self.plan.nodes.iter().position(|n| n.id == id).expect("a node of the program");
-        let nodes: Vec<usize> = ids.iter().map(|id| at(id)).collect();
+        let at = |id: &str| self.plan.instances.iter().position(|n| n.id == id).expect("a node instance of the pipeline");
+        let instances: Vec<usize> = ids.iter().map(|id| at(id)).collect();
         let values: Vec<(usize, usize)> = values.iter().map(|(id, i)| (at(id), *i)).collect();
-        let empties: Vec<usize> = empties.iter().map(|(id, o)| self.plan.nodes[at(id)].slots[*o]).collect();
-        let mut states = self.closure_of(&nodes, &values, &empties);
-        states.extend(nodes.iter().map(|&n| vec![knob_words(&self.words_knobs(n))]));
+        let empties: Vec<usize> = empties.iter().map(|(id, o)| self.plan.instances[at(id)].slots[*o]).collect();
+        let mut states = self.closure_of(&instances, &values, &empties);
+        states.extend(instances.iter().map(|&n| vec![knob_words(&self.words_knobs(n))]));
         encode_states(&states)
     }
 
-    /// The state words of node `m` as they stand now; a node made again for open functions that
-    /// crossed or arrived, or as its original ended the run before: the words it was given.
+    /// The state words of node instance `m` as they stand now; a node instance made again for open
+    /// functions that crossed or arrived, or as its original ended the run before: the words it was
+    /// given.
     fn words_now(&mut self, m: usize) -> Vec<Vec<u32>> {
         match self.states[m].owner {
             _ if self.given.contains_key(&m) => self.given[&m].clone(),
@@ -340,28 +346,29 @@ impl Program {
                 self.state_on(o, m);
                 self.copied_back(o, m)
             }
-            None => self.with_node(m, |d| d.words()),
+            None => self.with_instance(m, |d| d.words()),
         }
     }
 
-    /// The state words of `nodes`, each as [`Program::words_now`] has them. After them, each as
-    /// one more entry of one binding, the stored words of the values the inputs `values` (node, input) read this run; then
-    /// per slot of `empties`, 1 where it holds its type's empty value, else 0.
-    fn closure_of(&mut self, nodes: &[usize], values: &[(usize, usize)], empties: &[usize]) -> Vec<Vec<Vec<u32>>> {
+    /// The state words of `instances`, each as [`CompiledPipeline::words_now`] has them. After
+    /// them, each as one more entry of one binding, the stored words of the values the inputs
+    /// `values` (node instance, input) read this run; then per slot of `empties`, 1 where it holds
+    /// its type's empty value, else 0.
+    fn closure_of(&mut self, instances: &[usize], values: &[(usize, usize)], empties: &[usize]) -> Vec<Vec<Vec<u32>>> {
         let mut out = vec![];
-        for &m in nodes {
+        for &m in instances {
             // Made as its original ended the run before: given those words from the next
             // run on (in this one, the first, it holds the empty value: words unused); one
             // made so itself is kept too, its words of the run before taken from there.
             let mut s = m;
             while let Some(&o) = self.plan.shadow.get(&s).filter(|&&o| o != s) {
-                self.kept_nodes.insert(s);
+                self.kept_instances.insert(s);
                 s = o;
             }
             out.push(self.words_now(m));
         }
         for &(m, i) in values {
-            let slot = self.plan.nodes[m].bound[i].expect("a value read is bound");
+            let slot = self.plan.instances[m].bound[i].expect("a value read is bound");
             out.push(vec![self.words_of(slot)]);
         }
         for slot in empties {

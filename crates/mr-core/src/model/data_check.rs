@@ -1,15 +1,15 @@
 //! Whether a value is well formed: checks an edge type states once with its stored form, and what
 //! each reader does where one finds something.
 //!
-//! What enters a structure at an input node was made outside it and is not trusted. The type says
+//! What enters a pipeline at an input node was made outside it and is not trusted. The type says
 //! what is wrong with a value ([`Stored::checks`](field@Stored::checks)), its readers whether they
 //! go on without what is wrong ([`Port::goes_on`]: a warning) or not (an error, what holds where a
 //! reader says nothing: it has not said what it would do), or need no such look at all
 //! ([`Port::leaves_out`], with why): a check every reader leaves out is not computed. A type may
 //! state a check it does not count as well-formedness, such as that a list holds anything: only a
-//! reader naming it asks it. The program asks them as a value enters
-//! ([`crate::Program::set_input`]) or arrives from another machine ([`crate::far`]), not as it is
-//! read; what one node makes for another in one machine is asked nothing.
+//! reader naming it asks it. The pipeline asks them as a value enters
+//! ([`crate::CompiledPipeline::set_input`]) or arrives from another machine ([`crate::far`]), not
+//! as it is read; what one node makes for another in one machine is asked nothing.
 use super::*;
 
 /// A check of the values of one type, stated by the edge type.

@@ -1,4 +1,4 @@
-# Features, and an unchanged frame
+# Features, and an unchanged run
 
 Lighting, textures, transparency, fog and the like are *features*. A renderer supports those its
 nodes can carry through to the output, and the view asks for the ones wanted. Where the view says
@@ -7,7 +7,7 @@ nothing of a feature, it is asked for if the world shown uses it.
 ## Asked for or not
 
 The world `textured` has pictures on its cubes, and the world `glass_shell` a cube of glass around
-another. The program is the same on both sides of each row; the feature is asked for on the left,
+another. The pipeline is the same on both sides of each row; the feature is asked for on the left,
 because the world uses it, and the view says no to it on the right.
 
 | Asked for | Not asked for |
@@ -54,9 +54,9 @@ What a renderer supports is worked out from its nodes. `target/release/multirend
 All it supports but `lighting` was not asked for, so it is named as left out.
 Asking for one that is not supported is [refused](refusals.md).
 
-## A frame in which nothing changed
+## A run in which nothing changed
 
-A function runs again only when something it reads has changed. `time` says what the last frame ran:
+A function runs again only when something it reads has changed. `time` says what the last run called:
 
 ```console
 $ target/release/multirenderer time spine 64x40 5 --world=forest
@@ -65,7 +65,7 @@ $ target/release/multirenderer time spine 64x40 5 --world=forest
 ```
 
 Nothing: the camera stood still, and so did the world. When 24 cells of the world change in every
-frame, only what depends on them runs; the camera does not:
+run, only what depends on them runs; the camera does not:
 
 ```console
 $ target/release/multirenderer time spine 64x40 5 --world=forest world.edits=24

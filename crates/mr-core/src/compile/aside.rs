@@ -1,14 +1,15 @@
-//! What is compiled or built for a program on a thread beside what runs, and when it is waited for.
+//! What is compiled or built for a pipeline on a thread beside what runs, and when it is waited
+//! for.
 //!
 //! Every such thread is begun here ([`Aside`]) and held by what takes what it makes. That dropped,
 //! nobody takes it: the thread is told, and ends at its next step ([`goes_on`]), of which the
-//! longest are the build of one function, the judging of a structure and the wait for one far
+//! longest are the build of one function, the judging of a pipeline and the wait for one far
 //! machine to answer ([`Options::machine_wait`](super::Options)); a step begun is not broken off.
 //!
-//! A program dropped waits for none of them where another is alive, as where one takes over from it.
-//! The last one dropped waits for all left, a step each at most, side by side: one running past the
-//! programs can still be using a device when the process ends and the device's driver is torn down
-//! under it ([`Alive`]).
+//! A pipeline dropped waits for none of them where another is alive, as where one takes over from
+//! it. The last one dropped waits for all left, a step each at most, side by side: one running past
+//! the pipelines can still be using a device when the process ends and the device's driver is torn
+//! down under it ([`Alive`]).
 use std::{
     cell::RefCell,
     io,
@@ -28,7 +29,7 @@ pub(super) fn left() -> bool {
     LEFT.with_borrow(|l| l.as_ref().is_some_and(|l| l.load(Ordering::Relaxed)))
 }
 
-/// Asked before each step of making a program: an error, which nobody hears, where it is [`left`].
+/// Asked before each step of making a pipeline: an error, which nobody hears, where it is [`left`].
 pub(super) fn goes_on() -> Result<(), Vec<Invalid>> {
     match left() {
         true => Err(vec![Invalid::new(Why::Failed, "the compiler", "left off: nobody takes what it makes")]),
@@ -36,7 +37,7 @@ pub(super) fn goes_on() -> Result<(), Vec<Invalid>> {
     }
 }
 
-/// A thread making something for a program beside what runs, for as long as this is held.
+/// A thread making something for a pipeline beside what runs, for as long as this is held.
 pub(super) struct Aside {
     left: Arc<AtomicBool>,
     /// None once it is dropped.
@@ -68,20 +69,20 @@ impl Drop for Aside {
     }
 }
 
-/// The programs alive in this process, and the threads making something for programs dropped.
+/// The pipelines alive in this process, and the threads making something for pipelines dropped.
 struct Living {
-    programs: usize,
+    pipelines: usize,
     left: Vec<JoinHandle<()>>,
 }
 
 fn living() -> MutexGuard<'static, Living> {
-    static LIVING: Mutex<Living> = Mutex::new(Living { programs: 0, left: vec![] });
+    static LIVING: Mutex<Living> = Mutex::new(Living { pipelines: 0, left: vec![] });
     LIVING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Held by a program while it is there, dropped after all else it holds (module doc). One made on a
-/// thread begun here counts only once it takes over: until then it goes with the program it is made
-/// for, and its own thread, dropping it, cannot wait for itself.
+/// Held by a pipeline while it is there, dropped after all else it holds (module doc). One made on
+/// a thread begun here counts only once it takes over: until then it goes with the pipeline it is
+/// made for, and its own thread, dropping it, cannot wait for itself.
 pub(super) struct Alive {
     counts: bool,
 }
@@ -89,7 +90,7 @@ pub(super) struct Alive {
 impl Alive {
     pub(super) fn new() -> Alive {
         let counts = LEFT.with_borrow(Option::is_none);
-        living().programs += usize::from(counts);
+        living().pipelines += usize::from(counts);
         Alive { counts }
     }
 }
@@ -101,8 +102,8 @@ impl Drop for Alive {
         }
         let left = {
             let mut l = living();
-            l.programs -= 1;
-            if l.programs == 0 { std::mem::take(&mut l.left) } else { vec![] }
+            l.pipelines -= 1;
+            if l.pipelines == 0 { std::mem::take(&mut l.left) } else { vec![] }
         };
         // Waited for outside the lock.
         for thread in left {

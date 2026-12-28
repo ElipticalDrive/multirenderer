@@ -1,10 +1,10 @@
-//! A component's scalar function compared bit for bit with its type's reference over made
-//! inputs, ties among them, for its own unit test: the first check of a new component, taking
+//! A node's scalar function compared bit for bit with its type's reference over made
+//! inputs, ties among them, for its own unit test: the first check of a new node, taking
 //! seconds where the check against the reference through the library takes minutes.
 //!
 //! ```text
 //! use crate::same_bits::{Made, same_bits};
-//! // A function and its reference, here the same; a component's test compares its own scalar
+//! // A function and its reference, here the same; a node's test compares its own scalar
 //! // function with its node type's (e.g. `ray_query::nearest_cell_in`).
 //! let half = |x: &f32| (x * 0.5).to_bits();
 //! let answers = same_bits(4000, 1, |m: &mut Made, _| m.tie(-2.0, 2.0), half, half);

@@ -1,17 +1,17 @@
-//! Ports: what a component's inputs and outputs carry, what a node needs of them and the features
-//! they exist only with.
+//! Ports: what a node's inputs and outputs carry, what a node instance needs of them and the
+//! features they exist only with.
 use super::*;
 
 /// A value on an edge, as the system holds it. Its concrete type is the port's carried type.
 pub type Value = Box<dyn Any + Send + Sync>;
 
-/// An input or output of a component. Two ports match when they carry the same Rust type; each
+/// An input or output of a node. Two ports match when they carry the same Rust type; each
 /// edge type defines the carried type of its values (an `Arc` of a trait object for a type of
 /// open functions, a stored form for a grid or a set of items). Edge types give constructors
 /// that also say what code of each API needs of the type ([`Port::code`], [`Port::stored`]).
 #[derive(Clone, Debug)]
 pub struct Port {
-    /// The port's name on its component.
+    /// The port's name on its node.
     pub name: &'static str,
     /// The Rust type the port carries; ports match when these are equal.
     pub ty: TypeId,
@@ -24,14 +24,14 @@ pub struct Port {
     /// after them, kept whatever parts it holds ([`Port::holding`]).
     pub own_code: Vec<(&'static str, &'static str)>,
     /// The type's stored form, if it has one: values as words, how they cross between
-    /// devices and how code of an API that holds words sees them. Of a component's port as
+    /// devices and how code of an API that holds words sees them. Of a node's port as
     /// declared, ask [`Port::stored_form`]: a port standing as one member has none of its own.
     /// This field is the form of a port of a plan, whose members are ports of their own.
     pub stored: Option<Stored>,
     /// The ways its type states for values of it to divide into pieces and join back
-    /// ([`crate::Split`], or by its stored form), each of a name of its own; a program names one
-    /// where it splits ([`crate::structure::Node::by`]), and the first is the type's default.
-    /// None: a value of it is not split.
+    /// ([`crate::Split`], or by its stored form), each of a name of its own; a pipeline names one
+    /// where it splits ([`crate::pipeline::NodeInstance::by`]), and the first is the type's
+    /// default. None: a value of it is not split.
     pub splittings: Vec<crate::Splitting>,
     /// The ways its type states of its own for a value to become a raw stream and be read back
     /// ([`crate::Way`]); with the one its stored form gives, [`Port::ways`].
@@ -64,7 +64,7 @@ pub struct Port {
     pub kept_as: Option<&'static str>,
     /// For an input: the output (by name) of its own node that it reads
     /// ([`Port::reads_own`](fn@Port::reads_own)), by an asynchronous edge the system makes; no
-    /// edge of a program enters it.
+    /// edge of a pipeline enters it.
     pub reads_own: Option<&'static str>,
     /// For an input: whether it is a list ([`Port::list`](fn@Port::list)).
     pub list: bool,
@@ -121,15 +121,15 @@ pub struct Port {
     pub category: Option<Category>,
     /// For an output of a reference: the output (by name) of the same type whose truth it
     /// gives: what that output's contract approximates, worked without the contract's rounding.
-    /// It is no part of the node's type; a component compared with the reference is held to
-    /// the contract and scored against the truth beside it ([`crate::check::TRUTH`]). For an
+    /// It is no part of the node instance's type; a node compared with the reference is held to
+    /// the contract and scored against the truth beside it ([`crate::scoring::TRUTH`]). For an
     /// output of a generator: the output whose value approximates it, so a check knows the truth of
     /// what it feeds ([`Port::towards`](field@Port::towards)).
     pub truth_of: Option<&'static str>,
     /// For an output: the input (by name) of its type whose truth it is made to come nearer to
     /// than that input is. A check then feeds that input by the generators giving the truth of
     /// what they give too ([`Port::truth_of`](field@Port::truth_of)), which feed no other input, and
-    /// measures how far the output and the input each are from it ([`crate::check::Towards`]):
+    /// measures how far the output and the input each are from it ([`crate::scoring::Towards`]):
     /// a measurement beside the comparison with the reference, failing nothing.
     pub towards: Option<&'static str>,
     /// For an output: whether its values are labelled ([`Port::labelled`](fn@Port::labelled)).
@@ -158,24 +158,25 @@ pub struct Port {
     /// Where values of its type are said by several makers at once: how those of one moment, one of
     /// each, are one value ([`Port::together`](fn@Port::together)).
     pub together: Option<ChangesJoin>,
-    /// The field of its type's stored form holding which frame a value is of
+    /// The field of its type's stored form holding which run a value is of
     /// ([`Port::numbered`](fn@Port::numbered)).
     pub numbered: Option<&'static str>,
-    /// Whether a structure has one input node of its type and no second ([`Port::one_input`](fn@Port::one_input)).
+    /// Whether a pipeline has one input node of its type and no second
+    /// ([`Port::one_input`](fn@Port::one_input)).
     pub one_input: bool,
-    /// The generators its type supplies, by name (components meaning
+    /// The generators its type supplies, by name (nodes meaning
     /// [`crate::Meaning::Generator`]), stated by the edge type and nowhere else: all that a
     /// check feeds an input of the type, so a part added to the library feeds nobody until a
     /// type lists it. Of those giving what the input reads, the first is its reference
     /// generator, feeding it in every run, each other tried in a run of its own
-    /// ([`crate::check`]). One may be made from other generators' values (the hits of a query
+    /// ([`crate::scoring`]). One may be made from other generators' values (the hits of a query
     /// along a camera's rays).
     pub generators: &'static [&'static str],
     /// For a type with parts: those it gives itself of a value whose provider does not give
     /// them, and how ([`Follows`]), stated by the edge type.
     pub follows: Option<Follows>,
-    /// For an output: whether its node only hands on a value written before
-    /// (an input node, a gate, an arrival): the system's own say so, no component of a library.
+    /// For an output: whether its node instance only hands on a value written before
+    /// (an input node, a gate, an arrival): the system's own say so, no node of a library.
     pub handed_on: bool,
 }
 
@@ -183,7 +184,7 @@ pub struct Port {
 /// a name and one sentence saying what it is, declared once by the edge type with its port
 /// ([`Port::category`](field@Port::category)). A container type's category is of its
 /// element's ([`Category::of`]): its name is the container's, "of", and the element's. It
-/// declares, knowing no node, the kinds of information its values carry ([`Kind`]).
+/// declares, knowing no node, the kinds of information its values carry ([`InformationKind`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Category {
     /// The category's own name (for a container, without its element's).
@@ -193,7 +194,7 @@ pub struct Category {
     /// For a container type: its element's category.
     pub of: Option<&'static Category>,
     /// The kinds of information its values carry (a container's: these and its element's).
-    pub kinds: &'static [Kind],
+    pub kinds: &'static [InformationKind],
 }
 
 /// A kind of information values of a type carry, declared by the library: a name and what it
@@ -201,7 +202,7 @@ pub struct Category {
 /// feature the kinds it concerns ([`Feature::concerns`](field@Feature::concerns)); an output is
 /// asked a feature only by a reader whose type carries a kind it concerns ([`crate::features`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Kind {
+pub struct InformationKind {
     /// The kind's name.
     pub name: &'static str,
     /// What the kind is.
@@ -214,11 +215,11 @@ impl Category {
         Category { name, doc, of: None, kinds: &[] }
     }
     /// This category, its values carrying the kinds of information `kinds`.
-    pub const fn carrying(self, kinds: &'static [Kind]) -> Category {
+    pub const fn carrying(self, kinds: &'static [InformationKind]) -> Category {
         Category { kinds, ..self }
     }
     /// Whether its values carry kind `kind`: its own kinds or, for a container, its element's.
-    pub fn carries(&self, kind: &Kind) -> bool {
+    pub fn carries(&self, kind: &InformationKind) -> bool {
         self.kinds.contains(kind) || self.of.is_some_and(|e| e.carries(kind))
     }
     /// This container category holding elements of category `element`.
@@ -255,16 +256,16 @@ fn lowered(s: &str) -> String {
 
 /// A feature of the rendered result (lighting, transparency, ...), declared by the library: a
 /// name and what it is. A port states those it exists only with ([`Port::only_with`]); which
-/// features a structure's output supports is traced from such facts ([`crate::features`]).
+/// features a pipeline's output supports is traced from such facts ([`crate::features`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Feature {
-    /// The feature's name: what a structure's outputs say they support ([`crate::features`]).
+    /// The feature's name: what a pipeline's outputs say they support ([`crate::features`]).
     pub name: &'static str,
     /// What the feature is.
     pub doc: &'static str,
-    /// The kinds of information it concerns ([`Kind`]): a reader is asked to have it supported
-    /// only where its type carries one of them.
-    pub concerns: &'static [Kind],
+    /// The kinds of information it concerns ([`InformationKind`]): a reader is asked to have it
+    /// supported only where its type carries one of them.
+    pub concerns: &'static [InformationKind],
 }
 
 /// What an input node says of itself, reaching a node through the values it is fed
@@ -471,7 +472,7 @@ impl Port {
         self.splittings.push(by);
         self
     }
-    /// How values of its type divide where no program says: the first way stated.
+    /// How values of its type divide where no pipeline says: the first way stated.
     pub fn splitting(&self) -> Option<&crate::Splitting> {
         self.splittings.first()
     }
@@ -505,7 +506,7 @@ impl Port {
         } else if self.has_members() {
             Some("its members are values of their own, each written alone")
         } else if self.called().next().is_some() {
-            Some("it is functions called where their caller runs, and what crosses is the state of their node")
+            Some("it is functions called where their caller runs, and what crosses is the state of their node instance")
         } else {
             Some(self.never_sent.unwrap_or("its type states no way for it"))
         }
@@ -536,7 +537,7 @@ impl Port {
         self.reads_part(part, Some(feature))
     }
     /// An input whose node reads the part `part` of its type only while all of `said` holds of
-    /// what reaches the node from the structure's input nodes: a part of that kind its code asks
+    /// what reaches the node from the pipeline's input nodes: a part of that kind its code asks
     /// nothing of otherwise is then neither held nor computed. It declares no feature: whether the
     /// node supports one is said by its other ports.
     pub fn reads_while(mut self, part: &'static str, said: &'static [Said]) -> Port {
@@ -830,7 +831,7 @@ impl Port {
         self
     }
     /// An output whose values are labelled ([`crate::label`]): each known by a digest of all it
-    /// was made from and by, which the system works out ([`crate::Program::labels`]).
+    /// was made from and by, which the system works out ([`crate::CompiledPipeline::labels`]).
     pub fn labelled(mut self) -> Port {
         self.labelled = true;
         self
@@ -849,18 +850,18 @@ impl Port {
     /// ([`crate::on_disk`]), by the system and no edge: the value made of the very data the node
     /// reads in this run, in the run it reads it. It stands for all that data, and what a node
     /// holding state had taken in before: the node takes it in place of both, and answers from then
-    /// on as if it had made it anew ([`crate::check::given_back`] shows one that does not).
+    /// on as if it had made it anew ([`crate::scoring::given_back`] shows one that does not).
     ///
     /// It is empty where nothing was kept, and once the data was taken in: a node folding changes
     /// into its state has it in the run its state begins with, any other as long as its data
-    /// stands. The part of the structure the node is in waits for the disk, so the caller's part,
-    /// which waits for nothing, refuses such a node. The input is optional, and its type has a
-    /// stored form.
+    /// stands. The part of the pipeline the node is in waits for the disk, so the caller's
+    /// section, which waits for nothing, refuses such a node. The input is optional, and its type
+    /// has a stored form.
     pub fn kept_as(mut self, output: impl OutputRole) -> Port {
         self.kept_as = Some(output.name());
         self
     }
-    /// Its type's edges have `modes`: their mode where a program says nothing, and whether they
+    /// Its type's edges have `modes`: their mode where a pipeline says nothing, and whether they
     /// support the other ([`crate::asking`]). Said once, by the type's own constructor of ports.
     pub fn modes(mut self, modes: crate::asking::Modes) -> Port {
         self.modes = Some(modes);
@@ -876,10 +877,10 @@ impl Port {
     }
 
     /// An input reading its own node's output `output`, of the same type, as a value that node
-    /// gives: by an asynchronous edge from that output, which the system makes and no program
+    /// gives: by an asynchronous edge from that output, which the system makes and no pipeline
     /// states. So it holds each value the functions writing that output finished, in one run, the
     /// oldest first, and the empty value of its type in a run in which none arrived; where the
-    /// program running those functions reads it itself, each value in its next run, as over a
+    /// pipeline running those functions reads it itself, each value in its next run, as over a
     /// late edge ([`crate::asynchronous`]). A function reading such an input that neither reads
     /// nor writes its node's state runs apart from the node's other functions: what joins it to
     /// anything is the edges of the ports it reads and writes, as they join nodes.
@@ -919,7 +920,7 @@ impl Port {
     /// An input the node can do without ([`Port::spare`](fn@Port::spare)) but while all of `said`, of
     /// features alone, holds of what the input nodes request: left unconnected, the last feature it
     /// says requested that is not, or the last of all where each is, is then lost to the node
-    /// ([`crate::features`]), so a structure requesting them all is refused and any other is not.
+    /// ([`crate::features`]), so a pipeline requesting them all is refused and any other is not.
     /// Connected, it brings its node no feature.
     pub fn needed_while(mut self, said: &'static [Said]) -> Port {
         assert!(!said.iter().any(|s| matches!(s, Said::AtMost(..) | Said::Above(..))), "`{}`: needed by a knob's value", self.name);
@@ -957,7 +958,7 @@ impl Port {
     /// input node the caller sets between a producer's runs, a full queue whose writer is never
     /// held back), the run takes every value made since its last, joined by `join` into one;
     /// where nothing new arrived it takes the empty value, never one twice. Any other type gives
-    /// a run one value as before. An input node of such a type in a producer's part, set nothing
+    /// a run one value as before. An input node of such a type in a producer's section, set nothing
     /// since a run began, takes the empty value in the next. Where values pile up for a reader
     /// that does not run (its writer never held back), they are joined as they pile, so what
     /// waits is within twice the join of all of them ([`PILE_FLOOR`]): a join keeping each
@@ -969,13 +970,13 @@ impl Port {
         self
     }
     /// States the field of the type's stored form (for the edge type's constructor) holding which
-    /// frame a value is of, where the value holds it: it goes on from frame to frame though all
-    /// else of the value stands still ([`crate::structure::Kept::Still`]).
+    /// run a value is of, where the value holds it: it goes on from run to run though all
+    /// else of the value stands still ([`crate::pipeline::Kept::Still`]).
     pub fn numbered(mut self, field: &'static str) -> Port {
         self.numbered = Some(field);
         self
     }
-    /// A port of a type of which a structure has one input node (for the edge type's constructor): a
+    /// A port of a type of which a pipeline has one input node (for the edge type's constructor): a
     /// second is refused naming both, whatever reads it.
     pub fn one_input(mut self) -> Port {
         self.one_input = true;

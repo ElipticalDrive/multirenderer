@@ -1,13 +1,13 @@
 //! The binding tests of `docs/architecture/` ("Keeping to this document") that the
 //! skeleton can already state:
-//! - code outside a part's directory never names it (an edge type may be named by components
-//!   and node types, an API by components and edge types, which state their code per API, a
-//!   node type by the components of that type, for code they share);
+//! - code outside a part's directory never names it (an edge type may be named by nodes
+//!   and node types, an API by nodes and edge types, which state their code per API, a
+//!   node type by the nodes of that type, for code they share);
 //! - the core names no image, colour, screen or pixel: no word of its source, comments
-//!   included, says one (a frame's size is a value at an input node; grids are sized by values).
+//!   included, says one (an image's size is a value at an input node; grids are sized by values).
 //!
-//! A renderer written as a Rust program (`programs/`) says components by their Rust values, and by
-//! name where text comes in (`naming::PROGRAMS`); so does test code, which states structures.
+//! A renderer written as a Rust program (`pipelines/`) says nodes by their Rust values, and by
+//! name where text comes in (`naming::PIPELINES`); so does test code, which states pipelines.
 //!
 //! "Names" means, in code (comments and text for people left out, `naming::code_of`): the
 //! string `"name"`, or `name` joined to a path by `::`.
@@ -21,7 +21,7 @@ use std::{
 
 use crate::naming;
 use mr_testing::Scratch;
-use naming::{PARTS, SKIP, code_of, files, parts, root, said, types, violations, violations_typed};
+use naming::{PARTS, Part, SKIP, code_of, files, parts, root, said, violations};
 
 /// Files of a copy by their path, each with the file it copies.
 type Files = BTreeMap<PathBuf, PathBuf>;
@@ -91,10 +91,10 @@ fn no_part_named_outside_itself() {
     assert!(v.is_empty(), "{}", v.join("\n"));
 }
 
-/// The mark `scripts/new_component.py` leaves at each place of a copy still to be rewritten.
+/// The mark `scripts/new_node.py` leaves at each place of a copy still to be rewritten.
 const TO_REWRITE: &str = concat!("// NEW", "(");
 
-/// The places in the Rust files under `dir` still marked [`TO_REWRITE`].
+/// The places in the Rust files and the JSON under `dir` still marked [`TO_REWRITE`].
 fn marked_in(dir: &Path) -> Vec<String> {
     let mut all = vec![];
     files(dir, true, &mut all);
@@ -103,7 +103,7 @@ fn marked_in(dir: &Path) -> Vec<String> {
         let at = text.lines().enumerate().filter(|(_, l)| l.contains(TO_REWRITE));
         at.map(|(n, _)| format!("{}:{}: a place of a copied part, still to be rewritten", said(f), n + 1)).collect::<Vec<_>>()
     };
-    all.iter().filter(|f| f.extension().is_some_and(|e| e == "rs")).flat_map(marked).collect()
+    all.iter().filter(|f| f.extension().is_some_and(|e| e == "rs" || e == "json")).flat_map(marked).collect()
 }
 
 #[test]
@@ -115,31 +115,21 @@ fn no_copied_part_is_left_to_be_rewritten() {
     assert_eq!(marked_in(&planted).len(), 1);
 }
 
-/// The node types of the library's components ([`types`]) and of the fixture components among
-/// `added`, which this build's library lacks: each states its own in its line `Is`.
-pub(crate) fn types_with<'a>(added: &'a [(&'static str, String, PathBuf)]) -> Vec<(&'a str, &'a str)> {
-    let mut all: Vec<(&str, &str)> = types();
-    for (_, component, dir) in added.iter().filter(|p| p.0 == "components") {
-        let text = fs::read_to_string(dir.join("mod.rs")).unwrap();
-        let line = text.lines().find(|l| l.starts_with("pub type Is")).expect("a component states its node type");
-        let stated = added.iter().find(|(k, n, _)| *k == "nodes" && line.contains(&format!("::{n}::")));
-        all.extend(stated.map(|(_, node, _)| (component.as_str(), node.as_str())));
-    }
-    all
+/// The parts of the copy `tree` ([`tree_copy`]) that are the fixtures'.
+pub(crate) fn added(tree: &Path) -> Vec<Part> {
+    let fixtures = root().join(PARTS).join("tests/fixtures");
+    let theirs = |p: &Part| fixtures.join(p.code().strip_prefix(tree.join(PARTS)).unwrap()).is_file();
+    parts(tree).into_iter().filter(theirs).collect()
 }
 
 #[test]
 fn naming_a_part_outside_it_is_caught() {
     let tree = tree_copy("leak");
-    let fixtures = root().join(PARTS).join("tests/fixtures");
-    let added = parts(&tree)
-        .into_iter()
-        .filter(|(k, n, _)| fixtures.join(k).join(n).is_dir())
-        .collect::<Vec<_>>();
+    let added = added(&tree);
     // Each fixture part named from the core in code, once by path and once by a string that
     // is its name; and in text, which is not code: a comment of each kind and a sentence for
     // people (escapes, a raw string and character literals around it read as Rust reads them).
-    for (i, (kind, name, _)) in added.iter().enumerate() {
+    for (i, Part { kind, name, .. }) in added.iter().enumerate() {
         fs::write(
             tree.join(format!("crates/mr-core/src/leak{i}.rs")),
             format!("// {name}\n/* a {name} */\nuse crate::{kind}::{name};\n"),
@@ -155,56 +145,73 @@ fn naming_a_part_outside_it_is_caught() {
         )
         .unwrap();
     }
-    let v = violations_typed(&tree, None, &types_with(&added));
+    let v = violations(&tree);
     assert_eq!(v.len(), 2 * added.len(), "{}", v.join("\n"));
 }
 
-/// A node type's module is named by a component of that type and by no component of another:
-/// a tree of one node type and two components naming it, one of its type, one not.
+/// A node type's module is named by a node of that type and by no node of another:
+/// a tree of one node type and two nodes naming it, one of its type, one not.
 #[test]
-fn a_node_type_is_named_by_its_components_alone() {
+fn a_node_type_is_named_by_its_nodes_alone() {
     let tree = Scratch::new("binding-types");
-    for (dir, text) in [
-        ("nodes/kind_a", "pub fn shared() {}\n"),
-        ("nodes/kind_b", "pub fn shared() {}\n"),
-        ("components/of_a", "use crate::nodes::kind_a::shared;\n"),
-        ("components/of_b", "use crate::nodes::kind_a::shared;\n"),
+    for (file, text) in [
+        ("nodes/kind_a/contract.rs", "pub fn shared() {}\n"),
+        ("nodes/kind_b/contract.rs", "pub fn shared() {}\n"),
+        ("nodes/kind_a/of_a.rs", "use crate::nodes::kind_a::shared;\n"),
+        ("nodes/kind_b/of_b.rs", "use crate::nodes::kind_a::shared;\n"),
+        ("nodes/kind_a/of_a.json", "{}\n"),
+        ("nodes/kind_b/of_b.json", "{}\n"),
+        // A generator, by nodes and the edge type listing it; a reference by none.
+        ("nodes/kind_a/generators/makes/mod.rs", "pub fn made() {}\n"),
+        ("nodes/kind_a/generators/makes.json", "{}\n"),
+        ("nodes/kind_a/references/plain.rs", "pub fn plain() { crate::nodes::kind_a::generators::makes::made() }\n"),
+        ("nodes/kind_a/references/plain.json", "{}\n"),
+        ("worlds/other/mod.rs", "fn f() { crate::nodes::kind_a::generators::makes::made() }\n"),
+        ("nodes/kind_a/reaches.rs", "use super::references::plain::plain;\n"),
+        ("nodes/kind_a/reaches.json", "{}\n"),
+        ("edges/lists/mod.rs", "const G: &[&str] = &[\"makes\", \"plain\"];\n"),
     ] {
-        let dir = tree.join(PARTS).join(dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("mod.rs"), text).unwrap();
+        let file = tree.join(PARTS).join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
     }
-    let v = violations_typed(&tree, None, &[("of_a", "kind_a"), ("of_b", "kind_b")]);
-    assert_eq!(v, ["crates/mr-parts/components/of_b/mod.rs names nodes/kind_a"]);
+    let mut v = violations(&tree);
+    v.sort();
+    let named = |f: &str, what: &str| format!("crates/mr-parts/{f} names {what}");
+    assert_eq!(v, [
+        named("edges/lists/mod.rs", "node/plain"), named("nodes/kind_a/reaches.rs", "node/plain"), named("nodes/kind_b/of_b.rs", "nodes/kind_a"),
+        named("worlds/other/mod.rs", "node/makes"), named("worlds/other/mod.rs", "nodes/kind_a"),
+    ]);
 }
 
-/// A renderer written as a Rust program says its components' names to the structure it builds,
+/// A renderer written as a Rust program says its nodes' names to the pipeline it builds,
 /// and reaches into none by path, as test code does; the same words elsewhere are a violation.
 #[test]
-fn a_program_names_components_only_as_a_structure_file_does() {
-    let tree = Scratch::new("binding-programs");
+fn a_pipelines_code_names_nodes_only_as_a_written_one_does() {
+    let tree = Scratch::new("binding-pipelines");
     for (file, text) in [
-        ("components/some_part/mod.rs", "pub fn shared() {}\n"),
-        ("programs/says.rs", "fn program(s: &Structure) { s.add(\"some_part\".parse::<Nodes>().unwrap()); }\n"),
-        ("programs/reaches.rs", "use mr_parts::components::some_part::shared;\n"),
-        ("src/says.rs", "fn program(s: &Structure) { s.add(\"some_part\".parse::<Nodes>().unwrap()); }\n"),
-        ("tests/says.rs", "fn program(s: &Structure) { s.add(\"some_part\".parse::<Nodes>().unwrap()); }\n"),
-        ("tests/reaches.rs", "use mr_parts::components::some_part::shared;\n"),
-        ("programs/places.rs", "use mr_parts::parts::SomeType::{Other, SomePart};\n"),
-        ("src/places.rs", "fn program(s: &Structure) { s.add(mr_parts::parts::SomeType::SomePart); }\n"),
+        ("nodes/some_type/some_part.rs", "pub fn shared() {}\n"),
+        ("nodes/some_type/some_part.json", "{}\n"),
+        ("pipelines/says.rs", "fn compiled(s: &Pipeline) { s.add(\"some_part\".parse::<Nodes>().unwrap()); }\n"),
+        ("pipelines/reaches.rs", "use mr_parts::nodes::some_type::some_part::shared;\n"),
+        ("src/says.rs", "fn compiled(s: &Pipeline) { s.add(\"some_part\".parse::<Nodes>().unwrap()); }\n"),
+        ("tests/says.rs", "fn compiled(s: &Pipeline) { s.add(\"some_part\".parse::<Nodes>().unwrap()); }\n"),
+        ("tests/reaches.rs", "use mr_parts::nodes::some_type::some_part::shared;\n"),
+        ("pipelines/places.rs", "use mr_parts::parts::SomeType::{Other, SomePart};\n"),
+        ("src/places.rs", "fn compiled(s: &Pipeline) { s.add(mr_parts::parts::SomeType::SomePart); }\n"),
         ("src/groups.rs", "use mr_parts::parts::SomeType::{Other, SomePart};\n"),
-        ("components/tested/mod.rs", "fn c() { mr_core::tested_by(crate::parts::SomeType::SomePart) }\n"),
-        ("components/uses/mod.rs", "fn c() { mr_core::tested_by(crate::parts::SomeType::Other); crate::parts::SomeType::SomePart.name() }\n"),
+        ("nodes/some_type/uses.rs", "fn c() { crate::parts::SomeType::Other; crate::parts::SomeType::SomePart.name() }\n"),
+        ("nodes/some_type/uses.json", "{ \"reference\": \"references/some_part\" }\n"),
         ("src/others.rs", "use mr_parts::parts::{SomePart, SomeType::SomePartOther};\n"),
     ] {
         let file = tree.join(PARTS).join(file);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, text).unwrap();
     }
-    let mut v = violations_typed(&tree, None, &[]);
+    let mut v = violations(&tree);
     v.sort();
-    let named = |f: &str| format!("crates/mr-parts/{f} names components/some_part");
-    assert_eq!(v, [named("components/uses/mod.rs"), named("programs/reaches.rs"), named("src/groups.rs"), named("src/places.rs"), named("src/says.rs"), named("tests/reaches.rs")]);
+    let named = |f: &str| format!("crates/mr-parts/{f} names node/some_part");
+    assert_eq!(v, [named("nodes/some_type/uses.rs"), named("pipelines/reaches.rs"), named("src/groups.rs"), named("src/places.rs"), named("src/says.rs"), named("tests/reaches.rs")]);
 }
 
 /// The words the core never says (lower case), with what each would name.
@@ -233,7 +240,7 @@ fn the_core_names_no_image_colour_screen_or_pixel() {
     assert!(said.is_empty(), "the core says:\n{}", said.join("\n"));
     // Caught when said.
     let planted = Scratch::new("binding-core");
-    fs::write(planted.join("planted.rs"), "// the Screen of a frame\n").unwrap();
+    fs::write(planted.join("planted.rs"), "// the Screen of a run\n").unwrap();
     assert_eq!(said_in(&planted).len(), 1);
 }
 
@@ -312,7 +319,7 @@ fn ports_numbered_in(dir: &Path) -> Vec<String> {
 #[test]
 fn no_number_names_an_input_or_an_output() {
     let of = |dir: &str| ports_numbered_in(&root().join(PARTS).join(dir));
-    let numbered = ["components", "nodes", "edges", "worlds", "src"].map(of).concat();
+    let numbered = ["nodes", "edges", "worlds", "src"].map(of).concat();
     assert!(numbered.is_empty(), "an input or an output named by a number, not by its role:\n{}", numbered.join("\n"));
     // Caught when named so, in each fact and each call; not in a comment, nor where a role names it.
     let planted = Scratch::new("binding-numbered");
@@ -324,8 +331,8 @@ fn no_number_names_an_input_or_an_output() {
 }
 
 /// The places in the code under `dir` where a pipeline is said by text the source holds: a node placed
-/// by the literal of its name (`.node("name")`), or, but in `roles_by_text`, one of its inputs read by
-/// one (`.read("port", from)`, `.read_each("port", from)`): file, line.
+/// by the literal of its name (`.instance("name")`), or, but in `roles_by_text`, one of its inputs
+/// read by one (`.read("port", from)`, `.read_each("port", from)`): file, line.
 fn said_by_text_in(dir: &Path, roles_by_text: &[&str]) -> Vec<String> {
     let mut all = vec![];
     files(dir, true, &mut all);
@@ -333,11 +340,11 @@ fn said_by_text_in(dir: &Path, roles_by_text: &[&str]) -> Vec<String> {
     let mut out = vec![];
     for file in &all {
         let code = code_of(&fs::read_to_string(file).unwrap_or_default());
-        let nodes_alone = roles_by_text.iter().any(|b| file.starts_with(dir.join(b)));
+        let instances_alone = roles_by_text.iter().any(|b| file.starts_with(dir.join(b)));
         // What follows the literal a call is first given, where it is given one.
         let after = |at: usize| code[at..].trim_start().strip_prefix('(')?.trim_start().strip_prefix('"')?.split_once('"').map(|(_, rest)| rest.trim_start());
-        for (call, of_two) in [(".node", false), (".read", true), (".read_each", true)] {
-            if of_two && nodes_alone {
+        for (call, of_two) in [(".instance", false), (".read", true), (".read_each", true)] {
+            if of_two && instances_alone {
                 continue;
             }
             let given = code.match_indices(call).filter(|(at, _)| after(at + call.len()).is_some_and(|rest| !of_two || rest.starts_with(',')));
@@ -348,17 +355,18 @@ fn said_by_text_in(dir: &Path, roles_by_text: &[&str]) -> Vec<String> {
     out
 }
 
-/// A node is placed by its value and its inputs and outputs are named by their roles, in programs,
-/// tests and the crates' own code: text becomes either where it comes in alone (`structure::resolved`).
+/// A node is placed by its value and its inputs and outputs are named by their roles, in pipelines,
+/// tests and the crates' own code: text becomes either where it comes in alone
+/// (`pipeline::resolved`).
 #[test]
 fn no_pipeline_is_said_by_text_in_the_source() {
     // The core's own tests, in its source, name a role by its text.
     let text = said_by_text_in(&root(), &["crates/mr-core/src"]);
-    assert!(text.is_empty(), "a node or a port said by a literal, not by its value or its role:\n{}", text.join("\n"));
+    assert!(text.is_empty(), "a node instance or a port said by a literal, not by its value or its role:\n{}", text.join("\n"));
     // Caught in each call; not in a comment or a text, a read of one argument, nor where a value says it.
     let planted = Scratch::new("binding-text");
-    let code = "// s.node(\"a\")\nfn f(s: &Structure) {\n    let a = s.node(\"a\");\n    a.read(\n        \"in\", a.out(Out::out));\n    \
-                a.read_each(\"in\", []);\n    let t = \"say s.node(a)\";\n    data.read(\"ab\");\n    s.add(X::A).read(In::r#in, t);\n}\n";
+    let code = "// s.instance(\"a\")\nfn f(s: &Pipeline) {\n    let a = s.instance(\"a\");\n    a.read(\n        \"in\", a.out(Out::out));\n    \
+                a.read_each(\"in\", []);\n    let t = \"say s.instance(a)\";\n    data.read(\"ab\");\n    s.add(X::A).read(In::r#in, t);\n}\n";
     fs::write(planted.join("planted.rs"), code).unwrap();
     assert_eq!(said_by_text_in(&planted, &[]), ["planted.rs:3", "planted.rs:4", "planted.rs:6"]);
     assert_eq!(said_by_text_in(&planted, &["planted.rs"]), ["planted.rs:3"], "a role alone may be said by text there");
@@ -490,11 +498,11 @@ fn reached_in(dir: &Path) -> Vec<String> {
 
 #[test]
 fn no_part_reaches_for_files_the_environment_the_clock_or_the_network() {
-    for kind in ["components", "nodes", "edges"] {
+    for kind in ["nodes", "edges"] {
         let said = reached_in(&root().join(PARTS).join(kind));
         assert!(said.is_empty(), "{kind} reach past the boundary:\n{}", said.join("\n"));
     }
-    // Caught when reached: a component reading the clock.
+    // Caught when reached: a node reading the clock.
     let planted = Scratch::new("binding-clock");
     fs::create_dir_all(planted.join("grain")).unwrap();
     fs::write(
@@ -533,13 +541,13 @@ fn no_part_reaches_for_files_the_environment_the_clock_or_the_network() {
 /// (`mr_parts::KINDS`, which the build script writes from its own list).
 #[test]
 fn the_new_part_script_knows_every_kind_of_part() {
-    let script = fs::read_to_string(root().join("scripts/new_component.py")).unwrap();
-    let line = script.lines().find(|l| l.starts_with("KINDS = ")).expect("KINDS in scripts/new_component.py");
+    let script = fs::read_to_string(root().join("scripts/new_node.py")).unwrap();
+    let line = script.lines().find(|l| l.starts_with("KINDS = ")).expect("KINDS in scripts/new_node.py");
     let mut said: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
     let mut kinds = mr_parts::KINDS.to_vec();
     said.sort();
     kinds.sort();
-    assert_eq!(said, kinds, "scripts/new_component.py: {line}");
+    assert_eq!(said, kinds, "scripts/new_node.py: {line}");
 }
 
 /// What a test names a scratch file's place by past [`mr_testing::Scratch`]: a directory every

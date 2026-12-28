@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 
 use mr_core::{
-    Access, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, Library, OutputRole, Port,
-    PortRole, Stored, structure::Structure,
+    Access, Choice, Node, Domain, DynInstance, FnDecl, InputRole, Io, Library, OutputRole, Port,
+    PortRole, Stored, pipeline::Pipeline,
 };
 use mr_parts::edges::{camera_data::{self, View}, the_world::{self, volume, world_state}};
-use mr_core::structure::Part as _;
+use mr_core::pipeline::Part as _;
 
 mr_core::roles! { in { changes, told, view } out { seen, wish } }
 
@@ -26,7 +26,7 @@ fn about(x: i32) -> ([i32; 3], [i32; 3]) {
     ([x, -500, -500], [x + 4, 500, 500])
 }
 
-impl DynNode for AboutTheEye {
+impl DynInstance for AboutTheEye {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.runs += 1;
         let x = io.read::<View>(In::view).eye[0].round() as i32;
@@ -48,7 +48,7 @@ pub fn library() -> Library {
     let mut lib = mr_parts::library();
     let numbers = Stored::new(1, |v| v.downcast_ref::<Vec<u32>>().expect("numbers").clone(), |w, _, _| Box::new(w.to_vec()));
     let some = [Choice::new::<AboutTheEye>(mr_core::strategy::STRATEGY, "some", &[], ())];
-    let looks = Component {
+    let looks = Node {
         inputs: vec![
             the_world::port(In::changes).reads("volume").strategies(some),
             world_state::port(In::told).hears("changes"),
@@ -61,17 +61,18 @@ pub fn library() -> Library {
             apis: lib.native_apis(),
             ..FnDecl::new("f", Domain::Once)
         }],
-        ..Component::new("A receiver of the cells about the eye.", mr_core::node_maker(|k| {
+        doc: "A receiver of the cells about the eye.",
+        ..Node::new(mr_core::instance_maker(|k| {
             let volume = k.member_read(In::changes, "volume").expect("the member it reads");
             Box::new(AboutTheEye { volume, held: BTreeSet::new(), runs: 0 })
         }))
     };
-    lib.components_mut().push((Planted::Looks.name(), mr_core::component_maker(move || looks.clone())));
+    lib.nodes_mut().push((Planted::Looks.name(), mr_core::node_maker(move || looks.clone())));
     lib
 }
 
 /// The renderer: `seen`, what its receiver gives.
-pub fn build(s: &Structure) {
+pub fn build(s: &Pipeline) {
     let looks = s.add(Planted::Looks).named("looks");
     looks.read(In::changes, s.input(&the_world::port(PortRole::UNNAMED).category_name()).named("world"));
     looks.read(In::view, s.input(&camera_data::port(PortRole::UNNAMED).category_name()).named("view"));

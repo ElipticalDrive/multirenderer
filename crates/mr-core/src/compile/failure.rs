@@ -1,7 +1,7 @@
-//! Why a structure cannot run and why a run failed; crashes contained.
+//! Why a pipeline cannot run and why a run failed; crashes contained.
 
 use crate::far::Lost;
-use super::{Call, Program};
+use super::{Call, CompiledPipeline};
 
 /// The kinds of refusal, each what a reader would mend differently; stated once, where the refusal
 /// is made. No kind is of one part: what a part itself refuses or states wrongly is
@@ -13,32 +13,34 @@ pub enum Why {
     TypeMismatch,
     /// An input that needs a value is given none.
     MissingInput,
-    /// It names what is not there: a node, a port, a component, a type, a knob, a unit, a device.
+    /// It names what is not there: a node instance, a port, a node, a type, a knob, a unit, a
+    /// device.
     Unknown,
     /// Given again what stands once: a name, an input's edge, a device, an input node of a type of
-    /// which a structure has one.
+    /// which a pipeline has one.
     Twice,
     /// A cycle with nothing to break it.
     Cycle,
     /// Late edges whose open functions call each other in a cycle: each call around it asks for a
     /// value further back, without end.
     SelfReference,
-    /// A generator stands as a node: it belongs outside the structure, feeding an input node.
+    /// A generator stands as a node instance: it belongs outside the pipeline, feeding an input
+    /// node.
     Generator,
     /// A knob, a field or a setting is given a value it does not take.
     Value,
     /// Two statements that cannot both hold, or a mark or a statement standing where it can do
     /// nothing.
     Conflict,
-    /// The units, their machines or where a node is put on them are stated wrongly.
+    /// The units, their machines or where a node instance is put on them are stated wrongly.
     Placement,
-    /// A part of the library states itself wrongly or incompletely, whatever reads it.
+    /// A library part states itself wrongly or incompletely, whatever reads it.
     Part,
     /// A feature is requested where it is not supported.
     Unsupported,
-    /// The way the structure places or wires a node does not fit what the node's component offers:
-    /// no code for the API it is placed in, a value with no stored form to cross or be written
-    /// there, a state its component has no code to rebuild where it is asked, a split it cannot
+    /// The way the pipeline places or wires a node instance does not fit what the node instance's
+    /// node offers: no code for the API it is placed in, a value with no stored form to cross or be
+    /// written there, a state its node has no code to rebuild where it is asked, a split it cannot
     /// run as.
     Unfit,
     /// The part rule: a provider does not give the parts its readers read or carry.
@@ -46,12 +48,12 @@ pub enum Why {
     /// It only cannot be reached here: the device cannot be opened on this machine, or lacks a
     /// capability the code declares (such as hardware ray queries).
     Unreachable,
-    /// The structure is right and the system has not built what it asks for yet.
+    /// The pipeline is right and the system has not built what it asks for yet.
     NotBuilt,
     /// Code does not build.
     Build,
-    /// Making it ready failed, by no fault of the structure: a crash of the compiler, a machine
-    /// not reached, a running program that cannot be taken over.
+    /// Making it ready failed, by no fault of the pipeline: a crash of the compiler, a machine
+    /// not reached, a running pipeline that cannot be taken over.
     Failed,
 }
 
@@ -63,7 +65,7 @@ impl Why {
         Why::PartsNotGiven, Why::Unreachable, Why::NotBuilt, Why::Build, Why::Failed,
     ];
 
-    /// Whether it says only that this way of placing or wiring does not fit what a component
+    /// Whether it says only that this way of placing or wiring does not fit what a node
     /// offers: neither a fault of the code nor of this device, and another way may fit.
     pub fn unfit(self) -> bool {
         matches!(self, Why::Unfit | Why::PartsNotGiven | Why::Unsupported)
@@ -88,12 +90,12 @@ impl crate::wire::Wire for Why {
 }
 
 crate::wire::wired! {
-    /// Why a structure cannot run, attached to the node or edge at fault.
+    /// Why a pipeline cannot run, attached to the node instance or edge at fault.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Invalid {
         /// Its kind.
         pub why: Why,
-        /// The node, edge, unit or device at fault, as the structure names it.
+        /// The node instance, edge, unit or device at fault, as the pipeline names it.
         pub at: String,
         /// What is wrong there.
         pub reason: String,
@@ -120,9 +122,9 @@ impl PartialEq<(Why, &str)> for Invalid {
     }
 }
 
-/// The refusals of a structure, gathered before any code of it is made: each check adds its own and
+/// The refusals of a pipeline, gathered before any code of it is made: each check adds its own and
 /// hands on what it made beside what it refused, so none hides another; what is refused is marked
-/// where it stands ([`crate::structure::BuiltStructure::refused`]), and what follows from it is
+/// where it stands ([`crate::pipeline::BuiltPipeline::refused`]), and what follows from it is
 /// said by no check after.
 #[derive(Default)]
 pub(crate) struct Refusals(Vec<Invalid>);
@@ -160,18 +162,18 @@ pub(crate) fn unrefused<T>((made, refused): (T, Vec<Invalid>)) -> Result<T, Vec<
 /// a device lacks stays unreachable.
 pub const REQUIRE_GPU: &str = "MR_REQUIRE_GPU";
 
-/// The refusal of `device`, which could not be opened for API `api`, on which the nodes `nodes`
-/// run, with error `err`; its kind: [`Why::unopened`].
-pub fn not_opened(device: &str, api: &str, err: impl std::fmt::Display, nodes: &[&str]) -> Invalid {
-    let run = if nodes.len() == 1 { "runs" } else { "run" };
-    let why = format!("cannot be opened for `{api}`: {err}; `{}` {run} on it", nodes.join("`, `"));
+/// The refusal of `device`, which could not be opened for API `api`, on which the node instances
+/// `instances` run, with error `err`; its kind: [`Why::unopened`].
+pub fn not_opened(device: &str, api: &str, err: impl std::fmt::Display, instances: &[&str]) -> Invalid {
+    let run = if instances.len() == 1 { "runs" } else { "run" };
+    let why = format!("cannot be opened for `{api}`: {err}; `{}` {run} on it", instances.join("`, `"));
     match Why::unopened() {
         Why::Failed => Invalid::new(Why::Failed, device, format!("{why} ({REQUIRE_GPU}=1: every device is to be opened)")),
         kind => Invalid::new(kind, device, why),
     }
 }
 
-/// Whether a structure refused with `errors` was refused only for what cannot be reached here: at
+/// Whether a pipeline refused with `errors` was refused only for what cannot be reached here: at
 /// least one error, and every one [`Why::Unreachable`].
 pub fn unreachable(errors: &[Invalid]) -> bool {
     !errors.is_empty() && errors.iter().all(|e| e.why == Why::Unreachable)
@@ -189,14 +191,14 @@ impl std::fmt::Display for Invalid {
 }
 
 crate::wire::wired! {
-    /// A run that failed (a crash in a node's call or in the system itself): where, and why.
-    /// Defined behaviour: the program lives on and keeps giving this failure for every later
-    /// run, since its state may be half-written; compiling the structure again starts it anew (a
+    /// A run that failed (a crash in a node instance's call or in the system itself): where, and
+    /// why. Defined behaviour: the pipeline lives on and keeps giving this failure for every later
+    /// run, since its state may be half-written; compiling the pipeline again starts it anew (a
     /// held renderer restarts: [`crate::Isolated::restart`]).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Failure {
-        /// Where it failed: the node the system was calling into, the calls running
-        /// (`node.function`), or "the system"; of a device that did not finish, every call this
+        /// Where it failed: the node instance the system was calling into, the calls running
+        /// (`instance.function`), or "the system"; of a device that did not finish, every call this
         /// part submitted to it since it last read it.
         pub at: String,
         /// `panicked: ...`, `refused: ...`, `unfinished: ...` or `lost: ...`, with the text given.
@@ -219,16 +221,17 @@ impl std::fmt::Display for Failure {
     }
 }
 
-/// A node's refusal of an input, carried out of the run as a contained crash is (by
+/// A node instance's refusal of an input, carried out of the run as a contained crash is (by
 /// [`refuse`]), read there as `refused: REASON`.
 struct Refusal(String);
 
-/// For a node's native code (any form it runs in: the node's own calls, unfused, or fused into
-/// a generated build): refuses an input outside what the node accepts, with `reason`, and
-/// never returns. The run fails as a crash does, naming the node the system was calling into
-/// (or the calls running), with the reason `refused: REASON`, the very text a refusal marked
-/// by code in an API holding words gives ([`crate::DynNode::refused`]); the program stays
-/// failed. Nothing is printed: the panic hook is not run. A plain panic stays `panicked: ...`.
+/// For a node instance's native code (any form it runs in: the node instance's own calls, unfused,
+/// or fused into a generated build): refuses an input outside what the node instance accepts, with
+/// `reason`, and never returns. The run fails as a crash does, naming the node instance the system
+/// was calling into (or the calls running), with the reason `refused: REASON`, the very text a
+/// refusal marked by code in an API holding words gives ([`crate::DynInstance::refused`]); the
+/// pipeline stays failed. Nothing is printed: the panic hook is not run. A plain panic stays
+/// `panicked: ...`.
 pub fn refuse(reason: impl Into<String>) -> ! {
     std::panic::resume_unwind(Box::new(Refusal(reason.into())))
 }
@@ -255,14 +258,14 @@ pub(crate) fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_default()
 }
 
-impl Program {
+impl CompiledPipeline {
     /// Why a run failed, if one did: every later run gives the same failure.
     pub fn failure(&self) -> Option<&Failure> {
         self.failed.as_ref()
     }
 
-    /// Runs `run` with a crash in it contained: it becomes this program's failure, naming
-    /// the calls running then (or the system), and the program lives on, failed.
+    /// Runs `run` with a crash in it contained: it becomes this pipeline's failure, naming
+    /// the calls running then (or the system), and the pipeline lives on, failed.
     pub(super) fn contained<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> Result<T, Failure> {
         if let Some(f) = &self.failed {
             return Err(f.clone());
@@ -277,8 +280,8 @@ impl Program {
             let running = named(self.running.clone());
             let submitted = named(super::each_once(self.submitted.iter().map(|s| s.1)));
             let at = match (self.inside, running.is_empty()) {
-                (Some(m), true) => self.plan.nodes[m].id.clone(),
-                (Some(m), false) => format!("{} (during {running})", self.plan.nodes[m].id),
+                (Some(m), true) => self.plan.instances[m].id.clone(),
+                (Some(m), false) => format!("{} (during {running})", self.plan.instances[m].id),
                 (None, false) => running,
                 (None, true) => "the system".to_string(),
             };

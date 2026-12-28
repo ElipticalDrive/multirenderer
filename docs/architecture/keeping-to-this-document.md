@@ -22,12 +22,12 @@
 ### K5 Binding tests
 
 - **◇** Binding tests, run with every change:
-  - adding a component of existing types touches only its own files;
-  - adding a new type of node or edge touches only it and the components using it;
-  - a test fails where code outside a component names it; a component names, besides its own files,
+  - adding a node of existing types touches only its own files;
+  - adding a new type of node or edge touches only it and the nodes using it;
+  - a test fails where code outside a node names it; a node names, besides its own files,
     the module of each of its ports' edge types and that of its node type, for code several
-    components of that type share (owner, 2026-12-08);
-  - with fusion off, sampled valid structures run, and their fused outputs' ideal-ness is measured.
+    nodes of that type share (owner, 2026-12-08);
+  - with fusion off, sampled valid pipelines run, and their fused outputs' ideal-ness is measured.
 - They judge code: what a part's code refers to (paths, items, identifiers). Texts shown to people
   (a type's sentence, hints, labels) and comments are outside them.
 

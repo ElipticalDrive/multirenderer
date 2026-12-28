@@ -3,7 +3,7 @@
 use crate::common;
 
 use common::{Replaced, make, source_of, until_shown as until, world_lines};
-use mr_testing::{unfed, edge_between, structure, rays, shown};
+use mr_testing::{unfed, edge_between, pipeline, rays, shown};
 use mr_testing::{built, show};
 use std::{
     env, fs,
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mr_core::{BuiltStructure, Options, structure::{Assembled, Settings}, Program, Status, Unmade, worker};
+use mr_core::{BuiltPipeline, Options, pipeline::{Assembled, Settings}, CompiledPipeline, Status, Unmade, worker};
 use eframe::egui_wgpu;
 use mr_editor::{
     App,
@@ -31,11 +31,11 @@ use mr_parts::parts::{
     ChangesVolume, LightShares, LitShading, QueryHits, Shading, ViewCamera, VolumeQuery,
 };
 
-/// The plain program's rays and its edges, found by the structure's shape: the rays' id, the
-/// camera's edge into them (as `unbind` gives it), the rays' hits and the structure's output (the
+/// The plain pipeline's rays and its edges, found by the pipeline's shape: the rays' id, the
+/// camera's edge into them (as `unbind` gives it), the rays' hits and the pipeline's output (the
 /// shading's).
 fn spine_ids() -> (String, String, String, String) {
-    let g = structure("plain");
+    let g = pipeline("plain");
     let prim = rays(&g);
     let wire = edge_between(&g, &unfed(&g).id, &prim.id);
     let hits = edge_between(&g, &prim.id, &shown(&g).id);
@@ -51,12 +51,12 @@ fn child() {
     if env::var(CHILD).is_err() || !worker::asked_to_serve() {
         return;
     }
-    let build = |name: &str, settings: &Settings| mr_parts::program(name).ok_or(format!("no shipped program {name}"))?.assembled_with(settings);
+    let build = |name: &str, settings: &Settings| mr_parts::pipeline(name).ok_or(format!("no shipped pipeline {name}"))?.assembled_with(settings);
     let by_name = move |name: &str| {
         let made = build(name, &Settings::default())?;
-        Program::compile_with(&made.structure, &made.library, Options::default()).map_err(Unmade::from)
+        CompiledPipeline::compile_with(&made.pipeline, &made.library, Options::default()).map_err(Unmade::from)
     };
-    let handed = |a: &Assembled| Program::compile_with(&a.structure, &a.library, Options::default());
+    let handed = |a: &Assembled| CompiledPipeline::compile_with(&a.pipeline, &a.library, Options::default());
     worker::serve_given(by_name, build, handed).unwrap();
 }
 
@@ -67,18 +67,18 @@ const IN_PROCESS: Launch = Launch::Process(|_| {
     Ok(command)
 });
 
-/// An editor on a program's source building `g` ([`source_of`]), no world chosen, its
+/// An editor on a pipeline's source building `g` ([`source_of`]), no world chosen, its
 /// renderers on the test harness's thread.
-fn unchosen(g: &BuiltStructure) -> Editor {
+fn unchosen(g: &BuiltPipeline) -> Editor {
     unchosen_by(g, Launch::TestThread)
 }
 
 /// [`unchosen`], its renderers started by `launch`.
-fn unchosen_by(g: &BuiltStructure, launch: Launch) -> Editor {
+fn unchosen_by(g: &BuiltPipeline, launch: Launch) -> Editor {
     unchosen_at(&source_of(g), launch)
 }
 
-/// [`unchosen_by`], on the program's source at `path`.
+/// [`unchosen_by`], on the pipeline's source at `path`.
 fn unchosen_at(path: &str, launch: Launch) -> Editor {
     let mut e = Editor::launched(launch);
     make(&mut e, &[&format!("open {path}")]);
@@ -86,19 +86,19 @@ fn unchosen_at(path: &str, launch: Launch) -> Editor {
 }
 
 /// [`unchosen`], the tests' world chosen for its inputs.
-fn editor(g: &BuiltStructure) -> Editor {
+fn editor(g: &BuiltPipeline) -> Editor {
     editor_by(g, Launch::TestThread)
 }
 
 /// [`editor`], its renderers started by `launch`.
-fn editor_by(g: &BuiltStructure, launch: Launch) -> Editor {
+fn editor_by(g: &BuiltPipeline, launch: Launch) -> Editor {
     let mut e = unchosen_by(g, launch);
     let worlds = world_lines(g);
     make(&mut e, &worlds.iter().map(String::as_str).collect::<Vec<_>>());
     e
 }
 
-/// An editor on the shipped program `name`, the tests' world chosen for its inputs, its
+/// An editor on the shipped pipeline `name`, the tests' world chosen for its inputs, its
 /// renderers started by `launch`.
 fn shipped_by(name: &str, launch: Launch) -> Editor {
     let mut e = Editor::launched(launch);
@@ -122,7 +122,7 @@ fn open(e: &Editor) -> &Open {
 
 const SIZE: [u32; 2] = [64, 40];
 
-/// Until the newest program gave a frame asked for after now and, by what it told of one since
+/// Until the newest pipeline gave a frame asked for after now and, by what it told of one since
 /// ([`Status::settled`]), has nothing more to show: a world may come in pieces, each asked for by the
 /// frame that took the one before, so how many frames that is the world and the storage say.
 fn settled(e: &mut Editor, size: [u32; 2]) -> std::sync::Arc<[u32]> {
@@ -160,7 +160,7 @@ fn says(lines: &[Line], text: &str) -> bool {
 
 #[test]
 fn fields_are_driven_until_typed() {
-    let mut e = editor(&structure("spine"));
+    let mut e = editor(&pipeline("spine"));
     let before = settled(&mut e, SIZE);
     assert_eq!(open(&e).session.outputs()[0].extent, Some(SIZE));
     // At first flown and following the view, the other fields typed.
@@ -169,7 +169,7 @@ fn fields_are_driven_until_typed() {
     assert_eq!(of(&e), [By::Flown, By::Flown, By::Flown, By::Flown, By::Flown, By::Flown, By::View, By::View, By::Typed, By::Typed]);
     assert_eq!((row(&lines(&e, "view"), "w").value, row(&lines(&e, "view"), "fov").value), (64.0, 60.0));
     assert!(row(&lines(&e, "view"), "fov").other.is_none());
-    // The pose reaches the program; so does the size, once it rested.
+    // The pose reaches the pipeline; so does the size, once it rested.
     make(&mut e, &["fly 3 0 2 0.2 0"]);
     let moved = settled(&mut e, SIZE);
     assert_ne!(moved, before);
@@ -178,13 +178,13 @@ fn fields_are_driven_until_typed() {
     until(&mut e, [80, 30], "the size", |e| open(e).session.outputs()[0].extent == Some([80, 30]));
     until(&mut e, SIZE, "the size", |e| open(e).session.outputs()[0].extent == Some(SIZE));
     assert_eq!(settled(&mut e, SIZE), moved);
-    // Switched by the mark to the value typed: it has the one it had, in the structure's text.
+    // Switched by the mark to the value typed: it has the one it had, in the pipeline's text.
     e.push(row(&lines(&e, "view"), "y").other.unwrap());
     e.push(row(&lines(&e, "view"), "w").other.unwrap());
     assert!(e.frame().is_empty());
     let spec = |e: &Editor, f: &str| open(e).doc.graph().inputs[0].fields.iter().find(|g| g.0 == f).unwrap().1;
     assert_eq!((spec(&e, "y") as f32, spec(&e, "w")), (eye[1] as f32, 64.0));
-    // The editor's: kept beside the program, its source as it was.
+    // The editor's: kept beside the pipeline, its source as it was.
     assert!(!open(&e).doc.dirty() && open(&e).doc.around().fields.iter().any(|f| f.1 == "w" && f.2 == 64.0), "{:?}", open(&e).doc.around().fields);
     assert_eq!((by(&e, "y"), by(&e, "w"), by(&e, "h")), (By::Typed, By::Typed, By::View));
     assert_eq!(settled(&mut e, SIZE), moved);
@@ -221,10 +221,10 @@ fn fields_are_driven_until_typed() {
     }
 }
 
-/// The plain program showing beside its picture an input of its own, `sky`, of the type of the world's
-/// sky: a structure of two inputs a world feeds.
-fn world_and_sky() -> BuiltStructure {
-    let mut g = structure("plain");
+/// The plain pipeline showing beside its picture an input of its own, `sky`, of the type of the
+/// world's sky: a pipeline of two inputs a world feeds.
+fn world_and_sky() -> BuiltPipeline {
+    let mut g = pipeline("plain");
     let at = g.inputs.iter().position(|i| i.name == "world").unwrap();
     let mut sky = g.inputs[at].clone();
     (sky.name, sky.ty) = ("sky".into(), "lights".into());
@@ -233,14 +233,14 @@ fn world_and_sky() -> BuiltStructure {
     g
 }
 
-/// The plain program, its rays' hits an output `hits` too.
-fn with_hits() -> BuiltStructure {
-    let mut g = structure("plain");
+/// The plain pipeline, its rays' hits an output `hits` too.
+fn with_hits() -> BuiltPipeline {
+    let mut g = pipeline("plain");
     show(&mut g, "hits", &spine_ids().2);
     g
 }
 
-/// The world feeding each input of `e`'s shown program, by input, sorted.
+/// The world feeding each input of `e`'s shown pipeline, by input, sorted.
 fn fed(e: &Editor) -> Vec<(String, String)> {
     let o = open(e);
     let mut all: Vec<_> = o.doc.graph().inputs.iter().filter_map(|i| Some((i.name.clone(), o.doc.around().world(&e.library, i)?.name.to_string()))).collect();
@@ -251,7 +251,7 @@ fn fed(e: &Editor) -> Vec<(String, String)> {
 /// With several worlds and none chosen, each input a world could feed says so on its world line,
 /// which opens the one world chooser, listing for each input exactly the worlds feeding it; a
 /// world picked there feeds every input it can, the second saying it is fed by the same world;
-/// another picked after replaces it for all; the structure runs.
+/// another picked after replaces it for all; the pipeline runs.
 #[test]
 fn each_inputs_world_line_picks_the_one_world_for_every_input() {
     let mut e = unchosen(&world_and_sky());
@@ -284,12 +284,12 @@ fn each_inputs_world_line_picks_the_one_world_for_every_input() {
     settled(&mut e, SIZE);
 }
 
-/// The worlds feeding a program: their list has every world feeding an input of the structure with the inputs
-/// it feeds; one picked feeds every input it can, replacing the one chosen before; a world that
-/// feeds none is refused, naming those that do; the structure runs.
+/// The worlds feeding a pipeline: their list has every world feeding an input of the pipeline with
+/// the inputs it feeds; one picked feeds every input it can, replacing the one chosen before; a
+/// world that feeds none is refused, naming those that do; the pipeline runs.
 #[test]
 fn one_world_picked_feeds_every_input_it_can() {
-    let mut e = unchosen(&structure("spine"));
+    let mut e = unchosen(&pipeline("spine"));
     let tests = mr_testing::tests_world();
     let listed = boundary::feeders(open(&e).doc.graph(), &e.library);
     let feeding = |i: &str| e.library.feeding(&open(&e).doc.graph().inputs.iter().find(|n| n.name == i).unwrap().ty).len();
@@ -308,7 +308,7 @@ fn one_world_picked_feeds_every_input_it_can() {
 
 #[test]
 fn one_world_feeds_its_inputs() {
-    let mut e = editor(&structure("spine"));
+    let mut e = editor(&pipeline("spine"));
     let before = settled(&mut e, SIZE);
     let world = e.library.worlds.iter().find(|w| w.name == mr_testing::tests_world()).unwrap().clone();
     let named = format!("world: {}", world.name);
@@ -318,7 +318,7 @@ fn one_world_feeds_its_inputs() {
     for k in world.settings {
         let r = &row(&first, k.name);
         assert_eq!((r.value, r.decl, r.by), (k.default_value(), Some(*k), None));
-        // Drawn as a component's knob is: its range walked by a slider.
+        // Drawn as a node's knob is: its range walked by a slider.
         assert_eq!(mr_editor::ui::knobs::Row::of(r).decl.map(|d| d.range), Some(k.range));
         assert!(k.range.is_some() || !k.modes.is_empty(), "{}", k.name);
     }
@@ -327,7 +327,7 @@ fn one_world_feeds_its_inputs() {
     e.push(Command::Ask(Ask::pick(choice.clone())));
     e.push(Command::Choose(world.name.into()));
     assert!(e.frame().is_empty() && e.asked.is_none());
-    let mut all = mr_testing::worlds_chosen(&structure("spine"));
+    let mut all = mr_testing::worlds_chosen(&pipeline("spine"));
     all.sort();
     assert_eq!(fed(&e), all);
     settled(&mut e, SIZE);
@@ -365,7 +365,7 @@ fn one_world_feeds_its_inputs() {
 
 #[test]
 fn inputs_nothing_feeds_or_reads_say_so() {
-    let mut e = editor(&structure("spine"));
+    let mut e = editor(&pipeline("spine"));
     // Every stored type of the library names its fields: one it has not is what has none.
     make(&mut e, &["add-input nobodys SomeType"]);
     let l = lines(&e, "nobodys");
@@ -385,7 +385,7 @@ fn inputs_nothing_feeds_or_reads_say_so() {
 #[test]
 fn features_are_rows_of_outputs() {
     // Its own source: an output is added and saved into it.
-    let g = structure("plain");
+    let g = pipeline("plain");
     let file = common::own_source_of(&g);
     let mut e = unchosen_at(file.to_str().unwrap(), Launch::TestThread);
     make(&mut e, &world_lines(&g).iter().map(String::as_str).collect::<Vec<_>>());
@@ -395,7 +395,7 @@ fn features_are_rows_of_outputs() {
     // The first it supports that the view requests.
     let on = *features[0].supported.iter().find(|f| !features[0].left_out.iter().any(|l| l == *f)).unwrap();
     // Requested by the view (its knob; as the world uses it where unsaid); off it is another
-    // frame, and said in the structure, on the view.
+    // frame, and said in the pipeline, on the view.
     let r = row(&lines(&e, "image"), on);
     assert_eq!((r.value, r.decl.map(|d| d.default_value())), (1.0, Some(1.0)));
     e.push(r.set(Some(0.0)));
@@ -407,13 +407,13 @@ fn features_are_rows_of_outputs() {
     until(&mut e, SIZE, "built", |e| open(e).session.state() != State::Building);
     let State::Runs { left_out } = open(&e).session.state() else { panic!("{:?}", open(&e).session.state()) };
     assert!(left_out.contains(&format!("{on} (image)")), "{left_out:?}");
-    // Asked again: the program running refuses it, the one compiled anew gives it.
+    // Asked again: the pipeline running refuses it, the one compiled anew gives it.
     e.push(row(&lines(&e, "image"), on).set(Some(1.0)));
     assert!(e.frame().is_empty());
     until(&mut e, SIZE, "the frame lit", |e| e.compiled() && open(e).session.outputs()[0].words == lit);
     // Those nothing on the path gives are listed.
     let g = open(&e).doc.graph().clone();
-    // An output is the program's: added to its source, built once saved.
+    // An output is the pipeline's: added to its source, built once saved.
     make(&mut e, &[&format!("add-output seen {}", spine_ids().2), "save"]);
     until(&mut e, SIZE, "the second output", |e| e.compiled() && open(e).session.status().is_some_and(|s| s.features.len() == 2));
     assert_ne!(*open(&e).doc.graph(), g);
@@ -421,7 +421,7 @@ fn features_are_rows_of_outputs() {
 }
 
 /// What the lines of input node `view` say of `feature`: its row as drawn, the reasons of the
-/// program not compiling at the row they name.
+/// pipeline not compiling at the row they name.
 fn placed(e: &Editor, feature: &str) -> Row {
     let o = open(e);
     let mut rows = lines(e, "view");
@@ -429,11 +429,11 @@ fn placed(e: &Editor, feature: &str) -> Row {
     row(&rows, feature)
 }
 
-/// A world chosen that uses what the program lacks: refused at the view's own rows, each the
+/// A world chosen that uses what the pipeline lacks: refused at the view's own rows, each the
 /// feature asked for as the world uses it; set off there it runs, the view saying what it does
-/// without; back at the default it is refused again. The program's source says none of it.
+/// without; back at the default it is refused again. The pipeline's source says none of it.
 #[test]
-fn a_world_using_what_the_program_lacks_is_refused_at_the_view_s_rows() {
+fn a_world_using_what_the_pipeline_lacks_is_refused_at_the_view_s_rows() {
     let mut e = Editor::launched(Launch::TestThread);
     make(&mut e, &[&format!("open {}", common::source("plain")), "world glass_shell"]);
     let lacking = ["textures", "transparency"];
@@ -463,8 +463,8 @@ fn a_world_using_what_the_program_lacks_is_refused_at_the_view_s_rows() {
 }
 
 /// A view's knob of the system itself is a row of an output beside the features, on where unsaid,
-/// and one of the view's own lines; set off, on by no word said, and off again it reaches the program
-/// running, none compiled for it, and the frame is the same.
+/// and one of the view's own lines; set off, on by no word said, and off again it reaches the
+/// pipeline running, none compiled for it, and the frame is the same.
 #[test]
 fn an_output_shows_the_view_s_knobs_of_the_system_and_sets_them_live() {
     const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
@@ -490,7 +490,7 @@ fn an_output_shows_the_view_s_knobs_of_the_system_and_sets_them_live() {
 
 /// Two views over one world, `near` requesting the lighting and `far` not, each seen through
 /// a spine of its own into an output of its own.
-fn two_views() -> BuiltStructure {
+fn two_views() -> BuiltPipeline {
     built(|s| {
         let near = s.input("camera data").named("near").field("w", 64).field("h", 40);
         let near = near.field("lighting", 1).field("media", 0);
@@ -526,7 +526,7 @@ fn each_output_shows_the_features_of_its_own_view() {
     let views: Vec<_> = open(&e).session.status().unwrap().features.iter().map(|f| (f.output.clone(), f.views.clone())).collect();
     let named = |o: &str, v: &str| (o.to_string(), vec![v.to_string()]);
     assert_eq!(views, [named("lit", "near"), named("flat", "far")]);
-    // Nothing is made twice for a feature: every edge of the structure is made once, but those
+    // Nothing is made twice for a feature: every edge of the pipeline is made once, but those
     // the far view's lighting, not requested, leaves out.
     let made = &open(&e).session.status().unwrap().made_from;
     let edges = open(&e).doc.graph().edges.iter().map(|g| format!("{} -> {}", g.from, g.to));
@@ -545,7 +545,7 @@ fn each_output_shows_the_features_of_its_own_view() {
     // Setting the far output's row sets the far view's field alone.
     e.push(flat.set(Some(1.0)));
     assert!(e.frame().is_empty());
-    let lit = |i: &mr_core::structure::InputSpec| i.fields.contains(&("lighting".into(), 1.0));
+    let lit = |i: &mr_core::pipeline::InputSpec| i.fields.contains(&("lighting".into(), 1.0));
     assert!(open(&e).doc.graph().inputs.iter().filter(|i| i.ty == "camera data").all(lit), "{}", open(&e).doc.text());
     until(&mut e, SIZE, "compiled anew", |e| e.compiled() && open(e).session.status().is_some_and(|s| s.features.iter().all(|f| !f.left_out.contains(&"lighting"))));
     assert_eq!(row(&lines(&e, "flat"), "lighting").value, 1.0);
@@ -562,13 +562,13 @@ fn window() -> Result<std::sync::Arc<Window>, String> {
 }
 
 /// A picture a worker process makes on the GPU reaches its tile without words: given in shared
-/// memory, drawn by a texture of the window's device. The element pointed at, a program paused, is
+/// memory, drawn by a texture of the window's device. The element pointed at, a pipeline paused, is
 /// read of the memory held, no frame asked for; so is the output written once. A field of it
 /// brings words from a next frame on, and the picture shown again none.
 #[test]
 fn a_tiles_picture_is_made_on_the_windows_device() {
     const ON_GPU: &str = "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu";
-    if mr_testing::compiled(&structure(ON_GPU), &mr_parts::library(), Options::default()).is_none() {
+    if mr_testing::compiled(&pipeline(ON_GPU), &mr_parts::library(), Options::default()).is_none() {
         return eprintln!("SKIPPED: no device opens");
     }
     let window = match window() {
@@ -736,7 +736,7 @@ fn outputs_go_where_they_are_told() {
     fs::remove_file(&ppm).unwrap();
     settled(&mut e, SIZE);
     assert!(!ppm.exists());
-    // The hits read by nobody long enough: the program computes them no more.
+    // The hits read by nobody long enough: the pipeline computes them no more.
     until(&mut e, SIZE, "narrowed", |e| open(e).session.status().is_some_and(|s| s.asking.computes.is_some()));
     // What cannot be written is said, once.
     make(&mut e, &[&format!("goes hits file {}/hits/x", words.display()), "write hits on"]);
@@ -749,13 +749,13 @@ fn outputs_go_where_they_are_told() {
 }
 
 /// One output goes to several places: shown and written to two files, each said and kept in the
-/// form its program is kept in; one taken out, the others stay, and shown again where it was not
+/// form its pipeline is kept in; one taken out, the others stay, and shown again where it was not
 /// its file stays. The last taken out, it goes nowhere.
 #[test]
 fn an_output_goes_to_several_places() {
     let dir = mr_testing::Scratch::new("several-places");
     let (ppm, words) = (dir.join("image.ppm"), dir.join("image words"));
-    let mut e = editor(&structure("spine"));
+    let mut e = editor(&pipeline("spine"));
     settled(&mut e, SIZE);
     make(&mut e, &[&format!("goes-also image file {}", ppm.display()), &format!("goes-also image file {}", words.display())]);
     let all = format!("to view and file {} and file {}", ppm.display(), words.display());
@@ -796,35 +796,35 @@ fn an_output_goes_to_several_places() {
 
 /// What a thread and a worker process report alike (what a build or a compile took, and from where, is as it happened;
 /// so is what the last frame ran, of a status told after some frame: the one after a swap runs
-/// everything; and how many values each source gave, each program going at a pace of its own: which
-/// ones gave is compared).
+/// everything; and how many values each source gave, each pipeline going at a pace of its own:
+/// which ones gave is compared).
 fn alike(s: &Status) -> Status {
-    let (ran, batches) = (vec![], 0);
+    let (ran, runs_of_calls) = (vec![], 0);
     let asking = mr_core::Asking { compiles: vec![], ..s.asking.clone() };
     let arrived = s.arrived.iter().map(|(source, _)| (source.clone(), 0)).collect();
-    Status { asking, arrived, builds: vec![], waits: 0, relayed: 0, dropped: 0, ran, batches, settled: true, holds_all: true, ..s.clone() }
+    Status { asking, arrived, builds: vec![], waits: 0, relayed: 0, dropped: 0, ran, runs_of_calls, settled: true, holds_all: true, ..s.clone() }
 }
 
 /// A storage a knob remakes is filled again from the world through the session, as at the first
 /// frame: for each knob the spine's storage declares, each value other than its default, the
-/// image after the knob is set live equals the image of the structure made with the value, and
+/// image after the knob is set live equals the image of the pipeline made with the value, and
 /// setting it back gives the image before; so too while the world is held, on the test
-/// harness's thread; the shipped program in a worker process gives the frame of the thread.
+/// harness's thread; the shipped pipeline in a worker process gives the frame of the thread.
 #[test]
 fn a_storage_remade_by_a_knob_is_filled_again_from_the_world() {
-    let g = structure("spine");
-    let store = mr_testing::storage(&structure("plain")).clone();
-    assert!(g.nodes.iter().any(|n| (&n.id, &n.component) == (&store.id, &store.component)), "the shipped program's storage");
-    let knobs = mr_parts::library().component(&store.component).expect("the storage's component").knobs;
+    let g = pipeline("spine");
+    let store = mr_testing::storage(&pipeline("plain")).clone();
+    assert!(g.instances.iter().any(|n| (&n.id, &n.node) == (&store.id, &store.node)), "the shipped pipeline's storage");
+    let knobs = mr_parts::library().node(&store.node).expect("the storage's node").knobs;
     let mut cases = vec![];
     for k in &knobs {
         for value in mr_testing::other_values(k) {
             let mut fresh = g.clone();
-            fresh.nodes.iter_mut().find(|n| n.id == store.id).unwrap().knobs.push((k.name.into(), value));
+            fresh.instances.iter_mut().find(|n| n.id == store.id).unwrap().knobs.push((k.name.into(), value));
             cases.push((k.name, k.default_value(), value, settled(&mut editor(&fresh), SIZE)));
         }
     }
-    assert!(!cases.is_empty(), "{} declares no knob", store.component);
+    assert!(!cases.is_empty(), "{} declares no knob", store.node);
     let tried = |e: &mut Editor, before: &std::sync::Arc<[u32]>, how: &str| {
         for (knob, default, value, expected) in &cases {
             make(e, &[&format!("knob {} {knob} {value}", store.id)]);
@@ -839,8 +839,8 @@ fn a_storage_remade_by_a_knob_is_filled_again_from_the_world() {
     e.push(row(&lines(&e, mr_testing::world(&g)), "paused").set(Some(1.0)));
     assert!(e.frame().is_empty() && e.held);
     tried(&mut e, &here, "the world held");
-    // The shipped program run in a worker process gives the same frame, and opened with
-    // settings the frame of the structure they give, not the program's own.
+    // The shipped pipeline's code run in a worker process gives the same frame, and opened with
+    // settings the frame of the pipeline they give, not the pipeline's own.
     assert!(settled(&mut shipped_by("spine", IN_PROCESS), SIZE) == here, "in a process");
     let set = "spine cam=orthographic_camera";
     let there = settled(&mut shipped_by(set, IN_PROCESS), SIZE);
@@ -850,7 +850,7 @@ fn a_storage_remade_by_a_knob_is_filled_again_from_the_world() {
 
 #[test]
 fn options_compile_anew_and_a_worker_process_runs_alike() {
-    let mut e = editor(&structure("spine"));
+    let mut e = editor(&pipeline("spine"));
     let first = settled(&mut e, SIZE);
     let done = |e: &mut Editor| {
         settled(e, SIZE);
@@ -881,8 +881,8 @@ fn options_compile_anew_and_a_worker_process_runs_alike() {
     make(&mut e, &["option fuse -"]);
     done(&mut e);
     let thread = alike(open(&e).session.status().unwrap());
-    // The shipped program in a worker process, handed its structure: the same frames, the same
-    // report.
+    // The shipped pipeline's code in a worker process, handed its pipeline: the same frames, the
+    // same report.
     let mut t = shipped_by("spine", IN_PROCESS);
     done(&mut t);
     assert_eq!(open(&t).session.outputs()[0].words, first);
@@ -962,15 +962,15 @@ fn textures_are_a_feature_of_outputs_fed_by_the_textured_world() {
     until(&mut e, SIZE, "the other frame", |e| e.compiled() && open(e).session.outputs()[0].words != lit);
     assert_eq!(row(&lines(&e, "image"), "textures").value, 0.0);
     assert!(leaves(&lines(&e, "image"), "textures"), "{:?}", lines(&e, "image"));
-    // Asked again: the program running refuses it, the one compiled anew gives it.
+    // Asked again: the pipeline running refuses it, the one compiled anew gives it.
     e.push(row(&lines(&e, "image"), "textures").set(Some(1.0)));
     assert!(e.frame().is_empty());
     until(&mut e, SIZE, "the textured frame", |e| e.compiled() && open(e).session.outputs()[0].words == lit);
 }
 
 #[test]
-fn a_program_fed_no_pictures_says_textures_are_not_supported() {
-    let mut e = editor(&structure("spine"));
+fn a_pipeline_fed_no_pictures_says_textures_are_not_supported() {
+    let mut e = editor(&pipeline("spine"));
     settled(&mut e, SIZE);
     until(&mut e, SIZE, "the status", |e| open(e).session.status().is_some_and(|s| !s.features.is_empty()));
     let l = lines(&e, "image");
@@ -989,9 +989,9 @@ fn words(e: &Editor, name: &str) -> std::sync::Arc<[u32]> {
 }
 
 /// A feature one output uses and another does not is switched off in what runs while the one using
-/// it is not shown, and on again once it is: no program started, the value shown the same, the
+/// it is not shown, and on again once it is: no pipeline started, the value shown the same, the
 /// user's choice and its row as they were, the row saying what runs. Set off by the user it stays
-/// off, shown or not; a program of one output states none.
+/// off, shown or not; a pipeline of one output states none.
 #[test]
 fn a_feature_no_value_shown_uses_is_switched_off() {
     let mut e = pictured_beside(true);
@@ -1046,7 +1046,7 @@ fn gives(e: &Editor, name: &str) -> bool {
     open(e).session.outputs().iter().any(|o| o.name == name)
 }
 
-/// Until the program shown runs with `hits` observed or not, its image as `like` says of it.
+/// Until the pipeline shown runs with `hits` observed or not, its image as `like` says of it.
 fn until_seen(e: &mut Editor, what: &str, hits: bool, like: impl Fn(&[u32]) -> bool) {
     until(e, SIZE, what, |e| {
         let observed = open(e).session.observed().iter().any(|o| o.0 == "hits");
@@ -1054,14 +1054,14 @@ fn until_seen(e: &mut Editor, what: &str, hits: bool, like: impl Fn(&[u32]) -> b
     });
 }
 
-/// What stands around a program is undone and made again as its edits are, on their one history:
-/// a field typed and an edge observed, one after the other and after the program was started
+/// What stands around a pipeline is undone and made again as its edits are, on their one history:
+/// a field typed and an edge observed, one after the other and after the pipeline was started
 /// anew, on a thread and in a worker process, the frames following. Where a value's pane is and
 /// that times are measured are no step, and stay over one.
 #[test]
-fn what_stands_around_a_program_is_undone() {
+fn what_stands_around_a_pipeline_is_undone() {
     let (_, _, hits, _) = spine_ids();
-    let g = structure("plain");
+    let g = pipeline("plain");
     let to = g.edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
     for launch in [Launch::TestThread, IN_PROCESS] {
         let mut e = shipped_by("spine", launch);
@@ -1110,21 +1110,21 @@ fn what_stands_around_a_program_is_undone() {
 }
 
 /// On one history with the edits of the source: undone in the order made, also those made of the
-/// shipped program its source is the user's own copy of; an edge observed at a node renamed
+/// shipped pipeline its source is the user's own copy of; an edge observed at a node renamed
 /// since is observed again once that is undone. Its source saved and built anew runs with the
 /// field and the edge as before, and both are undone after it.
 #[test]
-fn what_stands_around_a_program_is_undone_among_the_edits_of_its_source() {
+fn what_stands_around_a_pipeline_is_undone_among_the_edits_of_its_source() {
     let (prim, _, hits, _) = spine_ids();
-    let to = structure("plain").edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
+    let to = pipeline("plain").edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
     let mut e = shipped_by("spine", IN_PROCESS);
-    let programs = mr_testing::Scratch::new("undone-around");
-    e.programs = programs.to_path_buf();
+    let pipelines = mr_testing::Scratch::new("undone-around");
+    e.pipelines = pipelines.to_path_buf();
     let first = settled(&mut e, SIZE);
     let state = |e: &Editor| (open(e).doc.text(), open(e).doc.around().clone(), open(e).doc.graph().clone());
     let mut states = vec![state(&e)];
     let renamed = hits.replaced(&prim, "rays");
-    for line in ["input-field view fov 30", &format!("observe {hits} {to} hits"), &format!("rename-node {prim} rays"), "input-field view fov 40", "rename-output image picture", &format!("observe {renamed} {to} seen")] {
+    for line in ["input-field view fov 30", &format!("observe {hits} {to} hits"), &format!("rename-instance {prim} rays"), "input-field view fov 40", "rename-output image picture", &format!("observe {renamed} {to} seen")] {
         make(&mut e, &[line]);
         assert_ne!(state(&e), states[states.len() - 1], "{line}");
         states.push(state(&e));
@@ -1142,7 +1142,7 @@ fn what_stands_around_a_program_is_undone_among_the_edits_of_its_source() {
     make(&mut e, &["undo", "undo", "undo", "undo"]);
     until_seen(&mut e, "the field and the edge", true, |w| w != &first[..]);
     let near = settled(&mut e, SIZE);
-    // (It states the lighting its world asks for: the edge is all its own structure lacks.)
+    // (It states the lighting its world asks for: the edge is all its own pipeline lacks.)
     let saved = open(&e).doc.text().replaced(".field(\"h\", 200)", ".field(\"h\", 200).field(\"lighting\", 1)");
     assert_ne!(saved, open(&e).doc.text());
     e.push(Command::Code(Which::Shown, Typing::Text(saved.clone())));
@@ -1151,8 +1151,8 @@ fn what_stands_around_a_program_is_undone_among_the_edits_of_its_source() {
     until(&mut e, SIZE, "the build", |e| open(e).session.runs() == Some(saved.as_str()));
     until_seen(&mut e, "both, built anew", true, |w| w == &near[..]);
     settled(&mut e, SIZE);
-    assert_eq!(open(&e).session.counts().0, started + 1, "one program, of the edge from its start");
-    // The typing goes back in the text alone, the structure being of another build.
+    assert_eq!(open(&e).session.counts().0, started + 1, "one pipeline, of the edge from its start");
+    // The typing goes back in the text alone, the pipeline being of another build.
     make(&mut e, &["undo", "undo"]);
     until_seen(&mut e, "the edge undone", false, |w| w == &near[..]);
     make(&mut e, &["undo"]);
@@ -1163,7 +1163,7 @@ fn what_stands_around_a_program_is_undone_among_the_edits_of_its_source() {
 /// filling it: the editor gives that whole in the next. The light rays alone walk a storage of
 /// their own, so the lighting switched off leaves it out, and on again it is empty until the
 /// world is given; a knob set just before (one its rays through the centres show nothing of) has
-/// every program of the switch compiled again.
+/// every pipeline of the switch compiled again.
 #[test]
 fn a_switch_that_waited_for_its_compile_is_given_the_world_again() {
     let g = built(|s| {
@@ -1209,12 +1209,12 @@ fn a_switch_that_waited_for_its_compile_is_given_the_world_again() {
         make(&mut e, &[&format!("knob prim seed {seed}")]);
         make(&mut e, &["goes image view"]);
         until(&mut e, SIZE, "switched on", |e| switched(e, "lighting") == Some(true));
-        // The value kept from before is shown until the first of the switched program, which may
+        // The value kept from before is shown until the first of the switched pipeline, which may
         // be without the world; the second frame after it was asked for with the world given.
         until(&mut e, SIZE, "its image given", Editor::compiled);
         let n = open(&e).session.counts().1;
         until(&mut e, SIZE, "two more frames", |e| open(e).session.counts().1 >= n + 2);
         assert!(words(&e, "image") == lit, "the shadows are the world's");
     }
-    assert_eq!(open(&e).session.counts().0, started, "one program throughout");
+    assert_eq!(open(&e).session.counts().0, started, "one pipeline throughout");
 }

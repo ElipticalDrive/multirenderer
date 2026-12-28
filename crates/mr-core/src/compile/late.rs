@@ -1,19 +1,19 @@
-//! The nodes made again as their originals ended the run before, for late edges carrying
+//! The node instances made again as their originals ended the run before, for late edges carrying
 //! open functions.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::{backend::Plan, model::{Access, Read}};
 use super::{
-    Call, NodeState,
+    Call, InstanceState,
     bind::output_of,
     failure::{Invalid, Why},
-    nodes::{Making, Object, open_functions},
+    node_instances::{Making, Object, open_functions},
     rounds::Rounds,
     system::empty_for,
 };
 
-/// What an input bound by a late edge is bound to until it has its own slot or node.
+/// What an input bound by a late edge is bound to until it has its own slot or node instance.
 pub(super) const LATE: usize = usize::MAX;
 
 /// Why a late or asynchronous edge cannot carry what output `out` gives (open functions if
@@ -42,19 +42,19 @@ pub(super) fn shadow_copies(
     plan: &Plan,
     schedule: &[Call],
     rounds: &[Rounds],
-    states: &[NodeState],
+    states: &[InstanceState],
     shadow_engines: &HashMap<usize, HashSet<usize>>,
 ) -> HashSet<(usize, usize)> {
-    let nodes = &plan.nodes;
-    // The nodes whose code function (n, f) may hold.
+    let instances = &plan.instances;
+    // The node instances whose code function (n, f) may hold.
     let reached = |n: usize, f: usize| {
         let (mut seen, mut todo) = (HashSet::from([(n, f)]), vec![(n, f)]);
         while let Some((m, g)) = todo.pop() {
-            for r in &nodes[m].decl.functions[g].reads {
+            for r in &instances[m].decl.functions[g].reads {
                 let Read::Input { input, how } = *r else { continue };
-                let Some(slot) = nodes[m].bound[input] else { continue };
+                let Some(slot) = instances[m].bound[input] else { continue };
                 let Some(&(p, h)) = plan.writer.get(&slot).filter(|_| !plan.late.contains_key(&slot)) else { continue };
-                let w = &nodes[p].decl.functions[h];
+                let w = &instances[p].decl.functions[h];
                 let compiled_in = how == Access::Calls || (how == Access::AtOwn && w.pure);
                 if compiled_in && seen.insert((p, h)) {
                     todo.push((p, h));
@@ -74,7 +74,7 @@ pub(super) fn shadow_copies(
             let callers: Vec<usize> = (0..schedule.len()).filter(|&i| reached(schedule[i].0, schedule[i].1).contains(&s)).collect();
             let writes = (0..schedule.len()).filter(|&i| {
                 let (n, f) = schedule[i];
-                n == o && nodes[n].decl.functions[f].writes_state()
+                n == o && instances[n].decl.functions[f].writes_state()
             });
             let before = writes.into_iter().any(|w| {
                 callers.iter().any(|&c| w < c || (in_rounds(schedule[w]).is_some() && in_rounds(schedule[w]) == in_rounds(schedule[c])))
@@ -85,15 +85,17 @@ pub(super) fn shadow_copies(
         }
     }
     // A shadow of a shadow takes that one's words of the run before, at the next run's
-    // start: that one must hold a copy of its own where its words are those of a node writing
-    // its state in place, which has overwritten them by then (along a chain, the first made).
+    // start: that one must hold a copy of its own where its words are those of a node instance
+    // writing its state in place, which has overwritten them by then (along a chain, the first
+    // made).
     for (&s, engines) in shadow_engines {
         let mut x = plan.shadow[&s];
         if x == s || plan.shadow.get(&x).is_none_or(|&o| o == x) {
             continue;
         }
-        // Down the chain to the shadow of a node that is none. One made again for what crossed
-        // or arrived writes no state: it is given new words, the old ones staying as they were.
+        // Down the chain to the shadow of a node instance that is none. One made again for what
+        // crossed or arrived writes no state: it is given new words, the old ones staying as they
+        // were.
         let base = loop {
             let o = plan.shadow[&x];
             match plan.shadow.get(&o) {
@@ -111,35 +113,36 @@ pub(super) fn shadow_copies(
     copy
 }
 
-/// The id of the node made again as node `id` ended the run before ([`Late::make_one`]).
+/// The id of the node instance made again as node instance `id` ended the run before
+/// ([`Late::make_one`]).
 pub(crate) fn late_id(id: &str) -> String {
     format!("{id} as the run before ended")
 }
 
 /// What an input bound late carries as it stood at the end of the run before: an output's
-/// slot, or what another input bound late (node, input) held then.
+/// slot, or what another input bound late (node instance, input) held then.
 #[derive(Clone, Copy)]
 pub(super) enum LateOf {
     Slot(usize),
     Input(usize, usize),
 }
 
-/// The late edges of a program being compiled.
+/// The late edges of a pipeline being compiled.
 #[derive(Default)]
 pub(super) struct Late {
-    /// Those carrying a stored value: the input (node, input) and what it carries.
+    /// Those carrying a stored value: the input (node instance, input) and what it carries.
     pub(super) stored: Vec<((usize, usize), LateOf)>,
-    /// Those carrying open functions: the input, and the source (node, output).
+    /// Those carrying open functions: the input, and the source (node instance, output).
     pub(super) open: Vec<((usize, usize), (usize, usize))>,
-    /// Per edge of `open`, whether its nodes are made.
+    /// Per edge of `open`, whether its node instances are made.
     pub(super) done: Vec<bool>,
-    /// Per node, the one made as it ended the run before ([`Late::make_one`]).
+    /// Per node instance, the one made as it ended the run before ([`Late::make_one`]).
     pub(super) of: HashMap<usize, usize>,
 }
 
-/// The inputs the open functions of node `n` call.
+/// The inputs the open functions of node instance `n` call.
 pub(super) fn called_inputs(m: &Making, n: usize) -> Vec<usize> {
-    let decl = &m.nodes[n].decl;
+    let decl = &m.instances[n].decl;
     open_functions(decl)
         .into_iter()
         .flat_map(|f| &decl.functions[f].reads)
@@ -151,17 +154,17 @@ pub(super) fn called_inputs(m: &Making, n: usize) -> Vec<usize> {
 }
 
 impl Late {
-    /// The edges carrying open functions whose nodes are not made.
+    /// The edges carrying open functions whose node instances are not made.
     pub(super) fn rest(&self) -> Vec<usize> {
         (0..self.open.len()).filter(|&l| !self.done[l]).collect()
     }
 
-    /// Makes the nodes of the edges `which` (indices into `open`) as [`Late::make_one`] does,
-    /// each once the open functions of its source, at any depth, call none through a late edge
-    /// not made yet: that one is made first, so the nodes made as the source ended the run
-    /// before call the nodes made as that edge's source's did (functions two runs old, and
-    /// so on along a chain of late edges). Late edges calling each other in a cycle would need
-    /// as many runs as have run, and are refused by [`Late::make_one`].
+    /// Makes the node instances of the edges `which` (indices into `open`) as [`Late::make_one`]
+    /// does, each once the open functions of its source, at any depth, call none through a late
+    /// edge not made yet: that one is made first, so the node instances made as the source ended
+    /// the run before call the node instances made as that edge's source's did (functions two runs
+    /// old, and so on along a chain of late edges). Late edges calling each other in a cycle would
+    /// need as many runs as have run, and are refused by [`Late::make_one`].
     pub(super) fn make(&mut self, m: &mut Making, which: &[usize]) -> Result<(), Vec<Invalid>> {
         let mut errors = vec![];
         let mut stack: Vec<usize> = which.iter().rev().copied().collect();
@@ -185,13 +188,14 @@ impl Late {
         if errors.is_empty() { Ok(()) } else { Err(errors) }
     }
 
-    /// A late edge not made yet that the open functions of node `o`, at any depth, call through.
+    /// A late edge not made yet that the open functions of node instance `o`, at any depth, call
+    /// through.
     fn waits(&self, m: &Making, o: usize) -> Option<usize> {
         let mut waits = None;
         let (mut seen, mut todo) = (HashSet::from([o]), vec![o]);
         while let Some(n) = todo.pop() {
             for input in called_inputs(m, n) {
-                match m.nodes[n].bound[input] {
+                match m.instances[n].bound[input] {
                     None => {}
                     Some(LATE) => {
                         if let Some(j) = self.open.iter().position(|x| x.0 == (n, input)).filter(|&j| !self.done[j]) {
@@ -199,7 +203,7 @@ impl Late {
                         }
                     }
                     Some(slot) => {
-                        if let Some((p, _)) = output_of(&m.nodes, slot)
+                        if let Some((p, _)) = output_of(&m.instances, slot)
                             && seen.insert(p)
                         {
                             todo.push(p);
@@ -211,14 +215,14 @@ impl Late {
         waits
     }
 
-    /// Binds the input of late edge `open[l]` to the output of a node the system makes as its
-    /// source's state as it ended the run before (`Plan::shadow`): the same component, its
-    /// open functions only. Every node those functions call, at any depth, gets one too, called
-    /// by it in its original's place; a stored value they read is read late (`stored`): as it
-    /// stood at the end of the run before, so one read late itself is given as it was two
+    /// Binds the input of late edge `open[l]` to the output of a node instance the system makes as
+    /// its source's state as it ended the run before (`Plan::shadow`): the same node, its
+    /// open functions only. Every node instance those functions call, at any depth, gets one too,
+    /// called by it in its original's place; a stored value they read is read late (`stored`): as
+    /// it stood at the end of the run before, so one read late itself is given as it was two
     /// runs before. Records each shadow by its original in `of` (made once, however many late
-    /// edges reach it), and per slot so bound the node of its type's empty value, the value in
-    /// the first run ([`Making::empty`]).
+    /// edges reach it), and per slot so bound the node instance of its type's empty value, the
+    /// value in the first run ([`Making::empty`]).
     fn make_one(&mut self, m: &mut Making, l: usize) -> Result<(), Vec<Invalid>> {
         let ((n, i), (source, port)) = self.open[l];
         let mut errors = vec![];
@@ -229,7 +233,7 @@ impl Late {
                 continue;
             }
             made.push(o);
-            let original = &m.nodes[o];
+            let original = &m.instances[o];
             for input in called_inputs(m, o) {
                 match original.bound[input] {
                     // Made first unless the late edges call each other in a cycle.
@@ -240,14 +244,14 @@ impl Late {
                             original.id
                         )));
                     }
-                    Some(slot) => todo.extend(output_of(&m.nodes, slot).map(|(p, _)| p)),
+                    Some(slot) => todo.extend(output_of(&m.instances, slot).map(|(p, _)| p)),
                     None => {}
                 }
             }
             let mut decl = original.decl.clone();
             decl.functions = open_functions(&decl).into_iter().map(|f| decl.functions[f].clone()).collect();
-            let (id, component, knobs) = (late_id(&original.id), original.component.clone(), original.knobs.clone());
-            let s = m.add((id, &component), decl, knobs, Object::Component, m.exec[o].clone());
+            let (id, node, knobs) = (late_id(&original.id), original.node.clone(), original.knobs.clone());
+            let s = m.add((id, &node), decl, knobs, Object::Node, m.exec[o].clone());
             self.of.insert(o, s);
         }
         if !errors.is_empty() {
@@ -258,35 +262,35 @@ impl Late {
         }
         // An output that may hold its type's empty value may hold it as the run before ended.
         for &o in &made {
-            for p in 0..m.nodes[o].slots.len() {
-                if m.empty.contains_key(&m.nodes[o].slots[p]) {
-                    let (slot, out) = (m.nodes[self.of[&o]].slots[p], m.nodes[o].decl.outputs[p].clone());
+            for p in 0..m.instances[o].slots.len() {
+                if m.empty.contains_key(&m.instances[o].slots[p]) {
+                    let (slot, out) = (m.instances[self.of[&o]].slots[p], m.instances[o].decl.outputs[p].clone());
                     empty_for(m, slot, &out, o);
                 }
             }
         }
-        let slot = m.nodes[self.of[&source]].slots[port];
-        m.nodes[n].bound[i] = Some(slot);
-        let out = m.nodes[source].decl.outputs[port].clone();
+        let slot = m.instances[self.of[&source]].slots[port];
+        m.instances[n].bound[i] = Some(slot);
+        let out = m.instances[source].decl.outputs[port].clone();
         empty_for(m, slot, &out, source);
         Ok(())
     }
 
-    /// Binds the inputs of node `o`'s shadow: those it calls to the shadows of what they call,
-    /// those it reads stored late.
+    /// Binds the inputs of node instance `o`'s shadow: those it calls to the shadows of what they
+    /// call, those it reads stored late.
     fn bind_shadow(&mut self, m: &mut Making, o: usize) {
         let s = self.of[&o];
-        let reads: Vec<Read> = m.nodes[s].decl.functions.iter().flat_map(|f| f.reads.clone()).collect();
+        let reads: Vec<Read> = m.instances[s].decl.functions.iter().flat_map(|f| f.reads.clone()).collect();
         for r in reads {
             let Read::Input { input, how } = r else { continue };
-            let Some(slot) = m.nodes[o].bound[input] else { continue };
+            let Some(slot) = m.instances[o].bound[input] else { continue };
             if how == Access::Calls {
-                let (p, port) = output_of(&m.nodes, slot).expect("an output's slot");
-                m.nodes[s].bound[input] = Some(m.nodes[self.of[&p]].slots[port]);
-            } else if m.nodes[s].bound[input].is_none() {
+                let (p, port) = output_of(&m.instances, slot).expect("an output's slot");
+                m.instances[s].bound[input] = Some(m.instances[self.of[&p]].slots[port]);
+            } else if m.instances[s].bound[input].is_none() {
                 let of = if slot == LATE { LateOf::Input(o, input) } else { LateOf::Slot(slot) };
                 self.stored.push(((s, input), of));
-                m.nodes[s].bound[input] = Some(LATE);
+                m.instances[s].bound[input] = Some(LATE);
             }
         }
     }

@@ -1,131 +1,137 @@
-//! Far machines: units on another machine, run by the same program's worker process there, and
+//! Far machines: units on another machine, run by the same pipeline's worker process there, and
 //! the edges between machines.
 //!
-//! A program names a far machine where it puts a unit on it ([`crate::structure::Unit::on_machine`]);
-//! where that machine is, the run says ([`reach`]), as it gives device slots their hardware: no
-//! component or structure holds an address. Compiled, the program runs the nodes of this machine's
-//! units; those on a far machine's units are run there, and stand here as one node of the
-//! system's own, that machine's run: an input per value entering them, an output per
-//! value leaving them, once a run of the program one shot of the far side, given what enters and
-//! giving what leaves. An edge from a node there is one from that node and an edge to a node there
-//! one into it, of any timing, the gates it states standing on it; between two far machines, one
-//! from the one's run to the other's, so neither needs to know where the other is. An output of
-//! the program may show a value made there. What crosses does so in its type's stored form, in
-//! [`wire`](crate::wire) messages, as every gate's and every worker's does; what enters, and what
-//! leaves, is sent only where it is another than the one before. An edge whose type has no stored
-//! form is refused before anything runs, naming the edge and both machines, by the rule of gates.
+//! A pipeline names a far machine where it puts a unit on it
+//! ([`crate::pipeline::Unit::on_machine`]); where that machine is, the run says ([`reach`]), as it
+//! gives device slots their hardware: no node or pipeline holds an address. Compiled, the pipeline
+//! runs the node instances of this machine's units; those on a far machine's units are run there,
+//! and stand here as one node instance of the system's own, that machine's run: an input per value
+//! entering them, an output per value leaving them, once a run of the pipeline one shot of the far
+//! side, given what enters and giving what leaves. An edge from a node instance there is one from
+//! that node instance and an edge to a node instance there one into it, of any timing, the gates it
+//! states standing on it; between two far machines, one from the one's run to the other's, so
+//! neither needs to know where the other is. An output of the pipeline may show a value made there.
+//! What crosses does so in its type's stored form, in [`wire`](crate::wire) messages, as every
+//! gate's and every worker's does; what enters, and what leaves, is sent only where it is another
+//! than the one before. An edge whose type has no stored form is refused before anything runs,
+//! naming the edge and both machines, by the rule of gates.
 //!
-//! The far side is the same program's worker process started there ([`serve`]), holding the same
+//! The far side is the same pipeline's worker process started there ([`serve`]), holding the same
 //! library: it listens (on 127.0.0.1 unless the person starting it gives another address), and
 //! takes only a caller showing the key it was started with ([`Key`]: from a file or the
 //! environment, never an argument, never printed or logged); before that it reads a bounded
 //! number of bytes and nothing else. The caller names the machine it is to be (a name of the
-//! program) and tells, per value entering and leaving it, the parts of its type the value holds
+//! pipeline) and tells, per value entering and leaving it, the parts of its type the value holds
 //! here ([`crate::parts`]: a value is held alike by all its readers, wherever they run), and,
-//! per value entering, the features and knobs it states of the nodes it reaches (a view's).
-//! Whether what gives a value supports what is requested of it is judged here, where all its
-//! readers are known ([`crate::features`]). The far side runs the nodes of that machine's units
-//! only, an input node for each value entering them and an output for each leaving them, both
-//! named by the output they stand for ([`cut`]), and states
-//! what it runs (its cut, a line per unit, node and edge, and the library as far as the cut uses
-//! it, the code of its components too as the build derived it, and the features the library was
-//! built with, [`identity`]): a caller whose program puts other nodes there, whose components
+//! per value entering, the features and knobs it states of the node instances it reaches (a
+//! view's). Whether what gives a value supports what is requested of it is judged here, where all
+//! its readers are known ([`crate::features`]). The far side runs the node instances of that
+//! machine's units only, an input node for each value entering them and an output for each leaving
+//! them, both named by the output they stand for ([`cut`]), and states
+//! what it runs (its cut, a line per unit, node instance and edge, and the library as far as the
+//! cut uses it, the code of its nodes too as the build derived it, and the features the library was
+//! built with, [`identity`]): a caller whose pipeline puts other node instances there, whose nodes
 //! there run other code, or whose library has other features, is refused before the first
-//! value, naming the machine and what differs, both values (the unit, node or edge, the
-//! component, the part of code it shares with others, or the features). A component whose code
+//! value, naming the machine and what differs, both values (the unit, node instance or edge, the
+//! node, the part of code it shares with others, or the features). A node whose code
 //! the build did not derive (made in the process, neither shipped nor built from source through
-//! the host) stands on no far machine: the caller's program and the far side are refused naming
-//! its node ([`underived`]). It answers one
+//! the host) stands on no far machine: the caller's pipeline and the far side are refused naming
+//! its node instance ([`underived`]). It answers one
 //! shot per run of the caller's side as a worker answers its parent; each value crossing states
 //! the parts it holds, and is refused here, by name, where it holds other parts than its edge.
 //! Nothing it receives names a path or a command.
 //!
-//! The connection to a machine is kept while a program holds it: a program compiled anew (a live
-//! edit, a switch of features) whose nodes there are the same goes on with it. Where the values
-//! crossing hold or state other than before, the far side is told as that program takes over
-//! what runs (one compiled beside it tells nothing until then), compiles its own anew and takes
-//! over what it runs, by the rule of a program compiled anew here
-//! ([`Program::observe`]): its nodes and their state are kept, but what is made of something made
-//! otherwise starts over, across the machines too, and the input nodes filling such state are
-//! named here ([`Program::restarted`]). Where it cannot, the taking over is refused, in its words.
+//! The connection to a machine is kept while a pipeline holds it: a pipeline compiled anew (a live
+//! edit, a switch of features) whose node instances there are the same goes on with it. Where the
+//! values crossing hold or state other than before, the far side is told as that pipeline takes
+//! over what runs (one compiled beside it tells nothing until then), compiles its own anew and
+//! takes over what it runs, by the rule of a pipeline compiled anew here
+//! ([`CompiledPipeline::observe`]): its node instances and their state are kept, but what is made
+//! of something made otherwise starts over, across the machines too, and the input nodes filling
+//! such state are named here ([`CompiledPipeline::restarted`]). Where it cannot, the taking over is
+//! refused, in its words.
 //!
-//! What a feature turned off leaves unread is left out of the program there as of the one here
-//! ([`crate::features`]): the caller, tracing what is read once for the whole program, names those
-//! nodes, and nothing crosses for them. A switch that brings them back has them begin as compiled,
-//! with the knobs set on them meanwhile. A section none of whose nodes stands is no node here, asked
-//! nothing, and its connection is given up. A program compiled anew goes on with the connection of
-//! the running one only where the part of it that asks is the same: the main one, or a producer of
-//! the same nodes, those on far machines among them. Any other's far side begins afresh as it does,
-//! over a connection of its own.
+//! What a feature turned off leaves unread is left out of the pipeline there as of the one here
+//! ([`crate::features`]): the caller, tracing what is read once for the whole pipeline, names those
+//! node instances, and nothing crosses for them. A switch that brings them back has them begin as
+//! compiled, with the knobs set on them meanwhile. A section none of whose node instances stands is
+//! no node instance here, asked nothing, and its connection is given up. A pipeline compiled anew
+//! goes on with the connection of the running one only where the part of it that asks is the same:
+//! the main one, or a producer of the same node instances, those on far machines among them. Any
+//! other's far side begins afresh as it does, over a connection of its own.
 //!
 //! Open functions cross between machines, either way and from one far machine to another: they
 //! run where their caller runs, so no call crosses. What crosses, once a run, is the state they
-//! run over: the state words of their node and of every node they call, then the stored words of
-//! each value they read (the sequence an asynchronous edge hands between programs,
-//! [`Program::closure_words`]), given as any value entering or leaving; the caller's side makes
-//! those nodes again, their open functions only, over the words that came. The components made
-//! again on a far machine are code it runs: they stand in what it states it runs ([`identity`]),
-//! with their code. The cost is the state's size, sent where it is another than before.
+//! run over: the state words of their node instance and of every node instance they call, then the
+//! stored words of each value they read (the sequence an asynchronous edge hands between pipelines,
+//! [`CompiledPipeline::closure_words`]), given as any value entering or leaving; the caller's side
+//! makes those node instances again, their open functions only, over the words that came. The nodes
+//! made again on a far machine are code it runs: they stand in what it states it runs
+//! ([`identity`]), with their code. The cost is the state's size, sent where it is another than
+//! before.
 //!
-//! A knob of a node there is set as any other ([`Program::set_knob`]), at once: the far side sets
-//! it on its program, between two of its runs, or refuses it, in its words; it keeps its value as
-//! the far side compiles anew. A node there starts over as any other ([`Program::start_over`]),
-//! there. An edge between two nodes there is observed as any other: its source's value leaves
-//! with the run's others, under the observation's name.
+//! A knob of a node instance there is set as any other ([`CompiledPipeline::set_knob`]), at once:
+//! the far side sets it on its pipeline, between two of its runs, or refuses it, in its words; it
+//! keeps its value as the far side compiles anew. A node instance there starts over as any other
+//! ([`CompiledPipeline::start_over`]), there. An edge between two node instances there is observed
+//! as any other: its source's value leaves with the run's others, under the observation's name.
 //!
-//! A far machine's nodes that no edge but asynchronous ones joins run apart, each such section
-//! one node here, a connection and a program of its own there ([`cut`] gives a structure per
-//! section): what is read at its own pace here holds up no run of the rest there either, and a
-//! value going from one section to another of the same machine passes here, as one between two
-//! machines does. Where a machine is said to run as one node, it is a section of it.
+//! A far machine's node instances that no edge but asynchronous ones joins run apart, each such
+//! section one node instance here, a connection and a compiled pipeline of its own there ([`cut`]
+//! gives a pipeline per section): what is read at its own pace here holds up no run of the rest
+//! there either, and a value going from one section to another of the same machine passes here, as
+//! one between two machines does. Where a machine is said to run as one node instance, it is a
+//! section of it.
 //!
 //! The far side dying, or the connection dropping, is the failure of that machine's run,
 //! named with the machine and its address, as a worker's death is ([`Lost`]); the caller waits for
 //! nothing beyond the read that finds it. No time limit is built in: how long a machine that says
 //! nothing is waited for, as it is connected to and at each answer, is a setting
 //! ([`crate::Options::machine_wait`]). A connection lost is given to no
-//! program compiled from then on: that is said once, naming the machine, and the program connects
-//! anew, or is refused where nothing answers there. So is one whose program over there failed, the
-//! machine answering still: a program compiled from then on has one begun afresh there. It takes
-//! over from no program whose nodes ran over such a one: their state is gone, which is that
-//! program's failure.
+//! pipeline compiled from then on: that is said once, naming the machine, and the pipeline connects
+//! anew, or is refused where nothing answers there. So is one whose pipeline over there failed, the
+//! machine answering still: a pipeline compiled from then on has one begun afresh there. It takes
+//! over from no pipeline whose node instances ran over such a one: their state is gone, which is
+//! that pipeline's failure.
 //!
-//! A machine may name a fallback ([`crate::Fallback`]), a unit of this machine that every node there
-//! has code for (judged at every compile, the machine answering or not). Lost, as the program is
-//! compiled or in the middle of a run, it is then no failure: what stood on it runs on that unit
-//! instead, started fresh, all of its sections together, and the program says so
-//! ([`Program::diverted`]) until it is restarted, which tries the machine first. A far side that
-//! answers and refuses (another key, other nodes, other code) is refused as ever: it is not lost.
+//! A machine may name a fallback ([`crate::Fallback`]), a unit of this machine that every node
+//! instance there has code for (judged at every compile, the machine answering or not). Lost, as
+//! the pipeline is compiled or in the middle of a run, it is then no failure: what stood on it runs
+//! on that unit instead, started fresh, all of its sections together, and the pipeline says so
+//! ([`CompiledPipeline::diverted`]) until it is restarted, which tries the machine first. A far
+//! side that answers and refuses (another key, other node instances, other code) is refused as
+//! ever: it is not lost.
 //!
 //! The connection is not encrypted: what crosses can be read on the way, the key included.
 //! Hiding it is a tunnel's work.
 //!
-//! A run here left as another machine is lost in it ([`Program::diverted`]) is gone on with, and so
-//! is the shot a machine that goes on gave for it: told so, it runs again only what is made of the
-//! one lost, and gives the rest as it did.
+//! A run here left as another machine is lost in it ([`CompiledPipeline::diverted`]) is gone on
+//! with, and so is the shot a machine that goes on gave for it: told so, it runs again only what is
+//! made of the one lost, and gives the rest as it did.
 //!
 //! A message cut short, or not of the form expected, ends the connection. One whose bits were changed
 //! on the way, past what the network finds, is a value like any other: so each value is held to its
 //! type's checks where it arrives, there and here, for those reading it on that side
-//! ([`crate::DataCheck`]); what a reader there goes on without is a warning of this program's too.
+//! ([`crate::DataCheck`]); what a reader there goes on without is a warning of this pipeline's too.
 //! The state words of open functions are of no type's form, and are asked nothing.
 //!
-//! A program naming no far machine pays nothing for this: no node is added, nothing is
+//! A pipeline naming no far machine pays nothing for this: no node instance is added, nothing is
 //! connected, no code made differs.
 //!
 //! Not built, each refused by name before anything connects: a machine run twice in one run of
-//! the program (a value made there, read elsewhere, what is made of it read there again in the
+//! the pipeline (a value made there, read elsewhere, what is made of it read there again in the
 //! same run: an edge on the way marked late or asynchronous makes it one); a group of values
 //! made there and elsewhere read whole there; a late value entering whose reader starts it as
 //! another input, where that one does not enter too, or read over a grid whose size is made
 //! there, where its writer states no grid; a grid written there whose size is made there, read
 //! late by what the same run there waits for; open functions between machines over an
 //! edge that is late, asynchronous, iterated or gated, or calling through such an edge, or
-//! calling those of a node of another machine than theirs; an edge between two nodes there
-//! observed that is late or iterated, read member by member, or of no stored form. Coarser than
-//! on one machine, a section's nodes being one node here: where a switch makes a node there
-//! otherwise, everything made here of any value of its section starts over, not of that node's
-//! alone; and an input entering a section is named to be given again for all that is made of it.
+//! calling those of a node instance of another machine than theirs; an edge between two node
+//! instances there observed that is late or iterated, read member by member, or of no stored form.
+//! Coarser than on one machine, a section's node instances being one node instance here: where a
+//! switch makes a node instance there otherwise, everything made here of any value of its section
+//! starts over, not of that node instance's alone; and an input entering a section is named to be
+//! given again for all that is made of it.
 mod run;
 
 pub use run::cut;
@@ -141,10 +147,10 @@ use std::{
 };
 
 use crate::{
-    InputValue, Knob, Library, Program,
-    structure::{Assembled, BuiltStructure, EdgeSpec, Timing},
+    InputValue, Knob, Library, CompiledPipeline,
+    pipeline::{Assembled, BuiltPipeline, EdgeSpec, Timing},
     compile::Failure,
-    renderer::{Renderer, Shot, Unmade},
+    renderer::{RendererThread, Shot, Unmade},
     wire::{In, Out},
     worker,
 };
@@ -206,7 +212,7 @@ pub struct Reach {
 /// The far machines of this run, by name.
 static REACHED: Mutex<Vec<(String, Reach)>> = Mutex::new(vec![]);
 
-/// The run's configuration: the far machine the program names `machine` is at `address`,
+/// The run's configuration: the far machine the pipeline names `machine` is at `address`,
 /// taking `key`. Said again, it is where it was said last.
 pub fn reach(machine: &str, address: SocketAddr, key: Key) {
     let mut reached = REACHED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -224,7 +230,7 @@ crate::wire::wired! {
     /// A far machine lost: it does not answer, or the connection to it ended.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Lost {
-        /// The machine, as the program names it.
+        /// The machine, as the pipeline names it.
         pub machine: String,
         /// Where it was.
         pub address: String,
@@ -277,26 +283,26 @@ impl From<Lost> for Fault {
 }
 
 /// What the code of a library's parts is, as the build derives it (a library's, [`Library::code`]):
-/// each part's digest by name (a part: a component's directory, an edge type's, a module the parts
-/// share, the core, a program's source), per component, by name, the parts it runs, its own
-/// first, the parts every program runs (the core, whose components too run there), and the
+/// each part's digest by name (a part: a node's directory, an edge type's, a module the parts
+/// share, the core, a pipeline's source), per node, by name, the parts it runs, its own
+/// first, the parts every pipeline runs (the core, whose nodes too run there), and the
 /// features the library was built with. Its texts as compared, two checkouts of the same source
 /// agree on every machine, wherever they lie.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Code {
     /// Each part's digest, by name.
     pub parts: Vec<(String, String)>,
-    /// Per component, by name, the parts it runs.
+    /// Per node, by name, the parts it runs.
     pub runs: Vec<(String, Vec<String>)>,
-    /// The parts every program runs.
+    /// The parts every pipeline runs.
     pub always: Vec<String>,
     /// The cargo features the library was built with, by name, sorted.
     pub features: Vec<String>,
 }
 
 impl Code {
-    /// The code of parts `parts` (by name, each one's digest), components running `runs`, every
-    /// program `always`, built with `features`.
+    /// The code of parts `parts` (by name, each one's digest), nodes running `runs`, every
+    /// pipeline `always`, built with `features`.
     pub fn of(
         parts: &[(&str, &str)],
         runs: &[(&str, &[&str])],
@@ -312,9 +318,9 @@ impl Code {
         }
     }
 
-    /// The parts component `component` runs, where they are known.
-    pub fn runs(&self, component: &str) -> Option<&[String]> {
-        self.runs.iter().rev().find(|(c, _)| c == component).map(|(_, r)| &r[..])
+    /// The parts node `node` runs, where they are known.
+    pub fn runs(&self, node: &str) -> Option<&[String]> {
+        self.runs.iter().rev().find(|(c, _)| c == node).map(|(_, r)| &r[..])
     }
 
     /// The digest of part `part`, where it is known.
@@ -323,19 +329,19 @@ impl Code {
     }
 }
 
-/// What a far machine runs, as both ends of a far edge compare it: `cut` (a program's [`cut`]),
-/// a line per unit, node, group, edge and output ([`cut_lines`]); per component it uses, by
+/// What a far machine runs, as both ends of a far edge compare it: `cut` (a pipeline's [`cut`]),
+/// a line per unit, node instance, group, edge and output ([`cut_lines`]); per node it uses, by
 /// name, the ports (name and type) and functions (name and APIs) the library declares of it,
-/// and the parts of code it runs ([`Code`]); per choice a program gives a node there
+/// and the parts of code it runs ([`Code`]); per choice a pipeline gives a node instance there
 /// ([`crate::choice`]) its knobs and its code likewise; the features the library was built with; then the
 /// digest of each of those parts. A line per item, so a difference is named by its line, both
-/// values in it: a unit, a node's component or knob, an edge, a component, the features or a
+/// values in it: a unit, a node instance's node or knob, an edge, a node, the features or a
 /// part whose code differs; one the cut does not use is not in it.
-pub fn identity(cut: &BuiltStructure, lib: &Library) -> String {
+pub fn identity(cut: &BuiltPipeline, lib: &Library) -> String {
     let mut text = cut_lines(cut).join("\n");
-    for name in used_components(cut) {
+    for name in used_nodes(cut) {
         text.push_str(&format!("\ncomponent {name}:"));
-        let Some(c) = lib.component(name) else {
+        let Some(c) = lib.node(name) else {
             text.push_str(" none");
             continue;
         };
@@ -354,7 +360,7 @@ pub fn identity(cut: &BuiltStructure, lib: &Library) -> String {
     text.push_str(&format!("\nthe library is built with the features {said}"));
     let mut parts: Vec<&str> = lib.code().always.iter().map(String::as_str).collect();
     let choices = used_choices(cut).into_iter().map(|c| ("choice", c));
-    for (what, name) in used_components(cut).into_iter().map(|c| ("component", c)).chain(choices) {
+    for (what, name) in used_nodes(cut).into_iter().map(|c| ("node", c)).chain(choices) {
         let runs = lib.code().runs(name);
         let said = runs.map_or("not derived by the build".into(), |r| r.join(" "));
         text.push_str(&format!("\n{what} {name} runs the code of {said}"));
@@ -368,15 +374,15 @@ pub fn identity(cut: &BuiltStructure, lib: &Library) -> String {
     text
 }
 
-/// `cut` as [`identity`] writes it: a line per unit, node, group, edge and output, each with
-/// everything it states but where its program said it (a source's path is where its checkout
+/// `cut` as [`identity`] writes it: a line per unit, node instance, group, edge and output, each
+/// with everything it states but where its pipeline said it (a source's path is where its checkout
 /// lies), so the first line two cuts differ in names the part that differs. Every field is
-/// named here, so one added to a structure is written or left out on purpose.
-fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
-    let BuiltStructure {
+/// named here, so one added to a pipeline is written or left out on purpose.
+fn cut_lines(cut: &BuiltPipeline) -> Vec<String> {
+    let BuiltPipeline {
         topology,
         inputs,
-        nodes,
+        instances,
         groups,
         edges,
         outputs,
@@ -410,8 +416,8 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
     lines.extend(topology.default.iter().map(|d| format!("the default unit {d}")));
     lines.extend(back.iter().map(|(input, name)| format!("{name} is said back to {input}")));
     lines.extend(inputs.iter().map(|i| format!("input {} of {}, fields{}", i.name, i.ty, knobs(&i.fields))));
-    for crate::structure::NodeSpec { id, component, knobs: set, unit, api, on, by, of, choices, places: _ } in nodes {
-        let mut line = format!("node {id} runs {component}");
+    for crate::pipeline::InstanceSpec { id, node, knobs: set, unit, api, on, by, of, choices, places: _ } in instances {
+        let mut line = format!("node instance {id} runs {node}");
         unit.iter().for_each(|u| line.push_str(&format!(" on unit {u}")));
         api.iter().for_each(|a| line.push_str(&format!(" in {a}")));
         if !on.is_empty() {
@@ -425,7 +431,7 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
         }
         lines.push(line);
     }
-    for crate::structure::GroupSpec { name, ty, members, places: _ } in groups {
+    for crate::pipeline::GroupSpec { name, ty, members, places: _ } in groups {
         let members: Vec<String> = members.iter().map(|(m, end)| format!("{m} {end}")).collect();
         lines.push(format!("group {name} of {ty}: {}", members.join(", ")));
     }
@@ -442,7 +448,7 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
         if !timing.knobs().is_empty() {
             line.push_str(&format!(", knobs{}", knobs(timing.knobs())));
         }
-        for crate::structure::GateSpec { knobs: k, holds, places: _ } in gates {
+        for crate::pipeline::GateSpec { knobs: k, holds, places: _ } in gates {
             line.push_str(&format!(", a gate{} of knobs{}", holds.map_or(String::new(), |h| format!(" {h}")), knobs(k)));
         }
         observe.iter().for_each(|o| line.push_str(&format!(", observed as {o}")));
@@ -450,10 +456,10 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
     }
     lines.extend(outputs.iter().map(|(name, end)| format!("output {name} shows {end}")));
     lines.extend(asked.iter().map(|(name, parts)| format!("output {name} asks the parts {}", parts.join(" "))));
-    for crate::structure::Opened { name, components, over } in opened {
+    for crate::pipeline::Opened { name, nodes, over } in opened {
         // What they are made over is told by the caller, never in a cut as made.
         let told = if over.is_some() { ", as told" } else { "" };
-        lines.push(format!("open functions at {name}, made again of the components {}{told}", components.join(" ")));
+        lines.push(format!("open functions at {name}, made again of the nodes {}{told}", nodes.join(" ")));
     }
     // Set by the compiler, the system or the checks, never in a cut as made: written all the same.
     let set = [
@@ -471,39 +477,39 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
     lines
 }
 
-/// The nodes of the far machines of `structure` whose component the library has and the build
+/// The node instances of the far machines of `pipeline` whose node the library has and the build
 /// derived no code of (one made in the process, neither shipped nor built from source through
 /// the host), and those given a choice of which that holds ([`crate::choice`]), each refused by name: what runs there could not be held to what runs here.
-pub fn underived(structure: &BuiltStructure, lib: &Library) -> Vec<crate::Invalid> {
+pub fn underived(pipeline: &BuiltPipeline, lib: &Library) -> Vec<crate::Invalid> {
     let mut refused = vec![];
-    for machine in structure.topology.far_machines() {
-        let Ok(cuts) = cut(structure, lib, machine) else { continue };
-        let unknown = |c: &String| lib.component(c).is_some() && lib.code().runs(c).is_none();
+    for machine in pipeline.topology.far_machines() {
+        let Ok(cuts) = cut(pipeline, lib, machine) else { continue };
+        let unknown = |c: &String| lib.node(c).is_some() && lib.code().runs(c).is_none();
         let opened = cuts.iter().flat_map(|cut| &cut.opened);
-        for (o, c) in opened.flat_map(|o| o.components.iter().map(move |c| (o, c))).filter(|(_, c)| unknown(c)) {
+        for (o, c) in opened.flat_map(|o| o.nodes.iter().map(move |c| (o, c))).filter(|(_, c)| unknown(c)) {
             refused.push(crate::Invalid::new(
                 crate::Why::Placement,
                 &o.name,
                 format!(
                     "its open functions are made again on machine `{machine}` of `{c}`, whose code the build did not \
-                     derive (a component made in this process): a component runs on a far machine only where its \
+                     derive (a node made in this process): a node runs on a far machine only where its \
                      code is known"
                 ),
             ));
         }
-        for n in cuts.iter().flat_map(|cut| &cut.nodes).filter(|n| unknown(&n.component)) {
+        for n in cuts.iter().flat_map(|cut| &cut.instances).filter(|n| unknown(&n.node)) {
             refused.push(crate::Invalid::new(
                 crate::Why::Placement,
                 &n.id,
                 format!(
-                    "on machine `{machine}` it runs `{}`, whose code the build did not derive (a component made in \
-                     this process): a component stands on a far machine only where its code is known, its program \
-                     built from source through the host, or the component shipped in the library",
-                    n.component
+                    "on machine `{machine}` it runs `{}`, whose code the build did not derive (a node made in \
+                     this process): a node stands on a far machine only where its code is known, its pipeline \
+                     built from source through the host, or the node shipped in the library",
+                    n.node
                 ),
             ));
         }
-        let given = cuts.iter().flat_map(|cut| &cut.nodes).flat_map(|n| n.choices.iter().map(move |c| (n, c)));
+        let given = cuts.iter().flat_map(|cut| &cut.instances).flat_map(|n| n.choices.iter().map(move |c| (n, c)));
         for (n, name) in given.filter(|(_, c)| lib.code().runs(c).is_none()) {
             // One the library does not hold is refused as unknown.
             let Some((_, c)) = lib.choices().iter().find(|c| c.0 == name.as_str()) else { continue };
@@ -512,8 +518,8 @@ pub fn underived(structure: &BuiltStructure, lib: &Library) -> Vec<crate::Invali
                 &n.id,
                 format!(
                     "on machine `{machine}` it is given {c}, whose code the build did not derive (made in this \
-                     process): a choice of a program's own stands on a far machine only where its code is known, \
-                     its program built from source through the host"
+                     process): a choice of a pipeline's own stands on a far machine only where its code is known, \
+                     its pipeline built from source through the host"
                 ),
             ));
         }
@@ -521,25 +527,25 @@ pub fn underived(structure: &BuiltStructure, lib: &Library) -> Vec<crate::Invali
     refused
 }
 
-/// The components the nodes of `cut` are of, and those of the nodes made again there for open
-/// functions entering, by name, sorted.
-fn used_components(cut: &BuiltStructure) -> Vec<&str> {
-    let again = cut.opened.iter().flat_map(|o| &o.components);
-    let mut used: Vec<&str> = cut.nodes.iter().map(|n| &n.component).chain(again).map(String::as_str).collect();
+/// The nodes the node instances of `cut` are of, and those of the node instances made again there
+/// for open functions entering, by name, sorted.
+fn used_nodes(cut: &BuiltPipeline) -> Vec<&str> {
+    let again = cut.opened.iter().flat_map(|o| &o.nodes);
+    let mut used: Vec<&str> = cut.instances.iter().map(|n| &n.node).chain(again).map(String::as_str).collect();
     used.sort_unstable();
     used.dedup();
     used
 }
 
-/// The choices the nodes of `cut` are given ([`crate::choice`]), by name, sorted.
-fn used_choices(cut: &BuiltStructure) -> Vec<&str> {
-    let mut used: Vec<&str> = cut.nodes.iter().flat_map(|n| &n.choices).map(String::as_str).collect();
+/// The choices the node instances of `cut` are given ([`crate::choice`]), by name, sorted.
+fn used_choices(cut: &BuiltPipeline) -> Vec<&str> {
+    let mut used: Vec<&str> = cut.instances.iter().flat_map(|n| &n.choices).map(String::as_str).collect();
     used.sort_unstable();
     used.dedup();
     used
 }
 
-/// Where what machine `machine` runs (`there`, its [`identity`]) and what this program puts
+/// Where what machine `machine` runs (`there`, its [`identity`]) and what this pipeline puts
 /// there (`here`) differ: their first lines that differ.
 fn differs(machine: &str, there: &str, here: &str) -> String {
     let (mut a, mut b) = (there.lines(), here.lines());
@@ -549,7 +555,7 @@ fn differs(machine: &str, there: &str, here: &str) -> String {
             (x, y) => {
                 let said = |l: Option<&str>| l.map_or("nothing".into(), |l| format!("`{}`", l.trim()));
                 return format!(
-                    "machine `{machine}` runs other than this program puts there: it has {} where this program has {}",
+                    "machine `{machine}` runs other than this pipeline puts there: it has {} where this pipeline has {}",
                     said(x),
                     said(y)
                 );
@@ -559,7 +565,7 @@ fn differs(machine: &str, there: &str, here: &str) -> String {
 }
 
 /// The caller's end of the connection to a far machine, shared by the far runs of it in every
-/// program holding it: one shot of the far side per run of the program running.
+/// pipeline holding it: one shot of the far side per run of the pipeline running.
 pub(crate) struct Session {
     at: At,
     /// What the far side runs over it ([`identity`]).
@@ -574,7 +580,7 @@ pub(crate) struct Session {
 struct At {
     machine: String,
     address: SocketAddr,
-    /// How many seconds each answer is waited for, as the program connecting last says; 0: without
+    /// How many seconds each answer is waited for, as the pipeline connecting last says; 0: without
     /// limit ([`crate::Options::machine_wait`]).
     wait: AtomicU32,
 }
@@ -611,8 +617,8 @@ fn failed(e: &io::Error) -> String {
     format!("the connection failed ({e}): the far side ended or is cut off")
 }
 
-/// What a far side gives in a shot: its outputs, and what stands wrong in what its nodes were given
-/// ([`Program::warned`]).
+/// What a far side gives in a shot: its outputs, and what stands wrong in what its node instances
+/// were given ([`CompiledPipeline::warned`]).
 type Shown = (Vec<crate::compile::Output>, Vec<(String, String)>);
 
 /// How a value given a far side's input node is news to it.
@@ -630,7 +636,7 @@ pub(crate) enum Given {
 struct State {
     /// The connection; why there is none, once it failed.
     stream: Result<TcpStream, Lost>,
-    /// Whether the program there failed: it runs nothing any more.
+    /// Whether the pipeline there failed: it runs nothing any more.
     failed: bool,
     /// What it runs as.
     holds: Told,
@@ -647,14 +653,14 @@ struct State {
     told: Vec<Knob>,
 }
 
-/// The connections to far machines some program holds: per machine and what it runs
+/// The connections to far machines some pipeline holds: per machine and what it runs
 /// ([`identity`]), the connection.
 type Open = Vec<((String, String), std::sync::Weak<Session>)>;
 static OPEN: Mutex<Open> = Mutex::new(vec![]);
 
 impl Session {
     /// The connection to far machine `machine` running `identity` (that of section `section`
-    /// of its [`cut`], of this program): one a program holds already where there is one that
+    /// of its [`cut`], of this pipeline): one a pipeline holds already where there is one that
     /// goes on ([`Session::lives`]), told nothing yet
     /// ([`Session::tell`]), else [`Session::open`], told `told`. From now on each answer is waited
     /// for `wait` seconds.
@@ -672,7 +678,7 @@ impl Session {
         // names it.
         let made = Arc::new(Session::open(machine, section, identity, told, wait)?);
         let mut open = open();
-        // Another program may have connected meanwhile: one connection is shared by all.
+        // Another pipeline may have connected meanwhile: one connection is shared by all.
         if let Some(s) = Session::held(&mut open, &key) {
             return Ok(shared(s));
         }
@@ -680,7 +686,7 @@ impl Session {
         Ok(made)
     }
 
-    /// A program runs over it from now on: it is the one [`Session::of`] finds.
+    /// A pipeline runs over it from now on: it is the one [`Session::of`] finds.
     pub(crate) fn runs(self: &Arc<Session>) {
         let key = (self.at.machine.clone(), self.identity.clone());
         let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -690,7 +696,7 @@ impl Session {
         }
     }
 
-    /// The one of `key` in `open`, where a program holds it and it goes on. Those that do not are
+    /// The one of `key` in `open`, where a pipeline holds it and it goes on. Those that do not are
     /// taken out, each said with its machine.
     fn held(open: &mut Open, key: &(String, String)) -> Option<Arc<Session>> {
         open.retain(|(_, s)| s.upgrade().is_some_and(|s| {
@@ -717,13 +723,13 @@ impl Session {
         Some(seen(&mut state))
     }
 
-    /// Why no program compiled from now on is given it, if so, as far as this side can tell
+    /// Why no pipeline compiled from now on is given it, if so, as far as this side can tell
     /// without asking the far one or waiting: one in the middle of a shot is not known to have
     /// ended.
     fn ended(&self) -> Option<&'static str> {
         self.look(|state| match state.lives(&self.at) {
             false => Some("the connection is lost"),
-            true => state.failed.then_some("the program there failed"),
+            true => state.failed.then_some("the pipeline there failed"),
         })?
     }
 
@@ -736,7 +742,8 @@ impl Session {
     }
 
     /// Connects to far machine `machine`, as the run says where it is, shows it the key, names
-    /// the section of its nodes it is to run, tells it `told`, and checks it runs what this program puts there (`identity`).
+    /// the section of its node instances it is to run, tells it `told`, and checks it runs what
+    /// this pipeline puts there (`identity`).
     fn open(machine: &str, section: usize, identity: &str, told: &Told, wait: u32) -> Result<Session, Fault> {
         let Some(reach) = reached(machine) else {
             return Err(Fault::Refused(format!("the run says nowhere where machine `{machine}` is")));
@@ -784,23 +791,23 @@ impl Session {
         self.state().tell(&self.at, told, otherwise)
     }
 
-    /// Sets knob `knob` of node `node` there to `value`, answered at once: no run is made for it.
-    /// Refused in the far side's words.
-    fn set_knob(&self, node: &str, knob: &str, value: f64) -> Result<(), String> {
-        let change = Out::new().u32(worker::KNOB).str(node).str(knob).f64(value);
+    /// Sets knob `knob` of node instance `instance` there to `value`, answered at once: no run is
+    /// made for it. Refused in the far side's words.
+    fn set_knob(&self, instance: &str, knob: &str, value: f64) -> Result<(), String> {
+        let change = Out::new().u32(worker::KNOB).str(instance).str(knob).f64(value);
         self.state().begin(&self.at, change).map_err(|f| f.to_string())
     }
 
-    /// Has node `node` there start over ([`Program::start_over`]), answered at once: no run is
-    /// made for it. Refused in the far side's words.
-    fn start_over(&self, node: &str) -> Result<(), String> {
-        let change = Out::new().u32(worker::OVER).str(node);
+    /// Has node instance `instance` there start over ([`CompiledPipeline::start_over`]), answered
+    /// at once: no run is made for it. Refused in the far side's words.
+    fn start_over(&self, instance: &str) -> Result<(), String> {
+        let change = Out::new().u32(worker::OVER).str(instance);
         self.state().begin(&self.at, change).map_err(|f| f.to_string())
     }
 
     /// The run here that its last shot was for is left: the far side leaves the one it made for it,
-    /// and the next shot goes on with that ([`Program::leave_given`]). Of the values given it
-    /// since, one it was given in that run is no news, changes neither; `once` names the input
+    /// and the next shot goes on with that ([`CompiledPipeline::leave_given`]). Of the values given
+    /// it since, one it was given in that run is no news, changes neither; `once` names the input
     /// nodes there whose changes nothing here gives again, so that what begins again there takes
     /// them too. A connection lost by it is found so by whatever asks next.
     fn left(&self, once: &[&str]) {
@@ -810,7 +817,7 @@ impl Session {
     }
 
     /// The input nodes there filling state that started over since this was last asked
-    /// ([`Program::restarted`]). Asking takes them.
+    /// ([`CompiledPipeline::restarted`]). Asking takes them.
     fn restarted(&self) -> Vec<String> {
         std::mem::take(&mut self.state().restarted)
     }
@@ -841,7 +848,7 @@ impl Session {
             let refused = (!shot.refused.is_empty()).then(|| Failure::new("what it is given", shot.refused.join("; ")));
             Ok(((shot.outputs?, shot.warned), shot.restarted, refused))
         });
-        // A value refused is no failure of the program there.
+        // A value refused is no failure of the pipeline there.
         state.failed |= shot.is_err();
         let (outputs, restarted, refused) = shot.map_err(failed)?;
         refused.map_or(Ok(()), |f| Err(failed(f)))?;
@@ -884,7 +891,7 @@ impl State {
         false
     }
 
-    /// `change` asked of the far side's program, between two of its runs, which may start state
+    /// `change` asked of the far side's pipeline, between two of its runs, which may start state
     /// over ([`changed`]); refused in its words.
     fn change(&mut self, at: &At, change: Out) -> Result<(), Fault> {
         let (answer, failed) = self.asking(at, |stream| {
@@ -900,15 +907,15 @@ impl State {
         Ok(())
     }
 
-    /// [`State::change`] by which a node there may begin again.
+    /// [`State::change`] by which a node instance there may begin again.
     fn begin(&mut self, at: &At, change: Out) -> Result<(), Fault> {
         self.change(at, change)?;
         self.says_again();
         Ok(())
     }
 
-    /// A node there may have started over: what was said to it is said to the new one too, though
-    /// it stands still.
+    /// A node instance there may have started over: what was said to it is said to the new one too,
+    /// though it stands still.
     fn says_again(&mut self) {
         self.given.retain(|name, _| !run::is_heard(name));
     }
@@ -944,9 +951,9 @@ fn bounded(stream: &TcpStream, at: &At) -> io::Result<()> {
     stream.set_read_timeout(wait).and_then(|()| stream.set_write_timeout(wait))
 }
 
-/// The far side's answer to a change of its program ([`State::change`]): the input nodes filling
-/// state it started over, or why it is refused (0) or fails the program (2).
-fn changed(renderer: &Renderer, change: impl FnOnce(&mut Program) -> Result<(), String> + Send + 'static) -> Out {
+/// The far side's answer to a change of its pipeline ([`State::change`]): the input nodes filling
+/// state it started over, or why it is refused (0) or fails the pipeline (2).
+fn changed(renderer: &RendererThread, change: impl FnOnce(&mut CompiledPipeline) -> Result<(), String> + Send + 'static) -> Out {
     let out = renderer.ask(move |p| Ok((change(p).map(|()| p.restarted()), p.failure().is_some()))).wait();
     let said = |f: Failure| format!("{}: {}", f.at, f.reason);
     let (out, failed) = out.map_or_else(|f| (Err(said(f)), true), |out| out.unwrap_or_else(|e| (Err(e), false)));
@@ -970,22 +977,23 @@ fn shoot(stream: &mut TcpStream, knobs: &[Knob], values: &[InputValue], got: &mu
     worker::answered(&mut m, Some(got))
 }
 
-/// Serves as far machine for callers of the same program: listens on `address` (127.0.0.1 and a
+/// Serves as far machine for callers of the same pipeline: listens on `address` (127.0.0.1 and a
 /// port the system takes, where `None`), says on the standard output where it listens (the
-/// address alone), and serves each caller showing `key` on a thread of its own: its program is
-/// the structure `build` builds, as the machine the caller names runs it ([`cut`]), compiled by
+/// address alone), and serves each caller showing `key` on a thread of its own: its compiled
+/// pipeline is the pipeline `build` builds, as the machine the caller names runs it ([`cut`]),
+/// compiled by
 /// `compile`. An error only if it cannot listen or build.
 pub fn serve<E: Into<Unmade>>(
     address: Option<SocketAddr>,
     key: Key,
     build: impl Fn() -> Result<Assembled, String> + Send + Sync + 'static,
-    compile: impl Fn(&Assembled) -> Result<Program, E> + Send + Sync + 'static,
+    compile: impl Fn(&Assembled) -> Result<CompiledPipeline, E> + Send + Sync + 'static,
 ) -> Result<(), String> {
     let address = address.unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 0)));
     let listener = TcpListener::bind(address).map_err(|e| format!("cannot listen on {address}: {e}"))?;
     let at = listener.local_addr().map_err(|e| format!("cannot listen on {address}: {e}"))?;
     let built = Arc::new(build()?);
-    let unknown = underived(&built.structure, &built.library);
+    let unknown = underived(&built.pipeline, &built.library);
     if !unknown.is_empty() {
         return Err(unknown.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
     }
@@ -1008,7 +1016,7 @@ fn caller(
     mut stream: TcpStream,
     key: &Key,
     built: Arc<Assembled>,
-    compile: impl Fn(&Assembled) -> Result<Program, Unmade> + Send + 'static,
+    compile: impl Fn(&Assembled) -> Result<CompiledPipeline, Unmade> + Send + 'static,
 ) {
     let _ = stream.set_nodelay(true);
     let shown = shown_key(&mut stream);
@@ -1023,40 +1031,40 @@ fn caller(
     let Ok((machine, section, told)) = In::receive(&mut stream).and_then(|mut m| asking(&mut m)) else {
         return;
     };
-    let cuts = cut(&built.structure, &built.library, &machine).and_then(|mut cuts| match section < cuts.len() {
+    let cuts = cut(&built.pipeline, &built.library, &machine).and_then(|mut cuts| match section < cuts.len() {
         true => Ok(cuts.swap_remove(section)),
-        false => Err(format!("the program has no section {} on machine `{machine}`: it has {}", section + 1, cuts.len())),
+        false => Err(format!("the pipeline has no section {} on machine `{machine}`: it has {}", section + 1, cuts.len())),
     });
-    let mut structure = match cuts {
-        Ok(structure) => structure,
+    let mut pipeline = match cuts {
+        Ok(pipeline) => pipeline,
         Err(e) => {
             let _ = Out::new().u32(0).str(&e).send(&mut stream);
             return;
         }
     };
-    let ran = identity(&structure, &built.library);
-    let untold = structure.clone();
-    told.tell(&mut structure);
+    let ran = identity(&pipeline, &built.library);
+    let untold = pipeline.clone();
+    told.tell(&mut pipeline);
     if Out::new().u32(1).str(&ran).send(&mut stream).is_err() {
         return;
     }
-    let made = move |_: &str| -> Result<Program, Unmade> {
-        compile(&Assembled { structure: structure.clone(), library: built.library.clone(), own: built.own.clone() })
+    let made = move |_: &str| -> Result<CompiledPipeline, Unmade> {
+        compile(&Assembled { pipeline: pipeline.clone(), library: built.library.clone(), own: built.own.clone() })
     };
-    let more = move |kind: u32, m: &mut In, renderer: &Renderer| match kind {
+    let more = move |kind: u32, m: &mut In, renderer: &RendererThread| match kind {
         worker::TOLD => {
             let (told, otherwise) = (Told::take(m).ok()?, worker::list(m, In::str).ok()?);
-            let mut structure = untold.clone();
-            told.tell(&mut structure);
-            Some(changed(renderer, move |p| p.told_anew(&structure, otherwise)))
+            let mut pipeline = untold.clone();
+            told.tell(&mut pipeline);
+            Some(changed(renderer, move |p| p.told_anew(&pipeline, otherwise)))
         }
         worker::KNOB => {
-            let (node, knob, value) = (m.str().ok()?, m.str().ok()?, m.f64().ok()?);
-            Some(changed(renderer, move |p| p.set_knob(&node, &knob, value)))
+            let (instance, knob, value) = (m.str().ok()?, m.str().ok()?, m.f64().ok()?);
+            Some(changed(renderer, move |p| p.set_knob(&instance, &knob, value)))
         }
         worker::OVER => {
-            let node = m.str().ok()?;
-            Some(changed(renderer, move |p| p.start_over(&node)))
+            let instance = m.str().ok()?;
+            Some(changed(renderer, move |p| p.start_over(&instance)))
         }
         worker::LEFT => {
             let once = worker::list(m, In::str).ok()?;

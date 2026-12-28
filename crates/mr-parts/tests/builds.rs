@@ -1,4 +1,4 @@
-//! Builds on demand, cached and checked. Every build made for a program (at compilation, for
+//! Builds on demand, cached and checked. Every build made for a pipeline (at compilation, for
 //! a knob change) is listed with what it cost; a knob change builds only
 //! the code holding the knob's value. Native builds are cached on disk under a key covering their
 //! source and everything they are made with, built into them and checked on loading: a cached
@@ -6,14 +6,14 @@
 //! compiled again, and once a library the process runs is
 //! replaced on disk nothing is built against it; builds of other libraries are removed.
 //! Builds for the machine and builds for any machine of its architecture are kept apart, both
-//! giving the unfused structure's outputs; under a small size limit the least recently used
+//! giving the unfused pipeline's outputs; under a small size limit the least recently used
 //! builds are removed, never one the process loaded, over all APIs' caches as one (a second
 //! API planted here keeps builds too); each kept build is listed with what it is of and can
 //! be removed alone, an unknown key removing nothing and a loaded build refused; cleared, the
 //! cache is empty and the next run builds anew. The cache is seen across processes: the test
 //! runs itself as a child process for each step, all from a directory of its own ([`Place`]),
-//! where no other process changes a library or a build. Names no component and no API of the parts.
-use mr_testing::{built, frame, placed, structure};
+//! where no other process changes a library or a build. Names no node and no API of the parts.
+use mr_testing::{built, run_at, placed, pipeline};
 use mr_parts::passed;
 use mr_parts::{Fed, planted};
 use mr_parts::libraries::{Running, made_of, running};
@@ -26,17 +26,17 @@ use std::time::{Duration, SystemTime};
 
 use mr_core::EdgeFn;
 use mr_core::{
-    Access, ApiDecl, ApiFacts, BuildWhen, Cache, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, BUILDS_LIMIT, Kept,
-    KeptFile, KnobDecl, Library, Options, Port, Program, InputRole, OutputRole, remove_kept,
+    Access, ApiDecl, ApiFacts, BuildWhen, Cache, BuiltPipeline, Node, Domain, DynInstance, FnDecl, Io, BUILDS_LIMIT, Kept,
+    KeptFile, KnobDecl, Library, Options, Port, CompiledPipeline, InputRole, OutputRole, remove_kept,
 };
-use mr_core::structure::Part as _;
+use mr_core::pipeline::Part as _;
 
 mr_core::roles! { in { size, table, x } out { out, size, table } }
 
 mr_core::parts! { Planted { Size = "size", Asks = "asks", Gives = "gives", Adds = "adds" } }
 
 const SCREEN: [u32; 2] = [64, 48];
-/// The CPU structure whose fused build the cache is tested with, and one on the GPU.
+/// The CPU pipeline whose fused build the cache is tested with, and one on the GPU.
 const CPU: &str = "spine";
 const GPU: &str = "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu";
 /// The spine on the GPU, for a knob its shaders hold.
@@ -104,8 +104,8 @@ fn library() -> Library {
     library
 }
 
-fn compile(structure: &BuiltStructure, options: Options) -> Result<Fed, String> {
-    Program::compile_with(structure, &library(), options).map(mr_testing::fed).map_err(|e| format!("{e:?}"))
+fn compile(pipeline: &BuiltPipeline, options: Options) -> Result<Fed, String> {
+    CompiledPipeline::compile_with(pipeline, &library(), options).map(mr_testing::fed).map_err(|e| format!("{e:?}"))
 }
 
 fn options(fuse: bool) -> Options {
@@ -113,13 +113,13 @@ fn options(fuse: bool) -> Options {
 }
 
 fn every_build_is_listed_with_its_cost() {
-    let first = compile(&structure(CPU), options(true)).unwrap();
+    let first = compile(&pipeline(CPU), options(true)).unwrap();
     assert!(!first.builds().is_empty(), "no build listed");
     for b in first.builds() {
         assert!(b.how.is_ok() && b.seconds >= 0.0 && b.when == BuildWhen::Compile, "{b}");
     }
     // Compiled again: the same builds, found loaded in this process.
-    let p = compile(&structure(CPU), options(true)).unwrap();
+    let p = compile(&pipeline(CPU), options(true)).unwrap();
     assert_eq!(p.builds().len(), first.builds().len());
     for b in first.builds() {
         let at = p.builds().iter().find(|c| c.function == b.function).expect("built at compilation");
@@ -127,12 +127,12 @@ fn every_build_is_listed_with_its_cost() {
         assert!(at.how.as_ref().unwrap().contains("already loaded"), "{at}");
     }
     // Unfused on a native API: nothing to build.
-    let p = compile(&structure(CPU), options(false)).unwrap();
+    let p = compile(&pipeline(CPU), options(false)).unwrap();
     assert!(p.builds().is_empty(), "{:?}", p.builds());
 
     // An API that is not native builds every function at compilation, and code holding a
     // knob's value again when it changes.
-    let Ok(mut p) = compile(&structure(LIT), options(false)) else {
+    let Ok(mut p) = compile(&pipeline(LIT), options(false)) else {
         eprintln!("{GPU} does not compile here (no GPU?): skipped");
         return;
     };
@@ -142,13 +142,13 @@ fn every_build_is_listed_with_its_cost() {
     p.finish_builds();
     let knob: Vec<_> = p.builds()[at_compile..].iter().collect();
     assert!(!knob.is_empty() && knob.iter().all(|b| b.when == BuildWhen::Knob && b.how.is_ok()), "{knob:?}");
-    frame(&mut p, SCREEN).unwrap();
+    run_at(&mut p, SCREEN).unwrap();
 }
 
 /// A planted part running on the API of text alone.
-fn text_part(inputs: Vec<Port>, output: Port, f: FnDecl, code: &'static str) -> Component {
+fn text_part(inputs: Vec<Port>, output: Port, f: FnDecl, code: &'static str) -> Node {
     struct Never;
-    impl DynNode for Never {
+    impl DynInstance for Never {
         fn call(&mut self, _: usize, _: &mut Io) {
             unreachable!("runs on the device")
         }
@@ -159,7 +159,7 @@ fn text_part(inputs: Vec<Port>, output: Port, f: FnDecl, code: &'static str) -> 
         false => vec![],
     };
     let (outputs, functions, code) = (vec![output], vec![FnDecl { apis: vec![text], ..f }], vec![(text, code)]);
-    Component { inputs, outputs, knobs, functions, code, ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(Never))) }
+    Node { inputs, outputs, knobs, functions, code, doc: "A planted part.", ..Node::new(mr_core::instance_maker(|_| Box::new(Never))) }
 }
 
 fn apis() -> (&'static str, &'static str) {
@@ -167,13 +167,13 @@ fn apis() -> (&'static str, &'static str) {
 }
 
 /// The library with parts whose code holds their knob `add`: `gives`, an open function giving
-/// `k + add`; `adds`, over the frame its input plus `add`; and `asks`, over the frame what
+/// `k + add`; `adds`, over the image its input plus `add`; and `asks`, over the image what
 /// `gives` gives at 5, with no knob of its own.
 fn adding() -> Library {
     mr_core::roles! { in { table, x } out { out, table } }
     let list = |name| planted::list(name, apis());
     let table = |name| Port::of::<planted::once::Value>(name).functions(const { &[EdgeFn::closure("pick", &[("k", passed::COUNT)], passed::COUNT)] });
-    let over = |name| planted::over_frame(name, vec![], Out::out, apis());
+    let over = |name| planted::over_rows(name, vec![], Out::out, apis());
     let gives = move || {
         let f = FnDecl { writes: vec![Out::table.write(mr_core::Out::Callable)], ..FnDecl::new("table", Domain::Open) };
         text_part(vec![], table("table"), f, "fn $self.table.pick(k: u32) -> u32 { return k + u32($knob.add); }")
@@ -188,23 +188,23 @@ fn adding() -> Library {
         text_part(vec![list("size"), list("x")], list("out"), FnDecl { reads: vec![In::x.read(Access::AtOwn)], ..over("sum") }, code)
     };
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([
-        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&SCREEN, apis()))),
-        (Planted::Gives.name(), mr_core::component_maker(gives)),
-        (Planted::Asks.name(), mr_core::component_maker(asks)),
-        (Planted::Adds.name(), mr_core::component_maker(adds)),
+    lib.nodes_mut().extend([
+        (Planted::Size.name(), mr_core::node_maker(|| planted::size(&SCREEN, apis()))),
+        (Planted::Gives.name(), mr_core::node_maker(gives)),
+        (Planted::Asks.name(), mr_core::node_maker(asks)),
+        (Planted::Adds.name(), mr_core::node_maker(adds)),
     ]);
     lib
 }
 
-/// A knob changed while the program runs builds again only the functions whose code holds its
+/// A knob changed while the pipeline runs builds again only the functions whose code holds its
 /// value: the node's own, one its writer's code is fused into, one calling its open function;
 /// the others on the same device stay as built.
 fn a_knob_builds_only_the_code_holding_it() {
     let g = built(|s| {
         let gpu = Some(s.unit(&["gpu"]));
         let size = s.add(Planted::Size).named("size");
-        let on = |component: Planted, name: &str| placed(s.add(component).named(name), gpu);
+        let on = |node: Planted, name: &str| placed(s.add(node).named(name), gpu);
         let ask = on(Planted::Asks, "ask");
         ask.read(In::size, size.out(Out::size));
         ask.read(In::table, on(Planted::Gives, "table").out(Out::table));
@@ -224,25 +224,25 @@ fn a_knob_builds_only_the_code_holding_it() {
         eprintln!("no device: skipped");
         return;
     };
-    let gives = |fused: u32, apart: u32, p: &mut Program| {
+    let gives = |fused: u32, apart: u32, p: &mut CompiledPipeline| {
         let words = mr_testing::stored_words(p);
         assert!(words["fused"].iter().all(|&w| w == fused) && words["apart"].iter().all(|&w| w == apart), "{words:?}");
     };
     gives(5, 5, &mut p);
-    for (node, holding, fused, apart) in [("apart", "apart", 5, 15), ("first", "second", 15, 15), ("second", "second", 25, 15), ("table", "ask", 35, 25)] {
+    for (instance, holding, fused, apart) in [("apart", "apart", 5, 15), ("first", "second", 15, 15), ("second", "second", 25, 15), ("table", "ask", 35, 25)] {
         let before = p.builds().len();
-        p.set_knob(node, "add", 10.0).unwrap();
+        p.set_knob(instance, "add", 10.0).unwrap();
         p.finish_builds();
         let built: Vec<&str> = p.builds()[before..].iter().map(|b| b.function.split('.').next().unwrap()).collect();
-        assert_eq!(built, [holding], "built for the knob of `{node}`");
+        assert_eq!(built, [holding], "built for the knob of `{instance}`");
         gives(fused, apart, &mut p);
     }
 }
 
-/// A directory of this test alone, holding this program, the libraries it runs and the crates they
+/// A directory of this test alone, holding this pipeline, the libraries it runs and the crates they
 /// were built with, each file the same one as cargo's (a hard link) until either name is given
 /// another. Cargo's own is every build's in this tree: one beside this test puts other libraries
-/// there, against which nothing built before is found or fits, and every program running from it
+/// there, against which nothing built before is found or fits, and every pipeline running from it
 /// adds to its cache of builds and removes from it. Removed with all it holds when dropped.
 struct Place(mr_testing::Scratch);
 
@@ -253,7 +253,7 @@ impl Place {
         // Laid out as cargo's, which is how a build finds the crates.
         let crates = place.0.join("build").join("all").join("linked").join("out");
         fs::create_dir_all(&crates).unwrap();
-        fs::hard_link(std::env::current_exe().unwrap(), place.program()).unwrap();
+        fs::hard_link(std::env::current_exe().unwrap(), place.compiled()).unwrap();
         for library in &libraries {
             for file in made_of(&library.path) {
                 fs::hard_link(&file, place.0.join(file.file_name().unwrap())).unwrap();
@@ -280,15 +280,15 @@ impl Place {
         place
     }
 
-    /// This program there.
-    fn program(&self) -> PathBuf {
+    /// This pipeline there.
+    fn compiled(&self) -> PathBuf {
         self.0.join(std::env::current_exe().unwrap().file_name().unwrap())
     }
 
-    /// Runs `command`, a program there, with the libraries there: Windows looks beside the
-    /// program first, other systems where a variable says.
+    /// Runs `command`, a pipeline there, with the libraries there: Windows looks beside the
+    /// pipeline first, other systems where a variable says.
     fn command(&self) -> Command {
-        let mut command = Command::new(self.program());
+        let mut command = Command::new(self.compiled());
         if cfg!(not(windows)) {
             let set = std::env::var_os(SEARCHED).unwrap_or_default();
             let all = std::iter::once(self.0.to_path_buf()).chain(std::env::split_paths(&set));
@@ -323,7 +323,7 @@ fn child_limited(what: &str, limit: Option<u64>) -> String {
     done(command, what)
 }
 
-/// Runs `command`, this program, as this test doing `what`; returns what it printed.
+/// Runs `command`, this pipeline, as this test doing `what`; returns what it printed.
 fn done(mut command: Command, what: &str) -> String {
     let this = mr_testing::test_name(module_path!(), "builds_listed_cached_and_checked");
     let out = command.args(["--exact", this.as_str(), "--nocapture", "--test-threads=1"]).env(CHILD, what).output().unwrap();
@@ -345,16 +345,16 @@ fn cached(note: &str) -> PathBuf {
     PathBuf::from(&named[..end])
 }
 
-/// In a child: compiles the CPU structure fused, waiting for its builds, prints each build's note
-/// and checks its frames against the structure unfused.
+/// In a child: compiles the CPU pipeline fused, waiting for its builds, prints each build's note
+/// and checks its runs against the pipeline unfused.
 fn child_builds(for_machine: bool) {
-    let mut fused = compile(&structure(CPU), Options { for_machine, ..options(true) }).unwrap();
+    let mut fused = compile(&pipeline(CPU), Options { for_machine, ..options(true) }).unwrap();
     for b in fused.builds() {
         println!("BUILD {}", b.how.as_ref().unwrap());
     }
-    let mut plain = compile(&structure(CPU), options(false)).unwrap();
+    let mut plain = compile(&pipeline(CPU), options(false)).unwrap();
     for _ in 0..3 {
-        let (a, b) = (frame(&mut fused, SCREEN).unwrap(), frame(&mut plain, SCREEN).unwrap());
+        let (a, b) = (run_at(&mut fused, SCREEN).unwrap(), run_at(&mut plain, SCREEN).unwrap());
         for ((name, x), (_, y)) in a.iter().zip(&b) {
             assert_eq!(x.matching(y), 1.0, "{name}: fused differs from unfused");
         }
@@ -377,30 +377,30 @@ fn replace_by_copy(lib: &Path) {
 }
 
 /// In a child: builds once (so the toolchain is known and fits), replaces the library of parts
-/// on disk by a copy, then asks for a build not loaded yet (the structure with its built node
-/// renamed, so its source differs): refused, naming the build; handed to the program running, it is
-/// refused with that and the program runs on.
+/// on disk by a copy, then asks for a build not loaded yet (the pipeline with its built node
+/// renamed, so its source differs): refused, naming the build; handed to the pipeline running, it
+/// is refused with that and the pipeline runs on.
 fn child_replaced() {
-    let mut first = compile(&structure(CPU), options(true)).unwrap();
-    let node = first.builds()[0].function.split('.').next().unwrap().to_string();
+    let mut first = compile(&pipeline(CPU), options(true)).unwrap();
+    let instance = first.builds()[0].function.split('.').next().unwrap().to_string();
     replace_by_copy(&running("mr_parts").unwrap().path);
-    let mut renamed = structure(CPU);
-    let new = format!("{node}_renamed");
+    let mut renamed = pipeline(CPU);
+    let new = format!("{instance}_renamed");
     let ends = renamed.edges.iter_mut().flat_map(|e| [&mut e.from, &mut e.to]);
-    for end in ends.chain(renamed.outputs.iter_mut().map(|o| &mut o.1)).filter(|e| e.node == node) {
-        end.node = new.clone();
+    for end in ends.chain(renamed.outputs.iter_mut().map(|o| &mut o.1)).filter(|e| e.instance == instance) {
+        end.instance = new.clone();
     }
-    mr_testing::node_mut(&mut renamed, &node).id = new;
+    mr_testing::instance_mut(&mut renamed, &instance).id = new;
     let Err(refused) = compile(&renamed, options(true)) else {
         panic!("built against a replaced library")
     };
     assert!(refused.contains("replaced on disk"), "{refused}");
-    frame(&mut first, SCREEN).unwrap();
-    first.take_structure(&renamed);
+    run_at(&mut first, SCREEN).unwrap();
+    first.take_pipeline(&renamed);
     first.finish_builds();
-    let failed = first.took_structure().expect("compiled").expect_err("taken over");
+    let failed = first.took_pipeline().expect("compiled").expect_err("taken over");
     assert!(failed.contains("replaced on disk"), "{failed}");
-    frame(&mut first, SCREEN).unwrap();
+    run_at(&mut first, SCREEN).unwrap();
     println!("REFUSED {}", failed.lines().find(|l| l.contains("replaced on disk")).unwrap());
 }
 
@@ -457,7 +457,7 @@ fn a_stale_build_is_never_loaded() {
     // First: compiled, or found in the cache from an earlier run.
     let out = child("builds");
     let first = notes(&out);
-    assert!(!first.is_empty(), "the structure made no build: {out}");
+    assert!(!first.is_empty(), "the pipeline made no build: {out}");
     let lib = cached(first[0]);
     // Then: found in the cache, in a process of its own.
     let out = child("builds");
@@ -512,7 +512,7 @@ fn paths(out: &str) -> Vec<PathBuf> {
 }
 
 /// The option off: builds under other keys than those for the machine (`lib` one of them),
-/// cached like them, their outputs the unfused structure's too (checked in the child).
+/// cached like them, their outputs the unfused pipeline's too (checked in the child).
 fn builds_for_any_machine_are_kept_apart(lib: &Path) {
     let machine = paths(&child("builds"));
     let out = child("baseline");
@@ -641,13 +641,13 @@ fn single_builds_are_listed_and_removed() {
         let [key] = &found[..] else { panic!("{stem} listed once, found {found:?}") };
         key.clone()
     };
-    let program = compile(&structure(CPU), Options { for_machine: true, ..options(true) }).unwrap();
-    let how = program.builds().iter().map(|b| b.how.as_ref().unwrap()).find(|how| how.contains("loaded from the cache"));
+    let compiled = compile(&pipeline(CPU), Options { for_machine: true, ..options(true) }).unwrap();
+    let how = compiled.builds().iter().map(|b| b.how.as_ref().unwrap()).find(|how| how.contains("loaded from the cache"));
     let lib = &cached(how.expect("this process has loaded no build"));
     let name = lib.file_name().unwrap().to_str().unwrap();
     let loaded = key(lib);
     let (_, shown) = listed().into_iter().find(|(k, _)| *k == loaded).unwrap();
-    assert!(program.builds().iter().any(|b| shown.of.contains(&b.function)), "{name} is of {}", shown.of);
+    assert!(compiled.builds().iter().any(|b| shown.of.contains(&b.function)), "{name} is of {}", shown.of);
     assert_eq!(shown.bytes, fs::metadata(lib).unwrap().len());
 
     let dir = lib.parent().unwrap();

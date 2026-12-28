@@ -1,8 +1,8 @@
 //! The core and the parts are Rust dylibs (so that generated builds link against the very
-//! library the program runs and are loaded into it), and std is linked dynamically. On ELF
+//! library the pipeline runs and are loaded into it), and std is linked dynamically. On ELF
 //! targets the binary finds them without a library path: next to itself (`target/<profile>`),
 //! and std in the toolchain's library directory. Windows has no such path in the binary but
-//! looks beside the program first: there the core and the parts are built, and std's DLL is
+//! looks beside the pipeline first: there the core and the parts are built, and std's DLL is
 //! copied there from the toolchain (into the profile's directory: the parent of the `build`
 //! directory `OUT_DIR` lies in, `build/<pkg>-<hash>/out` or `build/<pkg>/<hash>/out`), so
 //! that `target/<profile>/multirenderer.exe` runs as built.
@@ -40,7 +40,7 @@ pub(crate) fn main() {
                 // there), and Windows lets no file in use be written.
                 let there = fs::read(&to).ok();
                 if there.is_none() || there != fs::read(&from).ok() {
-                    fs::copy(from, to).expect("std's DLL copied beside the program");
+                    fs::copy(from, to).expect("std's DLL copied beside the pipeline");
                 }
             }
         }

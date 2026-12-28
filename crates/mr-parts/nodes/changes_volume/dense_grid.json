@@ -1,0 +1,4 @@
+{
+  "does": "A dense box of cells, laid anew around the non-empty ones when a change falls outside it.",
+  "reference": "references/cell_map"
+}

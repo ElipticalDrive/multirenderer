@@ -1,6 +1,6 @@
 //! A planted reader requiring the optional function `empty` of a volume, over a grid, compiled into
 //! the library so that code the scalar API builds can call it (`linked.rs`).
-use mr_core::{DynNode, Io};
+use mr_core::{DynInstance, Io};
 
 use super::{Value, VoxelVolume};
 
@@ -27,7 +27,7 @@ pub fn boxes<V: VoxelVolume + ?Sized>(_: &Boxes, px: [u32; 2], _: [u32; 2], v: &
     2 * v + volume.empty(lo, hi) as u32
 }
 
-impl DynNode for Boxes {
+impl DynInstance for Boxes {
     fn call(&mut self, _: usize, io: &mut Io) {
         let (v, volume): (&Vec<u32>, &Value) = (io.read(In::v), io.read(In::volume));
         let out: Vec<u32> = io.places().map(|px| boxes(self, px, io.extent, &v[px[0] as usize], &**volume)).collect();

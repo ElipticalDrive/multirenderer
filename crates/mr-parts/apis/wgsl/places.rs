@@ -3,7 +3,8 @@
 //! own ([`apart`]). Called from several, shaders never ended on NVIDIA that end on other devices (a
 //! view's rays and those to a light cast in one shader): its driver builds such a function
 //! otherwise than one called once. It is one query's code compiled into each function asking it,
-//! so where nodes are compiled together no component can see to it. The words given are the same.
+//! so where node instances are compiled together no node can see to it. The words given are the
+//! same.
 use std::collections::HashMap;
 
 use naga::{Arena, Block, Expression, Function, Handle, Module, Span, Statement as S};

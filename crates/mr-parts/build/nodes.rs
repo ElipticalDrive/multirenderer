@@ -1,10 +1,10 @@
 //! The nodes laid out in their node type's directory (`nodes/TYPE/`), as the build finds them and
-//! reads what their JSON says; shared with a host's build script (`src/host.rs`), whose program's
+//! reads what their JSON says; shared with a host's build script (`src/host.rs`), whose pipeline's
 //! own nodes are laid out so beside its source.
 //!
 //! A JSON names a node, and its code is the `.rs` of the same stem beside it or the directory of
-//! that stem with a `mod.rs`; a `.rs` with no JSON is code the type's nodes share, and
-//! `contract.rs` declares the type. Where a node lies says what it is. The places, the keys, their
+//! that stem with a `mod.rs`; a `.rs` with no JSON is code the type's nodes share, in `tests/` a
+//! unit test of the type, and `contract.rs` declares the type. Where a node lies says what it is. The places, the keys, their
 //! kinds and the words of every error are `build/layout.json`'s, which `scripts/layout.py` reads
 //! too, so it refuses the same without building, in the same words.
 //!
@@ -48,10 +48,12 @@ pub struct Type {
     pub contract: Option<PathBuf>,
     /// The modules its nodes share, by name.
     pub shared: Vec<(String, PathBuf)>,
+    /// Its unit tests (`tests/`), by name: modules of the crate's own tests.
+    pub tests: Vec<(String, PathBuf)>,
 }
 
-/// What lies in a library's or a program's directory: the types by name, what their JSONs name, and
-/// every error, each naming its file.
+/// What lies in a library's or a pipeline's directory: the types by name, what their JSONs name,
+/// and every error, each naming its file.
 #[derive(Debug, Default)]
 pub struct Read {
     pub types: BTreeMap<String, Type>,
@@ -181,7 +183,7 @@ fn known(at: &str, all: &[&Found]) -> Option<(String, String)> {
 }
 
 impl Read {
-    /// What lies in `root`; beside it, where it is a program's, `library`: the library's own
+    /// What lies in `root`; beside it, where it is a pipeline's, `library`: the library's own
     /// directory, whose types and references its nodes may be of and name.
     pub fn of(root: &Path, library: Option<&Path>) -> Read {
         let beside = library.map(|l| Read::of(l, None)).unwrap_or_default();
@@ -189,21 +191,13 @@ impl Read {
         for ty in code::names(&root.join("nodes"), Path::is_dir) {
             let dir = root.join("nodes").join(&ty);
             let (contract, all) = (dir.join("contract.rs"), jsons(&dir));
-            if !contract.is_file() && all.is_empty() {
-                continue;
-            }
-            let declares = |of: &Path| {
-                let files = ["contract.rs", "mod.rs"].map(|f| of.join("nodes").join(&ty).join(f));
-                files.into_iter().find(|f| f.is_file())
+            let declares = |of: &Path| Some(of.join("nodes").join(&ty).join("contract.rs")).filter(|f| f.is_file());
+            let own = |dir: &Path| {
+                let rust = |p: &Path| p.extension().is_some_and(|x| x == "rs") && *p != contract && !p.with_extension("json").is_file();
+                code::names(dir, rust).into_iter().map(|f| (stem(Path::new(&f)), dir.join(f))).collect::<Vec<_>>()
             };
-            let mut one = Type { contract: declares(root), shared: vec![] };
-            // A `mod.rs`, as those types have whose nodes lie elsewhere, has its modules itself.
-            if one.contract.as_ref().is_none_or(|c| *c == contract) {
-                let rust = |p: &Path| p.extension().is_some_and(|x| x == "rs") && *p != contract;
-                let files = code::names(&dir, rust).into_iter().filter(|f| !code::test(f));
-                let shared = files.map(|f| dir.join(f)).filter(|f| !f.with_extension("json").is_file());
-                one.shared = shared.map(|f| (stem(&f), f)).collect();
-            }
+            let shared = own(&dir).into_iter().filter(|(_, f)| !f.file_name().is_some_and(|n| code::test(&n.to_string_lossy()))).collect();
+            let one = Type { contract: declares(root), shared, tests: own(&dir.join("tests")) };
             if one.contract.is_none() && library.and_then(declares).is_none() {
                 read.wrong.push(format!("nodes/{ty}: {}", said("undeclared", &[("type", &ty)])));
             }
@@ -258,8 +252,7 @@ impl Read {
             let all: Vec<&str> = places.filter_map(|(p, _)| p.strip_prefix("nodes/T/")).collect();
             return wrong("place", &[("place", place), ("all", &joined(&all))]);
         };
-        let snake = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
-        if !(name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(snake)) {
+        if !module_name(&name) {
             wrong("name", &[]);
         }
         let code = code::beside(json);
@@ -296,6 +289,12 @@ impl Read {
     }
 }
 
+/// Whether `name` is a part's: lower snake case, as it becomes a module.
+pub fn module_name(name: &str) -> bool {
+    let snake = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+    name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(snake)
+}
+
 /// The part's name `name` as that of a Rust type or value: `some_part` as `SomePart`.
 pub fn camel(name: &str) -> String {
     name.split('_').filter(|w| !w.is_empty()).map(|w| w[..1].to_uppercase() + &w[1..]).collect()
@@ -320,6 +319,9 @@ pub fn module(read: &Read, ty: &str, library: &str) -> String {
     for (name, file) in &one.shared {
         writeln!(text, "{}pub mod {name};", place(file)).unwrap();
     }
+    for (name, file) in &one.tests {
+        writeln!(text, "#[cfg(test)]\n{}mod {name};", place(file)).unwrap();
+    }
     let mut places: BTreeMap<&str, Vec<&Found>> = BTreeMap::new();
     read.nodes(Some(ty)).for_each(|f| places.entry(&f.place).or_default().push(f));
     for (within, nodes) in places {
@@ -331,8 +333,8 @@ pub fn module(read: &Read, ty: &str, library: &str) -> String {
             writeln!(text, "{}pub mod {};", place(&f.code), f.name).unwrap();
             writeln!(text, "/// The declaration of the node `{}`: its code's, with what its JSON says.", f.name).unwrap();
             let is = format!("is: Some(std::any::TypeId::of::<{is}<'static>>())");
-            let (name, facts) = (&f.name, facts(read, f, library));
-            writeln!(text, "pub fn {name}() -> mr_core::Component {{\n    mr_core::Component {{ {is}, {facts}..{name}::component() }}\n}}").unwrap();
+            let (name, facts, loses) = (&f.name, facts(read, f, library), f.says.contains_key("loss"));
+            writeln!(text, "pub fn {name}() -> mr_core::Node {{\n    mr_core::Node {{ {is}, {facts}..mr_core::unsaid({name}::node(), {loses}) }}\n}}").unwrap();
         }
         if !within.is_empty() {
             text.push_str("}\n");
@@ -358,7 +360,7 @@ fn facts(read: &Read, f: &Found, library: &str) -> String {
                 None => "None".into(),
                 Some(at) => {
                     let name = at.rsplit('/').next().unwrap();
-                    // A program's own is no value of the library's.
+                    // A pipeline's own is no value of the library's.
                     match library == "crate" || !read.found.iter().any(|o| o.at == at) {
                         true => format!("mr_core::tested_by({library}::parts::{}::{})", camel(&f.ty), camel(name)),
                         false => format!("Some({name:?})"),
@@ -452,12 +454,14 @@ mod tests {
             ("nodes/probe_laid/generators/laid_generator", "a generator"),
             ("nodes/probe_laid/references/laid_reference", "a reference"),
             ("nodes/probe_laid/tests/laid_check", "a procedure"),
+            ("nodes/probe_node_type/probe_node", "a node"),
+            ("nodes/probe_node_type/references/probe_reference", "a reference"),
             ("procedures/laid_everywhere", "a procedure"),
         ];
         assert_eq!(found, want);
-        let shared: Vec<&str> = read.types["probe_laid"].shared.iter().map(|s| s.0.as_str()).collect();
-        assert_eq!((read.types.len(), shared), (1, vec!["shared"]));
-        let text = module(&read, "probe_laid", "crate");
+        let shared: Vec<&str> = read.types.values().next().unwrap().shared.iter().map(|s| s.0.as_str()).collect();
+        assert_eq!((read.types.len(), shared), (2, vec!["shared"]));
+        let text = module(&read, &read.found[0].ty, "crate");
         for says in [
             "tested: mr_core::tested_by(crate::parts::ProbeLaid::LaidReference)",
             "tested: None",
@@ -492,9 +496,10 @@ mod tests {
         }
     }
 
-    /// A program's node of a type of the library's names a reference of its own or of the library's.
+    /// A pipeline's node of a type of the library's names a reference of its own or of the
+    /// library's.
     #[test]
-    fn a_program_s_nodes_are_laid_over_the_library_s() {
+    fn a_pipeline_s_nodes_are_laid_over_the_library_s() {
         let root = mr_seeded::Scratch::new("laid-over");
         let dir = root.join("nodes/probe_laid");
         fs::create_dir_all(&dir).unwrap();
@@ -502,7 +507,7 @@ mod tests {
         fs::write(dir.join("own.json"), "{\"does\": \"Gives.\", \"reference\": \"references/laid_reference\"}").unwrap();
         let read = Read::of(&root, Some(&fixtures()));
         assert!(read.wrong.is_empty(), "{:?}", read.wrong);
-        let text = module(&read, "probe_laid", "mr_parts");
+        let text = module(&read, &read.found[0].ty, "mr_parts");
         assert!(text.contains("tested: mr_core::tested_by(mr_parts::parts::ProbeLaid::LaidReference)"), "{text}");
         assert!(text.contains("pub use mr_parts::nodes::probe_laid::*;"), "{text}");
         assert_eq!(Read::of(&root, None).wrong.len(), 2);
@@ -516,8 +521,8 @@ mod tests {
         let parts = || code::Parts::of(&root, &["nodes"], &root.join("core"), &[]);
         let (one, ty) = ("nodes/probe_laid/laid_one", "nodes/probe_laid");
         let before = parts();
-        assert_eq!(before.components["laid_reference"], "nodes/probe_laid/references/laid_reference");
-        assert!(before.components.len() == 4 && before.runs(one).iter().any(|p| p == ty), "{:?}", before.components);
+        assert!(before.nodes.values().any(|p| p == "nodes/probe_laid/references/laid_reference"), "{:?}", before.nodes);
+        assert!(before.nodes.len() == 6 && before.runs(one).iter().any(|p| p == ty), "{:?}", before.nodes);
         fs::write(root.join(one).with_extension("json"), "{}").unwrap();
         let after = parts();
         assert_ne!(before.found[one].0, after.found[one].0);

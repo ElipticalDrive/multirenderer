@@ -1,11 +1,11 @@
 # Combinations
 
-Any node can be given another component of its type, from the command line and without a build:
-`NODE=COMPONENT`. In all the pictures here the program stays as it is and a word or two of the
+Any node instance can be given another node of its type, from the command line and without a build:
+`INSTANCE=NODE`. In all the pictures here the pipeline stays as it is and a word or two of the
 command changes. No technique knows of the others.
 
-They begin from `spine`. Its node `share` casts rays from each point towards the lights and
-says how much of each is seen there; its node `shade` lights the point by that:
+They begin from `spine`. Its node instance `share` casts rays from each point towards the lights and
+says how much of each is seen there; its node instance `shade` lights the point by that:
 
 ```sh
 target/release/multirenderer run spine --world=forest \
@@ -17,7 +17,7 @@ target/release/multirenderer run spine --world=forest \
 | ![The forest with lit and shaded sides](pictures/forest.webp) | ![The forest without perspective, filling the picture](pictures/orthographic-camera.webp) |
 
 Other changes leave no trace in the picture, and that is their point. `store=brick_map` keeps the
-world in another structure and `walk=brute_walk` finds what a ray meets by looking at every cell,
+world in another data structure and `walk=brute_walk` finds what a ray meets by looking at every cell,
 and both give the same picture, pixel for pixel. So does moving the walk and the rays to the GPU,
 which is a setting as well:
 
@@ -58,22 +58,22 @@ lake is open to the sky as far as the water lets its light through.
 
 ## Counting them
 
-A choice for a node is a component and the device it runs on. In December 2026 the nine nodes of
+A choice for a node instance is a node and the device it runs on. In December 2026 the nine node instances of
 `toned` had this many that ran, each tried alone in its place:
 
 | `cam` | `store` | `walk` | `prim` | `share` | `openness` | `arriving` | `shade` | `tone` | together |
 |---|---|---|---|---|---|---|---|---|---|
 | 6 | 4 | 3 | 4 | 3 | 3 | 2 | 3 | 9 | 37 |
 
-Their product is 139,968 renderers from one program. Not every one of them is valid: of 200 drawn at
+Their product is 139,968 renderers from one pipeline. Not every one of them is valid: of 200 drawn at
 random from the choices of the seven nodes other than `openness` and `arriving`, 127 ran and gave a
 picture, and the other 73 were [refused](refusals.md) because a part asked to run on the GPU had no
 code for it. The 37 are what had to be written; the product is not work for anyone.
 
-What a new technique costs outside its own directory is counted: over 56 components added in
-December 2026, a component took 145 lines in its own directory and 0.6 outside it, on average
+What a new technique costs outside its own directory is counted: over 56 nodes added in
+December 2026, a node took 145 lines in its own directory and 0.6 outside it, on average
 ([`records/cost.tsv`](../../records/cost.tsv)).
 
-`target/release/multirenderer parts` lists the components, the types of node and the types of value.
+`target/release/multirenderer parts` lists the nodes, the types of node and the types of value.
 
 Next: [writing a technique](writing-a-technique.md), and [how it is checked](checking.md).

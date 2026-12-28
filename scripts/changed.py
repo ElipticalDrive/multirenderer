@@ -1,95 +1,100 @@
 """The gate a change needs, chosen from the paths it touches (`scripts/check.py changed`).
 
-A component's own paths are its directory `crates/mr-parts/components/NAME/` (its `mod.rs`
-there is its registration: build.rs finds every such directory) and its score records
-`records/*/NAME.txt` (a record file holds its component's keys alone). A change whose every path
-is some components' own is gated by `component NAME` for each of them, when each is
-self-contained: its `mod.rs` exists, and no file outside its own paths says its name as a word
+A node's own paths lie in its node type's directory, `crates/mr-parts/nodes/TYPE/` or `references/`, `generators/`
+or `probes/` there: its code, `NAME.rs` or `NAME/`, the JSON beside it, `NAME.json` (its registration:
+build.rs finds every such file), and its score records
+`records/*/NAME.txt` (a record file holds its node's keys alone). A change whose every path
+is some nodes' own is gated by `node NAME` for each of them, when each is
+self-contained: its JSON exists, and no file outside its own paths says its name as a word
 (a program, test, script or other part naming it depends on it, so a change to it can break what
-`component NAME` does not run; documentation, `docs/` and markdown, runs nothing and is not
+`node NAME` does not run; documentation, `docs/` and markdown, runs nothing and is not
 read). Anything else takes the fallback, with `references` (every score) where a path lies under
-`SCORED`, code every score hangs on (but not where all that does is a new node or edge type, which
+`SCORED`, code every score hangs on (but not where all that does is a new node instance or edge type, which
 no score there was before can hang on: `reached`), and the test files that hold the contract of the kind of part it
 lies in (`KEPT`; contract.py `holding` reads them from the kind's table), `graphs` for a graph kept as
-source. Beside the fallback too, `component N` runs for each
-component touched or added (a path of its directory changed, its mod.rs there; where every path
-is components' own, a record alone counts), so it checks no less than the shortcut would; and
-where every path is components' own but some are named elsewhere, the test files that name
+source. Beside the fallback too, `node N` runs for each
+node touched or added (a path of its own changed, its JSON there; where every path
+is nodes' own, a record alone counts), so it checks no less than the shortcut would; and
+where every path is nodes' own but some are named elsewhere, the test files that name
 them (found by the same search) are run.
-A component so gated that has no record (`unrecorded`) fails the gate: nothing would be there to
+A node so gated that has no record (`unrecorded`) fails the gate: nothing would be there to
 compare with next time.
-The components a changed one judges, whose recorded scores (`records/node-scores/N.txt`) hold a
+The nodes a changed one judges, whose recorded scores (`records/node-scores/N.txt`) hold a
 key ` vs NAME (`, hang on it by those scores alone: whatever the gate, each not gated itself is
 scored against its record, all in one run, unless `references` is run, which scores every one
-(as it is where a judged one has no directory among the components: a generator of an edge
-type). The work is a component's own checks, the scores of what it judges and the tests naming
+(as it is where a judged one is no node there any more). The work is a node's own checks, the scores of what it judges and the tests naming
 it."""
 import re
 import subprocess
 
-COMPONENTS = "crates/mr-parts/components/"
-OWN = re.compile(rf"^{re.escape(COMPONENTS)}([a-z][a-z0-9_]*)/|^records/[^/]+/([a-z][a-z0-9_]*)\.txt$")
+NODES = "crates/mr-parts/nodes/"
+# What of a node type's directory is no node's own: its declaration and its tests; what its nodes share
+# has no JSON beside it, and so no node of its name (`exists`).
+OWN = re.compile(rf"^{re.escape(NODES)}[a-z][a-z0-9_]*/(?!contract\.rs$|tests/)(?:(?:references|generators|probes)/)?"
+                 r"([a-z][a-z0-9_]*)(?:/|\.rs$|\.json$)|^records/[^/]+/([a-z][a-z0-9_]*)\.txt$")
 FALLBACK = ["clippy", "test", "units", "binding"]
-# The scheduler, compiler and checker, what tests share, and what components' code is made of.
+# The scheduler, compiler and checker, what tests share, and what nodes' code is made of.
 SCORED = ("crates/mr-core/", "crates/mr-testing/",
           *(f"crates/mr-parts/{d}/" for d in ("src", "edges", "nodes", "apis", "build")))
 # Where the library's other kinds of thing lie, whose contracts have tables; `src`: what they share.
-KEPT = re.compile(r"^crates/mr-parts/(nodes|edges|apis|worlds|programs|src)/")
-# A node or edge type's directory.
+KEPT = re.compile(r"^crates/mr-parts/(nodes|edges|apis|worlds|pipelines|src)/")
+# A node type's directory, what lies in it no node's own (`owner`), or an edge type's.
 TYPE = re.compile(r"^crates/mr-parts/(nodes|edges)/([a-z][a-z0-9_]*)/")
 TEST_FILE = re.compile(r"^(?:crates/[^/]+/)?tests/([^/]+)\.rs$")
 
 
 def owner(path):
-    """The component whose own path `path` is, or None."""
+    """The node whose own path `path` is, or None."""
     m = OWN.match(path)
     return m and (m[1] or m[2])
 
 
 def choose(paths, exists, named_by, judged_by, fallback=FALLBACK, there=lambda path: True,
            holding=lambda where, new=False: (), types=(), reach=None):
-    """(kind, check.py arguments, components to gate, components to score, reason) for the changed
-    `paths`: kind `component` (no arguments), `fallback` (its arguments `fallback` and the test
+    """(kind, check.py arguments, nodes to gate, nodes to score, reason) for the changed
+    `paths`: kind `node` (no arguments), `fallback` (its arguments `fallback` and the test
     files the change asks for), or `none`. To score: those a changed one judges, neither gated
-    nor scored by the arguments. `exists(name)`: its mod.rs is there; `named_by(name)`: the files
-    outside its own paths saying its name (empty if none); `judged_by(name)`: the components whose
+    nor scored by the arguments. `exists(name)`: its JSON is there; `named_by(name)`: the files
+    outside its own paths saying its name (empty if none); `judged_by(name)`: the nodes whose
     recorded scores are against it; `there(path)`: the file is there (a test file removed is not
     asked for); `holding(where)`: the test files holding the contract of what lies there (`KEPT`), and
     `holding(where, True)`: what a new type there is held to where new parts alone reach it;
-    `types`: the directories (`nodes/NAME`) of the node and edge types the change adds; `reach`: why a
+    `types`: the directories (`nodes/NAME`) of the node instance and edge types the change adds; `reach`: why a
     part there was before may reach one of them, None where none does (`reached`)."""
     if not paths:
         return "none", [], [], [], "nothing changed"
     names = sorted({owner(p) for p in paths if owner(p)})
     outside = [p for p in paths if not owner(p)]
-    # What a changed component judges: a record alone changed changes no judge.
-    judged = {j for n in names if any(p.startswith(f"{COMPONENTS}{n}/") for p in paths) for j in judged_by(n)}
-    # One in no directory of components (a generator of an edge type) has no `component NAME`.
+    # What a changed node judges: a record alone changed changes no judge.
+    touches = {owner(p) for p in paths if p.startswith(NODES)}
+    judged = {j for n in names if n in touches for j in judged_by(n)}
+    # One that is no node any more has no `node NAME`.
     apart = sorted(j for j in judged if not exists(j))
     why, naming = None, set()
     if outside:
-        why = f"{outside[0]} lies in no component" + (f" ({len(outside) - 1} more)" if len(outside) > 1 else "")
+        why = f"{outside[0]} lies in no node" + (f" ({len(outside) - 1} more)" if len(outside) > 1 else "")
     else:
         for n in names:
             if not exists(n):
-                why = f"component {n} has no mod.rs (removed or not a component)"
+                why = f"node {n} has no JSON (removed or not a node)"
                 break
             if by := named_by(n):
                 naming |= {m[1] for f in by if (m := TEST_FILE.match(f))}
-                why = why or f"component {n} is named outside its own paths, by {by[0]}"
+                why = why or f"node {n} is named outside its own paths, by {by[0]}"
         if apart and why is None:
-            why = f"{', '.join(names)} judging {', '.join(apart)}, no component's directory"
+            why = f"{', '.join(names)} judging {', '.join(apart)}, no node of the library"
         if why is None:
-            return "component", [], names, sorted(judged - set(names)), f"every path is own to {', '.join(names)}, named nowhere else"
+            return "node", [], names, sorted(judged - set(names)), f"every path is own to {', '.join(names)}, named nowhere else"
     # A type of its own: nothing scored before hangs on it, and what is new is gated by itself.
-    alone = lambda p: reach is None and (m := TYPE.match(p)) and f"{m[1]}/{m[2]}" in types
+    # What of a node is its own hangs nothing else on it.
+    alone = lambda p: owner(p) or p.endswith(".md") or reach is None and (m := TYPE.match(p)) and f"{m[1]}/{m[2]}" in types
     if types:
         why += f"; new {', '.join(types)}: " + (f"every score, as {reach}" if reach else "reached by new parts alone")
-    # A record alone beside other paths touches no component (re-recording is no change to one).
+    # A record alone beside other paths touches no node (re-recording is no change to one).
     gated = [n for n in names if exists(n)
-             and (not outside or any(p.startswith(f"{COMPONENTS}{n}/") for p in paths))]
+             and (not outside or n in touches)]
     touched = sorted({m[1] for p in paths if (m := TEST_FILE.match(p)) and there(p)} | naming
-                     | {t for p in paths if (m := KEPT.match(p)) for t in (holding(m[1], True) if alone(p) else holding(m[1]))}
+                     | {t for p in paths if not owner(p) and not p.endswith(".md") and (m := KEPT.match(p)) for t in (holding(m[1], True) if alone(p) else holding(m[1]))}
                      # One removed: what is left of it (its record) breaks the tables' promises.
                      | {t for n in names if not exists(n) for t in holding("src")}
                      | ({"graphs"} if any(p.startswith("graphs/") for p in paths) else set())
@@ -105,7 +110,7 @@ def choose(paths, exists, named_by, judged_by, fallback=FALLBACK, there=lambda p
 def reached(types, new, old):
     """Why a part there was before may reach one of the new `types` (`nodes/NAME`, `edges/NAME`), so
     that its scores may hang on it; None where none can. `new`: the texts, by path, of the files of
-    those types and of the new components; `old`: those of every other file a score hangs on. A part reaches another by its name, or by what the check looks for over the whole
+    those types and of the new nodes; `old`: those of every other file a score hangs on. A part reaches another by its name, or by what the check looks for over the whole
     library: the probe of an edge type, and the references of a node type and of those a source's type
     says check it (`checked_by`); what feeds an input is listed by name, by its type. What cannot
     be read for certain counts as reached."""
@@ -123,19 +128,19 @@ def reached(types, new, old):
                 return f"{path} says what checks it in a form not read"
             checking |= {w for g in given for w in g}
     for path, text in new.items():
-        if (m := TYPE.match(path)) and m[1] == "nodes" and (w := sorted(checking & set(re.findall(r"\w+", text)))):
+        at = TYPE.match(path)
+        if at and at[1] == "nodes" and not owner(path) and (w := sorted(checking & set(re.findall(r"\w+", text)))):
             return f"{path} names {w[0]}, by which a source's type says what checks it"
-        states = lambda meaning: re.search(rf'\(\s*"\w+"\s*,\s*"{meaning}"\s*\)', text)
-        if states("probe"):
-            at, listed = re.search(r"probes: Some\((\d+)\)", text), re.search(r"inputs: vec!\[(.*?)\],\n", text, re.S)
+        # A node lies in its node type's directory, a reference and a probe each in the place saying so.
+        if not owner(path) or not path.endswith(".rs"):
+            continue
+        if "/probes/" in path:
+            stated, listed = re.search(r"probes: Some\((\d+)\)", text), re.search(r"inputs: vec!\[(.*?)\],\n", text, re.S)
             ports = re.findall(r"(\w+)::port\b", listed[1]) if listed else []
-            if not at or int(at[1]) >= len(ports) or f"edges/{ports[int(at[1])]}" not in types:
+            if not stated or int(stated[1]) >= len(ports) or f"edges/{ports[int(stated[1])]}" not in types:
                 return f"{path} is a probe not seen to be of a new edge type"
-        # (A component delegating to a declaration elsewhere states its type itself.)
-        if path.startswith(COMPONENTS) and path.endswith("/mod.rs"):
-            of = re.search(r"pub type Is<'\w+> = (?:crate::nodes::)?(\w+)::", text)
-            if not (of and f"nodes/{of[1]}" in types) and (states("reference") or "::reference()" in text):
-                return f"{path} is a reference not seen to be of a new node type"
+        if "/references/" in path and f"nodes/{at[2]}" not in types:
+            return f"{path} is a reference of a node type there was"
     return None
 
 
@@ -144,16 +149,17 @@ def new_types(root, base):
     and `reach` (see there)."""
     base, changed = since(root, base), paths(root, base)
     git = lambda *a: subprocess.run(["git", *a], cwd=root, capture_output=True, text=True, check=True).stdout
-    added = lambda d: (root / d / "mod.rs").is_file() and not git("ls-tree", base, "--", d)
+    there = lambda p: (root / p).is_file() and not git("ls-tree", base, "--", p)
+    added = lambda d: there(f"{d}/contract.rs") or there(f"{d}/mod.rs")
     types = sorted({f"{m[1]}/{m[2]}" for p in changed if (m := TYPE.match(p)) and added(m[0].rstrip("/"))})
     if not types:
         return {}
-    components = sorted({m[1] for p in changed if (m := OWN.match(p)) and m[1] and added(f"{COMPONENTS}{m[1]}")})
-    own = tuple([f"crates/mr-parts/{t}/" for t in types] + [f"{COMPONENTS}{c}/" for c in components])
-    files = git("ls-files", "--cached", "--others", "--exclude-standard", "--", *SCORED, COMPONENTS).split()
+    nodes = {owner(p) for p in changed if p.startswith(NODES) and p.endswith(".json") and there(p)}
+    own = tuple(f"crates/mr-parts/{t}/" for t in types)
+    files = git("ls-files", "--cached", "--others", "--exclude-standard", "--", *SCORED).split()
     texts = {f: (root / f).read_text(errors="replace") for f in files
              if not f.endswith(".md") and not TEST_FILE.match(f) and (root / f).is_file()}
-    new = {f: t for f, t in texts.items() if f.startswith(own)}
+    new = {f: t for f, t in texts.items() if f.startswith(own) or f.startswith(NODES) and owner(f) in nodes}
     return {"types": types, "reach": reached(types, new, {f: t for f, t in texts.items() if f not in new})}
 
 
@@ -173,16 +179,17 @@ def paths(root, base):
 
 
 def named_by(root, name):
-    """The files outside `name`'s own paths saying it as a word (docs and markdown aside, and the
-    records of other components: `judged_by` reads those)."""
+    """The files outside `name`'s own paths saying it as a word (docs and markdown aside, the
+    records of other nodes, `judged_by` reads those, and the JSON of others, which name what they are compared
+    with)."""
     r = subprocess.run(["git", "grep", "-l", "-w", "--untracked", "-e", name, "--", ".", ":!docs",
-                        ":!*.md", f":!{COMPONENTS}{name}", ":!records/*/*.txt"],
+                        ":!*.md", f":!{NODES}*.json", ":!records/*/*.txt"],
                        cwd=root, capture_output=True, text=True)
-    return r.stdout.split()
+    return [f for f in r.stdout.split() if owner(f) != name]
 
 
 def judged_by(root, name):
-    """The components whose recorded scores are against `name`, itself aside."""
+    """The nodes whose recorded scores are against `name`, itself aside."""
     r = subprocess.run(["git", "grep", "-l", "-F", "--untracked", "-e", f" vs {name} (", "--", "records/node-scores/*.txt"],
                        cwd=root, capture_output=True, text=True)
     return sorted({owner(f) for f in r.stdout.split()} - {name, None})
@@ -197,39 +204,40 @@ def unrecorded(name, said):
 
 def self_check():
     """The choice over made path lists; 0 when each gives what it should."""
-    d = COMPONENTS
+    # A node is a file of its type's directory, or a directory there; its place says what it is.
+    d, shade = NODES, f"{NODES}shade/"
     references = [*FALLBACK, "references"]
     # (paths, (kind, arguments, gated, scored)), and the fallback where another is given.
     cases = [
-        ([f"{d}alpha/mod.rs"], ("component", [], ["alpha"], [])),
-        ([f"{d}alpha/mod.rs", "records/node-scores/alpha.txt", "records/fuzz-scores/alpha.txt"],
-         ("component", [], ["alpha"], [])),
-        ([f"{d}alpha/tests.rs", f"{d}beta/mod.rs"], ("component", [], ["alpha", "beta"], [])),
-        ([f"{d}alpha/mod.rs", "crates/mr-parts/src/lib.rs"], ("fallback", [*references, "tables"], ["alpha"], [])),
+        ([f"{shade}alpha.rs"], ("node", [], ["alpha"], [])),
+        ([f"{shade}alpha.rs", "records/node-scores/alpha.txt", "records/fuzz-scores/alpha.txt"],
+         ("node", [], ["alpha"], [])),
+        ([f"{shade}alpha/tests.rs", f"{shade}beta.rs"], ("node", [], ["alpha", "beta"], [])),
+        ([f"{shade}alpha.rs", "crates/mr-parts/src/lib.rs"], ("fallback", [*references, "tables"], ["alpha"], [])),
         # A type arriving with its reference and a technique of it: both are gated by themselves.
-        ([f"{d}alpha/mod.rs", f"{d}beta/mod.rs", "crates/mr-parts/nodes/new.rs"],
+        ([f"{shade}references/alpha.json", f"{shade}beta/mod.rs", "crates/mr-parts/nodes/new/contract.rs"],
          ("fallback", references, ["alpha", "beta"], [])),
-        (["records/node-scores/alpha.txt", "crates/mr-core/src/check.rs"], ("fallback", references, [], [])),
+        (["records/node-scores/alpha.txt", "crates/mr-core/src/scoring.rs"], ("fallback", references, [], [])),
         # A judge: what it judges is scored with it, not when its record alone changed; one both
         # touched and judged is gated whole.
-        ([f"{d}judge/mod.rs"], ("component", [], ["judge"], ["alpha", "named"])),
-        (["records/node-scores/judge.txt"], ("component", [], ["judge"], [])),
-        ([f"{d}judge/mod.rs", f"{d}alpha/mod.rs"], ("component", [], ["alpha", "judge"], ["named"])),
+        ([f"{shade}judge.rs"], ("node", [], ["judge"], ["alpha", "named"])),
+        (["records/node-scores/judge.txt"], ("node", [], ["judge"], [])),
+        ([f"{shade}judge.rs", f"{shade}alpha.rs"], ("node", [], ["alpha", "judge"], ["named"])),
         # Beside a fallback: scored too, but where it scores every one.
-        ([f"{d}judge/mod.rs", f"{d}named/mod.rs"], ("fallback", [*FALLBACK, "spine"], ["judge", "named"], ["alpha"])),
-        ([f"{d}judge/mod.rs", f"{d}named/mod.rs"],
+        ([f"{shade}judge.rs", f"{shade}named.rs"], ("fallback", [*FALLBACK, "spine"], ["judge", "named"], ["alpha"])),
+        ([f"{shade}judge.rs", f"{shade}named.rs"],
          ("fallback", ["clippy", "test", "references", "spine"], ["judge", "named"], []), ["clippy", "test", "references"]),
-        ([f"{d}judge/mod.rs", f"{d}alpha/mod.rs", "crates/mr-parts/programs/x.rs"], ("fallback", FALLBACK, ["alpha", "judge"], ["named"])),
-        ([f"{d}judge/mod.rs", "crates/mr-core/src/check.rs"], ("fallback", references, ["judge"], [])),
-        ([f"{d}apart/mod.rs"], ("fallback", references, ["apart"], [])),
-        ([f"{d}apart/mod.rs"], ("fallback", ["clippy"], ["apart"], ["alpha", "gone"]), ["clippy"]),
+        ([f"{shade}judge.rs", f"{shade}alpha.rs", "crates/mr-parts/pipelines/x.rs"], ("fallback", FALLBACK, ["alpha", "judge"], ["named"])),
+        ([f"{shade}judge.rs", "crates/mr-core/src/scoring.rs"], ("fallback", references, ["judge"], [])),
+        ([f"{shade}apart.rs"], ("fallback", references, ["apart"], [])),
+        ([f"{shade}apart.rs"], ("fallback", ["clippy"], ["apart"], ["alpha", "gone"]), ["clippy"]),
         # What every score hangs on.
-        (["crates/mr-core/src/check.rs"], ("fallback", references, [], [])),
+        (["crates/mr-core/src/scoring.rs"], ("fallback", references, [], [])),
         (["crates/mr-testing/src/lib.rs"], ("fallback", references, [], [])),
         (["crates/mr-parts/edges/lens/mod.rs"], ("fallback", references, [], [])),
-        (["crates/mr-parts/nodes/shade/mod.rs"], ("fallback", references, [], [])),
+        (["crates/mr-parts/nodes/shade/contract.rs"], ("fallback", references, [], [])),
         (["crates/mr-parts/apis/wgsl/mod.rs"], ("fallback", references, [], [])),
-        (["crates/mr-parts/programs/spine.rs"], ("fallback", FALLBACK, [], [])),
+        (["crates/mr-parts/pipelines/spine.rs"], ("fallback", FALLBACK, [], [])),
         # What holds the contract of its kind.
         (["crates/mr-parts/worlds/plain/mod.rs"], ("fallback", [*FALLBACK, "tables", "worlds"], [], [])),
         (["graphs/plain.rs"], ("fallback", [*FALLBACK, "graphs"], [], [])),
@@ -239,31 +247,31 @@ def self_check():
         (["crates/mr-parts/tests/removed.rs", "crates/mr-parts/tests/spine.rs"], ("fallback", [*FALLBACK, "spine"], [], [])),
         ([f"{d}README.md"], ("fallback", FALLBACK, [], [])),
         (["records/node-scores/README.txt"], ("fallback", FALLBACK, [], [])),
-        ([f"{d}named/mod.rs"], ("fallback", [*FALLBACK, "spine"], ["named"], [])),
-        ([f"{d}named/mod.rs", f"{d}alpha/mod.rs"], ("fallback", [*FALLBACK, "spine"], ["alpha", "named"], [])),
-        ([f"{d}named/mod.rs", "crates/mr-parts/src/lib.rs"], ("fallback", [*references, "tables"], ["named"], [])),
-        ([f"{d}gone/mod.rs"], ("fallback", [*FALLBACK, "tables"], [], [])),
+        ([f"{shade}named.rs"], ("fallback", [*FALLBACK, "spine"], ["named"], [])),
+        ([f"{shade}named.rs", f"{shade}alpha.rs"], ("fallback", [*FALLBACK, "spine"], ["alpha", "named"], [])),
+        ([f"{shade}named.rs", "crates/mr-parts/src/lib.rs"], ("fallback", [*references, "tables"], ["named"], [])),
+        ([f"{shade}gone.rs"], ("fallback", [*FALLBACK, "tables"], [], [])),
         ([], ("none", [], [], [])),
     ]
     bad, tried = [], len(cases)
     holding = lambda where, new=False: {"worlds": ["tables", "worlds"], "src": ["tables"]}.get(where, ())
     for ps, want, *other in cases:
         got = choose(ps, lambda n: n != "gone",
-                     lambda n: ["crates/mr-parts/tests/spine.rs", "programs/x.rs"] if n == "named" else [],
+                     lambda n: ["crates/mr-parts/tests/spine.rs", "pipelines/x.rs"] if n == "named" else [],
                      lambda n: {"judge": ["alpha", "named"], "apart": ["alpha", "gone"]}.get(n, []), *other,
                      there=lambda p: "removed" not in p, holding=holding)
         if got[:4] != want:
             bad.append(f"{ps}: {got[:4]}, not {want}")
     # A new type beside its reference: scored alone where nothing reaches it, else every one.
-    new = [f"{d}alpha/mod.rs", "crates/mr-parts/nodes/fresh/mod.rs"]
-    shared = "crates/mr-parts/nodes/shade/mod.rs"
+    new = [f"{shade}alpha.rs", "crates/mr-parts/nodes/fresh/contract.rs"]
+    shared = "crates/mr-parts/nodes/shade/contract.rs"
     for ps, reach, want in [
         (new, None, ("fallback", [*FALLBACK, "references::held", "tables"], ["alpha"], [])),
         (new, "a file names it", ("fallback", [*references, "tables"], ["alpha"], [])),
         # Beside it a type there was, changed, or what is shared.
         ([*new, shared], None, ("fallback", [*references, "tables"], ["alpha"], [])),
         ([*new, "crates/mr-parts/edges/lens/mod.rs"], None, ("fallback", [*references, "tables"], ["alpha"], [])),
-        ([*new, "crates/mr-core/src/check.rs"], None, ("fallback", [*references, "tables"], ["alpha"], [])),
+        ([*new, "crates/mr-core/src/scoring.rs"], None, ("fallback", [*references, "tables"], ["alpha"], [])),
     ]:
         kept = lambda where, new=False: ["references::held" if new else "references", "tables"] if where == "nodes" else ()
         got = choose(ps, lambda n: True, lambda n: [], lambda n: [], holding=kept, types=["nodes/fresh"], reach=reach)[:4]
@@ -271,28 +279,26 @@ def self_check():
             bad.append(f"{ps}, reach {reach!r}: {got}, not {want}")
         tried += 1
     # Whether a part there was reaches a new type: (types, new files, files there were, whether).
-    node, edge, own = "crates/mr-parts/nodes/fresh/mod.rs", "crates/mr-parts/edges/light/mod.rs", f"{d}alpha/mod.rs"
-    source = {"crates/mr-parts/nodes/source/mod.rs": "checked_by { (laid::Value) -> (contract::Value) }"}
-    of = lambda ty, more: f"pub type Is<'s> = crate::nodes::{ty}::T<'s>;\n{more}"
-    probe = lambda ty: of("fresh", f'inputs: vec![{ty}::port("a"), view::port("v")],\nmeta: &[("is", "probe")],\nprobes: Some(0),\n')
-    is_reference = 'meta: &[("is", "reference")]'
+    instance, edge, own = "crates/mr-parts/nodes/fresh/contract.rs", "crates/mr-parts/edges/light/mod.rs", f"{shade}references/alpha.rs"
+    source = {"crates/mr-parts/nodes/source/contract.rs": "checked_by { (laid::Value) -> (contract::Value) }"}
+    within, probing = f"{d}fresh/references/alpha.rs", f"{d}fresh/probes/alpha.rs"
+    probe = lambda ty: f'inputs: vec![{ty}::port("a"), view::port("v")],\nprobes: Some(0),\n'
     for types, new, old, want in [
-        (["nodes/fresh"], {node: "takes", own: of("fresh", is_reference)}, {**source, shared: "another, freshly"}, False),
-        # Named by a type, a component or shared code there was.
-        (["nodes/fresh"], {node: "takes"}, {shared: "use crate::nodes::fresh;"}, True),
-        (["nodes/fresh"], {node: "takes"}, {f"{d}beta/mod.rs": "crate::nodes::{fresh, tone}"}, True),
+        (["nodes/fresh"], {instance: "takes", within: "known"}, {**source, shared: "another, freshly"}, False),
+        # Named by a type, a node or shared code there was.
+        (["nodes/fresh"], {instance: "takes"}, {shared: "use crate::nodes::fresh;"}, True),
+        (["nodes/fresh"], {instance: "takes"}, {f"{shade}beta.rs": "crate::nodes::{fresh, tone}"}, True),
         (["edges/light"], {edge: "port"}, {"crates/mr-parts/src/lib.rs": "edges::light::port"}, True),
-        # A reference of a type there was judges its techniques; written here or declared elsewhere.
-        (["nodes/fresh"], {node: "takes", own: of("shade", is_reference)}, {}, True),
-        (["nodes/fresh"], {node: "takes", own: of("shade", "crate::edges::light::reference()")}, {}, True),
-        (["nodes/fresh"], {node: "takes", own: of("shade", "tested: mr_core::tested_by(crate::parts::Shade::Plain),")}, {}, False),
+        # A reference of a type there was judges its techniques; a technique of it judges none.
+        (["nodes/fresh"], {instance: "takes", own: "known"}, {}, True),
+        (["nodes/fresh"], {instance: "takes", f"{shade}alpha.rs": "inputs"}, {}, False),
         # A type that a source's type there was says checks it.
-        (["nodes/fresh"], {node: "gives { breaches: contract::Value }"}, source, True),
-        (["nodes/fresh"], {node: "takes"}, {"crates/mr-parts/nodes/source/mod.rs": "checked_by: vec![]"}, True),
+        (["nodes/fresh"], {instance: "gives { breaches: contract::Value }"}, source, True),
+        (["nodes/fresh"], {instance: "takes"}, {"crates/mr-parts/nodes/source/contract.rs": "checked_by: vec![]"}, True),
         # A probe of an edge type there was, of a new one, of one not read.
-        (["nodes/fresh", "edges/light"], {node: "takes", edge: "port", own: probe("light")}, source, False),
-        (["nodes/fresh", "edges/light"], {node: "takes", edge: "port", own: probe("lens")}, source, True),
-        (["nodes/fresh", "edges/light"], {node: "takes", own: of("fresh", '("is", "probe")')}, source, True),
+        (["nodes/fresh", "edges/light"], {instance: "takes", edge: "port", probing: probe("light")}, source, False),
+        (["nodes/fresh", "edges/light"], {instance: "takes", edge: "port", probing: probe("lens")}, source, True),
+        (["nodes/fresh", "edges/light"], {instance: "takes", probing: "inputs"}, source, True),
     ]:
         got = reached(types, new, old)
         if bool(got) != want:

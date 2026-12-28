@@ -1,6 +1,6 @@
 # A tour of the editor
 
-The tour uses `toned`, the program made in [writing a renderer](writing-a-renderer.md). Save it
+The tour uses `toned`, the pipeline made in [writing a renderer](writing-a-renderer.md). Save it
 anywhere as `toned.rs`, and add this as the first line inside `build`, so that there is a place on
 the GPU to put nodes on:
 
@@ -15,7 +15,7 @@ cargo build --release
 target/release/multirenderer edit path/to/toned.rs
 ```
 
-The first start builds the program's own host and takes a while. Each step names what to do and
+The first start builds the pipeline's own host and takes a while. Each step names what to do and
 what to see. The [editor's reference](../editor/README.md) describes every pane and gesture.
 
 ## 1. Open the renderer
@@ -23,7 +23,7 @@ what to see. The [editor's reference](../editor/README.md) describes every pane 
 Beside the line of `world`, click `world: none chosen` (or press Ctrl+E) and pick `forest`.
 
 The source stands on the left and the forest on the right. Beside each line stands
-[what it makes](../editor/beside-the-lines.md): a node with its component, its knobs, what it reads
+[what it makes](../editor/beside-the-lines.md): a node instance with its node, its knobs, what it reads
 and who reads it. A click on a name opens all of it.
 
 ## 2. Fly
@@ -34,8 +34,8 @@ changes.
 
 ## 3. Swap the store
 
-Beside the line of `store`, click the component's name, `dense_grid`, pick `brick_map`, and save with Ctrl+S. One
-word of the source changes. The old program runs on until the new one is built, and the picture
+Beside the line of `store`, click the node's name, `dense_grid`, pick `brick_map`, and save with Ctrl+S. One
+word of the source changes. The old pipeline runs on until the new one is built, and the picture
 stays the same.
 
 ## 4. Swap the tone curve and the camera
@@ -62,7 +62,7 @@ The rows offer what the nodes it is made by [support](features.md).
 ## 7. Make a mistake
 
 Click the name `prim`, then its port `camera`, choose `unbind cam.camera`, and save. The line of
-`prim` turns red, saying that it needs its input `camera`, and the last program that worked keeps
+`prim` turns red, saying that it needs its input `camera`, and the last pipeline that worked keeps
 running.
 Ctrl+Z and Ctrl+S put it right.
 
@@ -92,7 +92,7 @@ stands as `unaccounted`.
 
 Press Ctrl+K, type `show chain`, then choose `add an effect` and `edge_outline`. The picture gets
 outlines, and a second tile shows it without them. The [chain of effects](../editor/post-effects.md)
-is a setting of the editor; the program's source is not touched.
+is a setting of the editor; the pipeline's source is not touched.
 
 ![The picture with outlines, and a tile with the picture without them](pictures/editor-post-effect.webp)
 

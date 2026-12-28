@@ -1,10 +1,10 @@
-//! A world's changes given in parts: [`Parted`], one source for every world and for a program's
+//! A world's changes given in parts: [`Parted`], one source for every world and for a pipeline's
 //! own ([`mr_core::asking::Source`]). Of the boxes its readers want it gives each as asked, the ones that matter most first, and
 //! says with every value which it gave and which it cannot ([`world_state`]). By readers stating a unit
 //! a box is given as any storage gives it ([`Asked::lies`]): where its cells lie in one aligned cube
 //! of it, whichever providers have them; of any other it says where the first lie. What the boxes hold it
 //! has of its providers, a chain in which each hands on what it lacks: the world's feed, or a
-//! program's own (what is in memory, a disk, a generator, a server).
+//! pipeline's own (what is in memory, a disk, a generator, a server).
 //!
 //! Nothing waits: a provider gives what it has ready and says *not now* of the rest, which is asked
 //! of it again whenever the source is while it is wanted. Time moves with the ticks of the clock

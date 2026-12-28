@@ -1,14 +1,15 @@
-//! The chain of post effects as the editor holds it: its own setting, not a structure's (no
-//! structure file holds it), kept with its other settings ([`crate::prefs::Kept::chain`]). It is
-//! the effects, in order, each a library component by its name with its knobs and its place
+//! The chain of post effects as the editor holds it: its own setting, not a pipeline's (no
+//! pipeline file holds it), kept with its other settings ([`crate::prefs::Kept::chain`]). It is
+//! the effects, in order, each a library node by its name with its knobs and its place
 //! ([`mr_parts::chain::Effect`]), the step closing it, which brings the picture to the view's size
-//! and is always there, and the structure output it refines where it names one ([`Setting`]); the changes the user makes to it are [`Change`]s, the same from the pane, a
-//! script and the kept lines.
-use mr_core::{BuiltStructure, Library, structure::End};
+//! and is always there, and the pipeline output it refines where it names one ([`Setting`]); the
+//! changes the user makes to it are [`Change`]s, the same from the pane, a script and the kept
+//! lines.
+use mr_core::{BuiltPipeline, Library, pipeline::End};
 pub use mr_parts::chain::{Effect, closing, outputs};
 
 /// The chain as the editor holds it: its effects, in order, the step closing it (`None`: the first
-/// component that can, [`closing`]), and the structure output it refines by name (`None`: the only
+/// node that can, [`closing`]), and the pipeline output it refines by name (`None`: the only
 /// output of the type its first effect refines).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Setting {
@@ -48,7 +49,7 @@ impl Setting {
 /// effect's.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
-    /// The component of this name at the chain's end, its knobs at their defaults.
+    /// The node of this name at the chain's end, its knobs at their defaults.
     Add(String),
     /// The effect at this place taken out.
     Remove(usize),
@@ -58,17 +59,18 @@ pub enum Change {
     Knob(usize, String, Option<f64>),
     /// The effect at this place run on the unit of this name, or (`None`) where the chain puts it.
     Place(usize, Option<String>),
-    /// The component of this name closing it, its knobs at their defaults, or (`None`) the first
+    /// The node of this name closing it, its knobs at their defaults, or (`None`) the first
     /// that can.
     Closing(Option<String>),
-    /// The structure output of this name refined, or (`None`) the only one of the type refined.
+    /// The pipeline output of this name refined, or (`None`) the only one of the type refined.
     Refines(Option<String>),
 }
 
 impl Change {
     /// Reads `chain-add NAME`, `chain-remove N`, `chain-move N TO`, `chain-knob N KNOB VALUE`
     /// (places counted from 0; the value `-`: back at its default), `chain-place N UNIT` (`-`: where
-    /// the chain puts it), `chain-closing NAME` (`-`: the first component that can), `chain-refines OUTPUT` (`-`: the only output of the type refined);
+    /// the chain puts it), `chain-closing NAME` (`-`: the first node that can), `chain-refines
+    /// OUTPUT` (`-`: the only output of the type refined);
     /// `None`: the words are no change of the chain.
     pub fn parse(words: &[&str]) -> Result<Option<Change>, String> {
         let at = |w: &str| w.parse::<usize>().map_err(|_| format!("`{w}` is no place in the chain"));
@@ -93,10 +95,10 @@ impl Change {
 }
 
 /// `setting` changed by `change`; refused, unchanged, where a place is beyond its end or a
-/// component is not in `lib`, where the closing step would be moved or taken out, and where a
-/// component would stand in the place of the closing step that cannot, or among the effects that
-/// closes a chain. The output and the units named are not held to a structure: the chain
-/// runs behind every structure opened, and one having none of that name refuses it as it runs.
+/// node is not in `lib`, where the closing step would be moved or taken out, and where a
+/// node would stand in the place of the closing step that cannot, or among the effects that
+/// closes a chain. The output and the units named are not held to a pipeline: the chain
+/// runs behind every pipeline opened, and one having none of that name refuses it as it runs.
 pub fn apply(setting: &mut Setting, change: &Change, lib: &Library) -> Result<(), String> {
     let len = setting.effects.len();
     let place = |at: usize| match at {
@@ -106,7 +108,7 @@ pub fn apply(setting: &mut Setting, change: &Change, lib: &Library) -> Result<()
     };
     match change {
         Change::Add(name) => {
-            lib.component(name).ok_or(format!("no component `{name}`"))?;
+            lib.node(name).ok_or(format!("no node `{name}`"))?;
             if closing(lib).contains(&name.as_str()) {
                 return Err(format!("`{name}` closes a chain: it is chosen as its closing step, not added among its effects"));
             }
@@ -127,7 +129,7 @@ pub fn apply(setting: &mut Setting, change: &Change, lib: &Library) -> Result<()
         Change::Closing(None) => setting.closing = None,
         Change::Closing(Some(name)) => {
             if !closing(lib).contains(&name.as_str()) {
-                return Err(format!("no component `{name}` brings a picture to the view's size"));
+                return Err(format!("no node `{name}` brings a picture to the view's size"));
             }
             setting.closing = Some(Effect::new(name, &[]));
         }
@@ -143,7 +145,7 @@ pub fn lines(chain: &Setting) -> String {
     let line = |word: &str, e: &Effect| {
         let knobs = e.knobs.iter().map(|(k, v)| format!(" {k}={v}")).collect::<String>();
         let place = e.place.iter().map(|u| format!("{word}-place {u}\n")).collect::<String>();
-        format!("{word} {}{knobs}\n{place}", e.component)
+        format!("{word} {}{knobs}\n{place}", e.node)
     };
     let effects = chain.effects.iter().map(|e| line("effect", e)).chain(chain.closing.iter().map(|e| line("closing", e)));
     effects.chain(chain.refines.iter().map(|o| format!("refines {o}\n"))).collect()
@@ -162,7 +164,7 @@ pub fn line(chain: &mut Setting, words: &[&str]) -> Result<bool, String> {
     Ok(true)
 }
 
-/// The effect of component `name` its line keeps with `knobs`, each `KNOB=VALUE`.
+/// The effect of node `name` its line keeps with `knobs`, each `KNOB=VALUE`.
 fn kept(name: &str, knobs: &[&str]) -> Result<Effect, String> {
     let mut effect = Effect::new(name, &[]);
     for k in knobs {
@@ -173,15 +175,16 @@ fn kept(name: &str, knobs: &[&str]) -> Result<Effect, String> {
     Ok(effect)
 }
 
-/// Every component of `lib` a chain may hold among its effects (none that closes it), by name, with the type of its output carrying an
-/// input ([`mr_parts::chain::carried`]): the effect refines a value of that type.
+/// Every node of `lib` a chain may hold among its effects (none that closes it), by name, with the
+/// type of its output carrying an input ([`mr_parts::chain::carried`]): the effect refines a value
+/// of that type.
 pub fn carriers(lib: &Library) -> Vec<(&'static str, String)> {
-    let carried = |n: &str| lib.component(n).and_then(|c| mr_parts::chain::carried(&c).map(|o| o.category_name()));
+    let carried = |n: &str| lib.node(n).and_then(|c| mr_parts::chain::carried(&c).map(|o| o.category_name()));
     let closing = closing(lib);
-    lib.components().iter().filter(|(n, _)| !closing.contains(n)).filter_map(|(n, _)| Some((*n, carried(n)?))).collect()
+    lib.nodes().iter().filter(|(n, _)| !closing.contains(n)).filter_map(|(n, _)| Some((*n, carried(n)?))).collect()
 }
 
-/// A value the chain needs that no output of the structure gives, and the node outputs an edge
+/// A value the chain needs that no output of the pipeline gives, and the node outputs an edge
 /// of it carries one from, none of which is an output: any of them, added as an output, gives it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Missing {
@@ -193,9 +196,9 @@ pub struct Missing {
 /// What `chain` needs that `graph` could give by an output more, each type once: the type its
 /// first effect refines where no output is of it, then every other input of an effect that
 /// neither an output nor a view feeding the refined output is of.
-pub fn missing(chain: &Setting, graph: &BuiltStructure, lib: &Library) -> Vec<Missing> {
+pub fn missing(chain: &Setting, graph: &BuiltPipeline, lib: &Library) -> Vec<Missing> {
     let given = outputs(graph, lib);
-    let parts: Vec<(&str, mr_core::Component)> = chain.effects.iter().filter_map(|e| Some((e.component.as_str(), lib.component(&e.component)?))).collect();
+    let parts: Vec<(&str, mr_core::Node)> = chain.effects.iter().filter_map(|e| Some((e.node.as_str(), lib.node(&e.node)?))).collect();
     let Some((first, c)) = parts.first() else { return vec![] };
     let carried = mr_parts::chain::carried;
     let Some(refines) = carried(c).and_then(|o| c.inputs.iter().find(|i| i.name == o.carries[0])) else { return vec![] };
@@ -225,8 +228,8 @@ pub fn missing(chain: &Setting, graph: &BuiltStructure, lib: &Library) -> Vec<Mi
         }
     }
     let carries = |end: &End, ty: &str| {
-        let node = graph.nodes.iter().find(|n| n.id == end.node);
-        let c = node.and_then(|n| lib.component(&n.component));
+        let instance = graph.instances.iter().find(|n| n.id == end.instance);
+        let c = instance.and_then(|n| lib.node(&n.node));
         c.is_some_and(|c| c.outputs.iter().any(|o| o.name == end.port && o.category_name() == ty))
     };
     needed
@@ -244,9 +247,9 @@ pub fn missing(chain: &Setting, graph: &BuiltStructure, lib: &Library) -> Vec<Mi
         .collect()
 }
 
-/// Of `carriers`, the components the chain may take after `graph`: those refining a type one of
-/// the structure's outputs is of.
-pub fn offered<'a>(carriers: &'a [(&'static str, String)], graph: &BuiltStructure, lib: &Library) -> Vec<&'a (&'static str, String)> {
+/// Of `carriers`, the nodes the chain may take after `graph`: those refining a type one of
+/// the pipeline's outputs is of.
+pub fn offered<'a>(carriers: &'a [(&'static str, String)], graph: &BuiltPipeline, lib: &Library) -> Vec<&'a (&'static str, String)> {
     let given = outputs(graph, lib);
     carriers.iter().filter(|(_, t)| given.iter().any(|(_, g)| g == t)).collect()
 }

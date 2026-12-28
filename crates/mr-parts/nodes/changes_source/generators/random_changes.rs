@@ -1,0 +1,101 @@
+//! A generator of world changes for the checks of nodes. Its first run: a random world,
+//! about a quarter of the cells of a box `size` cells a side around the origin set to random
+//! materials (now and then the largest, 65535). Each run after: `edits` changes at random
+//! cells of the box grown by two cells each side (so storages must grow), about half of them
+//! clearing the cell, each cell at most once; every third run also clears the world's
+//! highest layer along a random axis (so bounds must shrink). `seed` chooses all of it.
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
+
+use crate::edges::the_world::volume::{self, Change};
+use crate::setting;
+use crate::nodes::changes_source::Out;
+use mr_core::{Node, Domain, DynInstance, FnDecl, Io, Knobs, OutputRole, Read, Write};
+use crate::random::{self, hash};
+
+struct NodeInstance {
+    seed: u32,
+    size: i32,
+    edits: u32,
+    run: u32,
+    /// The world as emitted so far.
+    world: BTreeMap<[i32; 3], u16>,
+}
+
+impl NodeInstance {
+    /// The `i`-th random number of this run.
+    fn random(&self, i: u32) -> u32 {
+        hash(random::of_run(self.seed, self.run) ^ i)
+    }
+    fn material(&self, i: u32) -> u16 {
+        let r = self.random(i);
+        if r.is_multiple_of(16) { u16::MAX } else { 1 + (r >> 4) as u16 % 7 }
+    }
+}
+
+impl DynInstance for NodeInstance {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let (s, lo) = (self.size, -self.size / 2);
+        let mut changes = vec![];
+        if self.run == 0 {
+            for z in lo..lo + s {
+                for y in lo..lo + s {
+                    for x in lo..lo + s {
+                        let i = (((z - lo) * s + (y - lo)) * s + (x - lo)) as u32;
+                        if self.random(2 * i).is_multiple_of(4) {
+                            changes.push(Change { cell: [x, y, z], material: self.material(2 * i + 1) });
+                        }
+                    }
+                }
+            }
+        } else {
+            let (lo, side) = (lo - 2, (s + 4) as u32);
+            let mut seen = HashSet::new();
+            for e in 0..self.edits {
+                let r = [0, 1, 2].map(|a| self.random(4 * e + a) % side);
+                let cell = r.map(|v| lo + v as i32);
+                if seen.insert(cell) {
+                    let clear = self.random(4 * e + 3).is_multiple_of(2);
+                    changes.push(Change { cell, material: if clear { 0 } else { self.material(4 * e + 3) } });
+                }
+            }
+        }
+        if self.run > 0 && self.run.is_multiple_of(3) && !self.world.is_empty() {
+            let a = (self.random(u32::MAX) % 3) as usize;
+            let top = self.world.keys().map(|c| c[a]).max().expect("not empty");
+            let edited: HashSet<[i32; 3]> = changes.iter().map(|c| c.cell).collect();
+            let layer = self.world.keys().filter(|c| c[a] == top && !edited.contains(*c));
+            let cleared: Vec<Change> = layer.map(|&cell| Change { cell, material: 0 }).collect();
+            changes.extend(cleared);
+        }
+        volume::Cells::apply(&mut self.world, &changes);
+        self.run += 1;
+        io.write::<volume::Value>(Out::changes, Arc::new(changes));
+    }
+}
+
+pub fn node() -> Node {
+    Node {
+        // A world of the default size lies near the origin.
+        outputs: vec![
+            crate::edges::the_world::port(Out::changes).gives("volume")
+                .within(volume::NEAR_2_20, &[("size", 16.0)])
+                .within(volume::NEAR_2_29, &[("size", 16.0)]),
+        ],
+        knobs: vec![
+            setting::seed(1.0, "which sample"),
+            // Up to what a check can fill: its cells grow with the cube of it.
+            setting::size("size", 16.0, (1.0, 64.0), "the world's box, cells a side, around the origin"),
+            setting::count("edits", 48.0, (0.0, 1024.0), "changes a run after the first"),
+        ],
+        functions: vec![FnDecl {
+            reads: vec![Read::State],
+            writes: vec![Write::State, Out::changes.write(mr_core::Out::Emit)],
+            apis: vec!["scalar"],
+            ..FnDecl::new("changes", Domain::Once)
+        }],
+        ..Node::new(mr_core::instance_maker(|k: &Knobs| {
+            Box::new(NodeInstance { seed: k.get("seed") as u32, size: (k.get("size") as i32).max(1), edits: k.get("edits") as u32, run: 0, world: BTreeMap::new() })
+        }))
+    }
+}

@@ -1,4 +1,4 @@
-//! The requests standing in a program ([`Standing`]): per end that hears what is asked of it, the
+//! The requests standing in a pipeline ([`Standing`]): per end that hears what is asked of it, the
 //! one request of its readers together, whichever sections those and the end are of.
 //!
 //! A reader says what it wants after a run of its section; what several say is made one of the
@@ -17,21 +17,21 @@ use crate::ChangesJoin;
 use crate::scheduler::Work;
 
 /// What hears the requests of an end. It is not held here: a section or a source holds the
-/// scheduler these stand in, and is gone once its program is.
+/// scheduler these stand in, and is gone once its pipeline is.
 #[derive(Clone)]
 pub(crate) enum Hearer {
     /// The caller's section: its next run.
     Callers,
     /// Another section, by what runs it.
     Section(Weak<dyn Work>),
-    /// A source outside the structure.
+    /// A source outside the pipeline.
     Source(Weak<Sourced>),
 }
 
 /// The request standing at one end.
 struct Stand {
     /// What each reader said last, by the name of the output it says it by
-    /// ([`crate::structure::BuiltStructure::back`]), in the readers' order; no words: nothing yet.
+    /// ([`crate::pipeline::BuiltPipeline::back`]), in the readers' order; no words: nothing yet.
     said: Vec<(String, Arc<[u32]>)>,
     /// How what several say is made one.
     join: Option<ChangesJoin>,
@@ -77,7 +77,7 @@ fn one(join: Option<ChangesJoin>, values: &[&[u32]]) -> Arc<[u32]> {
     }
 }
 
-/// The requests standing in a program, by the input node hearing each: a program's own, or the
+/// The requests standing in a pipeline, by the input node hearing each: a pipeline's own, or the
 /// one the system gives an input of a node that hears ([`super::asked_of`]).
 #[derive(Default)]
 pub(crate) struct Standing(Mutex<HashMap<String, Stand>>);
@@ -87,7 +87,7 @@ impl Standing {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The ends of the program are `ends` from now on, each with the outputs its readers say what
+    /// The ends of the pipeline are `ends` from now on, each with the outputs its readers say what
     /// they want by: what a reader no more there said is in force no more, nor is anything said to
     /// an end no more there.
     pub(crate) fn ends(&self, ends: &[(String, Vec<String>)]) {
@@ -113,12 +113,12 @@ impl Standing {
         }
     }
 
-    /// What the readers that are outputs of the nodes `made`, begun anew, said is in force no
-    /// more.
+    /// What the readers that are outputs of the node instances `made`, begun anew, said is in force
+    /// no more.
     pub(crate) fn forget(&self, made: &HashSet<String>) {
         for stand in self.lock().values_mut() {
             for s in &mut stand.said {
-                if super::said_by(&s.0).is_some_and(|node| made.contains(node)) {
+                if super::said_by(&s.0).is_some_and(|instance| made.contains(instance)) {
                     s.1 = Arc::from([]);
                 }
             }

@@ -27,7 +27,7 @@ pub(crate) fn aimed(eye: [f32; 3], target: [f32; 3]) -> Axes {
     Axes { eye, forward, right, up: cross(right, forward) }
 }
 
-/// Rays asked of the camera at pixels of a frame `screen`, each within a millionth of what it
+/// Rays asked of the camera at pixels of an image `screen`, each within a millionth of what it
 /// must be.
 pub fn rays(asked: Vec<([u32; 2], Ray)>, screen: [u32; 2]) -> Expect {
     Expect::asked::<super::Value>(move |cam| {

@@ -1,11 +1,12 @@
-//! Labels of planted nodes: `store` folds changes into its state and states its value labelled,
+//! Labels of planted node instances: `store` folds changes into its state and states its value
+//! labelled,
 //! `times` hands changes on multiplied, `show` reads a number, over an asynchronous edge too.
 use std::process::Command;
 
 use super::*;
 use crate::{
-    Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Port, Read, Value, Write, far::Code, input::InputElement,
-    label::Label, model::Access, structure::Structure,
+    Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Out, Port, Read, Value, Write, far::Code, input::InputElement,
+    label::Label, model::Access, pipeline::Pipeline,
 };
 
 crate::parts! {
@@ -29,7 +30,7 @@ fn num(name: &'static str) -> Port {
 }
 
 struct Store(u32);
-impl DynNode for Store {
+impl DynInstance for Store {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += io.input::<Steps>(0).0.iter().sum::<u32>();
         io.put(0, self.0);
@@ -37,7 +38,7 @@ impl DynNode for Store {
 }
 
 struct ShowsItself(Store);
-impl DynNode for ShowsItself {
+impl DynInstance for ShowsItself {
     fn call(&mut self, f: usize, io: &mut Io) {
         match f {
             0 => self.0.call(f, io),
@@ -50,7 +51,7 @@ impl DynNode for ShowsItself {
 }
 
 struct Times(u32);
-impl DynNode for Times {
+impl DynInstance for Times {
     fn call(&mut self, _: usize, io: &mut Io) {
         let all = io.input::<Steps>(0).0.iter().map(|v| v * self.0).collect();
         io.put(0, Steps(all));
@@ -58,7 +59,7 @@ impl DynNode for Times {
 }
 
 struct Show;
-impl DynNode for Show {
+impl DynInstance for Show {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = *io.input::<u32>(0);
         io.put(0, v);
@@ -80,55 +81,58 @@ fn library(labelled: bool, digest: &str) -> Library {
         vec![FnDecl { reads, writes, apis: vec!["native"], ..FnDecl::new("f", Domain::Once) }]
     };
     let out = |p: Port| if labelled { p.labelled() } else { p };
-    let store = Component {
+    let store = Node {
         inputs: vec![steps("changes")],
         outputs: vec![out(num("out"))],
         functions: once(vec![read(0), Read::State], vec![Write::State, one]),
         knobs: vec![BY],
-        ..Component::new("", crate::node_maker(|_| Box::new(Store(0))))
+        doc: "",
+        ..Node::new(crate::instance_maker(|_| Box::new(Store(0))))
     };
-    let times = Component {
+    let times = Node {
         inputs: vec![steps("in")],
         outputs: vec![steps("out")],
         functions: once(vec![read(0)], vec![one]),
         knobs: vec![BY],
-        ..Component::new("", crate::node_maker(|k| Box::new(Times(k.get("by") as u32))))
+        doc: "",
+        ..Node::new(crate::instance_maker(|k| Box::new(Times(k.get("by") as u32))))
     };
-    let shows = |labelled: bool| Component {
+    let shows = |labelled: bool| Node {
         inputs: vec![num("in")],
         outputs: vec![if labelled { out(num("out")) } else { num("out") }],
         functions: vec![FnDecl { pure: true, ..once(vec![read(0)], vec![one]).remove(0) }],
-        ..Component::new("", crate::node_maker(|_| Box::new(Show)))
+        doc: "",
+        ..Node::new(crate::instance_maker(|_| Box::new(Show)))
     };
     // Its state goes on by a number that is no change.
     let mut counts = shows(true);
     counts.functions = once(vec![read(0), Read::State], vec![Write::State, one]);
-    // `store`, with a function showing what it reads of the node's own output, touching no
-    // state: it runs apart from the node's other.
+    // `store`, with a function showing what it reads of the node instance's own output, touching no
+    // state: it runs apart from the node instance's other.
     let mut shows_itself = store.clone();
     shows_itself.inputs.push(num("seen").reads_own(crate::PortRole::of("out")));
     shows_itself.outputs.push(out(num("shown")));
     let show = FnDecl { reads: vec![read(1)], writes: vec![Write::Output { port: 1, how: Out::One }], pure: true, apis: vec!["native"], ..FnDecl::new("show", Domain::Once) };
     shows_itself.functions.push(show);
-    shows_itself.new = crate::node_maker(|_| Box::new(ShowsItself(Store(0))));
+    shows_itself.new = crate::instance_maker(|_| Box::new(ShowsItself(Store(0))));
     let all = [("store", store), ("times", times), ("show", shows(false)), ("shown", shows(true)), ("counts", counts), ("shows_itself", shows_itself)];
     let names: Vec<&str> = all.iter().map(|c| c.0).collect();
     let digests: Vec<(&str, &str)> = names.iter().map(|n| (*n, if *n == "store" { digest } else { "d" })).chain([("core", "c")]).collect();
     let own: Vec<[&str; 1]> = names.iter().map(|n| [*n]).collect();
     let runs: Vec<(&str, &[&str])> = names.iter().zip(&own).map(|(n, o)| (*n, &o[..])).collect();
     let code = Code::of(&digests, &runs, &["core"], &[]);
-    let made = all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect();
+    let made = all.into_iter().map(|(n, c)| (n, crate::node_maker(move || c.clone()))).collect();
     Library::new(made, vec![], apis()).with_code(code)
 }
 
-fn built(program: impl FnOnce(&Structure)) -> BuiltStructure {
-    let s = Structure::default();
-    program(&s);
+fn built(compiled_pipeline: impl FnOnce(&Pipeline)) -> BuiltPipeline {
+    let s = Pipeline::default();
+    compiled_pipeline(&s);
     s.built().unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// `k` -> `times` -> `store` -> `show`, the last edge asynchronous if so said.
-fn stored(asynchronous: bool, by: i32) -> BuiltStructure {
+fn stored(asynchronous: bool, by: i32) -> BuiltPipeline {
     built(|s| {
         let t = s.add(Planted::Times).named("t").knob("by", by);
         t.read("in", s.input("Steps").named("k"));
@@ -143,17 +147,17 @@ fn stored(asynchronous: bool, by: i32) -> BuiltStructure {
     })
 }
 
-fn compiled(g: &BuiltStructure, lib: &Library) -> Program {
+fn compiled(g: &BuiltPipeline, lib: &Library) -> CompiledPipeline {
     let options = Options { deterministic: true, ..Options::default() };
-    Program::compile_with(g, lib, options).unwrap_or_else(|e| panic!("{e:?}"))
+    CompiledPipeline::compile_with(g, lib, options).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-fn set(p: &mut Program, words: &[u32]) {
+fn set(p: &mut CompiledPipeline, words: &[u32]) {
     p.set_input("k", &InputElement::of("Steps", &[]), words.to_vec()).unwrap();
 }
 
 /// The one label of `p` after a run, or after enough that what was set came through.
-fn label(p: &mut Program) -> Result<Label, String> {
+fn label(p: &mut CompiledPipeline) -> Result<Label, String> {
     for _ in 0..4 {
         p.next_values().unwrap();
     }
@@ -162,7 +166,7 @@ fn label(p: &mut Program) -> Result<Label, String> {
     all[0].2.clone()
 }
 
-/// The label of `store` in a program of its own given `changes`, one after another.
+/// The label of `store` in a pipeline of its own given `changes`, one after another.
 fn of(asynchronous: bool, by: i32, digest: &str, changes: &[&[u32]]) -> Label {
     let mut p = compiled(&stored(asynchronous, by), &library(true, digest));
     changes.iter().for_each(|c| set(&mut p, c));
@@ -220,7 +224,7 @@ fn a_label_does_not_tell_how_runs_found_the_changes() {
 
 #[test]
 fn what_depends_on_history_has_no_label() {
-    let why = |g: &BuiltStructure| {
+    let why = |g: &BuiltPipeline| {
         let mut p = compiled(g, &library(true, "d"));
         label(&mut p).unwrap_err()
     };
@@ -259,13 +263,13 @@ fn what_depends_on_history_has_no_label() {
 #[test]
 fn code_of_no_known_digest_has_no_label() {
     let lib = library(true, "d");
-    let bare = Library::new(lib.components().to_vec(), vec![], apis());
+    let bare = Library::new(lib.nodes().to_vec(), vec![], apis());
     let mut p = compiled(&stored(false, 1), &bare);
     assert!(label(&mut p).unwrap_err().contains("no digest of the code"));
 }
 
 /// A state that started over has no label until its input is given whole, and then the one a
-/// program begun with that value has.
+/// pipeline begun with that value has.
 #[test]
 fn a_state_started_over_is_labelled_once_given_whole() {
     for a in [false, true] {
@@ -323,10 +327,10 @@ fn a_label_asked_for_since_is_that_of_a_value_given_before() {
         p
     };
     let mut p = begun(false);
-    p.take_structure(&shown(true));
-    // Taken over by the first run after its programs are built.
+    p.take_pipeline(&shown(true));
+    // Taken over by the first run after its pipelines are built.
     let began = std::time::Instant::now();
-    while p.took_structure().is_none() {
+    while p.took_pipeline().is_none() {
         assert!(began.elapsed().as_secs() < 20, "never taken over");
         p.next_values().unwrap();
     }
@@ -351,9 +355,9 @@ fn nothing_is_digested_where_no_node_asks() {
     }
 }
 
-/// Another structure taken over by the running program: what goes on keeps its label.
+/// Another pipeline taken over by the running compiled pipeline: what goes on keeps its label.
 #[test]
-fn a_program_compiled_anew_goes_on_with_its_labels() {
+fn a_pipeline_compiled_anew_goes_on_with_its_labels() {
     for a in [false, true] {
         let mut p = compiled(&stored(a, 2), &library(true, "d"));
         set(&mut p, &[1, 2]);
@@ -365,7 +369,7 @@ fn a_program_compiled_anew_goes_on_with_its_labels() {
     }
 }
 
-/// A node two parts hold, a function of it running apart from its other, has each of its
+/// A node instance two parts hold, a function of it running apart from its other, has each of its
 /// labelled outputs labelled once, by the part writing it, and as where the two parts are one
 /// (in lockstep, merged): the label tells what a value is made of, not which part made it.
 #[test]
@@ -381,7 +385,7 @@ fn a_node_two_parts_hold_labels_each_output_once() {
     });
     let labels = |merge: crate::Merge| {
         let options = Options { deterministic: true, merge, ..Options::default() };
-        let mut p = Program::compile_with(&g, &library(true, "d"), options).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = CompiledPipeline::compile_with(&g, &library(true, "d"), options).unwrap_or_else(|e| panic!("{e:?}"));
         set(&mut p, &[1, 2]);
         for _ in 0..6 {
             p.next_values().unwrap();
@@ -392,7 +396,7 @@ fn a_node_two_parts_hold_labels_each_output_once() {
     };
     let (apart, two) = labels(crate::Merge::Off);
     let (merged, one) = labels(Options::default().merge);
-    assert_eq!((apart, merged), (2, 1), "two parts hold the node, or one");
+    assert_eq!((apart, merged), (2, 1), "two parts hold the node instance, or one");
     let named: Vec<(&str, &str, bool)> = two.iter().map(|l| (l.0.as_str(), l.1.as_str(), l.2.is_ok())).collect();
     assert_eq!(named, [("n", "out", true), ("n", "shown", true)], "{two:?}");
     assert_eq!(two, one);

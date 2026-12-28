@@ -1,17 +1,17 @@
-//! Flying structures: a pose, the input nodes it steers (found by type, [`Viewpoint`]) and the
-//! values a structure's input nodes are given with fields set over them.
-use mr_core::{BuiltStructure, InputElement, InputValue, Library, Port, input};
+//! Flying pipelines: a pose, the input nodes it steers (found by type, [`Viewpoint`]) and the
+//! values a pipeline's input nodes are given with fields set over them.
+use mr_core::{BuiltPipeline, InputElement, InputValue, Library, Port, input};
 
 use crate::{Look, Viewpoint};
 
-/// The input nodes of `structure` whose type a viewpoint steers, each with it.
-pub fn steered(structure: &BuiltStructure, lib: &Library) -> Vec<(String, Viewpoint)> {
+/// The input nodes of `pipeline` whose type a viewpoint steers, each with it.
+pub fn steered(pipeline: &BuiltPipeline, lib: &Library) -> Vec<(String, Viewpoint)> {
     let all = crate::viewpoints();
     let steer = |ty: &str| {
         let port = input::stored_type(lib, ty).ok()?;
         all.iter().find(|v| v.ty == port.ty).copied()
     };
-    structure.inputs.iter().filter_map(|i| Some((i.name.clone(), steer(&i.ty)?))).collect()
+    pipeline.inputs.iter().filter_map(|i| Some((i.name.clone(), steer(&i.ty)?))).collect()
 }
 
 /// A pose: eye, and the look direction as yaw and pitch.
@@ -23,9 +23,9 @@ pub struct Pose {
 }
 
 impl Pose {
-    /// The pose input `name` of `structure` has before it is set, steered by `steer`.
-    pub fn of(structure: &BuiltStructure, lib: &Library, name: &str, steer: &Viewpoint) -> Result<Pose, String> {
-        let spec = structure.inputs.iter().find(|i| i.name == name).ok_or(format!("no input node `{name}`"))?;
+    /// The pose input `name` of `pipeline` has before it is set, steered by `steer`.
+    pub fn of(pipeline: &BuiltPipeline, lib: &Library, name: &str, steer: &Viewpoint) -> Result<Pose, String> {
+        let spec = pipeline.inputs.iter().find(|i| i.name == name).ok_or(format!("no input node `{name}`"))?;
         let port = input::stored_type(lib, &spec.ty)?;
         let words = input::with_fields(&port, None, &spec.fields)?.unwrap_or_else(|| input::empty(&port));
         let (eye, target) = (steer.of)(&words);
@@ -128,32 +128,32 @@ impl Flight {
     }
 }
 
-/// Each input node's type and value in its structure, for fields to be set over.
+/// Each input node's type and value in its pipeline, for fields to be set over.
 pub struct Given {
     values: Vec<(String, InputElement, Port, Vec<u32>)>,
 }
 
 impl Given {
-    /// Of the input nodes of `structure`.
-    pub fn of(structure: &BuiltStructure, lib: &Library) -> Result<Given, String> {
-        Given::made(structure, lib, false)
+    /// Of the input nodes of `pipeline`.
+    pub fn of(pipeline: &BuiltPipeline, lib: &Library) -> Result<Given, String> {
+        Given::made(pipeline, lib, false)
     }
 
-    /// Of the input nodes of `structure`, each holding every part of its type, not only those its
-    /// readers read (where the type stores a value so whole): the whole view a program hands
+    /// Of the input nodes of `pipeline`, each holding every part of its type, not only those its
+    /// readers read (where the type stores a value so whole): the whole view a pipeline hands
     /// the chain of post effects.
-    pub fn whole(structure: &BuiltStructure, lib: &Library) -> Result<Given, String> {
-        Given::made(structure, lib, true)
+    pub fn whole(pipeline: &BuiltPipeline, lib: &Library) -> Result<Given, String> {
+        Given::made(pipeline, lib, true)
     }
 
-    fn made(structure: &BuiltStructure, lib: &Library, whole: bool) -> Result<Given, String> {
+    fn made(pipeline: &BuiltPipeline, lib: &Library, whole: bool) -> Result<Given, String> {
         let mut values = vec![];
         // An input of a type of members is given as its members ([`mr_core::members`]).
-        let traced = mr_core::members::as_compiled(structure, lib).ok();
-        let (structure, lib) = traced.as_ref().map_or((structure, lib), |t| (&t.structure, &t.library));
-        for i in &structure.inputs {
+        let traced = mr_core::members::as_compiled(pipeline, lib).ok();
+        let (pipeline, lib) = traced.as_ref().map_or((pipeline, lib), |t| (&t.pipeline, &t.library));
+        for i in &pipeline.inputs {
             let held = traced.as_ref().map(|t| t.input_held(&i.name));
-            let (mut element, mut port) = held.unwrap_or_else(|| crate::input_held(structure, lib, &i.name))?;
+            let (mut element, mut port) = held.unwrap_or_else(|| crate::input_held(pipeline, lib, &i.name))?;
             if whole {
                 let of = input::stored_type(lib, &i.ty)?;
                 let all = of.parts.as_ref().map_or(0, mr_core::Parts::all);
@@ -163,7 +163,7 @@ impl Given {
                 }
             }
             if port.stored.is_none() {
-                return Err(format!("input node `{}`: no value of a structure refused", i.name));
+                return Err(format!("input node `{}`: no value of a pipeline refused", i.name));
             }
             let words = input::with_fields(&port, None, &i.fields)?.unwrap_or_else(|| input::empty(&port));
             values.push((i.name.clone(), element, port, words));
@@ -171,14 +171,14 @@ impl Given {
         Ok(Given { values })
     }
 
-    /// The fields to set for the frame's number `n` (the first frame 1) at each input whose
-    /// value holds it ([`crate::frames::fields`]), for [`Given::words`].
+    /// The fields to set for the view's number `n` (the first run 1) at each input whose
+    /// value holds it ([`crate::view_number::fields`]), for [`Given::words`].
     pub fn numbered(&self, n: u32) -> Vec<(String, Vec<(String, f64)>)> {
-        let set = self.values.iter().map(|(name, element, port, _)| (name.clone(), crate::frames::fields(port, element, n)));
+        let set = self.values.iter().map(|(name, element, port, _)| (name.clone(), crate::view_number::fields(port, element, n)));
         set.filter(|(_, f)| !f.is_empty()).collect()
     }
 
-    /// Field `field` of input `name` is `value` in its structure from now on; nothing where that is
+    /// Field `field` of input `name` is `value` in its pipeline from now on; nothing where that is
     /// no input here or its value has no such field.
     pub fn set(&mut self, name: &str, field: &str, value: f64) {
         let Some((_, _, port, words)) = self.values.iter_mut().find(|v| v.0 == name) else { return };
@@ -189,7 +189,7 @@ impl Given {
         }
     }
 
-    /// The words of each input `fields` names, its value in the structure with those fields set
+    /// The words of each input `fields` names, its value in the pipeline with those fields set
     /// (fields of one input gathered).
     pub fn words(&self, fields: Vec<(String, Vec<(String, f64)>)>) -> Result<Vec<InputValue>, String> {
         let mut gathered: Vec<(String, Vec<(String, f64)>)> = vec![];

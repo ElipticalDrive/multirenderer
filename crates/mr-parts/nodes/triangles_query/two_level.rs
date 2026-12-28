@@ -1,5 +1,5 @@
 //! The query over triangles through a bounding volume hierarchy ([`box_tree`]), the one body of
-//! every component whose rule builds one: over the mesh in place or, given instances, over its
+//! every node whose rule builds one: over the mesh in place or, given instances, over its
 //! copies in two levels, a tree over the copies' boxes and in each copy reached the mesh's own
 //! tree, each node's box placed in the world as the walk comes to it ([`instances::placed_box`]).
 //! The triangles met are the placed ones a list of the copies holds, so whatever a triangle query
@@ -16,7 +16,7 @@ use crate::edges::{
 };
 use super::{In, Out};
 use crate::tree_mesh::{self, Items, Meets, Mesh, Nearest, Rule, never_empty};
-use mr_core::{Component, DynNode, Element, Io, Ray};
+use mr_core::{Node, DynInstance, Element, Io, Ray};
 
 /// The copies of a mesh: where each stands, and the tree over their boxes.
 #[derive(Clone)]
@@ -93,17 +93,17 @@ impl Finds for Query {
 }
 
 /// The node's state: the mesh and its tree, its copies and the tree over them.
-pub struct Node {
-    mesh: tree_mesh::Node<Value, Tree>,
+pub struct NodeInstance {
+    mesh: tree_mesh::NodeInstance<Value, Tree>,
     copies: Option<Copies>,
     /// How many times the mesh or the copies changed, and which of those times the mesh last did.
     version: u64,
     meshed: u64,
 }
 
-impl Node {
-    fn new(rule: fn(&[tree_mesh::Corners], &mr_core::Knobs) -> Tree, k: &mr_core::Knobs) -> Node {
-        Node { mesh: trees::node(rule, k), copies: None, version: 0, meshed: 0 }
+impl NodeInstance {
+    fn new(rule: fn(&[tree_mesh::Corners], &mr_core::Knobs) -> Tree, k: &mr_core::Knobs) -> NodeInstance {
+        NodeInstance { mesh: trees::instance(rule, k), copies: None, version: 0, meshed: 0 }
     }
 
     /// Takes the mesh and its instances, a tree built anew only over what changed: the mesh's
@@ -147,7 +147,7 @@ impl Node {
     }
 }
 
-impl DynNode for Node {
+impl DynInstance for NodeInstance {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
             self.update(&triangles::input(io, In::triangles), io.read_if::<instances::Value>(In::instances));
@@ -183,8 +183,8 @@ impl DynNode for Node {
 
 /// Its query, the element function of scalar code built together.
 #[inline]
-pub fn query(node: &Node) -> Query {
-    Query { mesh: node.mesh.query(), copies: node.copies.clone() }
+pub fn query(instance: &NodeInstance) -> Query {
+    Query { mesh: instance.mesh.query(), copies: instance.copies.clone() }
 }
 
 /// The rounding of a query over a mesh's copies, as [`triangles::LOSS`]: more than in place, a copy
@@ -194,17 +194,17 @@ pub fn query(node: &Node) -> Query {
 /// within the rounding of their corners, so there rounding decides which of them is nearest.
 const LOSS: mr_core::Loss = mr_core::Loss::Rounding(&[("cpu", 27137), ("gpu", 33608)]);
 
-/// The component `doc` whose tree over the mesh `rule` builds.
-pub fn component(doc: &'static str, rule: Rule<Tree>) -> Component {
+/// The node `doc` whose tree over the mesh `rule` builds.
+pub fn node(rule: Rule<Tree>) -> Node {
     let inputs = vec![triangles::port(In::triangles), instances::port(In::instances).optional()];
     let build = rule.build;
     let scalar = concat!(module_path!(), "::{query}");
-    trees::declared(doc, inputs, (WGSL, scalar), rule.knobs, LOSS, move |k| Box::new(Node::new(build, k)))
+    trees::declared(inputs, (WGSL, scalar), rule.knobs, LOSS, move |k| Box::new(NodeInstance::new(build, k)))
 }
 
 /// The same in WGSL. Bindings: 0 the triangles, ten words each (their stored form); 1 the
 /// mesh's tree's nodes, eight words each (`lo`, `hi`, `first`, `count`, as
-/// [`crate::box_tree::Tree::node_words`]); 2 the triangles' indices in the leaves' order; 3 the
+/// [`crate::box_tree::Tree::instance_words`]); 2 the triangles' indices in the leaves' order; 3 the
 /// instances, twelve words each (their stored form); 4 and 5 the tree over the copies, as 1 and 2
 /// (without instances 3 to 5 hold a word each, read by nothing). A triangle is named by the
 /// index a list of the copies gives it, its copy's first plus its own.
@@ -343,7 +343,7 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
 pub(crate) fn answers_as_every_triangle_tried(rule: fn() -> Rule<Tree>) {
     use ray_query::{BEHIND, Full, RayQuery, Set};
     trees::answers_as_every_item_tried::<Value, _>(rule());
-    let knobs = mr_core::Knobs::checked(&component("", rule()));
+    let knobs = mr_core::Knobs::checked(&node(rule()));
     let mut s = 29u64;
     let (mut met, mut flat) = (0, 0);
     for round in 0..300 {
@@ -352,12 +352,12 @@ pub(crate) fn answers_as_every_triangle_tried(rule: fn() -> Rule<Tree>) {
         let list: instances::Value = Arc::new(random_copies(&mut r));
         flat += list.iter().filter(|i| i.m.iter().all(|row| row[0] == 0.0)).count();
         let listed: Value = instances::each(&mesh, Some(&list), |i, t| t.moved(|p| instances::placed(i, p))).collect::<Vec<_>>().into();
-        let mut node = Node::new(rule().build, &knobs);
-        node.update(&mesh, Some(&list));
-        let q = query(&node);
+        let mut instance = NodeInstance::new(rule().build, &knobs);
+        instance.update(&mesh, Some(&list));
+        let q = query(&instance);
         // The state carried as words answers alike.
-        let mut carried = Node::new(rule().build, &knobs);
-        carried.take_words(node.words());
+        let mut carried = NodeInstance::new(rule().build, &knobs);
+        carried.take_words(instance.words());
         let carried = query(&carried);
         for _ in 0..200 {
             let Some(ray) = trees::random_ray(&mut r) else { continue };
@@ -402,24 +402,24 @@ fn random_copies(r: &mut dyn FnMut(u32) -> u32) -> Vec<Instance> {
 #[test]
 fn a_copy_moved_leaves_the_mesh_as_it_was() {
     let rule = || Rule { knobs: vec![], build: |c, _| box_tree::build(&tree_mesh::boxes(c)) };
-    let mut node = Node::new(rule().build, &mr_core::Knobs::checked(&component("", rule())));
+    let mut instance = NodeInstance::new(rule().build, &mr_core::Knobs::checked(&node(rule())));
     let mut s = 5u64;
     let mut r = |m: u32| mr_seeded::next(&mut s) % m;
     let mesh = <Value as Items>::random(&mut r);
     let mut moved = [random_copies(&mut r), vec![Instance::IDENTITY]].concat();
-    node.update(&mesh, Some(&Arc::new(moved.clone())));
-    let (tree, at) = (node.mesh.query().tree, node.words_version());
+    instance.update(&mesh, Some(&Arc::new(moved.clone())));
+    let (tree, at) = (instance.mesh.query().tree, instance.words_version());
     // The same again, in a list of its own: nothing changed.
-    node.update(&mesh.iter().copied().collect::<Vec<_>>().into(), Some(&Arc::new(moved.clone())));
-    assert_eq!(node.words_version(), at);
+    instance.update(&mesh.iter().copied().collect::<Vec<_>>().into(), Some(&Arc::new(moved.clone())));
+    assert_eq!(instance.words_version(), at);
     moved[0].m[1][3] += 1.0;
-    node.update(&mesh, Some(&Arc::new(moved.clone())));
-    assert!(Arc::ptr_eq(&tree, &node.mesh.query().tree), "the mesh's tree was built again");
-    assert_ne!(node.words_version(), at);
-    let (since, all) = (node.words_since(at), node.words());
+    instance.update(&mesh, Some(&Arc::new(moved.clone())));
+    assert!(Arc::ptr_eq(&tree, &instance.mesh.query().tree), "the mesh's tree was built again");
+    assert_ne!(instance.words_version(), at);
+    let (since, all) = (instance.words_since(at), instance.words());
     assert_eq!(since.iter().map(Option::is_some).collect::<Vec<_>>(), [false, false, false, true, true, true]);
     assert!(since.iter().zip(&all).all(|(s, a)| s.as_ref().is_none_or(|s| s == a)) && since.len() == all.len());
     let more: Value = [&mesh[..], &mesh[..1]].concat().into();
-    node.update(&more, Some(&Arc::new(moved)));
-    assert_eq!(node.words_since(at), node.words().into_iter().map(Some).collect::<Vec<_>>());
+    instance.update(&more, Some(&Arc::new(moved)));
+    assert_eq!(instance.words_since(at), instance.words().into_iter().map(Some).collect::<Vec<_>>());
 }

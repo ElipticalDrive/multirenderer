@@ -33,7 +33,7 @@ pub(crate) fn tie_key(f: &Face) -> ([i32; 3], [i8; 3]) {
     crate::probe::tie_key(f.cell, f.normal)
 }
 
-/// What a faces edge carries: this frame's set.
+/// What a faces edge carries: this run's set.
 pub type Value = list::Value<Face>;
 
 /// What WGSL code sees of a face.
@@ -161,19 +161,13 @@ pub fn edge_type() -> crate::EdgeType {
     crate::EdgeType::of(port).grid_of::<Sample>()
 }
 
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/faces.rs"));
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// A ray along the diagonal x = z enters the cell [6, 16, 6] through the edge x = z = 6
-    /// between its -x and -z faces (direction and origin of a pixel of a frame): both are met.
+    /// between its -x and -z faces (direction and origin of a pixel of an image): both are met.
     #[test]
     fn a_ray_through_an_edge_meets_the_faces_sharing_it() {
         let (o, d) = ([-10.0, 20.0, -10.0], [0.700_441_96, -0.136_975_62, 0.700_441_96]);

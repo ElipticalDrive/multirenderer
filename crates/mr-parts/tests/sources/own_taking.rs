@@ -1,6 +1,6 @@
-//! A renderer with a conversion of its own that takes what components of the library take in ways of
+//! A renderer with a conversion of its own that takes what nodes of the library take in ways of
 //! their own, and gives a member of a world to one of them.
-use mr_core::structure::{Build, Conversion, Structure};
+use mr_core::pipeline::{Build, Conversion, Pipeline};
 use mr_parts::edges::{camera_data::View, the_world::meshes::instances, the_world::{World, volume, materials::pictures}, tiles};
 use mr_parts::parts::{ChangesFaces, ViewTiles};
 
@@ -30,7 +30,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").holding::<View>();
         let world = s.input("world").named("world").holding::<World>();
         let instances = s.input("instances").named("instances");

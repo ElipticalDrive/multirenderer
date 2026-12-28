@@ -1,15 +1,16 @@
-//! The boundary of a structure: what feeds each input node, where each output goes, how the
-//! structure is run. What drives a field, what feeds a type and which features there are is found
+//! The boundary of a pipeline: what feeds each input node, where each output goes, how the
+//! pipeline is run. What drives a field, what feeds a type and which features there are is found
 //! by type among what the library and the worlds declare.
 //!
-//! [`Around`] is what the program around a structure sets beside what its file holds, [`Change`] a
-//! change of it. [`input`], [`output`] and [`page`] are it as lines, drawn alike beside the source
-//! and in the inspector. [`Boundary`] gives a running program its inputs' values.
+//! [`Around`] is what the pipeline's code around a pipeline sets beside what its file holds,
+//! [`Change`] a change of it. [`input`], [`output`] and [`page`] are it as lines, drawn alike
+//! beside the source and in the inspector. [`Boundary`] gives a running pipeline its inputs'
+//! values.
 use std::path::PathBuf;
 
 use mr_core::of_system::OF_SYSTEM;
 use mr_core::asking::{Answer, Request};
-use mr_core::{BuiltStructure, InputValue, KnobDecl, Library, Options, Status, features::Supported, structure::InputSpec};
+use mr_core::{BuiltPipeline, InputValue, KnobDecl, Library, Options, Status, features::Supported, pipeline::InputSpec};
 use mr_parts::{
     Asked, Dimensions, Feeder, Viewpoint,
     flown::{self, Given, Pose},
@@ -34,7 +35,7 @@ pub enum By {
     Typed,
     /// The viewpoint flown.
     Flown,
-    /// The size of the tile the structure's frames are shown in.
+    /// The size of the tile the pipeline's frames are shown in.
     View,
 }
 
@@ -49,25 +50,25 @@ impl By {
 
     pub fn doc(self) -> &'static str {
         match self {
-            By::Typed => "the value typed, kept with the program by the editor",
+            By::Typed => "the value typed, kept with the pipeline by the editor",
             By::Flown => "flown: follows the camera flown in the view",
             By::View => "follows the view: the size of the tile the frames are shown in",
         }
     }
 }
 
-/// What the program around a structure sets, beside what its file holds.
+/// What the pipeline's code around a pipeline sets, beside what its file holds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Around {
     /// The fields typed though something drives them: input, field.
     pub typed: Vec<(String, String)>,
-    /// The values of input nodes' fields (and knobs) set here over what the program says:
+    /// The values of input nodes' fields (and knobs) set here over what the pipeline says:
     /// input, field, value. Set live, as a node's knob is; never written into its source.
     pub fields: Vec<(String, String, f64)>,
-    /// The edges observed otherwise than the program says: the edge, the name it is seen
+    /// The edges observed otherwise than the pipeline says: the edge, the name it is seen
     /// under (`None`: not observed).
     pub observed: Vec<(EdgeId, Option<String>)>,
-    /// The world chosen: it feeds every input of the structure it can.
+    /// The world chosen: it feeds every input of the pipeline it can.
     pub world: Option<String>,
     /// The worlds' settings: world, setting, value.
     pub settings: Vec<(String, String, f64)>,
@@ -100,11 +101,11 @@ pub enum Change {
     Lock { input: String, field: String, value: Option<f64> },
     /// A field is what drives it.
     Drive { input: String, field: String },
-    /// A field (or knob) of an input node is `value` (`None`: what its program says).
+    /// A field (or knob) of an input node is `value` (`None`: what its pipeline says).
     Field { input: String, field: String, value: Option<f64> },
     /// An edge is observed under `name` (`None`: not observed).
     Observe { edge: EdgeId, name: Option<String> },
-    /// The one world: it feeds every input of the structure it can.
+    /// The one world: it feeds every input of the pipeline it can.
     World(String),
     /// `None`: its default.
     Setting { world: String, setting: String, value: Option<f64> },
@@ -191,9 +192,9 @@ impl Change {
         }))
     }
 
-    /// Why it cannot be made on `graph`, if it cannot; `observed`: what its program says it
+    /// Why it cannot be made on `graph`, if it cannot; `observed`: what its pipeline says it
     /// observes ([`Status::observed`]).
-    pub fn refused(&self, graph: &BuiltStructure, library: &Described, observed: &[(String, String)]) -> Result<(), String> {
+    pub fn refused(&self, graph: &BuiltPipeline, library: &Described, observed: &[(String, String)]) -> Result<(), String> {
         let input = |name: &str| graph.inputs.iter().find(|i| i.name == name).ok_or(format!("no input node `{name}`"));
         let output = |name: &str| graph.outputs.iter().find(|o| o.0 == name).ok_or(format!("no output node `{name}`"));
         let value = |name: &str| {
@@ -214,7 +215,7 @@ impl Change {
             Change::World(world) => {
                 let all = feeders(graph, library);
                 let these = || names(all.iter().map(|(w, _)| w.name).collect());
-                all.iter().find(|(w, _)| w.name == world).map(drop).ok_or_else(|| format!("no world `{world}` feeds an input of this program (these do: {})", these()))
+                all.iter().find(|(w, _)| w.name == world).map(drop).ok_or_else(|| format!("no world `{world}` feeds an input of this pipeline (these do: {})", these()))
             }
             Change::Setting { world, setting, .. } => {
                 let all = || names(library.worlds.iter().map(|w| w.name).collect());
@@ -321,7 +322,7 @@ impl Around {
         }
     }
 
-    /// It as undo gives it back where `now` stands: whole, but for what says how the program is
+    /// It as undo gives it back where `now` stands: whole, but for what says how the pipeline is
     /// looked at and changes nothing of it: where panes are, what is being written to files every
     /// frame and whether times are measured stay as they are now.
     pub(crate) fn back_from(&self, now: &Around) -> Around {
@@ -365,7 +366,7 @@ impl Around {
                 self.fields.extend(fields);
                 self.ends_renamed(a, b);
             }
-            (Item::Node(a), Item::Node(b)) => self.ends_renamed(a, b),
+            (Item::NodeInstance(a), Item::NodeInstance(b)) => self.ends_renamed(a, b),
             (Item::Output(a), Item::Output(b)) => {
                 let sinks: Vec<_> = self.sinks.iter().filter(|s| s.0 == *a).map(|s| (b.clone(), s.1.clone())).collect();
                 self.sinks.retain(|s| s.0 != *b);
@@ -387,20 +388,20 @@ impl Around {
         }
     }
 
-    /// The edges observed here follow node `a` renamed `b`.
+    /// The edges observed here follow node instance `a` renamed `b`.
     fn ends_renamed(&mut self, a: &str, b: &str) {
         for (e, _) in &mut self.observed {
             for end in [&mut e.from, &mut e.to] {
-                if end.node == a {
-                    end.node = b.into();
+                if end.instance == a {
+                    end.instance = b.into();
                 }
             }
         }
     }
 
-    /// `graph` with the values and observing said here over what its program says: the structure
+    /// `graph` with the values and observing said here over what its pipeline says: the pipeline
     /// shown and run.
-    pub fn over(&self, graph: &mut BuiltStructure) {
+    pub fn over(&self, graph: &mut BuiltPipeline) {
         for (input, field, value) in &self.fields {
             if let Some(i) = graph.inputs.iter_mut().find(|i| i.name == *input) {
                 i.fields.retain(|f| f.0 != *field);
@@ -414,8 +415,8 @@ impl Around {
         }
     }
 
-    /// Whether running its structure otherwise than `other` says takes another program: its worlds
-    /// start from a state of nothing.
+    /// Whether running its pipeline otherwise than `other` says takes another pipeline's code: its
+    /// worlds start from a state of nothing.
     pub fn anew(&self, other: &Around) -> bool {
         (&self.options, &self.world, &self.settings) != (&other.options, &other.world, &other.settings)
     }
@@ -468,7 +469,7 @@ impl Around {
     }
 }
 
-/// What a line of the boundary is drawn from, beside the structure and the library.
+/// What a line of the boundary is drawn from, beside the pipeline and the library.
 #[derive(Clone, Copy)]
 pub struct Outside<'a> {
     pub around: &'a Around,
@@ -476,19 +477,19 @@ pub struct Outside<'a> {
     pub size: Option<[u32; 2]>,
     /// Whether the worlds' values are held.
     pub held: bool,
-    /// The running program's outputs' features.
+    /// The running pipeline's outputs' features.
     pub features: &'a [Supported],
     /// What its views ask for as its worlds use it, where they say nothing; `None`: no world is
     /// known.
     pub asked: Option<&'a Asked>,
-    /// What is laid over the structure in the one run.
+    /// What is laid over the pipeline in the one run.
     pub laid: Option<&'a Laid>,
     /// What was written last, per output.
     pub written: &'a [(String, String)],
 }
 
 impl<'a> Outside<'a> {
-    /// Of a structure that does not run.
+    /// Of a pipeline that does not run.
     pub fn of(around: &'a Around) -> Outside<'a> {
         Outside { around, pose: None, size: None, held: false, features: &[], asked: None, laid: None, written: &[] }
     }
@@ -561,7 +562,7 @@ pub struct Row {
     pub refused: Vec<String>,
 }
 
-/// A line of an input node, an output node or the program's own page.
+/// A line of an input node, an output node or the pipeline's own page.
 #[derive(Clone, Debug)]
 pub enum Line {
     Row(Row),
@@ -576,7 +577,7 @@ fn change(c: Change) -> Command {
     Command::Around(Which::Shown, c)
 }
 
-/// The run of the structure shown measures the time of each function its frames run, or no longer
+/// The run of the pipeline shown measures the time of each function its frames run, or no longer
 /// does (the option `time_functions`, back to its default): what stands beside each node's line.
 pub fn timed(on: bool) -> Command {
     change(Change::Option { name: "time_functions".into(), value: on.then_some(1.0) })
@@ -607,10 +608,10 @@ impl Row {
     }
 }
 
-/// Whether `graph` reads its input `name`: its program has no other.
-pub(crate) fn is_read(graph: &BuiltStructure, name: &str) -> bool {
+/// Whether `graph` reads its input `name`: its pipeline has no other.
+pub(crate) fn is_read(graph: &BuiltPipeline, name: &str) -> bool {
     let ends = graph.edges.iter().map(|e| &e.from).chain(graph.outputs.iter().map(|o| &o.1));
-    ends.flat_map(|e| graph.sources(e)).any(|e| e.node == name)
+    ends.flat_map(|e| graph.sources(e)).any(|e| e.instance == name)
 }
 
 /// What feeds input node `i`, in words, and the choice of it; none where nothing can.
@@ -622,13 +623,13 @@ pub fn fed(library: &Described, around: &Around, i: &InputSpec) -> Option<(Strin
 
 /// The choice of what feeds `graph`: that of its first input node something can feed, one it
 /// reads before one it does not.
-pub fn feeds(graph: &BuiltStructure, library: &Described) -> Option<Choice> {
+pub fn feeds(graph: &BuiltPipeline, library: &Described) -> Option<Choice> {
     let can = || graph.inputs.iter().filter(|i| !library.feeding(&i.ty).is_empty());
     can().find(|i| is_read(graph, &i.name)).or(can().next()).map(|i| Choice::Feeds { input: i.name.clone() })
 }
 
 /// The lines of input node `i`.
-pub fn input(graph: &BuiltStructure, library: &Described, o: &Outside, i: &InputSpec) -> Vec<Line> {
+pub fn input(graph: &BuiltPipeline, library: &Described, o: &Outside, i: &InputSpec) -> Vec<Line> {
     let mut out = vec![];
     if !is_read(graph, &i.name) {
         out.push(Line::Said("not read: dropped when compiled".into()));
@@ -682,7 +683,7 @@ pub fn input(graph: &BuiltStructure, library: &Described, o: &Outside, i: &Input
 }
 
 /// The lines of output node `name`.
-pub fn output(graph: &BuiltStructure, library: &Described, o: &Outside, name: &str) -> Vec<Line> {
+pub fn output(graph: &BuiltPipeline, library: &Described, o: &Outside, name: &str) -> Vec<Line> {
     if !graph.outputs.iter().any(|g| g.0 == name) {
         return vec![];
     }
@@ -697,7 +698,7 @@ pub fn output(graph: &BuiltStructure, library: &Described, o: &Outside, name: &s
         out.push(Line::Said(wrote.map_or("nothing written yet".into(), |w| w.1.clone())));
     }
     let supported = o.features.iter().find(|s| s.output == name);
-    // A feature its path gives is requested by the knob of the view feeding it (the program
+    // A feature its path gives is requested by the knob of the view feeding it (the pipeline
     // says which input nodes those are; as its worlds use it where unsaid): set there, as any
     // field of an input.
     // Fed by several views, each row names its view.
@@ -718,7 +719,7 @@ pub fn output(graph: &BuiltStructure, library: &Described, o: &Outside, name: &s
             let doc = library.features.get(f).map_or("", |f| f.doc);
             rows(s, feature(f, o.used(f), doc), &|ty| library.stated(ty).contains(f))
         });
-        // The view's knobs of the system itself, which every structure has.
+        // The view's knobs of the system itself, which every pipeline has.
         let of_system = OF_SYSTEM.iter().flat_map(|f| {
             rows(s, feature(f.name, f.default, f.doc), &|ty| library.of_system(ty).contains(f))
         });
@@ -777,7 +778,7 @@ pub fn summary(lines: &[Line]) -> String {
     out.join(" · ")
 }
 
-/// The rows of how a structure is run.
+/// The rows of how a pipeline is run.
 pub fn page(o: &Outside) -> Vec<Line> {
     let a = o.around;
     let mut run = vec![];
@@ -804,13 +805,13 @@ pub fn place(lines: &mut [Line], reasons: Vec<String>) -> Vec<String> {
 
 /// The worlds that feed an input of `graph`, in the library's order, each with the inputs of
 /// `graph` it feeds.
-pub fn feeders<'a>(graph: &BuiltStructure, library: &'a Described) -> Vec<(&'a WorldAbout, Vec<String>)> {
+pub fn feeders<'a>(graph: &BuiltPipeline, library: &'a Described) -> Vec<(&'a WorldAbout, Vec<String>)> {
     let fed = |w: &WorldAbout| graph.inputs.iter().filter(|i| library.feeding(&i.ty).iter().any(|f| f.name == w.name)).map(|i| i.name.clone()).collect::<Vec<_>>();
     library.worlds.iter().map(|w| (w, fed(w))).filter(|(_, inputs)| !inputs.is_empty()).collect()
 }
 
 /// The feeder of the worlds `around` says for those of `inputs` (name, type) `graph` reads.
-fn feeder(graph: &BuiltStructure, inputs: Vec<(String, String)>, around: &Around) -> Result<Feeder, String> {
+fn feeder(graph: &BuiltPipeline, inputs: Vec<(String, String)>, around: &Around) -> Result<Feeder, String> {
     // What is told with an input's values goes with that input.
     let of = |i: &'_ (String, String)| mr_core::asking::told_of(&i.0).unwrap_or(&i.0).to_string();
     let inputs: Vec<_> = inputs.into_iter().filter(|i| graph.inputs.iter().any(|g| mr_parts::feed::is(&of(i), &g.name) && is_read(graph, &g.name))).collect();
@@ -827,13 +828,13 @@ fn feeder(graph: &BuiltStructure, inputs: Vec<(String, String)>, around: &Around
 /// `graph`, of `lib`, as it is run: its views asking for what the worlds `around` says use, where
 /// they say nothing ([`Feeder::asked`]); as it stands where no world can be told to feed it (none
 /// is chosen).
-pub fn asked(graph: &BuiltStructure, lib: &Library, around: &Around) -> Asked {
+pub fn asked(graph: &BuiltPipeline, lib: &Library, around: &Around) -> Asked {
     feeder(graph, mr_parts::inputs_asking(graph, lib), around).map_or_else(|_| Asked::bare(graph), |f| f.asked(graph, lib))
 }
 
-/// The feeds of one program's input nodes.
+/// The feeds of one pipeline's input nodes.
 pub(crate) struct Boundary {
-    /// Its input nodes' values, each holding every part of its type: whatever its program's nodes
+    /// Its input nodes' values, each holding every part of its type: whatever its pipeline's nodes
     /// read of it, the chain of post effects' among them, is there.
     given: Given,
     steered: Vec<(String, Viewpoint)>,
@@ -860,12 +861,12 @@ pub(crate) struct Values {
 impl Boundary {
     /// Of the input nodes of `graph`; why its inputs cannot be given values, if they cannot
     /// (its compilation then gives the reasons too).
-    pub fn of(graph: &BuiltStructure, lib: &Library, around: &Around) -> Result<Boundary, String> {
+    pub fn of(graph: &BuiltPipeline, lib: &Library, around: &Around) -> Result<Boundary, String> {
         // A member only a feature switched on later reads is fed from the start.
         let feeder = feeder(graph, mr_parts::inputs_switched(graph, lib), around)?;
-        // What each value holds is traced from its readers: the structure's edges kept.
-        let read = BuiltStructure { inputs: graph.inputs.iter().filter(|i| is_read(graph, &i.name)).cloned().collect(), ..graph.clone() };
-        let graph = BuiltStructure { inputs: read.inputs.clone(), ..BuiltStructure::default() };
+        // What each value holds is traced from its readers: the pipeline's edges kept.
+        let read = BuiltPipeline { inputs: graph.inputs.iter().filter(|i| is_read(graph, &i.name)).cloned().collect(), ..graph.clone() };
+        let graph = BuiltPipeline { inputs: read.inputs.clone(), ..BuiltPipeline::default() };
         Ok(Boundary {
             given: Given::whole(&read, lib)?,
             steered: flown::steered(&graph, lib),
@@ -884,23 +885,23 @@ impl Boundary {
         self.fields.clone_from(&around.fields);
     }
 
-    /// The fields of its input nodes among `knobs`, set on the program running, are its structure's
-    /// from now on: what the values given each frame start from.
+    /// The fields of its input nodes among `knobs`, set on the pipeline's code running, are its
+    /// pipeline's from now on: what the values given each frame start from.
     pub fn set(&mut self, knobs: &[(String, String, f64)]) {
         knobs.iter().for_each(|(input, field, value)| self.given.set(input, field, *value));
     }
 
-    /// The readers of each of `inputs` hold nothing any more, as the program named them
-    /// ([`mr_core::Program::restarted`]): what feeds one gives it next what holds now.
+    /// The readers of each of `inputs` hold nothing any more, as the pipeline named them
+    /// ([`mr_core::CompiledPipeline::restarted`]): what feeds one gives it next what holds now.
     pub fn anew(&mut self, inputs: &[String]) {
         self.feeder.anew(inputs);
     }
 
-    /// What its worlds give and what the program's readers ask of them crosses by `cross`
+    /// What its worlds give and what the pipeline's readers ask of them crosses by `cross`
     /// ([`mr_parts::Feeder::carry`]), the worlds a tick on first unless `held` (once they began):
     /// held, they still give what is asked of them as they stand, and readers that hold nothing any
     /// more what holds now (the whole world, its edits so far included). Whether there is more to
-    /// show for it than the last frame did: something crossed to the program, or is on its way.
+    /// show for it than the last frame did: something crossed to the pipeline, or is on its way.
     pub fn carry(
         &mut self,
         held: bool,
@@ -934,14 +935,14 @@ impl Boundary {
             let own: Vec<_> = own.map(|f| (f.1.clone(), f.2)).collect();
             set.extend(own);
         }
-        // An input none of whose fields is driven keeps its value in the structure, given all the
+        // An input none of whose fields is driven keeps its value in the pipeline, given all the
         // same: it may have been driven before.
         Ok(Values { driven: self.given.words(fields)? })
     }
 }
 
 /// The pose `graph` states: of its first input node a viewpoint steers.
-pub fn pose(graph: &BuiltStructure, lib: &Library) -> Option<Pose> {
+pub fn pose(graph: &BuiltPipeline, lib: &Library) -> Option<Pose> {
     let (name, steer) = flown::steered(graph, lib).into_iter().next()?;
     Pose::of(graph, lib, &name, &steer).ok()
 }

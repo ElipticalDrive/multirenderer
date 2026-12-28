@@ -44,10 +44,10 @@ fn $self.hash3(seed: u32, a: i32, b: i32, c: i32) -> u32 {
 }
 pub(crate) use hash_wgsl;
 
-/// The word of frame `frame` of a generator of seed `seed`, from which its numbers of that frame
+/// The word of run `run` of a generator of seed `seed`, from which its numbers of that run
 /// are drawn.
-pub(crate) fn of_frame(seed: u32, frame: u32) -> u32 {
-    hash(hash(seed) ^ frame.wrapping_mul(0x9e37_79b9))
+pub(crate) fn of_run(seed: u32, run: u32) -> u32 {
+    hash(hash(seed) ^ run.wrapping_mul(0x9e37_79b9))
 }
 
 /// A number in `[0, 1)` from the upper 24 bits of `w` (the precision of an `f32`).
@@ -63,7 +63,7 @@ pub fn direction(u: f32, v: f32) -> [f32; 3] {
     [ring * phi.cos(), z, ring * phi.sin()]
 }
 
-/// A random eye and target of the frame's word `s` (its draws `s ^ 0` to `s ^ 5`): the eye
+/// A random eye and target of the run's word `s` (its draws `s ^ 0` to `s ^ 5`): the eye
 /// between a fifth of `distance` and `distance` cells from the origin, the target within 4 cells
 /// of the origin along each axis.
 pub(crate) fn eye_and_target(s: u32, distance: f32) -> [[f32; 3]; 2] {
@@ -166,7 +166,7 @@ fn exact_grid(range: u32) -> (u32, f32) {
 
 /// Ray `i` of seed `seed` and its reach, as a probe of ray queries asks it: from and towards
 /// points of the box of `range` cells each side of the origin, each coordinate [`exact`], or, a
-/// special ray, on a grid of 1/64 of a cell; one in eight with a direction component zero, one in
+/// special ray, on a grid of 1/64 of a cell; one in eight with a direction node zero, one in
 /// four within a short reach (else 1000), one in four asked from a distance along it, up to where it
 /// was aimed, on no grid (so a face is met just there only where it is asked so, [`at_an_end`]);
 /// `aim`: made to meet cells where they touch (starting on a face, through an edge or a corner, or

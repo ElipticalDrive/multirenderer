@@ -2,9 +2,9 @@
 open spine
 wait compiled
 wait 1 s
-pick node store
+pick instance store
 wait 10
-shot target/editor/c-spine-node.png
+shot target/editor/c-spine-instance.png
 pick edge world.value store.changes
 wait 10
 shot target/editor/c-spine-edge.png

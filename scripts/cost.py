@@ -3,19 +3,20 @@
 
   scripts/cost.py [BASE [HEAD]] [--build] [--no-record]
 
-Parts (directories of crates/mr-parts/{components,nodes,edges,apis,worlds} holding mod.rs) added
+Parts (of crates/mr-parts/: directories of edges, apis and worlds holding mod.rs, node types,
+directories of nodes holding contract.rs, and nodes, each a JSON of its type's directory) added
 from BASE to HEAD (BASE: the commit of the last row of records/cost.tsv, else the last tag, else
-the root; said). A table gives per added part: lines inside its directory, lines outside it naming
-it (added plus removed, records and the added parts' directories left out), lines and bytes of its
+the root; said). A table gives per added part: lines of its own files (a node type's: but its nodes'), lines outside them naming
+it (added plus removed, records and the added parts' files left out), lines and bytes of its
 records, its tests (`#[test]` inside, functions named after it in crates/*/tests). Then one line
-per cost: its total, per added component (a library cost: per part), that value in the first and
+per cost: its total, per added node (a library cost: per part), that value in the first and
 the last earlier row that has it, the factor against each, and GROWS. Also counted: other lines
-added outside the added parts, keys of the added components' records (the distinct first fields;
+added outside the added parts, keys of the added nodes' records (the distinct first fields;
 they stand for the checked cases), lines changed in records of parts not added (expected 0, the
 files named otherwise) and `#[test]` lines added by the diff.
 --build (minutes; HEAD checked out and the tree clean): generated source (OUT_DIR), rebuild of
-mr_parts after a one-line edit in the newest added component (least of 3, undone after), rustc's
-peak memory, `check.py component NAME` of it in user CPU seconds, and that check's stages. A
+mr_parts after a one-line edit in the newest added node (least of 3, undone after), rustc's
+peak memory, `check.py node NAME` of it in user CPU seconds, and that check's stages. A
 machine .agent/bin/quiet refuses is said, the row marked, and a marked row's times and memory are
 never compared. All else is read from git.
 A row per HEAD is appended to records/cost.tsv (--no-record: not). A counted cost GROWS past
@@ -31,10 +32,16 @@ import statistics
 import subprocess
 import sys
 
+import layout
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FILE = ROOT / "records" / "cost.tsv"
 PARTS = "crates/mr-parts"
-KINDS = ("components", "nodes", "edges", "apis", "worlds")
+KINDS = ("nodes", "edges", "apis", "worlds")
+# Where a part of each kind is told by.
+TOLD = [("node type", re.compile(r"nodes/(\w+)/contract\.rs")),
+        ("node", re.compile(r"nodes/\w+/(?:(?:references|generators|probes)/)?(\w+)\.json")),
+        *((k, re.compile(rf"{k}/(\w+)/mod\.rs")) for k in ("edges", "apis", "worlds"))]
 STATIC, NOISE = 1.10, 1.30  # a counted cost is said to grow past 10 %, a time or memory past 30 %
 COLUMNS = ("date commit parts added in_per out_per rec_lines_per rec_bytes_per tests_per lib_lines "
            "rec_lines gen_bytes build_s rss_mb check_s other_out_per other_lines_per keys_per "
@@ -60,8 +67,14 @@ def lines_in(rev, *paths):
 
 
 def parts_at(rev):
-    found = (re.fullmatch(rf"{PARTS}/({'|'.join(KINDS)})/(\w+)/mod\.rs", p) for p in git("ls-tree", "-r", "--name-only", rev, "--", PARTS).split())
-    return {(m[1], m[2]) for m in found if m}
+    """Every part at `rev`: (kind, name) -> the pathspecs of its own files."""
+    out = {}
+    for p in git("ls-tree", "-r", "--name-only", rev, "--", PARTS).split():
+        for kind, told in TOLD:
+            if m := told.fullmatch(p.removeprefix(f"{PARTS}/")):
+                at = p.removesuffix(".json")
+                out[kind, m[1]] = [f"{at}.json", f"{at}.rs", f"{at}/"] if kind == "node" else [p] if kind == "node type" else [p.rsplit("/", 1)[0] + "/"]
+    return out
 
 
 def record_keys(rev, paths):
@@ -78,9 +91,9 @@ def record_keys(rev, paths):
 def measure(base, head):
     """The static counts for the parts added from base to head, and the per-part lines."""
     now, before = parts_at(head), parts_at(base)
-    added = sorted(now - before)
-    dirs = {name: f"{PARTS}/{k}/{name}/" for k, name in added}
-    inside = tuple(dirs.values())
+    added = sorted(now.keys() - before.keys())
+    dirs = {name: now[k, name] for k, name in added}
+    inside = tuple(p for ps in dirs.values() for p in ps)
     patch = git("diff", "-U0", base, head, "--", ".", ":!records").splitlines()
     outside, path, other, tests_added = {n: 0 for _, n in added}, "", 0, 0
     for l in patch:
@@ -99,9 +112,9 @@ def measure(base, head):
     for k, name in added:
         recs = [p for p in records if p.endswith(f"/{name}.txt")]
         rec_b = sum(int(git("cat-file", "-s", f"{head}:{r}")) for r in recs)
-        tests = len(re.findall(r"#\[test\]", _grep(head, r"#\[test\]", dirs[name])))
+        tests = len(re.findall(r"#\[test\]", _grep(head, r"#\[test\]", *dirs[name])))
         tests += len(_grep(head, rf"^\s*(async )?fn \w*{name}\w*\(", "crates/*/tests/*.rs").splitlines())
-        rows.append((name, lines_in(head, dirs[name]), outside[name], lines_in(head, *recs) if recs else 0,
+        rows.append((name, lines_in(head, *dirs[name]), outside[name], lines_in(head, *recs) if recs else 0,
                      rec_b, tests, k, record_keys(head, recs)))
     # Lines changed in the record files of parts that were not added.
     changed = {}
@@ -112,8 +125,8 @@ def measure(base, head):
     return now, added, rows, {"other": other, "tests_added": tests_added, "records": changed}
 
 
-def _grep(rev, pat, path):
-    return git("grep", "-h", "-E", pat, rev, "--", path, check=False)
+def _grep(rev, pat, *paths):
+    return git("grep", "-h", "-E", pat, rev, "--", *paths, check=False)
 
 
 def run_user(cmd):  # (status, user CPU seconds, peak MB) of a command and what it ran
@@ -123,10 +136,10 @@ def run_user(cmd):  # (status, user CPU seconds, peak MB) of a command and what 
 
 
 def newest(head, names):
-    """The component of `names` whose adding commit is last."""
+    """The node of `names` whose adding commit is last."""
     log = git("log", "--topo-order", "--no-renames", "--diff-filter=A", "--name-only", "--format=", head,
-              "--", f"{PARTS}/components/*/mod.rs")
-    return next(n for n in (p.split("/")[-2] for p in log.split()) if n in names)
+              "--", f"{PARTS}/nodes/*.json")
+    return next(n for n in (pathlib.Path(p).stem for p in log.split()) if n in names)
 
 
 def not_quiet():
@@ -139,14 +152,14 @@ def not_quiet():
 
 
 def built(newest):
-    """(generated bytes, least user s of 3 rebuilds after a one-line edit in component `newest`'s
+    """(generated bytes, least user s of 3 rebuilds after a one-line edit in node `newest`'s
     file (undone, also on failure), its peak MB, check s or None where it failed, quiet mark)."""
     lock = open(pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "mr-check-build.lock", "w")
     fcntl.flock(lock, fcntl.LOCK_EX)
     why = not_quiet()
     if why:
         print(f"NOT QUIET: {why}")
-    mod = ROOT / PARTS / "components" / newest / "mod.rs"
+    mod = layout.code(layout.nodes()[newest][2])
     orig, runs = mod.read_bytes(), []
     try:
         for i in range(3):
@@ -162,13 +175,13 @@ def built(newest):
     outs = sorted((ROOT / "target/verify/build/mr-parts").glob("*/out/parts.rs"), key=lambda p: p.stat().st_mtime)
     gen = sum(f.stat().st_size for f in outs[-1].parent.rglob("*") if f.is_file()) if outs else 0
     seen = len(TIMES.read_text().splitlines()) if TIMES.exists() else 0
-    s, check, _ = run_user([str(ROOT / "scripts/check.py"), "component", newest, "--no-record"])
+    s, check, _ = run_user([str(ROOT / "scripts/check.py"), "node", newest, "--no-record"])
     for l in TIMES.read_text().splitlines()[seen:] if TIMES.exists() else []:
         f = l.split("\t")
-        if f[1].startswith(f"component {newest} "):
-            print(f"  stage {f[1].removeprefix(f'component {newest} ')}: {f[2]} s {f[3]}")
+        if f[1].startswith(f"node {newest} "):
+            print(f"  stage {f[1].removeprefix(f'node {newest} ')}: {f[2]} s {f[3]}")
     if s:
-        print(f"cost: check.py component {newest} FAILED: its time is not recorded")
+        print(f"cost: check.py node {newest} FAILED: its time is not recorded")
     mark = "-" if why is None else "loaded" if why else "quiet"
     return gen, user, mb, None if s else check, mark
 
@@ -234,11 +247,11 @@ def main(args):
     now, added, per, diff = measure(base, head)
     print(f"{'part':<26}{'inside':>8}{'outside':>9}{'rec lines':>10}{'rec bytes':>10}{'tests':>6}")
     for p in per:
-        print(f"{p[0] + ('' if p[6] == 'components' else ' (' + p[6] + ')'):<26}{p[1]:>8}{p[2]:>9}{p[3]:>10}{p[4]:>10}{p[5]:>6}")
-    comps = [p for p in per if p[6] == "components"]
-    others = [p for p in per if p[6] != "components"]
+        print(f"{p[0] + ('' if p[6] == 'node' else ' (' + p[6] + ')'):<26}{p[1]:>8}{p[2]:>9}{p[3]:>10}{p[4]:>10}{p[5]:>6}")
+    comps = [p for p in per if p[6] == "node"]
+    others = [p for p in per if p[6] != "node"]
     n = len(comps)
-    # Totals over the added components, by column.
+    # Totals over the added nodes, by column.
     of_part = {"in_per": 1, "out_per": 2, "rec_lines_per": 3, "rec_bytes_per": 4, "tests_per": 5, "keys_per": 7}
     totals = {c: sum(p[i] for p in comps) for c, i in of_part.items()}
     totals["other_lines_per"] = diff["other"]
@@ -246,7 +259,7 @@ def main(args):
     totals["rec_other"] = sum(diff["records"].values())
     lib = lines_in(head, *[f"{PARTS}/{k}" for k in KINDS])
     rec = lines_in(head, "records", ":!records/cost.tsv")
-    every = {m for k, m in (added or now) if k == "components"} or {m for k, m in now if k == "components"}
+    every = {m for k, m in (added or now) if k == "node"} or {m for k, m in now if k == "node"}
     gen, bs, mb, chk, mark = built(newest(head, every)) if build else (None,) * 4 + ("-",)
     f = lambda v, d=0: "-" if v is None else f"{v:.{d}f}"
     row = dict.fromkeys(COLUMNS, "-")
@@ -262,7 +275,7 @@ def main(args):
         totals["other_out_per"] = sum(p[2] for p in others)
         row["other_out_per"] = f(totals["other_out_per"] / len(others), 1)
     totals.update(lib_lines=lib, rec_lines=rec, gen_bytes=gen, build_s=bs, rss_mb=mb, check_s=chk)
-    print(f"\nlibrary at {head}: {len(now)} parts; added: {n} components, {len(others)} others"
+    print(f"\nlibrary at {head}: {len(now)} parts; added: {n} nodes, {len(others)} others"
           + ("" if build else " (no --build: build columns not measured)"))
     for path, lines in diff["records"].items():
         print(f"records of a part not added changed: {path} ({lines} lines)")
@@ -302,7 +315,7 @@ def main(args):
             most = sorted(comps, key=lambda p: -p[i])
             print(f"cost: {col}: median {g(statistics.median(p[i] for p in comps))}; the most: "
                   + ", ".join(f"{p[0]} {p[i]}" for p in most[:3]))
-    return int(build and chk is None)  # the component's check failed: its time was not measured
+    return int(build and chk is None)  # the node's check failed: its time was not measured
 
 
 if __name__ == "__main__":

@@ -1,13 +1,14 @@
 //! `readback`: what reading a frame's outputs back costs, per renderer and frame size, with the
-//! camera still and moving, every output asked for and only the shown one (the structure's first).
+//! camera still and moving, every output asked for and only the shown one (the pipeline's first).
 //! Times are the Cost pane's: a shot taken as a renderer takes it
 //! ([`mr_core::renderer::shoot`], functions timed), its part "read the outputs back" and the
-//! whole shot ([`Program::parts`], [`Program::shot_time`]); counted beside them are the bytes
-//! downloaded, the outputs read and the words copied into what is handed out per frame
-//! ([`Program::downloaded`], [`Program::outputs_read`], [`Program::words_copied`]).
+//! whole shot ([`CompiledPipeline::parts`], [`CompiledPipeline::shot_time`]); counted beside them
+//! are the bytes downloaded, the outputs read and the words copied into what is handed out per
+//! frame ([`CompiledPipeline::downloaded`], [`CompiledPipeline::outputs_read`],
+//! [`CompiledPipeline::words_copied`]).
 use std::time::Duration;
 
-use mr_core::{Program, compile::unreachable};
+use mr_core::{CompiledPipeline, compile::unreachable};
 use mr_parts::flown::{Given, Pose, steered};
 
 /// The renderers and sizes measured when none are given.
@@ -62,7 +63,7 @@ fn is_size(a: &str) -> bool {
 /// Prints the four cases of the renderer named `path` at `size`; says why it is skipped where its
 /// devices do not open here.
 fn measure(path: &str, size: [u32; 2], frames: usize) -> Result<(), String> {
-    let (structure, program) = match super::compile_timed(path, true) {
+    let (pipeline, compiled) = match super::compile_timed(path, true) {
         Ok(made) => made,
         Err(u) if unreachable(&u.invalid) => {
             println!("SKIPPED {path}: {}", u.text);
@@ -70,20 +71,20 @@ fn measure(path: &str, size: [u32; 2], frames: usize) -> Result<(), String> {
         }
         Err(u) => return Err(u.text),
     };
-    let mut fed = super::sized_program(program, Some(size))?;
-    let shown = structure.outputs.first().map(|o| o.0.clone()).ok_or(format!("{path} has no output"))?;
+    let mut fed = super::sized_pipeline(compiled, Some(size))?;
+    let shown = pipeline.outputs.first().map(|o| o.0.clone()).ok_or(format!("{path} has no output"))?;
     let lib = mr_parts::library();
-    let mut poses: Vec<_> = steered(&structure, &lib)
+    let mut poses: Vec<_> = steered(&pipeline, &lib)
         .into_iter()
-        .map(|(name, steer)| Ok((Pose::of(&structure, &lib, &name, &steer)?, name, steer)))
+        .map(|(name, steer)| Ok((Pose::of(&pipeline, &lib, &name, &steer)?, name, steer)))
         .collect::<Result<_, String>>()?;
-    let given = Given::of(&structure, &lib)?;
-    let sizes = mr_parts::dimensioned(&mr_parts::inputs_of(&structure));
+    let given = Given::of(&pipeline, &lib)?;
+    let sizes = mr_parts::dimensioned(&mr_parts::inputs_of(&pipeline));
     let said = format!("{path} {}x{}", size[0], size[1]);
     for asked in [None, Some(vec![shown.clone()])] {
         let names: Option<Vec<&str>> =
             asked.as_ref().map(|n| n.iter().map(String::as_str).collect());
-        fed.program.want_outputs(names.as_deref())?;
+        fed.compiled.want_outputs(names.as_deref())?;
         let asked = asked.map_or("all".to_string(), |n| n.join(","));
         for moving in [false, true] {
             if moving && poses.is_empty() {
@@ -105,7 +106,7 @@ fn measure(path: &str, size: [u32; 2], frames: usize) -> Result<(), String> {
                 let shot = fed.shot(given.words(fields)?);
                 shot.outputs.map_err(|f| format!("{said}: {f}"))?;
                 if i >= WARM {
-                    taken.push(of(&fed.program));
+                    taken.push(of(&fed.compiled));
                 }
             }
             let camera = if moving { "moving" } else { "still" };
@@ -136,14 +137,14 @@ struct Taken {
     words_copied: usize,
 }
 
-/// The last shot's measures on `program` (functions timed).
-fn of(program: &Program) -> Taken {
-    let read_back = program.parts().into_iter().filter(|p| p.0 == READ_BACK).map(|p| p.1).sum();
+/// The last shot's measures on `compiled` (functions timed).
+fn of(compiled: &CompiledPipeline) -> Taken {
+    let read_back = compiled.parts().into_iter().filter(|p| p.0 == READ_BACK).map(|p| p.1).sum();
     Taken {
         read_back,
-        whole: program.shot_time().unwrap_or_default(),
-        downloaded: program.downloaded(),
-        outputs_read: program.outputs_read(),
-        words_copied: program.words_copied(),
+        whole: compiled.shot_time().unwrap_or_default(),
+        downloaded: compiled.downloaded(),
+        outputs_read: compiled.outputs_read(),
+        words_copied: compiled.words_copied(),
     }
 }

@@ -1,9 +1,9 @@
-//! Scalar Rust on the host's processor: the component's own Rust object is its code, values
+//! Scalar Rust on the host's processor: the node's own Rust object is its code, values
 //! are Rust values, open functions are trait objects called at run time, except in code built
 //! together, where they are compiled in.
 //!
 //! Code compiled together. A function whose reads are fused is built: Rust source calling the
-//! components' own element functions, written for the group and compiled by `rustc` (the one
+//! nodes' own element functions, written for the group and compiled by `rustc` (the one
 //! those libraries were built with) into a library linked against the very `mr_core` and `mr_parts`
 //! libraries the process has loaded, then loaded into it. Built once per source and cached
 //! next to those libraries (`mr-builds/`, a directory per key of the toolchain), keyed by the
@@ -24,16 +24,16 @@
 //! function needs none: the build's `at` and `collect` of the type holding them choose its
 //! parameters); `#[inline]` lets the build
 //! compile it into its caller):
-//! - a component: per function it names, `fn NAME(node, INDEX, ARGS, WRITES) -> E`, one rule
+//! - a node: per function it names, `fn NAME(instance, INDEX, ARGS, WRITES) -> E`, one rule
 //!   per fact it states:
 //!   - where its code chooses by what its inputs offer, its choices first: a value of the
 //!     `mr_core::Choices` type of them (in the order of `mr_core::offers_chosen`), so each is a
 //!     constant in the code built;
-//!   - its node's Rust object next, `&Node`, or `&mut Node` if it writes state;
+//!   - its node's Rust object next, `&NodeInstance`, or `&mut NodeInstance` if it writes state;
 //!   - INDEX by its domain: over a grid `px: [u32; 2], extent: [u32; 2]` (its index, column and
 //!     row, and the grid's width and height); over items `i: u32, count: u32, area: [u32; 2]`
 //!     (the item's index, the number of items and the width and height of the grid it scatters
-//!     into first, `[0, 0]` when none); once a frame none (one call, at index 0 of a grid one
+//!     into first, `[0, 0]` when none); once a run none (one call, at index 0 of a grid one
 //!     wide and high);
 //!   - ARGS one per input it reads, in the order of its reads: `&E` (the value at its own index) for a
 //!     read at its own index, the carried value `&V` otherwise; `Option` of either for an
@@ -56,18 +56,18 @@
 //!   `len(&V) -> usize`, the number of items of a value a function runs over;
 //!   `view(&V) -> &W`, where stated, the form its built code reads a value in: every value
 //!   read is bound through it, so `at`, `len` and a function taking the whole value take `&W`;
-//! - a component giving open functions: per such function, `fn NAME(node, ARGS) -> V`, `V`
+//! - a node giving open functions: per such function, `fn NAME(instance, ARGS) -> V`, `V`
 //!   its own value of them (implementing its edge type's trait), ARGS as above (never at its
 //!   own index), but an input it calls taken by value, generic over its edge type's trait (the
-//!   build passes a reference, the node's own `call` the carried value); a build calling them
-//!   makes it once before its loop, from what it calls made the same way, so the caller's
+//!   build passes a reference, the node instance's own `call` the carried value); a build calling
+//!   them makes it once before its loop, from what it calls made the same way, so the caller's
 //!   generic element function is compiled with the provider's own type and its calls inlined.
-//!   Its node's own `call` gives `NAME(self, ...)` as the dynamic form, so the two cannot
+//!   Its node instance's own `call` gives `NAME(self, ...)` as the dynamic code, so the two cannot
 //!   differ. `V` answers every set of parts of its type that is asked, whatever its output
 //!   holds (its trait implemented generically over the set, if the trait names one): a caller
 //!   taking fewer calls it as it is, nothing put around it. One fixed to a set fails the build
 //!   of a caller asking another, which says so by the provider's name;
-//! - an open edge type: `open(&V) -> &dyn Trait`, the carried value as its dynamic form, for an
+//! - an open edge type: `open(&V) -> &dyn Trait`, the carried value as its dynamic code, for an
 //!   open read the build does not make in place (its trait implemented for `&T`, so a value
 //!   made in place is passed by reference); one stating parts that follow
 //!   ([`mr_core::Follows`]): `given(T, bits) -> U`, a provider's own value made in place given
@@ -75,7 +75,7 @@
 //!   alike;
 //! - an optional function of an open edge type with an adapter ([`mr_core::TypeFn`]), as that
 //!   function's code: `giving_NAME(T) -> U`, a value giving it from the type's other functions,
-//!   put around the value called (made in place, or its dynamic form) for a reader requiring
+//!   put around the value called (made in place, or its dynamic code) for a reader requiring
 //!   the function of a provider lacking it.
 #[cfg(test)]
 mod tests;
@@ -89,7 +89,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use mr_core::{
-    Access, ApiDecl, ApiFacts, BUILDS_LIMIT, Backend, Bind, Built, Cache, Combine, Domain, DynNode, Group, Invalid, Io,
+    Access, ApiDecl, ApiFacts, BUILDS_LIMIT, Backend, Bind, Built, Cache, Combine, Domain, DynInstance, Group, Invalid, Io,
     Need, Out, Plan, Reach, Read, Tie, Write, kept_limit,
     on_disk::{Files, beside, of_file, place, touch},
     trim_kept, Why,
@@ -107,34 +107,34 @@ struct Loaded(Entry, Origin);
 
 use mr_core::code_item as item;
 
-/// The element function of function `f` of node `n` (its code's lines chosen by the features
-/// the node is made with: `$with FEATURE`, `$else`, `$end`; `$knob.NAME` the value of a knob
-/// needing recompilation reaching it, as in `NAME::<$knob.NAME>::f`; see [`mr_core::chosen`]).
+/// The element function of function `f` of node instance `n` (its code's lines chosen by the
+/// features the node is made with: `$with FEATURE`, `$else`, `$end`; `$knob.NAME` the value of a
+/// knob needing recompilation reaching it, as in `NAME::<$knob.NAME>::f`; see [`mr_core::chosen`]).
 fn element(plan: &Plan, n: usize, f: usize) -> Result<String, String> {
-    let node = &plan.nodes[n];
-    let name = node.decl.functions[f].name;
-    let holds = |port: &str, part: &str| match node.decl.inputs.iter().find(|p| p.name == port) {
-        Some(p) => node.knobs.holds(p.role(), part),
-        None => node.decl.outputs.iter().find(|p| p.name == port).is_some_and(|p| node.knobs.gives(p.role(), part)),
+    let instance = &plan.instances[n];
+    let name = instance.decl.functions[f].name;
+    let holds = |port: &str, part: &str| match instance.decl.inputs.iter().find(|p| p.name == port) {
+        Some(p) => instance.knobs.holds(p.role(), part),
+        None => instance.decl.outputs.iter().find(|p| p.name == port).is_some_and(|p| instance.knobs.gives(p.role(), part)),
     };
     let offered = |input: &str, name: &str| {
-        node.decl.inputs.iter().find(|p| p.name == input).is_some_and(|p| node.knobs.offers(p.role(), name))
+        instance.decl.inputs.iter().find(|p| p.name == input).is_some_and(|p| instance.knobs.offers(p.role(), name))
     };
-    let chosen = |c| mr_core::chosen(c, offered, |x| node.knobs.with(x), holds, |l| mr_core::lists::numbers(&node.decl.inputs, l), |k| node.knobs.recompiled(k));
-    let code = node.decl.code("scalar").map(chosen).transpose()?;
-    if let Some(why) = node.knobs.undeclared(&node.decl) {
+    let chosen = |c| mr_core::chosen(c, offered, |x| instance.knobs.with(x), holds, |l| mr_core::lists::numbers(&instance.decl.inputs, l), |k| instance.knobs.recompiled(k));
+    let code = instance.decl.code("scalar").map(chosen).transpose()?;
+    if let Some(why) = instance.knobs.undeclared(&instance.decl) {
         return Err(why);
     }
     let code = code.as_deref().map(str::trim);
     item(code, name).ok_or(format!("`{}` states no scalar element function", plan.name(n, f)))
 }
 
-/// The choices of node `n`'s code by what its inputs offer, as the first argument of its element
-/// functions (a value of a `mr_core::Choices` type, the first choice outermost, and a comma);
-/// empty where it chooses by nothing.
+/// The choices of node instance `n`'s code by what its inputs offer, as the first argument of its
+/// element functions (a value of a `mr_core::Choices` type, the first choice outermost, and a
+/// comma); empty where it chooses by nothing.
 fn choices(plan: &Plan, n: usize) -> String {
-    let node = &plan.nodes[n];
-    let on = mr_core::offers_chosen(&node.decl.inputs, &node.knobs);
+    let instance = &plan.instances[n];
+    let on = mr_core::offers_chosen(&instance.decl.inputs, &instance.knobs);
     if on.is_empty() {
         return String::new();
     }
@@ -163,19 +163,19 @@ fn giving(port: &mr_core::Port, f: &mr_core::TypeFn) -> Result<String, String> {
     item(code, &format!("giving_{}", f.name)).ok_or_else(missing)
 }
 
-/// Of open function `f` of node `n`: its type's `given` and the bits of the parts it gives
+/// Of open function `f` of node instance `n`: its type's `given` and the bits of the parts it gives
 /// itself on the output `f` writes ([`mr_core::Follows`]), where it gives any there.
 fn given(plan: &Plan, n: usize, f: usize) -> Result<Option<(String, mr_core::PartBits)>, String> {
-    let node = &plan.nodes[n];
-    let Some(port) = node.decl.functions[f].writes.iter().find_map(|w| match *w {
+    let instance = &plan.instances[n];
+    let Some(port) = instance.decl.functions[f].writes.iter().find_map(|w| match *w {
         Write::Output { port, how: Out::Callable } => Some(port),
         _ => None,
     }) else {
         return Ok(None);
     };
-    match node.knobs.given_out(&node.decl.outputs[port]) {
+    match instance.knobs.given_out(&instance.decl.outputs[port]) {
         0 => Ok(None),
-        bits => Ok(Some((port_fn(plan, node.slots[port], "given")?, bits))),
+        bits => Ok(Some((port_fn(plan, instance.slots[port], "given")?, bits))),
     }
 }
 
@@ -185,29 +185,29 @@ fn open(plan: &Plan, slot: usize) -> bool {
     plan.writer.get(&slot).is_some_and(|&(p, g)| plan.out_kind(p, g, port) == Out::Callable)
 }
 
-/// The bits of the parts input `input` of `node` holds, and of those its code takes: those it
+/// The bits of the parts input `input` of `instance` holds, and of those its code takes: those it
 /// asked for ([`mr_core::Knobs::asked`]) and those stated (features, on for it where
 /// held: [`mr_core::Parts::stated`]), all where it carries the value on. Code not
 /// asking takes the value as holding no part (an observed edge or another reader asks for more
 /// than the node reads), as its node's own code narrows it.
-fn taken(node: &mr_core::PlanNode, input: usize) -> (mr_core::PartBits, mr_core::PartBits) {
-    let port = &node.decl.inputs[input];
+fn taken(instance: &mr_core::PlanInstance, input: usize) -> (mr_core::PartBits, mr_core::PartBits) {
+    let port = &instance.decl.inputs[input];
     let Some(parts) = &port.parts else { return (0, 0) };
-    let carried = node.decl.outputs.iter().any(|o| o.carries.contains(&port.name));
-    let held: Vec<&str> = node.knobs.held_in.iter().filter(|&&(i, _)| i == input).map(|&(_, p)| p).collect();
-    let taken = held.iter().copied().filter(|p| carried || node.knobs.asked(port.role(), p));
+    let carried = instance.decl.outputs.iter().any(|o| o.carries.contains(&port.name));
+    let held: Vec<&str> = instance.knobs.held_in.iter().filter(|&&(i, _)| i == input).map(|&(_, p)| p).collect();
+    let taken = held.iter().copied().filter(|p| carried || instance.knobs.asked(port.role(), p));
     let held = parts.bits(held.iter().copied());
     (held, parts.bits(taken) | held & parts.stated_bits())
 }
 
-/// Why function `f` of node `n` cannot be built together, if it cannot: what the build needs
-/// that its parts do not state. `reader`: the function built, whose writes the build makes
+/// Why function `f` of node instance `n` cannot be built together, if it cannot: what the build
+/// needs that its parts do not state. `reader`: the function built, whose writes the build makes
 /// (a writer computed in place writes only its one returned value); `fused`: the slot of a read
 /// asked to be fused, not yet in [`Plan::inline`].
 fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>) -> Result<(), String> {
-    let node = &plan.nodes[n];
-    let decl = &node.decl.functions[f];
-    // A component stating no scalar code runs by its node's object alone; what code it states
+    let instance = &plan.instances[n];
+    let decl = &instance.decl.functions[f];
+    // A node stating no scalar code runs by its node instance's object alone; what code it states
     // has the element item under every choice (the declaration check `meta::use_misfit`).
     element(plan, n, f)?;
     if decl.domain == Domain::Open && reader {
@@ -217,7 +217,7 @@ fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>
     // Never asked: a band reads nothing at its own index, so it has no fused read.
     if decl.band > 1 {
         let name = plan.name(n, f);
-        return Err(format!("`{name}` runs its calls in bands, which its node's own `call` runs"));
+        return Err(format!("`{name}` runs its calls in bands, which its node instance's own `call` runs"));
     }
     // What each use takes of its port's type is stated: the declaration check.
     let stated = |slot: usize, item: &str| {
@@ -226,27 +226,27 @@ fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>
     if let Domain::Items { input } = decl.domain
         && reader
     {
-        let slot = node.bound[input].ok_or(format!("`{}` runs over no items", plan.name(n, f)))?;
+        let slot = instance.bound[input].ok_or(format!("`{}` runs over no items", plan.name(n, f)))?;
         stated(slot, "len");
     }
     for r in &decl.reads {
         let Read::Input { input, how } = *r else { continue };
-        let Some(slot) = node.bound[input] else { continue };
-        let (held, taken) = taken(node, input);
+        let Some(slot) = instance.bound[input] else { continue };
+        let (held, taken) = taken(instance, input);
         if held != taken {
             port_fn(plan, slot, "narrow")?;
         }
         if how == Access::Calls {
             let given = plan.adapted(n, input, false);
             for f in &given {
-                giving(&node.decl.inputs[input], f)?;
+                giving(&instance.decl.inputs[input], f)?;
             }
             // Whether the value is the empty one is known as it runs: its adapter goes around it then.
             if let Some(f) = plan.adapted(n, input, true).iter().find(|f| given.iter().all(|g| g.name != f.name)) {
-                let port = node.decl.inputs[input].name;
+                let port = instance.decl.inputs[input].name;
                 return Err(format!(
                     "`{}` requires `{}` of its input `{port}`, whose type's empty value, held until a value comes, does not offer it",
-                    node.id, f.name
+                    instance.id, f.name
                 ));
             }
         }
@@ -265,7 +265,7 @@ fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>
     for w in &decl.writes {
         // One nothing reads too: its type's code says what the list its code writes is of.
         let Some((port, how)) = w.output() else { continue };
-        let slot = node.slots[port];
+        let slot = instance.slots[port];
         match how {
             Out::One | Out::Emit | Out::Work => stated(slot, "collect"),
             Out::Scatter(..) => stated(slot, "scattered"),
@@ -275,13 +275,13 @@ fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>
     Ok(())
 }
 
-/// Function `f` of node `n` and the writers computed in its build, each once, it first.
+/// Function `f` of node instance `n` and the writers computed in its build, each once, it first.
 fn computed(plan: &Plan, n: usize, f: usize) -> Vec<(usize, usize)> {
     let mut all = vec![(n, f)];
     let mut next = 0;
     while let Some(&(n, f)) = all.get(next) {
         next += 1;
-        for (input, slot) in plan.nodes[n].bound.iter().enumerate() {
+        for (input, slot) in plan.instances[n].bound.iter().enumerate() {
             if let Some(slot) = slot
                 && plan.inline.contains(&(n, f, input))
                 && !all.contains(&plan.writer[slot])
@@ -293,13 +293,13 @@ fn computed(plan: &Plan, n: usize, f: usize) -> Vec<(usize, usize)> {
     all
 }
 
-/// Why the build of function `f` of node `n` failed, `why` being rustc's messages: where a bound
-/// is not met (E0277) and providers of open functions of a type with parts are compiled in, led
-/// by their names, one fixed to a set of parts being such a failure. Which set a provider's own
+/// Why the build of function `f` of node instance `n` failed, `why` being rustc's messages: where a
+/// bound is not met (E0277) and providers of open functions of a type with parts are compiled in,
+/// led by their names, one fixed to a set of parts being such a failure. Which set a provider's own
 /// value answers stands in its Rust alone, so nothing tells it before rustc does.
 fn failed(plan: &Plan, n: usize, f: usize, why: String) -> String {
     let parted = |&(p, g): &(usize, usize)| {
-        let decl = &plan.nodes[p].decl;
+        let decl = &plan.instances[p].decl;
         decl.functions[g].writes.iter().any(|w| {
             matches!(*w, Write::Output { port, how: Out::Callable } if decl.outputs[port].parts.is_some())
         })
@@ -316,8 +316,8 @@ fn failed(plan: &Plan, n: usize, f: usize, why: String) -> String {
     )
 }
 
-/// What the build of function `f` of node `n` is of, as the list of kept builds says: it and
-/// the writers computed in it, each with its element function, and the machines it is made
+/// What the build of function `f` of node instance `n` is of, as the list of kept builds says: it
+/// and the writers computed in it, each with its element function, and the machines it is made
 /// for.
 fn described(plan: &Plan, n: usize, f: usize) -> String {
     let named: Vec<String> = computed(plan, n, f)
@@ -369,8 +369,8 @@ fn listed(inputs: &[mr_core::Port], args: Vec<(usize, String)>) -> Vec<String> {
     all
 }
 
-/// Rust source of the build of function `f` of node `n`, and what its bindings are bound to.
-/// Made from the function's facts, one rule per fact: its domain gives the loop and the index
+/// Rust source of the build of function `f` of node instance `n`, and what its bindings are bound
+/// to. Made from the function's facts, one rule per fact: its domain gives the loop and the index
 /// passed, each read its argument (a fused one computed in place by its writer's element
 /// function, called first), each write its argument and how its value is made after the loop.
 fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String> {
@@ -412,13 +412,13 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                 (None, false) => self.once(format!("b{k}"), format!("g.{get}({k})")),
             }
         }
-        /// The local holding the object of node `n`, taken once: `node_mut` where the function
-        /// built writes its state.
-        fn node(&mut self, n: usize, get: &str) -> String {
+        /// The local holding the object of node instance `n`, taken once: `instance_mut` where the
+        /// function built writes its state.
+        fn instance(&mut self, n: usize, get: &str) -> String {
             let k = self.bound(Bind::State(n, 0));
             let name = format!("b{k}");
             if !self.made.contains(&name) {
-                let mutable = if get == "node_mut" { "mut " } else { "" };
+                let mutable = if get == "instance_mut" { "mut " } else { "" };
                 writeln!(self.pre, "    let {mutable}{name} = g.{get}({k});").unwrap();
                 self.made.push(name.clone());
             }
@@ -431,7 +431,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             let value = self.once(format!("v{k}_{taken}"), format!("g.value_if({k}).map(|v| {narrow}(v, {taken}))"));
             let down = "v.downcast_ref().expect(\"narrowed\")";
             let down = port_fn(self.plan, slot, "view").map_or(down.to_string(), |view| format!("{view}({down})"));
-            let (form, got) = if optional { ("_if", "") } else { ("", ".expect(\"a value this frame\")") };
+            let (form, got) = if optional { ("_if", "") } else { ("", ".expect(\"a value this run\")") };
             self.once(format!("n{k}_{taken}{form}"), format!("{value}.as_ref().map(|v| {down}){got}"))
         }
         /// The value in `slot` as its reader's code takes it: the value bound there, or the
@@ -458,7 +458,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             }
         }
         /// The local, made before the loop, holding `value` (an `Option` where `optional`), what input
-        /// `input` of node `n` calls, giving the functions the input requires and is not
+        /// `input` of node instance `n` calls, giving the functions the input requires and is not
         /// offered by its type's adapters, one around another; none where it lacks none.
         fn adapted(&mut self, n: usize, input: usize, value: &str, optional: bool) -> Result<Option<String>, String> {
             let plan = self.plan;
@@ -468,7 +468,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             }
             let mut made = value.to_string();
             for f in lacking {
-                let giving = giving(&plan.nodes[n].decl.inputs[input], f)?;
+                let giving = giving(&plan.instances[n].decl.inputs[input], f)?;
                 made = if optional { format!("{made}.map({giving})") } else { format!("{giving}({made})") };
             }
             let k = self.locals;
@@ -476,24 +476,24 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             writeln!(self.pre, "    let a{k} = {made};").unwrap();
             Ok(Some(format!("a{k}")))
         }
-        /// The arguments of function `f` of node `n` after its node and index, one per input
-        /// it reads, in the order of its reads, a list's members one ([`listed`]); a fused read's value
-        /// made by a statement pushed onto `body` first.
+        /// The arguments of function `f` of node instance `n` after its node and index, one per
+        /// input it reads, in the order of its reads, a list's members one ([`listed`]); a fused
+        /// read's value made by a statement pushed onto `body` first.
         fn args(&mut self, n: usize, f: usize, body: &mut String) -> Result<Vec<String>, String> {
             let plan = self.plan;
-            let node = &plan.nodes[n];
-            let decl = &node.decl.functions[f];
+            let instance = &plan.instances[n];
+            let decl = &instance.decl.functions[f];
             let mut args = vec![];
-            // An input not given: of open functions, none of the dynamic form its type gives
+            // An input not given: of open functions, none of the dynamic code its type gives
             // (`open`), the code taking it being generic over what is given.
             let none = |input: usize| {
-                let port = node.decl.inputs[input].holding(taken(node, input).1);
+                let port = instance.decl.inputs[input].holding(taken(instance, input).1);
                 named_fn(&port, "open").map_or("None".to_string(), |open| format!("absent({open})"))
             };
             for input in decl.takes() {
-                let port = &node.decl.inputs[input];
+                let port = &instance.decl.inputs[input];
                 // A read its features left out: not given.
-                if node.knobs.left_out.contains(&(decl.name, input)) {
+                if instance.knobs.left_out.contains(&(decl.name, input)) {
                     args.push((input, none(input)));
                     continue;
                 }
@@ -504,12 +504,12 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                     continue;
                 };
                 let optional = port.need != Need::Always;
-                let Some(slot) = node.bound[input] else {
+                let Some(slot) = instance.bound[input] else {
                     args.push((input, none(input)));
                     continue;
                 };
                 let get = if optional { "input_if" } else { "input" };
-                let (held, took) = taken(node, input);
+                let (held, took) = taken(instance, input);
                 // An input existing only with a feature is given as one that may be left out.
                 let feature = !optional && !port.only_with.is_empty();
                 let arg = if plan.inline.contains(&(n, f, input)) {
@@ -517,7 +517,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                     let value = self.value(p, g, body)?;
                     // Open functions are made whole before the loop and answer whatever set of
                     // parts is asked; an element is made in it, holding what its slot holds.
-                    let value = match plan.nodes[p].decl.functions[g].domain == Domain::Open {
+                    let value = match plan.instances[p].decl.functions[g].domain == Domain::Open {
                         true => self.adapted(n, input, &format!("&{value}"), false)?.unwrap_or(value),
                         false => self.taken(slot, get, (held, took), optional, Some((&value, &mut *body)))?,
                     };
@@ -530,7 +530,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                     let i = "i";
                     if optional { format!("{v}.map(|v| {at}(v, {i}))") } else { format!("{at}({v}, {i})") }
                 } else if open(plan, slot) {
-                    // Called through its value as its code takes it: the dynamic form (`open`)
+                    // Called through its value as its code takes it: the dynamic code (`open`)
                     // of the open type holding the parts taken.
                     let dynamic = named_fn(&plan.ports[slot].holding(took), "open")?;
                     let v = self.taken(slot, get, (held, took), optional, None)?;
@@ -548,14 +548,14 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                 };
                 args.push((input, if feature { format!("Some({arg})") } else { arg }));
             }
-            Ok(listed(&node.decl.inputs, args))
+            Ok(listed(&instance.decl.inputs, args))
         }
-        /// A local holding the value writer function `f` of node `n` gives at the index,
+        /// A local holding the value writer function `f` of node instance `n` gives at the index,
         /// made by statements pushed onto `body`.
         fn value(&mut self, n: usize, f: usize, body: &mut String) -> Result<String, String> {
             buildable(self.plan, n, f, false, None)?;
-            let node = self.node(n, "node");
-            if self.plan.nodes[n].decl.functions[f].domain == Domain::Open {
+            let instance = self.instance(n, "instance");
+            if self.plan.instances[n].decl.functions[f].domain == Domain::Open {
                 // Open functions, made once before the loop as the writer's own value: what it
                 // calls made the same way, its calls compiled into the caller's.
                 let mut made = String::new();
@@ -566,7 +566,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                 let call = element(self.plan, n, f)?;
                 let args: String = args.iter().map(|a| format!(", {a}")).collect();
                 let chosen = choices(self.plan, n);
-                let made = format!("{call}({chosen}&*{node}{args})");
+                let made = format!("{call}({chosen}&*{instance}{args})");
                 // Giving the parts its type gives itself there, through its type's `given`.
                 let made = match given(self.plan, n, f)? {
                     Some((given, bits)) => format!("{given}({made}, {bits})"),
@@ -583,13 +583,13 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             let (index, args) = ("px, extent", args.iter().map(|a| format!(", {a}")).collect::<String>());
             // The value's type pinned by its slot's `at`: a generic element function (one
             // over the parts its type holds) is then called as the type held there.
-            let slot = self.plan.nodes[n].decl.functions[f].writes.iter().find_map(|w| match *w {
-                Write::Output { port, how: Out::One } => Some(self.plan.nodes[n].slots[port]),
+            let slot = self.plan.instances[n].decl.functions[f].writes.iter().find_map(|w| match *w {
+                Write::Output { port, how: Out::One } => Some(self.plan.instances[n].slots[port]),
                 _ => None,
             });
             let value = match slot.and_then(|s| port_fn(self.plan, s, "at").ok()) {
-                Some(at) => format!("typed({at}, {call}&*{node}, {index}{args}))"),
-                None => format!("{call}&*{node}, {index}{args})"),
+                Some(at) => format!("typed({at}, {call}&*{instance}, {index}{args}))"),
+                None => format!("{call}&*{instance}, {index}{args})"),
             };
             // Fused, written in the form of its type as unfused.
             let value = slot.map_or(value.clone(), |s| formed(self.plan, n, s, &value));
@@ -598,10 +598,10 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
         }
     }
     buildable(plan, n, f, true, None)?;
-    let node = &plan.nodes[n];
-    let decl = &node.decl.functions[f];
+    let instance = &plan.instances[n];
+    let decl = &instance.decl.functions[f];
     let mut w = Gen { plan, binds: vec![], pre: String::new(), locals: 0, made: vec![] };
-    let me = w.node(n, if decl.writes_state() { "node_mut" } else { "node" });
+    let me = w.instance(n, if decl.writes_state() { "instance_mut" } else { "instance" });
     let me = if decl.writes_state() { format!("&mut *{me}") } else { format!("&*{me}") };
     let mut body = String::new();
     let mut args = w.args(n, f, &mut body)?;
@@ -616,14 +616,14 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             )
         }),
         Domain::Items { input } => {
-            let slot = node.bound[input].expect("checked by `buildable`");
+            let slot = instance.bound[input].expect("checked by `buildable`");
             // Of the value as its code takes it: the local its argument is read from.
-            let (held, took) = taken(node, input);
+            let (held, took) = taken(instance, input);
             let len = named_fn(&plan.ports[slot].holding(took), "len")?;
-            let optional = node.decl.inputs[input].need != Need::Always;
+            let optional = instance.decl.inputs[input].need != Need::Always;
             let get = if optional { "input_if" } else { "input" };
             let v = w.taken(slot, get, (held, took), optional, None)?;
-            let got = if optional { ".expect(\"items this frame\")" } else { "" };
+            let got = if optional { ".expect(\"items this run\")" } else { "" };
             writeln!(w.pre, "    let count = {len}({v}{got}) as u32;").unwrap();
             let looped = |body: &str| format!("    for i in 0..count as usize {{\n{body}    }}\n");
             ("i as u32, count, extent", looped)
@@ -642,7 +642,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
     let mut grids = matches!(decl.domain, Domain::Grid(_)) as usize;
     for (k, x) in decl.writes.iter().enumerate() {
         let Some((port, how)) = x.output() else { continue };
-        let slot = node.slots[port];
+        let slot = instance.slots[port];
         writeln!(lists, "    let mut o{k} = Vec::new();").unwrap();
         if Some(k) != returned {
             args.push(format!("&mut o{k}"));
@@ -665,7 +665,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             Out::One | Out::Emit | Out::Work => {
                 let collect = port_fn(plan, slot, "collect")?;
                 if how == Out::One && Some(k) != returned {
-                    let name = &node.decl.outputs[port].name;
+                    let name = &instance.decl.outputs[port].name;
                     writeln!(counted, "    assert_eq!(o{k}.len(), o{}.len(), \"`{name}`: one value per call\");", returned.expect("one is returned")).unwrap();
                 }
                 // The one returned is in its form already.
@@ -707,9 +707,9 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                     // The fold through this API's code of the combine the element's type states.
                     Combine::Stated => {
                         let c = plan.ports[slot].stored.and_then(|s| s.combine);
-                        let c = c.expect("refused when the node was made: its type states a combine");
+                        let c = c.expect("refused when the node instance was made: its type states a combine");
                         let at = extension::COMBINES.iter().position(|x| x.0 == c.name);
-                        let at = at.expect("refused when the node was made: the extension holds it");
+                        let at = at.expect("refused when the node instance was made: the extension holds it");
                         let fold = format!("let v = match landed[k].take() {{\n                \
                                             Some((_, a)) => {ext}::combined(a, v, {at}),\n                \
                                             None => v,\n            }};");
@@ -736,9 +736,9 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
     let args = format!("{}{args}", choices(plan, n));
     let value = format!("{call}({args})");
     let (value, keep) = match returned.map(|k| (k, decl.writes[k])) {
-        Some((k, Write::Output { port, .. })) => (formed(plan, n, node.slots[port], &value), format!("o{k}.push(value);")),
+        Some((k, Write::Output { port, .. })) => (formed(plan, n, instance.slots[port], &value), format!("o{k}.push(value);")),
         Some((k, Write::Unread { port, .. })) => {
-            let collect = port_fn(plan, node.slots[port], "collect")?;
+            let collect = port_fn(plan, instance.slots[port], "collect")?;
             (value, format!("if false {{\n            let _ = {collect}(vec![value]);\n        }}\n        o{k}.push(());"))
         }
         Some((_, Write::State)) | None => (value, "let () = value;".into()),
@@ -747,11 +747,11 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
     let looped = looped(&body);
     // Its nodes taken first: asked only whether their objects are of the types its code takes
     // (`Group::probing`), it returns then.
-    let (nodes, rest): (Vec<&str>, Vec<&str>) =
-        w.pre.lines().partition(|l| l.contains(" = g.node(") || l.contains(" = g.node_mut("));
+    let (instances, rest): (Vec<&str>, Vec<&str>) =
+        w.pre.lines().partition(|l| l.contains(" = g.instance(") || l.contains(" = g.instance_mut("));
     let pre = format!(
         "{}    if g.probing() {{\n        return;\n    }}\n{}",
-        nodes.iter().map(|l| format!("{l}\n")).collect::<String>(),
+        instances.iter().map(|l| format!("{l}\n")).collect::<String>(),
         rest.iter().map(|l| format!("{l}\n")).collect::<String>()
     );
     let text = format!(
@@ -762,18 +762,18 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
     Ok((text, w.binds))
 }
 
-/// The code of `e`, a value node `n` writes to slot `slot`, in the form of the slot's type where
-/// it states one ([`mr_core::Element::FORM`]): this API's extension's code of it
+/// The code of `e`, a value node instance `n` writes to slot `slot`, in the form of the slot's type
+/// where it states one ([`mr_core::Element::FORM`]): this API's extension's code of it
 /// ([`extension::formed`]), the form's knobs reaching `n` as constants.
 fn formed(plan: &Plan, n: usize, slot: usize, e: &str) -> String {
     let Some(form) = plan.ports[slot].stored.and_then(|s| s.form) else { return e.to_string() };
-    let at = extension::FORMS.iter().position(|f| f.0 == form.name).expect("refused when the node was made");
-    let knobs: Vec<String> = form.values(&plan.nodes[n].knobs).iter().map(|v| format!("{v:?}f64")).collect();
+    let at = extension::FORMS.iter().position(|f| f.0 == form.name).expect("refused when the node instance was made");
+    let knobs: Vec<String> = form.values(&plan.instances[n].knobs).iter().map(|v| format!("{v:?}f64")).collect();
     format!("::{}::extension::formed({e}, {at}, &[{}])", module_path!(), knobs.join(", "))
 }
 
 /// What every build may call: `typed` gives `e`, its type the element `at` gives (what a fused
-/// writer's value is pinned by); `absent` gives no value, of the dynamic form `open` gives.
+/// writer's value is pinned by); `absent` gives no value, of the dynamic code `open` gives.
 const HELPERS: &str = "#[allow(dead_code)]\n#[inline(always)]\nfn typed<V: ?Sized, E>(_: for<'a> fn(&'a V, usize) -> &'a E, e: E) -> E {\n    e\n}\n\
     #[allow(dead_code)]\n#[inline(always)]\nfn absent<'a, V: ?Sized, D: ?Sized>(_: fn(&'a V) -> &'a D) -> Option<&'a D> {\n    None\n}\n";
 
@@ -1090,26 +1090,26 @@ fn errors(said: &str) -> String {
 }
 
 impl Backend for Scalar {
-    fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
-        node.call(f, io);
+    fn call(&self, instance: &mut dyn DynInstance, f: usize, io: &mut Io) {
+        instance.call(f, io);
     }
     fn source(&self, plan: &Plan, n: usize, f: usize) -> Option<String> {
         source(plan, n, f).ok().map(|(src, _)| src)
     }
-    fn sources_of(&self, plan: &Plan, node: &str) -> (Named, Named) {
-        sources_of(plan, node)
+    fn sources_of(&self, plan: &Plan, instance: &str) -> (Named, Named) {
+        sources_of(plan, instance)
     }
     fn type_checked(&self, units: &[(String, String)]) -> Named {
         type_checked(units)
     }
     fn can_fuse(&self, plan: &Plan, (n, f): (usize, usize), (p, g): (usize, usize)) -> Result<(), String> {
         // The slot the reader reads in place: the one the writer writes.
-        let shared = plan.nodes[p].decl.functions[g].writes.iter().find_map(|w| match *w {
-            Write::Output { port, .. } => Some(plan.nodes[p].slots[port]),
+        let shared = plan.instances[p].decl.functions[g].writes.iter().find_map(|w| match *w {
+            Write::Output { port, .. } => Some(plan.instances[p].slots[port]),
             Write::Unread { .. } | Write::State => None,
         });
         // A reader giving open functions is itself computed in place, inside its callers.
-        let reader = plan.nodes[n].decl.functions[f].domain != Domain::Open;
+        let reader = plan.instances[n].decl.functions[f].domain != Domain::Open;
         buildable(plan, n, f, reader, shared)?;
         buildable(plan, p, g, false, None)
     }
@@ -1163,7 +1163,7 @@ pub fn api() -> ApiDecl {
             // to land wins (the node's own code and the built loop alike). Of a node on a work
             // group the earlier member's wins: the first of the whole set where each member's
             // share is one run of it, maybe a later one where a type splits it interleaved.
-            ties: &[Tie { combine: Combine::Nearest, case: "tie", mode: "first" }],
+            ties: &[Tie { combine: Combine::Nearest, case: "hits_at_one_distance", mode: "first_listed" }],
             // Each function runs once per call, whatever it scatters.
             repeats: &[],
             // A band is its node's own code over the band's calls, a loop of any length.
@@ -1185,24 +1185,25 @@ pub fn api() -> ApiDecl {
 
 use mr_core::backend::Named;
 
-/// The sources of the build of every scalar function of node `node` of `plan`, as named
-/// `NODE.FUNCTION`, for [`type_checked`], and each function that has none with why: an open
+/// The sources of the build of every scalar function of node instance `instance` of `plan`, as
+/// named
+/// `INSTANCE.FUNCTION`, for [`type_checked`], and each function that has none with why: an open
 /// function is computed only inside its callers' builds, a refused one says why.
-fn sources_of(plan: &Plan, node: &str) -> (Named, Named) {
+fn sources_of(plan: &Plan, instance: &str) -> (Named, Named) {
     let (mut made, mut left) = (vec![], vec![]);
-    let Some(n) = plan.nodes.iter().position(|p| p.id == node) else { return (made, left) };
-    for f in 0..plan.nodes[n].decl.functions.len() {
-        if plan.nodes[n].decl.code("scalar").is_none() {
+    let Some(n) = plan.instances.iter().position(|p| p.id == instance) else { return (made, left) };
+    for f in 0..plan.instances[n].decl.functions.len() {
+        if plan.instances[n].decl.code("scalar").is_none() {
             continue;
         }
         let name = plan.name(n, f);
-        if plan.nodes[n].decl.functions[f].domain == Domain::Open {
+        if plan.instances[n].decl.functions[f].domain == Domain::Open {
             left.push((name, "open: built only inside its callers".into()));
             continue;
         }
         // As the declaration check says: built are functions over a grid and those calling
         // open functions; any other runs by its node's object.
-        let decl = &plan.nodes[n].decl.functions[f];
+        let decl = &plan.instances[n].decl.functions[f];
         let calls = decl.reads.iter().any(|r| matches!(r, Read::Input { how: Access::Calls, .. }));
         if !calls && !matches!(decl.domain, Domain::Grid(_)) {
             left.push((name, "never built: not over a grid and calling no open function".into()));

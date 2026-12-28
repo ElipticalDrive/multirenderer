@@ -1,5 +1,5 @@
-//! The topology a program runs over: the units it uses, stated through the API
-//! ([`crate::structure`]) as every other object is.
+//! The topology a pipeline runs over: the units it uses, stated through the API
+//! ([`crate::pipeline`]) as every other object is.
 //!
 //! A unit is a domain of control: some cores of the machine's CPU (a number of them, or the
 //! whole CPU), or the domain of control of a device the system does not run on itself. One rule
@@ -8,23 +8,23 @@
 //!
 //! - A unit living on the device the system itself runs on owns cores of it: as many as it
 //!   states ([`UnitSpec::cores`]), of its own; stating none, the whole CPU, which is the same
-//!   cores for every unit that does, of every program of the process.
+//!   cores for every unit that does, of every pipeline of the process.
 //! - Any other unit owns none. Its work is submitted from the cores of the unit driving it: the
 //!   one it states ([`UnitSpec::driver`]), else the default unit; where that owns none, the
 //!   whole CPU.
 //!
 //! Units may together own more cores than the machine has: they run, sharing them as the
-//! operating system does, and the program says so, naming both numbers
-//! ([`crate::Program::cores_over`]).
+//! operating system does, and the pipeline says so, naming both numbers
+//! ([`crate::CompiledPipeline::cores_over`]).
 //!
 //! Units may stand together in the place of one, a work group ([`UnitSpec::members`]): it owns
 //! nothing itself, and a node placed on it is run by each member, on its own cores, over a piece
 //! of what it reads ([`crate::split`]).
 //!
 //! A node runs on the unit it is placed on; placed nowhere, on the default unit: the one the
-//! program states ([`Topology::default`]), else the whole CPU. No node knows its unit.
+//! pipeline states ([`Topology::default`]), else the whole CPU. No node knows its unit.
 //!
-//! A unit is part of a machine: this one, or a far one the program names
+//! A unit is part of a machine: this one, or a far one the pipeline names
 //! ([`Machine::Far`]), whose address the run gives ([`crate::far`]). Units on one machine share
 //! its memory; an edge between units on different machines is a gate with a real far end. A far
 //! one may name a fallback ([`Fallback`]), a unit of this machine its nodes run on where it does
@@ -35,10 +35,10 @@ use crate::{Invalid, Library, Why, source::Places};
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum Machine {
-    /// The one the program runs on.
+    /// The one the pipeline runs on.
     #[default]
     This,
-    /// Another, by the name the program gives it; where it is, the run says
+    /// Another, by the name the pipeline gives it; where it is, the run says
     /// ([`crate::far::reach`]).
     Far(String),
 }
@@ -62,10 +62,10 @@ impl std::fmt::Display for Machine {
     }
 }
 
-/// A unit as a program states it (see the module's documentation).
+/// A unit as a pipeline states it (see the module's documentation).
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct UnitSpec {
-    /// Its name in the structure.
+    /// Its name in the pipeline.
     pub name: String,
     /// The machine it is part of.
     pub machine: Machine,
@@ -78,7 +78,7 @@ pub struct UnitSpec {
     /// For a work group, the units standing together in it, in the order of their pieces; it
     /// states nothing else (empty: a unit of its own).
     pub members: Vec<String>,
-    /// Where the program said it.
+    /// Where the pipeline said it.
     pub places: Places,
 }
 
@@ -98,15 +98,15 @@ impl UnitSpec {
 /// ([`crate::far`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Fallback {
-    /// The far machine, by its name in the program.
+    /// The far machine, by its name in the pipeline.
     pub machine: String,
-    /// The unit, by its name in the structure.
+    /// The unit, by its name in the pipeline.
     pub unit: String,
-    /// Where the program said it.
+    /// Where the pipeline said it.
     pub places: Places,
 }
 
-/// The units a program uses.
+/// The units a pipeline uses.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Topology {
     /// Its units, in the order they were created.
@@ -123,10 +123,10 @@ impl Topology {
         self.units.iter().find(|u| u.name == name)
     }
 
-    /// The machine node `node` runs on: its unit's, else the default unit's.
-    pub fn machine_of(&self, node: &crate::structure::NodeSpec) -> &Machine {
+    /// The machine node instance `instance` runs on: its unit's, else the default unit's.
+    pub fn machine_of(&self, instance: &crate::pipeline::InstanceSpec) -> &Machine {
         static THIS: Machine = Machine::This;
-        let unit = node.unit.as_deref().or(self.default.as_deref());
+        let unit = instance.unit.as_deref().or(self.default.as_deref());
         unit.and_then(|u| self.unit(u)).map_or(&THIS, |u| self.machine(u))
     }
 
@@ -299,7 +299,7 @@ pub(crate) struct Driven {
     pub(crate) refused: Vec<Invalid>,
 }
 
-/// What a group of cores ran for a program so far ([`crate::Program::ran_on`]).
+/// What a group of cores ran for a pipeline so far ([`crate::CompiledPipeline::ran_on`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RanOn {
     /// The units whose work it runs: those owning it, those it drives.

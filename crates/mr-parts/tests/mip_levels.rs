@@ -3,7 +3,7 @@
 //! image as before; the feature requested with no levels fed is not supported (refused). Every
 //! shader reads them so, on the CPU and on the GPU, and a mesh as a block: by how far its
 //! coordinates go per unit of the world, where a copy of it is placed.
-use mr_core::{BuiltStructure, Options, Program};
+use mr_core::{BuiltPipeline, Options, CompiledPipeline};
 use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_testing::{built, placed, spine, unopened};
@@ -19,7 +19,7 @@ const SIDE: u32 = 33;
 /// A pipeline of the type references with textures on the world with pictures per side, the view
 /// requesting mip levels and the footprint when `asked`, the levels fed when `levels`, seen far
 /// away and aslant.
-fn scene(asked: bool, levels: bool) -> BuiltStructure {
+fn scene(asked: bool, levels: bool) -> BuiltPipeline {
     built(|s| {
         let view = s.input("camera data").named("view").field("w", f64::from(SIDE)).field("h", f64::from(SIDE));
         let view = view.field("x", -30).field("y", 12).field("z", -40).field("tx", 2.5).field("ty", 0.5);
@@ -44,19 +44,19 @@ fn scene(asked: bool, levels: bool) -> BuiltStructure {
 }
 
 /// `g` compiled; why it is refused, `None` where its devices cannot be opened here.
-fn compiled(g: &BuiltStructure) -> Result<Program, Option<String>> {
+fn compiled(g: &BuiltPipeline) -> Result<CompiledPipeline, Option<String>> {
     let sources = recorded::Sources::default();
     let options = Options::default();
-    Program::compile_with(g, &recorded::library(&sources), options).map_err(|e| (!unopened(&e)).then(|| format!("{e:?}")))
+    CompiledPipeline::compile_with(g, &recorded::library(&sources), options).map_err(|e| (!unopened(&e)).then(|| format!("{e:?}")))
 }
 
 /// The image `g` gives; `None` where its devices cannot be opened here.
-fn image(g: &BuiltStructure) -> Option<Vec<u32>> {
+fn image(g: &BuiltPipeline) -> Option<Vec<u32>> {
     image_among(g, &mr_parts::worlds())
 }
 
 /// [`image`], the world with pictures per side taken from `all`.
-fn image_among(g: &BuiltStructure, all: &[(&'static str, mr_parts::World)]) -> Option<Vec<u32>> {
+fn image_among(g: &BuiltPipeline, all: &[(&'static str, mr_parts::World)]) -> Option<Vec<u32>> {
     let p = match compiled(g) {
         Ok(p) => p,
         Err(None) => return None,
@@ -86,9 +86,9 @@ fn the_reference_shows_far_textures_by_their_means() {
 /// `shader` (a shader of either type) on the world with pictures per side, seen far away and
 /// aslant, the view requesting mip levels and the footprint when `asked` (the levels fed), the
 /// stages but the levels on the GPU when `gpu`. Its other inputs are wired by their names.
-fn shaded(shader: Nodes, asked: bool, gpu: bool) -> BuiltStructure {
+fn shaded(shader: Nodes, asked: bool, gpu: bool) -> BuiltPipeline {
     let lib = mr_parts::library();
-    let c = lib.component(shader.name()).expect("a shader");
+    let c = lib.node(shader.name()).expect("a shader");
     let ports: Vec<&str> = c.inputs.iter().map(|p| p.name).collect();
     // Lighting requested where it is a feature of the shader (a shader always lit states none).
     let lit = c.inputs.iter().any(|p| p.only_with.iter().any(|f| f.name == "lighting"));
@@ -212,8 +212,8 @@ fn middle(far: f32, mesh: Option<&[f32]>, parts: Parts, gpu: bool) -> Option<[f3
     aslant([far, 0.0], 1, mesh, parts, gpu)
 }
 
-/// The structure [`aslant`] shows, all but the mesh's own query on the GPU where `gpu`.
-fn square([far, lean]: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: Parts, gpu: bool) -> BuiltStructure {
+/// The pipeline [`aslant`] shows, all but the mesh's own query on the GPU where `gpu`.
+fn square([far, lean]: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: Parts, gpu: bool) -> BuiltPipeline {
     let (rays, shader, walk, tris, mapped) = parts;
     built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]));
@@ -271,7 +271,7 @@ fn aslant(from: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: Parts, gpu: bo
     let mut worlds = mr_parts::worlds();
     worlds.retain(|w| w.0 == mr_testing::pictured_by_side());
     worlds[0].1.feed = sixteen;
-    let fed = |p: Program| {
+    let fed = |p: CompiledPipeline| {
         let own = |name: &str| ["mesh", "copies"].contains(&name);
         let inputs: Vec<_> = p.inputs().iter().filter(|i| !own(&i.0)).cloned().collect();
         let chosen: Vec<_> = inputs.iter().map(|i| (i.0.clone(), worlds[0].0.to_string())).collect();

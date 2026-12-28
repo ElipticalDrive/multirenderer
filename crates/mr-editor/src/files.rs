@@ -18,7 +18,7 @@ type Work = Box<dyn FnOnce() -> Then + Send>;
 pub enum Way {
     Read,
     Write,
-    /// Reads a file for the editor itself (what the chooser shows of a program): no command
+    /// Reads a file for the editor itself (what the chooser shows of a pipeline): no command
     /// waits for it, and the toolbar does not say it.
     Aside,
     /// Writes a file of the editor's own (what it keeps): as little waited for or said.

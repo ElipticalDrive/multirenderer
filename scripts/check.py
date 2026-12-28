@@ -7,7 +7,7 @@ CPU it uses (`checktimes.most`; `hang --self-check` plants both, and runs wantin
 machine); a cargo of a test waiting 5 minutes for a file lock is said, with who holds it.
 A score worse than its record fails nothing: every run judging scores says each, whole, under a
 heading of its own, though the tests passed.
-Before each step (and each stage of `component`) whose usual time passes 30 s, one line says its
+Before each step (and each stage of `node`) whose usual time passes 30 s, one line says its
 expected time (the median of its last passing runs); before one not run yet, that no estimate
 exists yet.
 
@@ -15,7 +15,7 @@ exists yet.
   (a FILE named `units`: every library's and binary's own unit tests and the documentation
   examples of the libraries that are only dylibs, which no tests/ file runs)
   scripts/check.py one NAME...
-  scripts/check.py component NAME [--no-record]
+  scripts/check.py node NAME [--no-record]
   scripts/check.py changed [BASE] [--no-record] [--else ARG...] | changed --self-check
   scripts/check.py records [--self-check]
   scripts/check.py counts [DIR...]
@@ -28,7 +28,7 @@ A run that ends, by itself, by a signal or as its caller dies, leaves no process
 Default: spec layout build clippy test. `layout`: the lint of where everything lies
 (`scripts/layout.py`). `spec`: the lint of the constitution, docs/architecture/
 (`scripts/spec.py`), and of the scripts beside it over made cases (`--self-check`), the skeletons of
-`scripts/new_component.py` built too where the change touches what makes them (`SKELETONS`). `build`: the workspace and its tests in the `verify` profile
+`scripts/new_node.py` built too where the change touches what makes them (`SKELETONS`). `build`: the workspace and its tests in the `verify` profile
 (optimised, debug assertions and overflow checks on), warnings count as failures. `clippy`:
 clippy over the workspace, then over the program alone, without the parts planted for tests, every
 warning a failure. Clippy brings the cross-check of one Windows
@@ -41,43 +41,43 @@ carry its directory and `.rs` (dropped), one matching no test file of the worksp
 error before anything is built, and a run of names in which no test ran fails. `release`:
 the release build of the program, no part planted for tests in it. `windows`: zero-warning
 cross-checks for both Windows targets (installed by `rust-toolchain.toml`) when named (or by `all`). `all`: everything. `one NAME...`: the
-components named alone, side by side, as the whole run checks every component (its known answers, its check against its reference, its scores
-printed and guarded against its record: references.rs `the_components_mr_check_one_names`; a
+nodes named alone, side by side, as the whole run checks every node (its known answers, its check against its reference, its scores
+printed and guarded against its record: references.rs `the_nodes_mr_check_one_names`; a
 probe, having no reference of its type, through the first technique whose output it probes,
 said so), and by name where the run held over 4 GB of memory.
-`component NAME`: everything a new component meets, cheapest first, stopping at the first
-failure (the message leads with the component and the stage), the seconds of each stage
-said: (0) clippy over the workspace, failing on a lint in the component's directory (its unit
+`node NAME`: everything a new node meets, cheapest first, stopping at the first
+failure (the message leads with the node and the stage), the seconds of each stage
+said: (0) clippy over the workspace, failing on a lint in the node's directory (its unit
 tests included; a lint elsewhere is said, not failed); (a) its own unit tests
-(`components::NAME::` of the library's tests); (b) the binding
-and metadata rules asked of its directory alone (tests/component.rs: the naming rule, the
+(`nodes::NAME::` of the library's tests); (b) the binding
+and metadata rules asked of its directory alone (tests/node.rs: the naming rule, the
 library's refusals, undeclared state reads) and the library's knobs' defaults and ranges; (c) its WGSL linted (directive lines, builtin
 names at module scope, WGSL's grammar); (d) `one NAME`; (e) its `linked.rs`, where it has one; (f) it stands in the place of its
-type's context in the shipped structures or, where that cannot show it, of the smallest other that
-can, at every placement its code offers (swaps.rs for the one name); (g) sampled structures grown
+type's context in the shipped pipelines or, where that cannot show it, of the smallest other that
+can, at every placement its code offers (swaps.rs for the one name); (g) sampled pipelines grown
 from it (sampled.rs for the one name, a few). The scores (d) made are its record, written by (d)
 once all of it passed (`--no-record`: not; a worse one too, the record's diff showing it), each key below 100 %
-of a component whose declaration states no loss (`Component::loss`; the test says
+of a node whose declaration states no loss (`Node::loss`; the test says
 `unstated loss:`) printed loudly, last. Nothing is built after the tests' own build: that is what
 `target/verify` holds then.
 `records`: the scan of the score records against what the checks give now, by the binary built
-with the feature `planted` as the tests build the library, every component checked: each component whose record lacks keys its checks
+with the feature `planted` as the tests build the library, every node checked: each node whose record lacks keys its checks
 give now (`no record yet`), and each failure of the guard (failed, gone, comparing less than
-recorded, or on fewer elements than now, so on older inputs), per component; it fails on any (record anew: `component NAME`; a gone key or one
+recorded, or on fewer elements than now, so on older inputs), per node; it fails on any (record anew: `node NAME`; a gone key or one
 comparing less: `multirenderer scores record NAME`). Worse scores are said and fail nothing.
 `--self-check`: its reading of the
 binary's lines, on made lines, alone.
 `changed`: the gate chosen from the paths changed since BASE (default: the merge base with
 origin/main; `git diff --name-only BASE` and the untracked files), one line saying which and
-why: `component NAME` for each component when every path is a component's own and each is
+why: `node NAME` for each node when every path is a node's own and each is
 named nowhere outside its own paths (the rule: scripts/changed.py), else the fallback, the
 arguments after `--else` (default: `clippy test units binding`, the test files the change
 touches, those holding the contract of the kind of part it touches, and `references` where it touches
-code every score hangs on: not where all it touches of that is a new node or edge type that new
-parts alone reach), and beside it `component
-NAME` for each component touched or added, whatever else changed; when every path is
-components' own but some are named elsewhere, the fallback also runs the test files naming
-them. A component so gated that has no record fails, told the command that makes it. Those a changed component judges (their recorded scores are
+code every score hangs on: not where all it touches of that is a new node instance or edge type that new
+parts alone reach), and beside it `node
+NAME` for each node touched or added, whatever else changed; when every path is
+nodes' own but some are named elsewhere, the fallback also runs the test files naming
+them. A node so gated that has no record fails, told the command that makes it. Those a changed node judges (their recorded scores are
 against it) and that are not gated themselves are scored against their records in one run of
 the test of `one`, nothing recorded: one comparing less than recorded fails, as does one not scored, by
 name; not run where `references` is among the fallback's tests, which scores every one. `--self-check`: the choice over made path lists, alone.
@@ -87,7 +87,7 @@ names where it was. `MR_CHECK_SHARD=N` (CI sets it): each test module run as pro
 most N tests each. `MR_CHECK_PART=I/N` (CI sets it): every N-th of the test processes, from the
 I-th, so N machines hold the whole run between them. `counts [DIR...]` (CI's last job, over the
 shares' uploaded logs; locally over target/logs): the counts divided tests report
-(`mr_core::check::whole_count`; every name found in any share's file) summed over the N shares'
+(`mr_core::scoring::whole_count`; every name found in any share's file) summed over the N shares'
 files `counts-I-of-N.txt` found under the directories; it fails naming a count that sums to zero, a share without its file
 or without a count another share has (a killed or red share), and a directory with no counts at all."""
 import collections
@@ -127,17 +127,17 @@ changed_args = []
 if what[0] == "changed":
     what, changed_args = ["changed"], what[1:]
 if what[0] == "one" and len(what) < 2:
-    sys.exit("one: name a component")
+    sys.exit("one: name a node")
 if what[0] == "records" and what[1:] not in ([], ["--self-check"]):
     sys.exit("records: no argument but perhaps --self-check")
-if what[0] == "component" and len(what) not in (2, 3) or what[0] == "component" and what[2:] not in ([], ["--no-record"]):
-    sys.exit("component: name one component (and perhaps --no-record)")
+if what[0] == "node" and len(what) not in (2, 3) or what[0] == "node" and what[2:] not in ([], ["--no-record"]):
+    sys.exit("node: name one node (and perhaps --no-record)")
 if "all" in what:
     what = ["spec", "layout", "build", "clippy", "test", "release", "windows"]
 STEPS = {"spec", "layout", "build", "clippy", "test", "release", "windows"}
 # Clippy brings a Windows cross-check with it: code gated by platform is otherwise seen by CI
 # alone. Brought so, it checks one target (the code gated by `windows` is the same for both, and
-# the second costs as much again: 15 s of CPU after a one-line change in a component); `windows`
+# the second costs as much again: 15 s of CPU after a one-line change in a node); `windows`
 # named, or `all`, checks both.
 TARGETS = ("x86_64-pc-windows-gnu", "x86_64-pc-windows-msvc")
 if "windows" not in what:
@@ -150,7 +150,7 @@ for i, w in enumerate(what):
     if w not in STEPS and i and (what[i - 1] == "test" or what[i - 1] in files):
         files.append(w)
 what = [w for w in what if w not in files]
-if what[0] not in ("one", "component", "records", "changed", "counts", "hang"):
+if what[0] not in ("one", "node", "records", "changed", "counts", "hang"):
     # Before anything runs: a word left out (`clippy units` for `clippy test units`) costs no run.
     if unknown := [w for w in what if w not in STEPS]:
         sys.exit(f"unknown: {' '.join(unknown)} (test files are named after `test`)")
@@ -358,12 +358,12 @@ def heavy(module):
     return place([("mr-check-memory.lock", gb)], f"{gb} GB of memory for {module}, and no other checkout's run of its size")
 
 
-# Past this (GB) the check of a component alone is said to hold much (`one`).
+# Past this (GB) the check of a node alone is said to hold much (`one`).
 MUCH_GB = 4
 
 
 def says_much(names, gb):
-    """That one process checking the components `names` held `gb` GB, by name, where that is much; else ''."""
+    """That one process checking the nodes `names` held `gb` GB, by name, where that is much; else ''."""
     if gb <= MUCH_GB:
         return ""
     return (f"HOLDS MUCH, failing nothing: checking {' '.join(names)} took {gb:.0f} GB (usual: under {MUCH_GB}); "
@@ -487,7 +487,7 @@ def hang_watch(pid, limit, stop, log=None, poll=5.0, held=HELD, say=print, most=
 def place_self_check():
     """Of two planted runs wanting one place ([`place`]) the second begins only once the first has
     ended, and one lacking its memory only once that is available; each waiting is marked as
-    queued meanwhile and says so once. A component's check holding much is said by its name."""
+    queued meanwhile and says so once. A node's check holding much is said by its name."""
     import tempfile
     at = pathlib.Path(tempfile.mkdtemp())
     (at / "queued").mkdir()
@@ -632,7 +632,7 @@ def cargo_now(args, log, env, most):
 # share between the threads of one binary. Run one after the other they took 300 s, 112 s of
 # them `spine` and 54 s `asynchronous`.
 # Runs of several checkouts at once share the cores as tokens (mr_core::cores) and wait for
-# nothing else: two at once (cases, spine, binding, component, swaps) took 61 and 66 s, where one
+# nothing else: two at once (cases, spine, binding, node, swaps) took 61 and 66 s, where one
 # place for the runs holding heavy modules made it 42 and 88 s, and a place held only while such
 # a module ran 81 and 85 s.
 JOBS = max(2, min(6, (os.cpu_count() or 4) // 4))
@@ -646,7 +646,7 @@ LONGEST = ("references", "swaps", "fuzz", "sampled", "spine", "cases")
 SHARD = int(os.environ.get("MR_CHECK_SHARD", "0"))
 
 
-# Tests that divide themselves over CI's shares (`mr_core::check::my_share`: each runs its
+# Tests that divide themselves over CI's shares (`mr_core::scoring::my_share`: each runs its
 # slice of its items, by MR_CHECK_PART): every share runs each of them, in a process of its own,
 # and the dealing of the other test processes leaves them out. Declare a test that divides
 # itself here.
@@ -895,14 +895,14 @@ def run_tests(files):
 
 
 def lead(t):
-    """The component and key a failure's text names first, as `COMPONENT: KEY;` ('' if none):
+    """The node and key a failure's text names first, as `NODE: KEY;` ('' if none):
     a score's key (`NAME vs REFERENCE (placement)`, as references, the guard and fuzz say it),
-    a swap's node (`FILE: node `ID` as `NAME``, the component second) or a sampled structure's
+    a swap's node instance (`FILE: instance `ID` as `NAME``, the node second) or a sampled pipeline's
     seed (`seed N: ...`, the key alone)."""
     found = []
     if m := re.search(r"\b(\w+) vs \w+ \([^)\n]*\)", t):
         found.append((m.start(), f"{m[1]}: {m[0]};"))
-    if m := re.search(r'([^\s"]+: node `[^`]+`) as `(\w+)`', t):
+    if m := re.search(r'([^\s"]+: node instance `[^`]+`) as `(\w+)`', t):
         found.append((m.start(), f"{m[2]}: {m[1]};"))
     if m := re.search(r"\b(seed \d+):", t):
         found.append((m.start(), f"{m[1]};"))
@@ -911,7 +911,7 @@ def lead(t):
 
 # What leads a worse score's line, said by the guard past the test harness's capture (mr-core
 # guard.rs `WORSE`), that of one whose record is older than its inputs (`OLDER`), that of a corner case answered otherwise than stated (`OTHERWISE`), of a knob
-# no code reads (`UNREAD`), and of a feature or knob a component declares and ignores (`IGNORED`).
+# no code reads (`UNREAD`), and of a feature or knob a node declares and ignores (`IGNORED`).
 WORSE = "worse than recorded: "
 OLDER = "recorded on other inputs: "
 OTHERWISE = "otherwise than stated: "
@@ -992,12 +992,12 @@ def compiled(name, s, t):
 def one(names, alone=True, record=False, judged=False):
     """`one NAME...` (see the doc): prints what the test printed and the totals; whether it
     failed, and what the test printed. `alone`: the plain library built again after (what the
-    binary needs); else, a stage of `component`, of its lines only scores below 100 % and
+    binary needs); else, a stage of `node`, of its lines only scores below 100 % and
     verdicts other than equal or new at 100 % printed (`judged`: of the scores the verdicts
     alone). `record`: the scores made their record."""
     log = logs / ("test-judged.log" if judged else "test-one.log")
     flags = ["--workspace", "--profile", "verify"]
-    s, t = cargo(["test", "-q", *flags, *exact("references", "the_components_mr_check_one_names"),
+    s, t = cargo(["test", "-q", *flags, *exact("references", "the_nodes_mr_check_one_names"),
                   "--ignored", "--nocapture"], log,
                  {"MR_CHECK_ONE": " ".join(names), **({"MR_CHECK_RECORD": "1"} if record else {})})
     # What the test printed (its scores and verdicts), then the totals and any failure.
@@ -1007,7 +1007,7 @@ def one(names, alone=True, record=False, judged=False):
     text = "\n".join(l for l in text.splitlines() if not l.startswith(TOLD))
     said = text
     if not alone and printed:
-        # Its unstated losses are said last, by `component`.
+        # Its unstated losses are said last, by `node`.
         lines = [l for l in text.splitlines() if not l.startswith(("unstated loss: ", "scored: "))
                  and not (l.startswith("guard: ") and SCANNED["worse"] in l)]
         plain = re.compile(r": 100\.0000 % |^guard: .*: (equal to the record|no record yet; now [^;]*?(\d+)/\2)(; not fully tested: [^;]*)?$"
@@ -1027,7 +1027,7 @@ def one(names, alone=True, record=False, judged=False):
 
 
 def judged_scored(names):
-    """The scores of `names`, which changed components judge, against their records (`changed`),
+    """The scores of `names`, which changed nodes judge, against their records (`changed`),
     in one run, none recorded; the exit status: failed where one fails the guard, or one is not scored."""
     failed, said = one(names, alone=False, judged=True)
     scored = {l.removeprefix("scored: ") for l in said.splitlines() if l.startswith("scored: ")}
@@ -1073,8 +1073,8 @@ SCANNED = {"no record": ": no record yet; ", "worse": ": worse (", "failed": ": 
 
 
 def scanned(text):
-    """The binary's judged lines (`multirenderer scores`) as {component: {word: [key]}}, only the
-    words of SCANNED: a key's component is its first word (before ` vs `)."""
+    """The binary's judged lines (`multirenderer scores`) as {node: {word: [key]}}, only the
+    words of SCANNED: a key's node is its first word (before ` vs `)."""
     out = collections.defaultdict(lambda: collections.defaultdict(list))
     for l in text.splitlines():
         for word, said in SCANNED.items():
@@ -1086,13 +1086,13 @@ def scanned(text):
 
 
 def compared(text):
-    """How many keys the binary's lines (`multirenderer scores`) judge: each `COMPONENT vs REF
-    (PLACEMENT): VERDICT` line, so that no component differing is not read as nothing scanned."""
+    """How many keys the binary's lines (`multirenderer scores`) judge: each `NODE vs REF
+    (PLACEMENT): VERDICT` line, so that no node differing is not read as nothing scanned."""
     return sum(1 for l in text.splitlines() if " vs " in l and "): " in l and not l.startswith(TOLD))
 
 
 def scan_self_check():
-    """The scan's reading on made lines: each word found under its component, nothing else."""
+    """The scan's reading on made lines: each word found under its node, nothing else."""
     made = "\n".join([
         "a vs a_ref (scalar): no record yet; now colour 3/4",
         "b vs b_ref (wgsl): equal to the record",
@@ -1130,22 +1130,26 @@ def records_scan():
     totals = collections.Counter({w: sum(len(f.get(w, [])) for f in found.values()) for w in SCANNED})
     failing = any(w != "worse" for f in found.values() for w in f)
     say_worse(r.stdout)
-    print(f"records: {'FAILED' if failing or r.returncode != 0 else 'ok'} keys-compared={compared(r.stdout)} differing-components={len(found)} "
+    print(f"records: {'FAILED' if failing or r.returncode != 0 else 'ok'} keys-compared={compared(r.stdout)} differing-nodes={len(found)} "
           + " ".join(f"{w.replace(' ', '-')}={n}" for w, n in totals.items()) + f" ({took()}; {logs / 'records-scan.log'})")
     if r.returncode != 0 and not failing:
         print("\n".join((r.stdout + r.stderr).splitlines()[-20:]))
     return int(failing or r.returncode != 0)
 
 
-def component(name, record, gate=False):
-    """`component NAME` (see the doc); the exit status. `gate` (from `changed`): one without a
+def node(name, record, gate=False):
+    """`node NAME` (see the doc); the exit status. `gate` (from `changed`): one without a
     record gets none from this run and fails it."""
     flags = ["--workspace", "--profile", "verify"]
-    if not (ROOT / "crates/mr-parts/components" / name / "mod.rs").is_file():
-        sys.exit(f"component {name}: no crates/mr-parts/components/{name}/mod.rs")
-    if gate and (left := [f"{p.relative_to(ROOT)}:{n}" for p in (ROOT / "crates/mr-parts/components" / name).rglob("*.rs")
+    import layout
+    if name not in (laid := layout.nodes()):
+        sys.exit(f"node {name}: no crates/mr-parts/nodes/TYPE/.../{name}.json")
+    # Its files: its code, or its directory, and the JSON beside it.
+    at = layout.PARTS + "/" + laid[name][2]
+    files = [p for p in (ROOT / at).parent.rglob("*") if p.is_file() and (p.with_suffix("") == ROOT / at or ROOT / at in p.parents)]
+    if gate and (left := [f"{p.relative_to(ROOT)}:{n}" for p in files
                           for n, l in enumerate(p.read_text().splitlines(), 1) if "// NEW(" in l]):
-        sys.exit(f"component {name}: FAILED: copied places still to be rewritten: {', '.join(left)}")
+        sys.exit(f"node {name}: FAILED: copied places still to be rewritten: {', '.join(left)}")
     stages = []
     began = [time.monotonic()]
     at = [""]
@@ -1153,30 +1157,30 @@ def component(name, record, gate=False):
     def begin(label):
         """Before a stage: its expected time said where it passes the threshold (checktimes)."""
         at[0] = label
-        began[0] = checktimes.ahead(f"component {name} {label}")
+        began[0] = checktimes.ahead(f"node {name} {label}")
 
     def stage(failed):
         label = at[0]
         now = time.monotonic()
         stages.append(f"{label} {now - began[0]:.0f} s")
-        checktimes.behind(f"component {name} {label}", began[0], not failed)
+        checktimes.behind(f"node {name} {label}", began[0], not failed)
         if failed:
-            print(f"component {name}: FAILED at {label} (stages: {', '.join(stages)})")
+            print(f"node {name}: FAILED at {label} (stages: {', '.join(stages)})")
             sys.exit(1)
 
     begin("(0) clippy")
     # (0) Clippy, with the whole run's arguments (one cache for both): a lint in its directory
     # fails; one elsewhere is said (a crate failing before mr-parts would hide its lints).
     s, t = cargo(["clippy", "--workspace", "--all-targets", "--message-format=short", "--", "-D", "warnings"],
-                 logs / "clippy-component.log")
-    own = f"crates/mr-parts/components/{name}/"
+                 logs / "clippy-node.log")
+    own = (f"{at}/", f"{at}.rs")
     lints = sorted(set(re.findall(r"^\S+:\d+:\d+: (?:warning|error).*$", t, re.M)))
     # Cargo gives the path from the workspace's root, or whole (in a worktree): either way.
-    mine = [l for l in lints if l.startswith(own) or f"/{own}" in l.split(":", 1)[0]]
+    mine = [l for l in lints if l.startswith(own) or any(f"/{o}" in l.split(":", 1)[0] for o in own)]
     for l in mine[:40]:
         print(l)
     if s != 0 and not mine:
-        print(f"(0) {name}: clippy fails outside its directory ({len(lints)} lines, {logs / 'clippy-component.log'}):"
+        print(f"(0) {name}: clippy fails outside its directory ({len(lints)} lines, {logs / 'clippy-node.log'}):"
               " not its finding, but a crate failing before mr-parts hides its lints")
         for l in lints[:5]:
             print(" " + l)
@@ -1186,24 +1190,24 @@ def component(name, record, gate=False):
     stage(compiled("build", s, t))
     begin("(a) unit tests")
     # (a) Its own unit tests, by their module path in the library's tests.
-    s, t = cargo(["test", "-q", *flags, "--lib", "--", f"components::{name}::"], logs / "test-component-unit.log")
+    s, t = cargo(["test", "-q", *flags, "--lib", "--", laid[name][2].replace("/", "::") + "::"], logs / "test-node-unit.log")
     ran = sum(int(m[1]) + int(m[2]) for m in re.finditer(r"test result: \w+\. (\d+) passed; (\d+) failed", t))
     stage(tests(f"(a) {name}: its unit tests", s, t))
     if not ran:
         print(f" {name}: no unit test of its own; none is required, (d) judges it")
     begin("(b) rules")
-    env = {"MR_CHECK_COMPONENT": name}
-    s, t = cargo(["test", "-q", *flags, *exact("component", "its_directory_keeps_the_naming_rule",
-                  "the_library_takes_it"), "--ignored", "--nocapture"], logs / "test-component-rules.log", env)
+    env = {"MR_CHECK_NODE": name}
+    s, t = cargo(["test", "-q", *flags, *exact("node", "its_directory_keeps_the_naming_rule",
+                  "the_library_takes_it"), "--ignored", "--nocapture"], logs / "test-node-rules.log", env)
     failed = tests(f"(b) {name}: binding and metadata rules", s, t)
     # Its knobs, held by the walk over every one the library declares.
     s, t = cargo(["test", "-q", *flags, *exact("knob_ranges", "every_knob_states_its_default_and_what_it_does",
                   "every_knob_states_values_on_its_steps_and_a_walk_it_can_take", "references_state_their_techniques_ranges")],
-                 logs / "test-component-knobs.log")
+                 logs / "test-node-knobs.log")
     stage(tests(f"(b) {name}: knobs", s, t) or failed)
     begin("(c) wgsl")
-    s, t = cargo(["test", "-q", *flags, *exact("component", "its_wgsl_is_well_formed"), "--ignored"],
-                 logs / "test-component-wgsl.log", env)
+    s, t = cargo(["test", "-q", *flags, *exact("node", "its_wgsl_is_well_formed"), "--ignored"],
+                 logs / "test-node-wgsl.log", env)
     stage(tests(f"(c) {name}: its WGSL", s, t))
     begin("(d) one")
     path = ROOT / "records/node-scores" / f"{name}.txt"
@@ -1214,35 +1218,36 @@ def component(name, record, gate=False):
     if record:
         after = recorded(path)
         print(f"(d) {name}: {len(after.keys() - before.keys())} keys recorded anew, {len(after)} in {path.relative_to(ROOT)}")
-    # (e) What it says of itself linked as another crate links the library (its `linked.rs`), where it has any.
-    if (ROOT / own / "linked.rs").is_file():
+    # (e) What its type says linked as another crate links the library (its `linked.rs`), where it has any.
+    ty = laid[name][0]
+    if (ROOT / layout.PARTS / "nodes" / ty / "linked.rs").is_file():
         begin("(e) linked tests")
-        s, t = cargo(["test", "-q", *flags, "--test", "parts_tests", "--", f"linked::components::{name}::"],
-                     logs / "test-component-linked.log")
-        stage(tests(f"(e) {name}: its linked tests", s, t))
-    begin("(f) shipped structures")
-    s, t = cargo(["test", "-q", *flags, *exact("swaps", "one_component_stands_in_its_place"), "--ignored",
-                  "--nocapture"], logs / "test-component-swaps.log", env)
-    if m := re.search(r"^one component: .*$", t, re.M):
-        print(f"(f) {name}: {m[0].removeprefix('one component: ')}")
+        s, t = cargo(["test", "-q", *flags, "--test", "parts_tests", "--", f"linked::nodes::{ty}::"],
+                     logs / "test-node-linked.log")
+        stage(tests(f"(e) {name}: its type's linked tests", s, t))
+    begin("(f) shipped pipelines")
+    s, t = cargo(["test", "-q", *flags, *exact("swaps", "one_node_stands_in_its_place"), "--ignored",
+                  "--nocapture"], logs / "test-node-swaps.log", env)
+    if m := re.search(r"^one node: .*$", t, re.M):
+        print(f"(f) {name}: {m[0].removeprefix('one node: ')}")
     if s:
         panicked(t)
-    stage(tests(f"(f) {name}: in the shipped structures of its type", s, t))
-    begin("(g) sampled structures")
-    s, t = cargo(["test", "-q", *flags, *exact("sampled", "sampled_structures_drawing_one_component"), "--ignored",
-                  "--nocapture"], logs / "test-component-sampled.log", env)
-    if m := re.search(r"^one component: .*$", t, re.M):
-        print(f"(g) {name}: {m[0].removeprefix('one component: ')}")
+    stage(tests(f"(f) {name}: in the shipped pipelines of its type", s, t))
+    begin("(g) sampled pipelines")
+    s, t = cargo(["test", "-q", *flags, *exact("sampled", "sampled_pipelines_drawing_one_node"), "--ignored",
+                  "--nocapture"], logs / "test-node-sampled.log", env)
+    if m := re.search(r"^one node: .*$", t, re.M):
+        print(f"(g) {name}: {m[0].removeprefix('one node: ')}")
     if s:
         panicked(t)
-    stage(tests(f"(g) {name}: in sampled structures", s, t))
-    print(f"component {name}: ok (stages: {', '.join(stages)}{'' if record else '; scores not recorded'})")
+    stage(tests(f"(g) {name}: in sampled pipelines", s, t))
+    print(f"node {name}: ok (stages: {', '.join(stages)}{'' if record else '; scores not recorded'})")
     if unstated := [l.removeprefix("unstated loss: ") for l in said.splitlines() if l.startswith("unstated loss: ")]:
         print(f"!!! {name}: {len(unstated)} NEW KEYS BELOW 100 % and its declaration states no loss (`loss`):")
         print("!!! " + "\n!!! ".join(unstated))
     if gate and not before and changed.unrecorded(name, said):
-        print(f" FAIL component {name} has no record ({path.relative_to(ROOT)}): make it with"
-              f" `scripts/check.py component {name}` and commit it")
+        print(f" FAIL node {name} has no record ({path.relative_to(ROOT)}): make it with"
+              f" `scripts/check.py node {name}` and commit it")
         return 1
     return 0
 
@@ -1259,8 +1264,8 @@ def waited(name, run):
 rc = 0
 if what[0] == "one":
     sys.exit(waited(" ".join(what), lambda: int(one(what[1:])[0])))
-if what[0] == "component":
-    sys.exit(component(what[1], "--no-record" not in what))
+if what[0] == "node":
+    sys.exit(node(what[1], "--no-record" not in what))
 if what[0] == "records":
     sys.exit(scan_self_check() if what[1:] else waited("records", records_scan))
 def holds_tests(path):
@@ -1273,6 +1278,7 @@ def holds_tests(path):
 if what[0] == "changed":
     import changed
     import contract
+    import layout
     a = changed_args
     if a == ["--self-check"]:
         sys.exit(changed.self_check())
@@ -1284,20 +1290,20 @@ if what[0] == "changed":
         sys.exit("changed: [BASE] [--no-record] [--else ARG...], or --self-check")
     kind, chosen, names, judged, why = changed.choose(
         changed.paths(ROOT, a[0] if a else None),
-        lambda n: (ROOT / changed.COMPONENTS / n / "mod.rs").is_file(),
+        layout.nodes().__contains__,
         lambda n: changed.named_by(ROOT, n), lambda n: changed.judged_by(ROOT, n),
         *([fallback] if fallback else []), there=holds_tests, holding=contract.holding,
         **changed.new_types(ROOT, a[0] if a else None))
     if kind == "none":
         sys.exit(print(f"changed: nothing to gate ({why})"))
-    gates = [" ".join(chosen), f"component {' '.join(names)}" if names else "",
+    gates = [" ".join(chosen), f"node {' '.join(names)}" if names else "",
              f"the scores of {' '.join(judged)}, judged by what changed" if judged else ""]
     print(f"changed: {' and '.join(filter(None, gates))} ({why})")
-    if names and max(component(n, record, gate=True) for n in names):
+    if names and max(node(n, record, gate=True) for n in names):
         sys.exit(1)
     if judged and waited(f"scores of {len(judged)} judged", lambda: judged_scored(judged)):
         sys.exit(1)
-    if kind == "component":
+    if kind == "node":
         sys.exit(0)
     release()
     os.execv(sys.executable, [sys.executable, __file__, *chosen])
@@ -1315,9 +1321,9 @@ def windows_checks():
 beside = {}
 
 
-CHOOSING = [["check.py", "changed", "--self-check"], ["check.py", "ends", "--self-check"], ["new_component.py", "--self-check"], ["contract.py", "--self-check"], ["layout.py", "--self-check"]]
+CHOOSING = [["check.py", "changed", "--self-check"], ["check.py", "ends", "--self-check"], ["new_node.py", "--self-check"], ["contract.py", "--self-check"], ["layout.py", "--self-check"]]
 # What a new node's skeleton is made by: where a change touches one, a skeleton of each node type is built.
-SKELETONS = {"scripts/new_component.py", "scripts/skeleton.py", "crates/mr-core/src/structure/typed.rs", "crates/mr-core/src/model/role.rs"}
+SKELETONS = {"scripts/new_node.py", "scripts/skeleton.py", "crates/mr-core/src/pipeline/typed.rs", "crates/mr-core/src/model/role.rs"}
 
 
 def skeletons_touched():
@@ -1337,7 +1343,7 @@ def step(w):
         beside["windows"] = concurrent.futures.ThreadPoolExecutor(1).submit(windows_checks)
     if w in ("spec", "layout"):
         # With the constitution's lint, the scripts that say what a change must meet, over made cases.
-        built = [["new_component.py", "--self-check", "build"]] if w == "spec" and skeletons_touched() else []
+        built = [["new_node.py", "--self-check", "build"]] if w == "spec" and skeletons_touched() else []
         for call in [[f"{w}.py"], *(CHOOSING if w == "spec" else []), *built]:
             rc |= subprocess.run([sys.executable, str(ROOT / "scripts" / call[0]), *call[1:]], cwd=ROOT).returncode != 0
     elif w == "build":

@@ -1,28 +1,29 @@
-//! The sources of a program's input nodes ([`crate::asking::Source`]): each a task of its
+//! The sources of a pipeline's input nodes ([`crate::asking::Source`]): each a task of its
 //! scheduler, heard and taken from here.
 use std::sync::Arc;
 
-use super::{Failure, Program};
+use super::{Failure, CompiledPipeline};
 use crate::InputElement;
 use crate::asking::{Answer, Request, Source, Sourced};
 use crate::input::GivenWhole;
 use crate::scheduler::Work;
 
-impl Program {
+impl CompiledPipeline {
     /// Input node `input` is given its values by `source` from now on, in place of any it had: a
-    /// task of the program's scheduler, asked when what the input's readers want becomes another
+    /// task of the pipeline's scheduler, asked when what the input's readers want becomes another
     /// ([`crate::asking`]), when their state started over, and when what this gives is roused
     /// ([`Sourced::rouse`]); so between two runs and while none is asked for. What it gives is set
-    /// at the input node as the next run begins ([`Program::set_input`]), or before, as a value is
-    /// set there by hand or the program settles ([`Program::settle`]); what it says of a value
-    /// before it. Refused where the program has no such input node, or no thread could run it.
+    /// at the input node as the next run begins ([`CompiledPipeline::set_input`]), or before, as a
+    /// value is set there by hand or the pipeline settles ([`CompiledPipeline::settle`]); what it
+    /// says of a value before it. Refused where the pipeline has no such input node, or no thread
+    /// could run it.
     pub fn source(&mut self, input: &str, source: Box<dyn Source>) -> Result<Arc<Sourced>, String> {
         self.sourced_of(input, None, source)
     }
 
-    /// [`Program::source`], the values `source` gives made of `element`: one the input node does
-    /// not hold fails the run its first value is set in, as a value set so is refused
-    /// ([`Program::set_input`]).
+    /// [`CompiledPipeline::source`], the values `source` gives made of `element`: one the input
+    /// node does not hold fails the run its first value is set in, as a value set so is refused
+    /// ([`CompiledPipeline::set_input`]).
     pub fn source_of(&mut self, input: &str, element: InputElement, source: Box<dyn Source>) -> Result<Arc<Sourced>, String> {
         self.sourced_of(input, Some(element), source)
     }
@@ -48,7 +49,7 @@ impl Program {
         self.caller.sources.push((sourced, true));
     }
 
-    /// What crosses between this program and the sources of its input nodes that are in another
+    /// What crosses between this pipeline and the sources of its input nodes that are in another
     /// process, whenever whoever holds the connection to that asks, a run asked for or not: the
     /// `answers` those gave, each by its input node, arrive, to be set as the next run begins; and
     /// per such input node whose request the far end has not heard yet, the request standing
@@ -81,7 +82,7 @@ impl Program {
     /// Each source hears how its readers stand now: an input node no combination of the switchable
     /// set holds any more is given nothing, its source going on; held again, its readers hold
     /// nothing. One only another combination has keeps what it is given for when a switch brings
-    /// it ([`Program::set_input`]).
+    /// it ([`CompiledPipeline::set_input`]).
     fn sources_held(&mut self) {
         let mut sources = std::mem::take(&mut self.caller.sources);
         for (source, held) in &mut sources {
@@ -99,9 +100,9 @@ impl Program {
         self.caller.sources = sources;
     }
 
-    /// A run begins, or the program settles: each source hears how its readers stand now, those not
-    /// settled are asked again, and what each gave is set at its input node. Deterministic, they
-    /// run here first, each once at most.
+    /// A run begins, or the pipeline settles: each source hears how its readers stand now, those
+    /// not settled are asked again, and what each gave is set at its input node. Deterministic,
+    /// they run here first, each once at most.
     pub(super) fn take_answers(&mut self) {
         if self.caller.sources.is_empty() || self.failed.is_some() {
             return;
@@ -139,7 +140,7 @@ impl Program {
     }
 
     /// Sets what `source` gave at its input node, where that is `held`; one that crashed fails the
-    /// program.
+    /// pipeline.
     fn take_given(&mut self, source: &Sourced, held: bool) {
         let (answers, crashed) = source.take();
         let taken = answers.into_iter().filter(|_| held).try_for_each(|a| self.take_answer(source, a));
@@ -189,7 +190,7 @@ impl Program {
     }
 
     /// Whether a section began over what a source fills, in a run of its own, and the source is not
-    /// told yet ([`Program::sources_anew`]). Deterministic, it is as the next run begins.
+    /// told yet ([`CompiledPipeline::sources_anew`]). Deterministic, it is as the next run begins.
     pub(super) fn sources_to_tell(&self) -> bool {
         let sources = &self.caller.sources;
         let sourced = |input: &str| sources.iter().any(|s| s.0.input() == crate::asking::told_of(input).unwrap_or(input));

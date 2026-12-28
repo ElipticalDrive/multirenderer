@@ -9,10 +9,10 @@ use std::{
 
 use mr_core::of_system::{OF_SYSTEM, SystemKnob};
 use mr_core::{
-    check,
-    Component, Feature, BuiltStructure, KnobDecl, Library, Meaning, MetaField, Mode, Need, Number, Port, Stored, TypeFn, ApiDecl, ApiFacts, Cache, NodeType,
+    scoring,
+    Node, Feature, BuiltPipeline, KnobDecl, Library, Meaning, MetaField, Mode, Need, Number, Port, Stored, TypeFn, ApiDecl, ApiFacts, Cache, NodeType,
     compile::Output,
-    structure::{CONVERSION_FORM, EdgeSpec, End, InputSpec, NodeSpec},
+    pipeline::{CONVERSION_FIELDS, EdgeSpec, End, InputSpec, InstanceSpec},
     input, meta,
     worker::{Declared, Reported},
 };
@@ -48,12 +48,13 @@ pub(crate) fn field_default(lib: &Library, ty: &str, field: &str) -> Option<f64>
     held_fields(&port).into_iter().chain(knobs).find(|k| k.name == field).map(|k| k.default_value())
 }
 
-/// The declared default of knob `knob` of node `node` of `graph`; `None`: it has none of that name.
-pub(crate) fn knob_default(lib: &Library, graph: &BuiltStructure, node: &str, knob: &str) -> Option<f64> {
-    lib.node_knobs(&mr_core::split::component_of(graph, lib, node)?).iter().find(|k| k.name == knob).map(|k| k.default_value())
+/// The declared default of knob `knob` of node instance `instance` of `graph`; `None`: it has none
+/// of that name.
+pub(crate) fn knob_default(lib: &Library, graph: &BuiltPipeline, instance: &str, knob: &str) -> Option<f64> {
+    lib.node_knobs(&mr_core::split::node_of(graph, lib, instance)?).iter().find(|k| k.name == knob).map(|k| k.default_value())
 }
 
-/// A port, as its component declares it (or only as an edge names it).
+/// A port, as its node declares it (or only as an edge names it).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PortAbout {
     pub name: String,
@@ -67,11 +68,11 @@ pub struct PortAbout {
     /// Of an input, the one it starts as ([`mr_core::Port::starts_as`](field@mr_core::Port::starts_as)).
     pub starts_as: Option<&'static str>,
     /// Of an input, whether it is a list ([`mr_core::Port::list`](field@mr_core::Port::list)),
-    /// each edge into it entering a member of its own ([`Described::node`]).
+    /// each edge into it entering a member of its own ([`Described::instance`]).
     pub list: bool,
     /// Whether its type, or the one member it stands as, has a stored form (a value an output node can hand out).
     pub stored: bool,
-    /// Whether its component declares it, or does without it ([`Described::unread`]).
+    /// Whether its node declares it, or does without it ([`Described::unread`]).
     pub declared: bool,
     /// What else its declaration says, a line each.
     pub notes: Vec<String>,
@@ -79,23 +80,23 @@ pub struct PortAbout {
 
 impl PortAbout {
     /// Whether the port named `end` is of its role: it, or a member of a list of it, whichever of the two
-    /// its component takes ([`mr_core::lists::entered`]).
+    /// its node takes ([`mr_core::lists::entered`]).
     pub fn takes(&self, end: &str) -> bool {
         self.name == end || mr_core::lists::member(end).is_some_and(|m| m.0 == self.name)
     }
 
-    /// The port an edge more into it at node `id` of `graph` enters: it, or of a list the member
-    /// after those there.
-    pub fn entered(&self, graph: &BuiltStructure, id: &str) -> String {
+    /// The port an edge more into it at node instance `id` of `graph` enters: it, or of a list the
+    /// member after those there.
+    pub fn entered(&self, graph: &BuiltPipeline, id: &str) -> String {
         if !self.list {
             return self.name.clone();
         }
-        let there = graph.edges.iter().filter(|e| e.to.node == id).filter_map(|e| mr_core::lists::member(&e.to.port));
+        let there = graph.edges.iter().filter(|e| e.to.instance == id).filter_map(|e| mr_core::lists::member(&e.to.port));
         format!("{}.{}", self.name, there.filter(|m| m.0 == self.name).map(|m| m.1 + 1).max().unwrap_or(0))
     }
 }
 
-/// A component.
+/// A node.
 #[derive(Clone)]
 pub struct About {
     pub doc: &'static str,
@@ -111,7 +112,7 @@ pub struct About {
     /// Whether it is unchecked: it names no reference and is nothing else to the checks.
     pub unchecked: bool,
     /// The corner cases of its type, and the inputs and outputs of its own, its checks leave
-    /// untested, in words ([`check::untested`]).
+    /// untested, in words ([`scoring::untested`]).
     pub untested: Vec<String>,
     /// The APIs it has code in.
     pub apis: Vec<&'static str>,
@@ -123,7 +124,7 @@ impl About {
     /// What is said of its correctness: that it is unchecked, or each corner case of its type,
     /// input and output it is not tested at; of one fully tested, nothing.
     pub fn correctness(&self) -> Option<String> {
-        if self.unchecked { Some("unchecked".into()) } else { check::not_fully_tested(&self.untested) }
+        if self.unchecked { Some("unchecked".into()) } else { scoring::not_fully_tested(&self.untested) }
     }
 }
 
@@ -135,8 +136,8 @@ pub struct NodeTypeAbout {
     /// The edge types its nodes take and give.
     pub takes: Vec<String>,
     pub gives: Vec<String>,
-    /// The form of the metadata each states.
-    pub form: &'static [MetaField],
+    /// The fields of the metadata each states.
+    pub fields: &'static [MetaField],
 }
 
 /// An edge type of the library.
@@ -152,7 +153,7 @@ pub struct EdgeTypeAbout {
     pub functions: Vec<String>,
     /// The parts given on demand: name and doc.
     pub parts: Vec<(&'static str, &'static str)>,
-    /// The ports carrying it, `component.port`, those that give it apart from those that take it.
+    /// The ports carrying it, `node.port`, those that give it apart from those that take it.
     pub given: Vec<String>,
     pub taken: Vec<String>,
 }
@@ -193,12 +194,12 @@ pub struct Device {
     pub apis: Vec<&'static str>,
 }
 
-/// A node of a structure: its component's declaration, and the ports its edges name that it has
+/// A node instance of a pipeline: its node's declaration, and the ports its edges name that it has
 /// not.
 #[derive(Clone)]
-pub struct NodeAbout {
-    /// `None`: the library has no such component.
-    pub component: Option<About>,
+pub struct InstanceAbout {
+    /// `None`: the library has no such node.
+    pub node: Option<About>,
     pub inputs: Vec<PortAbout>,
     pub outputs: Vec<PortAbout>,
 }
@@ -209,7 +210,7 @@ pub(crate) fn feature(name: &'static str, on: bool, doc: &'static str) -> KnobDe
     KnobDecl { name, default: Some(f64::from(u8::from(on))), doc, modes: OFF_ON, ..KnobDecl::NONE }
 }
 
-/// A field of an input node's value, as the structure gives it.
+/// A field of an input node's value, as the pipeline gives it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldAbout {
     pub name: String,
@@ -220,7 +221,7 @@ pub struct FieldAbout {
     pub decl: Option<KnobDecl>,
 }
 
-/// A world the program may feed input nodes with.
+/// A world the pipeline may feed input nodes with.
 #[derive(Clone)]
 pub struct WorldAbout {
     pub name: &'static str,
@@ -263,26 +264,26 @@ pub enum Place {
     /// A node or edge, and the port of it, if one is named.
     Item(Item, Option<String>),
     Unit(String),
-    /// A knob of the program's own.
+    /// A knob of the pipeline's own.
     Knob(String),
 }
 
 /// What a document's nodes are looked up in: the library described, one for all of them, and
-/// beside it what the document's own program defines, no other's.
+/// beside it what the document's own pipeline defines, no other's.
 pub struct Described {
     shared: Arc<Shared>,
-    /// The components the program defines, as it declares them: found by name, not listed among
+    /// The nodes the pipeline defines, as it declares them: found by name, not listed among
     /// the library's.
     own: HashMap<&'static str, About>,
-    /// The library described, with what the program defines added: what a node's component is made
-    /// from ([`Described::of_node`]).
+    /// The library described, with what the pipeline defines added: what a node instance's node is
+    /// made from ([`Described::of_instance`]).
     lib: Library,
-    /// What was last said of nodes whose component is made for what is bound to them.
-    typed: RefCell<Vec<(BuiltStructure, String, Option<About>)>>,
+    /// What was last said of node instances whose node is made for what is bound to them.
+    typed: RefCell<Vec<(BuiltPipeline, String, Option<About>)>>,
 }
 
 impl Default for Described {
-    /// This crate's library, described once in this process, and nothing of a program's own.
+    /// This crate's library, described once in this process, and nothing of a pipeline's own.
     fn default() -> Described {
         static LIBRARY: LazyLock<(Arc<Shared>, Library)> = LazyLock::new(|| {
             let lib = mr_parts::library();
@@ -299,9 +300,9 @@ impl std::ops::Deref for Described {
     }
 }
 
-/// The library described, whatever a program defines.
+/// The library described, whatever a pipeline defines.
 pub struct Shared {
-    components: HashMap<&'static str, About>,
+    nodes: HashMap<&'static str, About>,
     /// The name each type a port carries is shown by.
     names: HashMap<TypeId, String>,
     /// The stored types, by name.
@@ -335,9 +336,9 @@ fn devices(lib: &Library) -> Vec<Device> {
 }
 
 /// What is said of an input an edge stands unread at.
-pub const UNREAD: &str = "an input the component there does without, or whose role it reads from an earlier edge: the edge stands unread, and a component having the input reads it";
+pub const UNREAD: &str = "an input the node there does without, or whose role it reads from an earlier edge: the edge stands unread, and a node having the input reads it";
 
-/// A port of a component; `name`: its type's.
+/// A port of a node; `name`: its type's.
 fn port(p: &Port, name: String) -> PortAbout {
     let mut notes = vec![];
     match p.need {
@@ -355,7 +356,7 @@ fn port(p: &Port, name: String) -> PortAbout {
         notes.push(format!("given back what `{output}` was kept as on disk, by the system: no edge enters it"));
     }
     if let Some(output) = p.reads_own {
-        notes.push(format!("reads its own node's `{output}` as an async edge the system makes: no edge enters it"));
+        notes.push(format!("reads its own node instance's `{output}` as an async edge the system makes: no edge enters it"));
     }
     if p.list {
         notes.push(format!("a list: each edge enters a member of its own (`{0}.0`, `{0}.1`), in the order of their numbers", p.name));
@@ -364,7 +365,7 @@ fn port(p: &Port, name: String) -> PortAbout {
         notes.push(format!("exists only with {}", mr_core::features::named(p.only_with.iter().map(|f| f.name))));
     }
     if p.spare && p.needed_while.is_empty() {
-        notes.push("the node does those features without it too".into());
+        notes.push("the node instance does those features without it too".into());
     }
     if !p.needed_while.is_empty() {
         let asked = p.needed_while.iter().filter_map(|s| if let mr_core::Said::Requested(f) = s { Some(*f) } else { None });
@@ -406,7 +407,7 @@ fn edge_types(lib: &Library, names: &HashMap<TypeId, String>) -> Vec<EdgeTypeAbo
     };
     let mut out: BTreeMap<String, EdgeTypeAbout> = made.edges.iter().map(|p| (named(p), about(p))).collect();
     for part in &made.parts {
-        let c = &part.component;
+        let c = &part.node;
         for (p, gives) in c.inputs.iter().map(|p| (p, false)).chain(c.outputs.iter().map(|p| (p, true))) {
             let t = out.get_mut(&named(p)).expect("the library lists every type a port carries");
             let ports = if gives { &mut t.given } else { &mut t.taken };
@@ -434,7 +435,7 @@ fn api(name: &'static str, decl: &ApiDecl) -> ApiAbout {
     let ApiFacts { native, shader, fuses, ties, repeats, band } = decl.facts;
     let either = |is, yes: &str, no: &str| if is { yes.to_string() } else { no.to_string() };
     let mut facts = vec![
-        either(native, "native: runs components' own Rust code on values of the process", "runs code as text, on words in buffers of its device"),
+        either(native, "native: runs nodes' own Rust code on values of the process", "runs code as text, on words in buffers of its device"),
         either(fuses, "fuses: computes a value read at its own index in place", "does not fuse"),
     ];
     if shader {
@@ -457,13 +458,13 @@ fn api(name: &'static str, decl: &ApiDecl) -> ApiAbout {
 }
 
 /// Whether `c`, of a type of form `form`, fits it and is nothing to the checks.
-fn unchecked(form: &'static [MetaField], c: &Component) -> bool {
-    meta::means(&NodeType { form, ..NodeType::default() }, c) == Ok(None)
+fn unchecked(fields: &'static [MetaField], c: &Node) -> bool {
+    meta::means(&NodeType { fields, ..NodeType::default() }, c) == Ok(None)
 }
 
-/// The component `c` of `lib`, named `name`, described; the types its ports carry named by
+/// The node `c` of `lib`, named `name`, described; the types its ports carry named by
 /// `names` (those not there added).
-fn about(lib: &Library, names: &mut HashMap<TypeId, String>, name: &str, c: Component) -> About {
+fn about(lib: &Library, names: &mut HashMap<TypeId, String>, name: &str, c: Node) -> About {
     let apis = lib.apis().iter().map(|a| a.0).filter(|a| lib.has_code(&c, a)).collect();
     let mut all = |ports: &[Port]| ports.iter().map(|p| port(p, names.entry(p.ty).or_insert_with(|| p.category_name()).clone())).collect();
     About {
@@ -473,8 +474,8 @@ fn about(lib: &Library, names: &mut HashMap<TypeId, String>, name: &str, c: Comp
         node_type: meta::type_of(lib, &c).map(|(n, t)| (n, t.doc)),
         meta: meta::facts(&lib.made(), &c),
         reference: meta::meaning(lib, &c) == Some(Meaning::Reference),
-        unchecked: meta::type_of(lib, &c).is_some_and(|(_, t)| unchecked(t.form, &c)),
-        untested: check::untested(lib, name, &c),
+        unchecked: meta::type_of(lib, &c).is_some_and(|(_, t)| unchecked(t.fields, &c)),
+        untested: scoring::untested(lib, name, &c),
         refused: meta::refusal(lib, name, &c),
         knobs: lib.node_knobs(&c),
         apis,
@@ -486,7 +487,7 @@ impl Shared {
         let types = input::stored_types(lib);
         let mut names: HashMap<TypeId, String> = types.iter().map(|(n, p)| (p.ty, n.clone())).collect();
         let made = lib.made();
-        let components = made.parts.iter().map(|p| (p.name, about(lib, &mut names, p.name, p.component.clone()))).collect();
+        let nodes = made.parts.iter().map(|p| (p.name, about(lib, &mut names, p.name, p.node.clone()))).collect();
         let named = |ty: TypeId, else_: &str| names.get(&ty).cloned().unwrap_or_else(|| else_.into());
         let world = |(name, w): (_, mr_parts::World)| {
             let made: Vec<(TypeId, mr_parts::NewFeed)> = w.members().into_iter().map(|m| (m.1.ty, m.2)).collect();
@@ -495,14 +496,14 @@ impl Shared {
             WorldAbout { name, doc: w.doc, settings: w.settings, feeds, types, made, picture: Default::default() }
         };
         let node_type = |(name, t): &(&'static str, NodeType)| {
-            let own = |role: &str, e: &mr_core::EdgeOf| format!("{} (`{role}`) where a component has it", made.edge_named(e));
+            let own = |role: &str, e: &mr_core::EdgeOf| format!("{} (`{role}`) where a node has it", made.edge_named(e));
             let takes = t.inputs.iter().map(|i| made.edge_named(&i.edge)).chain(t.input_roles.iter().map(|i| own(i.name, &i.edge))).collect();
             let gives = t.outputs.iter().map(|o| made.edge_named(&o.edge)).chain(t.output_roles.iter().map(|o| own(o.name, &o.edge))).collect();
-            NodeTypeAbout { name, doc: t.doc, takes, gives, form: t.form }
+            NodeTypeAbout { name, doc: t.doc, takes, gives, fields: t.fields }
         };
         let observers = mr_parts::observers();
         Shared {
-            components,
+            nodes,
             node_types: made.types.iter().map(node_type).collect(),
             edge_types: edge_types(lib, &names),
             api_facts: lib.apis().iter().map(|(n, d)| api(n, d)).collect(),
@@ -520,25 +521,25 @@ impl Shared {
 }
 
 impl Described {
-    /// The library `lib` described, nothing of a program's own beside it.
+    /// The library `lib` described, nothing of a pipeline's own beside it.
     pub fn new(lib: &Library) -> Described {
         Described { shared: Arc::new(Shared::new(lib)), own: HashMap::new(), lib: lib.clone(), typed: RefCell::default() }
     }
 
-    /// This crate's library and what a program defines, its components and the choices it gives
-    /// nodes, as its host reported them.
-    pub fn of_program(reported: &Reported) -> Described {
+    /// This crate's library and what a pipeline defines, its nodes and the choices it gives
+    /// node instances, as its host reported them.
+    pub fn of_pipeline(reported: &Reported) -> Described {
         let (library, lib) = (Described::default(), mr_parts::host::library(reported));
         let mut names = library.names.clone();
         let described = |d: &Declared| {
-            let c = lib.component(d.name)?;
-            let alone = unchecked(CONVERSION_FORM, &c);
+            let c = lib.node(d.name)?;
+            let alone = unchecked(CONVERSION_FIELDS, &c);
             let about = about(&lib, &mut names, d.name, c);
-            // Of a type the program defines too, which no library here holds: its own holds
-            // the component to it, and its form is that of every such type.
+            // Of a type the pipeline defines too, which no library here holds: its own holds
+            // the node to it, and its fields is that of every such type.
             Some((d.name, match (about.node_type, d.node_type) {
                 (None, Some(ty)) => {
-                    let (node_type, refused) = (Some((ty, "A node type the program defines.")), None);
+                    let (node_type, refused) = (Some((ty, "A node type the pipeline defines.")), None);
                     About { node_type, refused, unchecked: alone, ..about }
                 }
                 _ => about,
@@ -547,14 +548,14 @@ impl Described {
         Described { own: reported.own.iter().filter_map(described).collect(), lib, ..library }
     }
 
-    /// The library described, with what the program defines added.
+    /// The library described, with what the pipeline defines added.
     pub fn lib(&self) -> &Library {
         &self.lib
     }
 
-    /// Every component, by name.
-    pub fn components(&self) -> Vec<(&'static str, &About)> {
-        let mut all: Vec<_> = self.components.iter().map(|(n, a)| (*n, a)).collect();
+    /// Every node, by name.
+    pub fn nodes(&self) -> Vec<(&'static str, &About)> {
+        let mut all: Vec<_> = self.nodes.iter().map(|(n, a)| (*n, a)).collect();
         all.sort_by_key(|c| c.0);
         all
     }
@@ -633,7 +634,7 @@ impl Described {
     }
 
     /// The devices of a node's unit (those of them this host has).
-    pub(crate) fn devices_of(&self, graph: &BuiltStructure, unit: Option<&str>) -> Vec<&Device> {
+    pub(crate) fn devices_of(&self, graph: &BuiltPipeline, unit: Option<&str>) -> Vec<&Device> {
         match unit {
             None => self.host().into_iter().collect(),
             Some(k) => {
@@ -644,106 +645,107 @@ impl Described {
     }
 
     /// Whether what an output hands on has a stored form (`true` where that is not known).
-    pub fn stored(&self, graph: &BuiltStructure, from: &End) -> bool {
-        let Some(n) = graph.nodes.iter().find(|n| n.id == from.node) else { return true };
-        let about = self.of_node(graph, n);
+    pub fn stored(&self, graph: &BuiltPipeline, from: &End) -> bool {
+        let Some(n) = graph.instances.iter().find(|n| n.id == from.instance) else { return true };
+        let about = self.of_instance(graph, n);
         about.and_then(|c| c.outputs.iter().find(|p| p.name == from.port).map(|p| p.stored)).unwrap_or(true)
     }
 
-    pub fn component(&self, name: &str) -> Option<&About> {
-        self.components.get(name).or_else(|| self.own.get(name))
+    pub fn node(&self, name: &str) -> Option<&About> {
+        self.nodes.get(name).or_else(|| self.own.get(name))
     }
 
-    /// The component node `node` of `graph` is an instance of: the one of the name it gives, or
-    /// the one the compiler makes of that name for what is bound to it
-    /// ([`mr_core::split::component_of`]).
-    pub fn of_node(&self, graph: &BuiltStructure, node: &NodeSpec) -> Option<Cow<'_, About>> {
-        if let Some(about) = self.component(&node.component) {
+    /// The node that node instance `instance` of `graph` is an instance of: the one of the name it
+    /// gives, or the one the compiler makes of that name for what is bound to it
+    /// ([`mr_core::split::node_of`]).
+    pub fn of_instance(&self, graph: &BuiltPipeline, instance: &InstanceSpec) -> Option<Cow<'_, About>> {
+        if let Some(about) = self.node(&instance.node) {
             return Some(Cow::Borrowed(about));
         }
-        let kept = |t: &&(BuiltStructure, String, Option<About>)| t.1 == node.id && t.0 == *graph;
+        let kept = |t: &&(BuiltPipeline, String, Option<About>)| t.1 == instance.id && t.0 == *graph;
         if let Some(t) = self.typed.borrow().iter().find(kept) {
             return t.2.clone().map(Cow::Owned);
         }
-        let made = mr_core::split::component_of(graph, &self.lib, &node.id);
-        let made = made.map(|c| about(&self.lib, &mut self.names.clone(), &node.component, c));
+        let made = mr_core::split::node_of(graph, &self.lib, &instance.id);
+        let made = made.map(|c| about(&self.lib, &mut self.names.clone(), &instance.node, c));
         let mut typed = self.typed.borrow_mut();
         // As many as the generic nodes of the graphs open are likely to be.
         if typed.len() >= 64 {
             typed.remove(0);
         }
-        typed.push((graph.clone(), node.id.clone(), made.clone()));
+        typed.push((graph.clone(), instance.id.clone(), made.clone()));
         made.map(Cow::Owned)
     }
 
-    /// The input `port` that component `name` does without: it has none, and another component of
+    /// The input `port` that node `name` does without: it has none, and another node of
     /// its node type has it ([`meta::does_without`], over the descriptions, a
-    /// program's own components among them). An edge into it stays, unread while `name` is there.
+    /// pipeline's own nodes among them). An edge into it stays, unread while `name` is there.
     pub fn unread(&self, name: &str, port: &str) -> Option<&PortAbout> {
-        let c = self.component(name)?;
+        let c = self.node(name)?;
         let ty = c.node_type?.0;
         if c.inputs.iter().any(|p| p.takes(port)) {
             return None;
         }
-        let of_type = self.components.values().chain(self.own.values()).filter(|o| o.node_type.is_some_and(|t| t.0 == ty));
+        let of_type = self.nodes.values().chain(self.own.values()).filter(|o| o.node_type.is_some_and(|t| t.0 == ty));
         of_type.flat_map(|o| &o.inputs).find(|p| p.takes(port))
     }
 
-    /// Whether the edge `e` stands unread: into an input the component there does without, or of a role
+    /// Whether the edge `e` stands unread: into an input the node there does without, or of a role
     /// it reads from an earlier edge ([`mr_core::lists::entered`]).
-    pub fn stands_unread(&self, graph: &BuiltStructure, e: &EdgeSpec) -> bool {
-        let Some(n) = graph.nodes.iter().find(|n| n.id == e.to.node) else { return false };
+    pub fn stands_unread(&self, graph: &BuiltPipeline, e: &EdgeSpec) -> bool {
+        let Some(n) = graph.instances.iter().find(|n| n.id == e.to.instance) else { return false };
         let of_another = || {
-            let c = self.component(&n.component)?;
+            let c = self.node(&n.node)?;
             let inputs: Vec<(&str, bool)> = c.inputs.iter().map(|p| (p.name.as_str(), p.list)).collect();
-            let edges: Vec<&EdgeSpec> = graph.edges.iter().filter(|e| e.to.node == n.id).collect();
+            let edges: Vec<&EdgeSpec> = graph.edges.iter().filter(|e| e.to.instance == n.id).collect();
             let into: Vec<&str> = edges.iter().map(|e| e.to.port.as_str()).collect();
             let at = edges.iter().position(|o| o.from == e.from && o.to == e.to)?;
             Some(mr_core::lists::entered(&inputs, &into)[at].is_none())
         };
-        self.unread(&n.component, &e.to.port).is_some() || of_another() == Some(true)
+        self.unread(&n.node, &e.to.port).is_some() || of_another() == Some(true)
     }
 
     /// The type an edge's end carries, as its node or input node declares it.
-    pub fn carried(&self, graph: &BuiltStructure, end: &End, output: bool) -> Option<String> {
-        if let Some(n) = graph.nodes.iter().find(|n| n.id == end.node) {
-            let c = self.of_node(graph, n)?;
+    pub fn carried(&self, graph: &BuiltPipeline, end: &End, output: bool) -> Option<String> {
+        if let Some(n) = graph.instances.iter().find(|n| n.id == end.instance) {
+            let c = self.of_instance(graph, n)?;
             let ports = if output { &c.outputs } else { &c.inputs };
             return ports.iter().find(|p| p.takes(&end.port))?.ty.clone();
         }
         // A group's whole; a member alone is the output it is given.
-        if let Some(g) = graph.groups.iter().find(|g| output && g.name == end.node) {
+        if let Some(g) = graph.groups.iter().find(|g| output && g.name == end.instance) {
             return match &graph.sources(end)[..] {
                 [one] if one != end => self.carried(graph, one, output),
                 _ => Some(g.ty.clone()),
             };
         }
         // What is told of its value has the type of whatever reads it.
-        let value = output && end.port == mr_core::structure::INPUT_PORT;
-        graph.inputs.iter().find(|i| value && i.name == end.node).map(|i| i.ty.clone())
+        let value = output && end.port == mr_core::pipeline::INPUT_PORT;
+        graph.inputs.iter().find(|i| value && i.name == end.instance).map(|i| i.ty.clone())
     }
 
     /// The type an edge is of: its source's, else its target's.
-    pub fn edge_type(&self, graph: &BuiltStructure, e: &EdgeSpec) -> Option<String> {
+    pub fn edge_type(&self, graph: &BuiltPipeline, e: &EdgeSpec) -> Option<String> {
         self.carried(graph, &e.from, true).or_else(|| self.carried(graph, &e.to, false))
     }
 
-    /// What there is to say of `node`, its ports as `graph` has them: a list stands as its members
-    /// bound, in the order of their numbers, and the one an edge more enters; an input taking one value as
-    /// itself and the members of its role bound for another component, of which it reads the first.
-    pub fn node(&self, graph: &BuiltStructure, node: &NodeSpec) -> NodeAbout {
-        let component = self.of_node(graph, node).map(Cow::into_owned);
-        let (declared, mut outputs) = component.as_ref().map_or((vec![], vec![]), |c| (c.inputs.clone(), c.outputs.clone()));
+    /// What there is to say of `instance`, its ports as `graph` has them: a list stands as its
+    /// members bound, in the order of their numbers, and the one an edge more enters; an input
+    /// taking one value as itself and the members of its role bound for another node, of which it
+    /// reads the first.
+    pub fn instance(&self, graph: &BuiltPipeline, instance: &InstanceSpec) -> InstanceAbout {
+        let node = self.of_instance(graph, instance).map(Cow::into_owned);
+        let (declared, mut outputs) = node.as_ref().map_or((vec![], vec![]), |c| (c.inputs.clone(), c.outputs.clone()));
         let mut inputs = vec![];
         for p in declared {
-            let of = |e: &&EdgeSpec| e.to.node == node.id && e.to.port != p.name && p.takes(&e.to.port);
+            let of = |e: &&EdgeSpec| e.to.instance == instance.id && e.to.port != p.name && p.takes(&e.to.port);
             let mut names: Vec<String> = graph.edges.iter().filter(of).map(|e| e.to.port.clone()).collect();
             names.sort_by_key(|n| mr_core::lists::member(n).map(|m| m.1));
             names.dedup();
             if !p.list {
                 let need = if names.is_empty() { p.need } else { Need::Optional };
                 inputs.push(PortAbout { need, ..p.clone() });
-                let left = |name: &str| graph.edges.iter().any(|e| e.to.node == node.id && e.to.port == *name && self.stands_unread(graph, e));
+                let left = |name: &str| graph.edges.iter().any(|e| e.to.instance == instance.id && e.to.port == *name && self.stands_unread(graph, e));
                 inputs.extend(names.into_iter().map(|name| {
                     let notes = if left(&name) { vec![UNREAD.into()] } else { vec![] };
                     PortAbout { name, need, notes, ..p.clone() }
@@ -752,16 +754,16 @@ impl Described {
             }
             // With a member the list is connected: one more is as may be.
             let need = if names.is_empty() { p.need } else { Need::Optional };
-            names.push(p.entered(graph, &node.id));
+            names.push(p.entered(graph, &instance.id));
             inputs.extend(names.into_iter().map(|name| PortAbout { name, need, ..p.clone() }));
         }
         let named = |list: &mut Vec<PortAbout>, end: &End, ty: Option<String>| {
-            if end.node == node.id && !list.iter().any(|p| p.name == end.port) {
+            if end.instance == instance.id && !list.iter().any(|p| p.name == end.port) {
                 list.push(PortAbout { name: end.port.clone(), ty, ty_doc: None, need: Need::Optional, asynchronous: false, starts_as: None, list: false, stored: true, declared: false, notes: vec!["no such port is declared".into()] });
             }
         };
-        for e in graph.edges.iter().filter(|e| e.to.node == node.id) {
-            if let Some(p) = self.unread(&node.component, &e.to.port).filter(|_| !inputs.iter().any(|i| i.name == e.to.port)) {
+        for e in graph.edges.iter().filter(|e| e.to.instance == instance.id) {
+            if let Some(p) = self.unread(&instance.node, &e.to.port).filter(|_| !inputs.iter().any(|i| i.name == e.to.port)) {
                 inputs.push(PortAbout { name: e.to.port.clone(), notes: vec![UNREAD.into()], ..p.clone() });
             }
         }
@@ -772,18 +774,18 @@ impl Described {
         for (_, end) in &graph.outputs {
             named(&mut outputs, end, None);
         }
-        NodeAbout { component, inputs, outputs }
+        InstanceAbout { node, inputs, outputs }
     }
 
-    /// The knob `name` of the component `of`, or of an input node of the type `of`.
+    /// The knob `name` of the node `of`, or of an input node of the type `of`.
     pub fn knob(&self, of: &str, name: &str) -> Option<KnobDecl> {
-        let nodes = self.component(of).into_iter().flat_map(|a| a.knobs.iter().copied());
+        let instances = self.node(of).into_iter().flat_map(|a| a.knobs.iter().copied());
         let ports = self.types.iter().filter(|(n, _)| n == of).map(|(_, port)| port);
         let inputs = ports.flat_map(|port| input::declared(port).map(|k| k.knob));
-        nodes.chain(inputs).find(|k| k.name == name)
+        instances.chain(inputs).find(|k| k.name == name)
     }
 
-    /// The fields of input node `i` with their values as the structure gives them (the type's
+    /// The fields of input node `i` with their values as the pipeline gives them (the type's
     /// empty value where it does not); those the type has not are shown too.
     pub fn fields(&self, i: &InputSpec) -> Vec<FieldAbout> {
         let given = |name: &str| i.fields.iter().rev().find(|(n, _)| n == name).map(|f| f.1);
@@ -811,10 +813,11 @@ impl Described {
     }
 }
 
-/// Where the place `at`, as the compiler or a failed program writes it, is in `graph`: an edge
+/// Where the place `at`, as the compiler or a failed pipeline writes it, is in `graph`: an edge
 /// (`a.out -> b.in`), a node or a port or function of one (`a`, `a.x`), several of them
-/// between commas, an input or output node, a unit or a device of units, a knob of the program's own. Empty: nowhere.
-pub fn places(graph: &BuiltStructure, at: &str) -> Vec<Place> {
+/// between commas, an input or output node, a unit or a device of units, a knob of the pipeline's
+/// own. Empty: nowhere.
+pub fn places(graph: &BuiltPipeline, at: &str) -> Vec<Place> {
     if let Some((from, to)) = at.split_once(" -> ") {
         let edge = graph.edges.iter().find(|e| e.from.to_string() == from && e.to.to_string() == to);
         return match edge {
@@ -825,8 +828,8 @@ pub fn places(graph: &BuiltStructure, at: &str) -> Vec<Place> {
     let mut out: Vec<Place> = vec![];
     for part in at.split(", ") {
         let (name, port) = part.split_once('.').map_or((part, None), |(n, p)| (n, Some(p.to_string())));
-        if graph.nodes.iter().any(|n| n.id == name) {
-            out.push(Place::Item(Item::Node(name.into()), port.clone()));
+        if graph.instances.iter().any(|n| n.id == name) {
+            out.push(Place::Item(Item::NodeInstance(name.into()), port.clone()));
         }
         if graph.inputs.iter().any(|i| i.name == name) {
             out.push(Place::Item(Item::Input(name.into()), None));

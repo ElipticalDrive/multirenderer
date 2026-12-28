@@ -13,13 +13,13 @@ that differs from its default is bright, one at its default dim; right-click on 
 `back to default`. A refused value stays in the field, red, with the reason under the row, until
 it is changed.
 
-**What a live change does.** A node's knob is set on the running program: the node is remade,
-and the value is written into the program's source ([Editing](editing.md)). Where code holds the
+**What a live change does.** A node's knob is set on the running pipeline: the node is remade,
+and the value is written into the pipeline's source ([Editing](editing.md)). Where code holds the
 knob's value, that code is built first: the node shows `◔ building`, and every frame until then is
 made with the old value. If it does not build, the change is refused: the reason is said on the
-node, and what ran before runs on. The remade node's state starts over, as at the first frame: the program says which
+node, and what ran before runs on. The remade node's state starts over, as at the first frame: the pipeline says which
 input nodes it reads, and the worlds feeding them give what is held now (the whole world, every
 change since the first frame in it) in the same frame, also while paused. Nothing is compiled anew when a node's knobs are all that changed. An input
 node's fields and a view's features are its knobs, the editor's (see the boundary): set live
-the same way. The other knobs (an edge's, a gate's) are edits of the structure. A change of a world, a world's setting or a compile
+the same way. The other knobs (an edge's, a gate's) are edits of the pipeline. A change of a world, a world's setting or a compile
 option also compiles anew.

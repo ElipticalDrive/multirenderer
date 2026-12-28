@@ -1,20 +1,20 @@
-//! Every component of a node type that shipped structures hold, in the place of that type's
-//! context (`holders`: the node of that type in the shipped structure of the fewest nodes, the
-//! first such in the programs' and the nodes' order), or, where that structure cannot show it, of
-//! the smallest other structure that can (one no structure shows is named with why, and fails only
-//! where its whole type is shown nowhere), placed where that structure places the node and
-//! at every placement the component's code offers (`mr_core::check::placements`): each compiles
-//! and runs, or lacks only code for its place. What the structure then shows is given no score: a
-//! component is held to its type's reference on its own inputs (references.rs), never in a
-//! structure. A generator, feeding structures from outside, never stands in one. One structure per
-//! component, not every node of every structure: a component's swaps are its own, a new structure
-//! adds none unless it shows what no other does. (Every shipped structure run as a whole:
-//! programs.rs.) Names no component and no node: they are found by their types and meanings,
-//! but in the test of an edge left out, whose structure is its own.
-use mr_core::check::Place;
-use mr_core::{BuiltStructure, Component, DynNode, Io, Library, Meaning, Options, Program, Why};
+//! Every node of a node type that shipped pipelines hold, in the place of that type's
+//! context (`holders`: the node instance of that type in the shipped pipeline of the fewest node
+//! instances, the first such in the pipelines' and the node instances' order), or, where that
+//! pipeline cannot show it, of the smallest other pipeline that can (one no pipeline shows is named
+//! with why, and fails only where its whole type is shown nowhere), placed where that pipeline
+//! places the node instance and at every placement the node's code offers
+//! (`mr_core::scoring::placements`): each compiles and runs, or lacks only code for its place. What
+//! the pipeline then shows is given no score: a node is held to its type's reference on its own
+//! inputs (references.rs), never in a pipeline. A generator, feeding pipelines from outside, never
+//! stands in one. One pipeline per node, not every node instance of every pipeline: a node's swaps
+//! are its own, a new pipeline adds none unless it shows what no other does. (Every shipped
+//! pipeline run as a whole: pipelines.rs.) Names no node and no node instance: they are found by
+//! their types and meanings, but in the test of an edge left out, whose pipeline is its own.
+use mr_core::scoring::Place;
+use mr_core::{BuiltPipeline, Node, DynInstance, Io, Library, Meaning, Options, CompiledPipeline, Why};
 use mr_testing::holders::{Holder, holders, placed, standing, swapped};
-use mr_core::structure::Part as _;
+use mr_core::pipeline::Part as _;
 use mr_parts::parts::{ChangesVolume, ViewCamera, VolumeQuery};
 
 mr_core::roles! { in { camera, planted_view, query, view } out { hits } }
@@ -22,17 +22,17 @@ mr_core::roles! { in { camera, planted_view, query, view } out { hits } }
 mr_core::parts! { Planted { PlantedMore = "planted_more" } }
 
 const SIZE: [u32; 2] = [64, 40];
-const FRAMES: usize = 2;
+const RUNS: usize = 2;
 
-/// Where node `node` of `g` ran (`API on DEVICE`, as a score's key shows it), [`FRAMES`] frames of
-/// every output of `g` run, or why it did not compile or run.
-fn runs(g: &BuiltStructure, lib: &Library, node: &str) -> Result<String, Vec<Failed>> {
-    let p = Program::compile_with(g, lib, Options { fuse: false, ..Options::default() }).map_err(|e| e.iter().map(|e| Failed { why: Some(e.why), text: e.to_string() }).collect::<Vec<_>>())?;
-    let place = p.placement().into_iter().find(|(id, _)| id == node).map_or("nowhere".into(), |(_, on)| on.join(", "));
+/// Where node instance `instance` of `g` ran (`API on DEVICE`, as a score's key shows it), [`RUNS`]
+/// runs of every output of `g` run, or why it did not compile or run.
+fn runs(g: &BuiltPipeline, lib: &Library, instance: &str) -> Result<String, Vec<Failed>> {
+    let p = CompiledPipeline::compile_with(g, lib, Options { fuse: false, ..Options::default() }).map_err(|e| e.iter().map(|e| Failed { why: Some(e.why), text: e.to_string() }).collect::<Vec<_>>())?;
+    let place = p.placement().into_iter().find(|(id, _)| id == instance).map_or("nowhere".into(), |(_, on)| on.join(", "));
     let mut p = mr_testing::fed(p);
     mr_parts::set_size(&mut p, SIZE).map_err(|e| vec![Failed::running(e)])?;
-    for _ in 0..FRAMES {
-        p.frame_stored().map_err(|f| vec![Failed::running(f.to_string())])?;
+    for _ in 0..RUNS {
+        p.run_stored().map_err(|f| vec![Failed::running(f.to_string())])?;
     }
     Ok(place)
 }
@@ -57,7 +57,7 @@ fn said(e: &[Failed]) -> String {
 }
 
 /// Why a swap may not compile in its place: the way does not fit (it lacks code for its back
-/// end, carries a type with no stored form across back ends, a state its component cannot
+/// end, carries a type with no stored form across back ends, a state its node cannot
 /// rebuild there), or what it needs cannot be reached here; by the refusal's kind, not its
 /// words.
 fn lacking(e: &Failed) -> bool {
@@ -101,14 +101,14 @@ impl Tally {
     }
 }
 
-/// The swaps of component `q` in its type's context, or where nothing of it is shown there in the
-/// first of the others `held` that shows it: what they gave, and the structures tried, the last
+/// The swaps of node `q` in its type's context, or where nothing of it is shown there in the
+/// first of the others `held` that shows it: what they gave, and the pipelines tried, the last
 /// the one showing it if any did.
-fn component_swaps<'a>(lib: &Library, held: &[Holder<'a>], q: &mr_core::meta::Part) -> (Tally, Vec<&'a str>) {
+fn node_swaps<'a>(lib: &Library, held: &[Holder<'a>], q: &mr_core::meta::MadeNode) -> (Tally, Vec<&'a str>) {
     let (mut all, mut tried) = (Tally::default(), vec![]);
     for h in held {
         let mut t = Tally::default();
-        node_swaps(lib, *h, q, &mut t);
+        instance_swaps(lib, *h, q, &mut t);
         tried.push(h.0);
         if t.shows() {
             return (t, tried);
@@ -118,23 +118,23 @@ fn component_swaps<'a>(lib: &Library, held: &[Holder<'a>], q: &mr_core::meta::Pa
     (all, tried)
 }
 
-/// The line naming component `name`, shown in none of the structures `tried`, with why (`t`).
+/// The line naming node `name`, shown in none of the pipelines `tried`, with why (`t`).
 fn nowhere(name: &str, tried: &[&str], t: &Tally) -> String {
     let why = t.refusals.iter().map(|r| format!("\n  {r}")).collect::<String>();
-    format!("{name}: shown in no shipped structure (tried: {}){why}", tried.join(", "))
+    format!("{name}: shown in no shipped pipeline (tried: {}){why}", tried.join(", "))
 }
 
-/// Every swap of `lib`'s components of each node type `structures` hold ([`component_swaps`]),
-/// where the structure places the node and at every other placement the component's code offers;
-/// and the components shown nowhere, each with why ([`nowhere`]).
-fn swaps(lib: &Library, structures: &[(String, BuiltStructure)]) -> (Tally, Vec<String>) {
+/// Every swap of `lib`'s nodes of each node type `pipelines` hold ([`node_swaps`]),
+/// where the pipeline places the node instance and at every other placement the node's code offers;
+/// and the nodes shown nowhere, each with why ([`nowhere`]).
+fn swaps(lib: &Library, pipelines: &[(String, BuiltPipeline)]) -> (Tally, Vec<String>) {
     let _keep = mr_core::Keep::new();
     let made = lib.made();
     let (mut t, mut unshown) = (Tally::default(), vec![]);
-    for (ty, held) in holders(&made, structures) {
+    for (ty, held) in holders(&made, pipelines) {
         let mut of = Tally::default();
         for q in standing(&made, ty) {
-            let (one, tried) = component_swaps(lib, &held, q);
+            let (one, tried) = node_swaps(lib, &held, q);
             if !one.shows() {
                 unshown.push(nowhere(q.name, &tried, &one));
             }
@@ -146,32 +146,32 @@ fn swaps(lib: &Library, structures: &[(String, BuiltStructure)]) -> (Tally, Vec<
     (t, unshown)
 }
 
-/// A failure naming the type and the structures holding it when every swap of `ty` lacks code for
+/// A failure naming the type and the pipelines holding it when every swap of `ty` lacks code for
 /// its place (`t`, the swaps tried) in all of them: its swaps are shown nowhere.
 fn stranded(ty: &str, held: &[&str], t: &Tally) -> Option<String> {
     if t.lacking == 0 || t.shows() {
         return None;
     }
-    let structures = held.iter().map(|g| format!("`{g}`")).collect::<Vec<_>>().join(", ");
-    Some(format!("node type `{ty}`: every swap lacks code for its place in each structure holding the type ({structures}): none is shown anywhere"))
+    let pipelines = held.iter().map(|g| format!("`{g}`")).collect::<Vec<_>>().join(", ");
+    Some(format!("node type `{ty}`: every swap lacks code for its place in each pipeline holding the type ({pipelines}): none is shown anywhere"))
 }
 
-/// The swaps of node `at` of `g` (named `file`) by component `q` into `t`.
-fn node_swaps(lib: &Library, (file, g, at): Holder, q: &mr_core::meta::Part, t: &mut Tally) {
+/// The swaps of node instance `at` of `g` (named `file`) by node `q` into `t`.
+fn instance_swaps(lib: &Library, (file, g, at): Holder, q: &mr_core::meta::MadeNode, t: &mut Tally) {
     let mut seen = vec![];
     one(lib, (file, g, at), q, t, &mut seen);
-    for place in mr_core::check::placements(lib, &q.component) {
+    for place in mr_core::scoring::placements(lib, &q.node) {
         if !seen.contains(&place.shown) {
             one(lib, (file, &placed(g, at, &place), at), q, t, &mut seen);
         }
     }
 }
 
-/// One swap at the placement `g` gives node `at`, unless it ran there already (`seen`, the
+/// One swap at the placement `g` gives node instance `at`, unless it ran there already (`seen`, the
 /// placements it ran at).
-fn one(lib: &Library, (file, g, at): Holder, q: &mr_core::meta::Part, t: &mut Tally, seen: &mut Vec<String>) {
-    let id = &g.nodes[at].id;
-    match runs(&swapped(g, at, (q.name, &q.component)), lib, id) {
+fn one(lib: &Library, (file, g, at): Holder, q: &mr_core::meta::MadeNode, t: &mut Tally, seen: &mut Vec<String>) {
+    let id = &g.instances[at].id;
+    match runs(&swapped(g, at, (q.name, &q.node)), lib, id) {
         Ok(place) if seen.contains(&place) => {}
         Ok(place) => {
             seen.push(place);
@@ -181,33 +181,34 @@ fn one(lib: &Library, (file, g, at): Holder, q: &mr_core::meta::Part, t: &mut Ta
             t.lacking += 1;
             t.refusals.insert(format!("{file}: {}", said(&e)));
         }
-        Err(e) => t.failed.push(format!("{file}: node `{id}` as `{}` placed {:?} {:?}: {}", q.name, g.nodes[at].unit, g.nodes[at].api, said(&e))),
+        Err(e) => t.failed.push(format!("{file}: node instance `{id}` as `{}` placed {:?} {:?}: {}", q.name, g.instances[at].unit, g.instances[at].api, said(&e))),
     }
 }
 
-/// Every swap into the shipped structures compiles where it has code, and runs; the components
+/// Every swap into the shipped pipelines compiles where it has code, and runs; the nodes
 /// shown nowhere are printed.
 #[test]
-fn every_component_of_a_nodes_type_stands_in_its_place() {
+fn every_node_of_a_node_instances_type_stands_in_its_place() {
     let lib = mr_parts::library();
-    let structures = mr_testing::shipped();
-    let n = holders(&lib.made(), &structures).len();
-    let (t, unshown) = swaps(&lib, &structures);
+    let pipelines = mr_testing::shipped();
+    let n = holders(&lib.made(), &pipelines).len();
+    let (t, unshown) = swaps(&lib, &pipelines);
     println!("{n} node types: {} ran, {} lacking code for their place", t.ran, t.lacking);
-    println!("{} components shown in no shipped structure:\n{}", unshown.len(), unshown.join("\n"));
+    println!("{} nodes shown in no shipped pipeline:\n{}", unshown.len(), unshown.join("\n"));
     assert!(t.failed.is_empty(), "{:#?}", t.failed);
     assert!(t.ran > 0, "{t:?}");
 }
 
-/// A component lacking an optional input that a structure binds for another component of its type
-/// stands there with that edge left out: it is the structure without it, and runs; an edge into an
-/// input its type does not name is refused, naming it. The structure is this test's own: a
-/// node of a planted component, a library's one with an optional input more, its type naming it.
+/// A node lacking an optional input that a pipeline binds for another node of its type
+/// stands there with that edge left out: it is the pipeline without it, and runs; an edge into an
+/// input its type does not name is refused, naming it. The pipeline is this test's own: a
+/// node instance of a planted node, a library's one with an optional input more, its type naming
+/// it.
 #[test]
-fn a_component_without_an_optional_input_stands_there_without_its_edge() {
+fn a_node_without_an_optional_input_stands_there_without_its_edge() {
     let _keep = mr_core::Keep::new();
     let mut lib = mr_parts::library();
-    let plain = lib.component("primary").expect("in the library");
+    let plain = lib.node("primary").expect("in the library");
     let made = plain.clone();
     let more = move || {
         let mut c = made.clone();
@@ -215,7 +216,7 @@ fn a_component_without_an_optional_input_stands_there_without_its_edge() {
         c.inputs.push(mr_core::Port { name: "planted_view", ..view }.optional());
         c
     };
-    lib.components_mut().push((Planted::PlantedMore.name(), mr_core::component_maker(more)));
+    lib.nodes_mut().push((Planted::PlantedMore.name(), mr_core::node_maker(more)));
     mr_testing::retyped(&mut lib, "query_hits", || mr_testing::naming("query_hits", "planted_view", "view"));
     let bound = mr_testing::built(|s| {
         let view = s.input("camera data").named("view");
@@ -233,10 +234,10 @@ fn a_component_without_an_optional_input_stands_there_without_its_edge() {
         s.output(hits.out(Out::hits)).named("hits");
     });
     let k = bound.edges.iter().position(|e| e.to.port == "planted_view").expect("the edge");
-    // The component having the input takes the edge.
+    // The node having the input takes the edge.
     assert_eq!(mr_core::meta::taken(&bound, &lib).0.edges, bound.edges);
     runs(&bound, &lib, "hits").unwrap_or_else(|e| panic!("{}", said(&e)));
-    let at = bound.nodes.iter().position(|n| n.id == "hits").expect("the node");
+    let at = bound.instances.iter().position(|n| n.id == "hits").expect("the node instance");
     let g = swapped(&bound, at, ("primary", &plain));
     let mut without = g.clone();
     without.edges.remove(k);
@@ -249,17 +250,17 @@ fn a_component_without_an_optional_input_stands_there_without_its_edge() {
     assert!(e.iter().any(|e| e.why == Some(Why::Unknown) && e.text.contains("`planted_port`")), "{e:?}");
 }
 
-/// A type whose context structure moved to one where all its swaps lack code, as they do in every
-/// other holding it, fails, naming the type and the structures.
+/// A type whose context pipeline moved to one where all its swaps lack code, as they do in every
+/// other holding it, fails, naming the type and the pipelines.
 #[test]
-fn a_type_whose_swaps_all_lack_code_in_every_structure_fails() {
+fn a_type_whose_swaps_all_lack_code_in_every_pipeline_fails() {
     let lib = mr_parts::library();
     let made = lib.made();
-    let structures = mr_testing::shipped();
-    let (ty, held) = holders(&made, &structures).into_iter().next().expect("a type");
+    let pipelines = mr_testing::shipped();
+    let (ty, held) = holders(&made, &pipelines).into_iter().next().expect("a type");
     let (file, g, at) = held[0];
     let mut small = g.clone();
-    small.nodes = vec![g.nodes[at].clone()];
+    small.instances = vec![g.instances[at].clone()];
     small.edges.clear();
     let moved = vec![(file.to_string(), g.clone()), ("planted_small".to_string(), small)];
     let (_, now) = holders(&made, &moved).into_iter().find(|(t, _)| *t == ty).unwrap();
@@ -273,27 +274,27 @@ fn a_type_whose_swaps_all_lack_code_in_every_structure_fails() {
     assert!(stranded(ty, &now, &Tally::default()).is_none());
 }
 
-/// The swaps of component `name` alone, as the whole run's test makes them, and the line said of
+/// The swaps of node `name` alone, as the whole run's test makes them, and the line said of
 /// them.
-fn one_component(lib: &Library, structures: &[(String, BuiltStructure)], name: &str) -> (Tally, String) {
+fn one_node(lib: &Library, pipelines: &[(String, BuiltPipeline)], name: &str) -> (Tally, String) {
     let _keep = mr_core::Keep::new();
     let made = lib.made();
-    let q = made.part(name).unwrap_or_else(|| panic!("`{name}` is no component"));
+    let q = made.part(name).unwrap_or_else(|| panic!("`{name}` is no node"));
     let ty = made.type_name(q);
-    let held = holders(&made, structures).into_iter().find(|(t, _)| Some(*t) == ty).map_or(vec![], |h| h.1);
+    let held = holders(&made, pipelines).into_iter().find(|(t, _)| Some(*t) == ty).map_or(vec![], |h| h.1);
     if held.is_empty() || !standing(&made, ty.unwrap()).any(|p| p.name == name) {
-        let why = if held.is_empty() { "none holds its type" } else { "a generator stands outside structures" };
-        return (Tally::default(), format!("shown in no shipped structure: {why}"));
+        let why = if held.is_empty() { "none holds its type" } else { "a generator stands outside pipelines" };
+        return (Tally::default(), format!("shown in no shipped pipeline: {why}"));
     }
-    let (t, tried) = component_swaps(lib, &held, q);
+    let (t, tried) = node_swaps(lib, &held, q);
     if !t.shows() {
         let said = nowhere(name, &tried, &t).replace("\n ", ";");
         return (t, said);
     }
     let (file, g, at) = held[tried.len() - 1];
     let said = format!(
-        "in the place of node `{}` of {file}; {} ran, {} lacking code for their place, {} failed",
-        g.nodes[at].id,
+        "in the place of node instance `{}` of {file}; {} ran, {} lacking code for their place, {} failed",
+        g.instances[at].id,
         t.ran,
         t.lacking,
         t.failed.len()
@@ -301,28 +302,28 @@ fn one_component(lib: &Library, structures: &[(String, BuiltStructure)], name: &
     (t, said)
 }
 
-/// The swaps of the one component `MR_CHECK_COMPONENT` names (`scripts/check.py component NAME`;
+/// The swaps of the one node `MR_CHECK_NODE` names (`scripts/check.py node NAME`;
 /// the whole run's test above swaps every one).
 #[test]
-#[ignore = "run by `scripts/check.py component NAME`"]
-fn one_component_stands_in_its_place() {
-    let name = std::env::var("MR_CHECK_COMPONENT").expect("MR_CHECK_COMPONENT names a component");
-    let (t, said) = one_component(&mr_parts::library(), &mr_testing::shipped(), &name);
-    println!("one component: {said}");
+#[ignore = "run by `scripts/check.py node NAME`"]
+fn one_node_stands_in_its_place() {
+    let name = std::env::var("MR_CHECK_NODE").expect("MR_CHECK_NODE names a node");
+    let (t, said) = one_node(&mr_parts::library(), &mr_testing::shipped(), &name);
+    println!("one node: {said}");
     assert!(t.failed.is_empty(), "{name}: {:#?}", t.failed);
 }
 
-/// Planted: two structures holding one type, the producer of the smaller (its type's context) not
+/// Planted: two pipelines holding one type, the producer of the smaller (its type's context) not
 /// giving a part one technique of the type reads, another technique reading none. The first is
-/// shown in the larger structure, by the whole run and alone; without the larger it is named, with
-/// the part and the structure, and nothing fails.
+/// shown in the larger pipeline, by the whole run and alone; without the larger it is named, with
+/// the part and the pipeline, and nothing fails.
 #[test]
-fn a_component_its_types_context_cannot_show_is_shown_in_another_structure() {
+fn a_node_its_types_context_cannot_show_is_shown_in_another_pipeline() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let made = lib.made();
-    // A technique of a shipped structure reading a part of an input only with a feature, so running
-    // without it, and the node giving it: (structure, reader, its input, the part, giver, its
+    // A technique of a shipped pipeline reading a part of an input only with a feature, so running
+    // without it, and the node giving it: (pipeline, reader, its input, the part, giver, its
     // output).
     // The first that opens here: what is shown needs no device.
     let (g, at, input, part, from, output) = mr_testing::shipped()
@@ -330,98 +331,98 @@ fn a_component_its_types_context_cannot_show_is_shown_in_another_structure() {
         .filter(|(_, g)| mr_testing::compiled(g, &lib, Options::default()).is_some())
         .find_map(|(_, g)| {
             let found = g.edges.iter().find_map(|e| {
-                let node = |id: &str| g.nodes.iter().position(|n| n.id == id);
-                let (at, from) = (node(&e.to.node)?, node(&e.from.node)?);
-                let reader = made.part(&g.nodes[at].component).filter(|p| p.meaning == Some(Meaning::Compared))?;
-                let input = reader.component.inputs.iter().position(|p| p.name == e.to.port)?;
-                let giver = made.part(&g.nodes[from].component)?;
-                let output = giver.component.outputs.iter().position(|p| p.name == e.from.port)?;
+                let instance = |id: &str| g.instances.iter().position(|n| n.id == id);
+                let (at, from) = (instance(&e.to.instance)?, instance(&e.from.instance)?);
+                let reader = made.part(&g.instances[at].node).filter(|p| p.meaning == Some(Meaning::Compared))?;
+                let input = reader.node.inputs.iter().position(|p| p.name == e.to.port)?;
+                let giver = made.part(&g.instances[from].node)?;
+                let output = giver.node.outputs.iter().position(|p| p.name == e.from.port)?;
                 // One the giver makes itself, not one it carries on from an input.
-                let gives = &giver.component.outputs[output].gives;
-                let part = reader.component.inputs[input].reads.iter().find(|(p, with)| with.is_some() && gives.contains(p))?.0;
+                let gives = &giver.node.outputs[output].gives;
+                let part = reader.node.inputs[input].reads.iter().find(|(p, with)| with.is_some() && gives.contains(p))?.0;
                 Some((at, input, part, from, output))
             })?;
             Some((g, found.0, found.1, found.2, found.3, found.4))
         })
         .expect("a technique reading a part with a feature");
-    let (reader, giver) = (g.nodes[at].component.clone(), g.nodes[from].component.clone());
-    let mut wants = lib.component(&reader).unwrap();
+    let (reader, giver) = (g.instances[at].node.clone(), g.instances[from].node.clone());
+    let mut wants = lib.node(&reader).unwrap();
     wants.inputs[input] = wants.inputs[input].clone().reads(part);
-    let mut bare = lib.component(&giver).unwrap();
+    let mut bare = lib.node(&giver).unwrap();
     bare.outputs[output].gives.retain(|p| *p != part);
     let mut planted = lib.clone();
-    planted.components_mut().push(("planted_wants", mr_core::component_maker(move || wants.clone())));
-    planted.components_mut().push(("planted_bare", mr_core::component_maker(move || bare.clone())));
+    planted.nodes_mut().push(("planted_wants", mr_core::node_maker(move || wants.clone())));
+    planted.nodes_mut().push(("planted_bare", mr_core::node_maker(move || bare.clone())));
     let mut small = g.clone();
-    small.nodes[from].component = "planted_bare".into();
+    small.instances[from].node = "planted_bare".into();
     // One node more, read by nothing.
     let mut large = g.clone();
-    large.nodes.push(mr_core::structure::NodeSpec { id: "planted_more".into(), ..g.nodes[at].clone() });
-    for e in g.edges.iter().filter(|e| e.to.node == g.nodes[at].id) {
+    large.instances.push(mr_core::pipeline::InstanceSpec { id: "planted_more".into(), ..g.instances[at].clone() });
+    for e in g.edges.iter().filter(|e| e.to.instance == g.instances[at].id) {
         let mut e = e.clone();
-        e.to.node = "planted_more".into();
+        e.to.instance = "planted_more".into();
         large.edges.push(e);
     }
-    let structures = [("large".to_string(), large), ("small".to_string(), small)];
+    let pipelines = [("large".to_string(), large), ("small".to_string(), small)];
     let made = planted.made();
     let ty = made.type_name(made.part(&reader).unwrap()).unwrap();
-    let (_, held) = holders(&made, &structures).into_iter().find(|(t, _)| *t == ty).unwrap();
+    let (_, held) = holders(&made, &pipelines).into_iter().find(|(t, _)| *t == ty).unwrap();
     assert_eq!(held.iter().map(|h| h.0).collect::<Vec<_>>(), ["small", "large"]);
     // The other technique is shown in the context, this one is not, only lacking there.
-    let (t, tried) = component_swaps(&planted, &held[..1], made.part(&reader).unwrap());
+    let (t, tried) = node_swaps(&planted, &held[..1], made.part(&reader).unwrap());
     assert!(t.ran > 0 && tried == ["small"], "{t:#?}");
     let q = made.part("planted_wants").unwrap();
-    let (t, tried) = component_swaps(&planted, &held[..1], q);
+    let (t, tried) = node_swaps(&planted, &held[..1], q);
     assert!(!t.shows() && t.lacking > 0 && tried == ["small"], "{t:?}");
-    let (t, tried) = component_swaps(&planted, &held, q);
+    let (t, tried) = node_swaps(&planted, &held, q);
     assert!(t.ran > 0 && t.failed.is_empty() && tried == ["small", "large"], "{t:?}");
-    let (t, said) = one_component(&planted, &structures, "planted_wants");
+    let (t, said) = one_node(&planted, &pipelines, "planted_wants");
     assert!(t.ran > 0 && said.contains("of large;"), "{said}");
-    // Without the larger structure: named with why, nothing failed.
-    let (t, said) = one_component(&planted, &structures[1..], "planted_wants");
+    // Without the larger pipeline: named with why, nothing failed.
+    let (t, said) = one_node(&planted, &pipelines[1..], "planted_wants");
     println!("{said}");
-    assert!(t.failed.is_empty() && said.starts_with("planted_wants: shown in no shipped structure (tried: small)") && said.contains(part), "{said}");
+    assert!(t.failed.is_empty() && said.starts_with("planted_wants: shown in no shipped pipeline (tried: small)") && said.contains(part), "{said}");
 }
 
 /// A node failing at every call.
 struct Failing;
 
-impl DynNode for Failing {
+impl DynInstance for Failing {
     fn call(&mut self, _: usize, _: &mut Io) {
         panic!("planted: it fails");
     }
 }
 
 /// Planted: a technique failing where it runs, with no code but its own node's, its node placed
-/// on a device it has no code for: the structure's own placement only lacks code, yet the swaps
+/// on a device it has no code for: the pipeline's own placement only lacks code, yet the swaps
 /// try the placement it offers and find it.
 #[test]
-fn a_technique_that_fails_is_found_at_a_placement_its_structure_does_not_give() {
+fn a_technique_that_fails_is_found_at_a_placement_its_pipeline_does_not_give() {
     let lib = mr_parts::library();
     let made = lib.made();
     // A technique with code for the host and for a device, its functions run where its node is and
-    // not in its readers, in a structure all of whose nodes run on the host: that, its node, and
+    // not in its readers, in a pipeline all of whose nodes run on the host: that, its node, and
     // that placement.
-    let hosted = |n: &mr_core::structure::NodeSpec| made.part(&n.component).is_some_and(|p| mr_core::check::placements(&lib, &p.component).iter().any(|p| p.unit.is_none()));
-    let called = |c: &Component| c.functions.iter().all(|f| f.domain != mr_core::Domain::Open);
-    let on_both = |g: &BuiltStructure, at: usize| {
-        let p = made.part(&g.nodes[at].component).filter(|p| p.meaning == Some(Meaning::Compared) && !p.component.inputs.is_empty() && called(&p.component))?;
-        let (device, host): (Vec<Place>, Vec<Place>) = mr_core::check::placements(&lib, &p.component).into_iter().partition(|p| p.unit.is_some());
+    let hosted = |n: &mr_core::pipeline::InstanceSpec| made.part(&n.node).is_some_and(|p| mr_core::scoring::placements(&lib, &p.node).iter().any(|p| p.unit.is_none()));
+    let called = |c: &Node| c.functions.iter().all(|f| f.domain != mr_core::Domain::Open);
+    let on_both = |g: &BuiltPipeline, at: usize| {
+        let p = made.part(&g.instances[at].node).filter(|p| p.meaning == Some(Meaning::Compared) && !p.node.inputs.is_empty() && called(&p.node))?;
+        let (device, host): (Vec<Place>, Vec<Place>) = mr_core::scoring::placements(&lib, &p.node).into_iter().partition(|p| p.unit.is_some());
         device.into_iter().next().filter(|_| !host.is_empty())
     };
     let (file, g, at) = mr_testing::shipped()
         .into_iter()
-        .filter(|(_, g)| g.nodes.iter().all(hosted))
-        .find_map(|(f, g)| (0..g.nodes.len()).find_map(|at| Some((f.clone(), placed(&g, at, &on_both(&g, at)?), at))))
+        .filter(|(_, g)| g.instances.iter().all(hosted))
+        .find_map(|(f, g)| (0..g.instances.len()).find_map(|at| Some((f.clone(), placed(&g, at, &on_both(&g, at)?), at))))
         .expect("a technique with code for both");
-    let name = g.nodes[at].component.clone();
+    let name = g.instances[at].node.clone();
     let mut planted = lib.clone();
-    let c = lib.component(&name).unwrap();
-    let failing = move || Component { new: mr_core::node_maker(|_| Box::new(Failing)), code: vec![], ..c.clone() };
-    mr_testing::remade(&mut planted, &name, mr_core::component_maker(failing));
+    let c = lib.node(&name).unwrap();
+    let failing = move || Node { new: mr_core::instance_maker(|_| Box::new(Failing)), code: vec![], ..c.clone() };
+    mr_testing::remade(&mut planted, &name, mr_core::node_maker(failing));
     let made = planted.made();
     let _keep = mr_core::Keep::new();
-    let (t, _) = component_swaps(&planted, &[(&file, &g, at)], made.part(&name).unwrap());
+    let (t, _) = node_swaps(&planted, &[(&file, &g, at)], made.part(&name).unwrap());
     assert!(t.lacking > 0 && t.ran == 0, "its own placement lacks code: {t:?}");
     assert!(t.failed.iter().any(|f| f.contains(&format!("as `{name}`"))), "{t:?}");
 }

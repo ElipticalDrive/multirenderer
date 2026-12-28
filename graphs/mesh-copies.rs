@@ -2,7 +2,7 @@
 //! copies, a ray carried into each copy's own space, the nearer of mesh and cells kept. A copy
 //! costs its twelve numbers. The mesh and where its copies stand enter as inputs (here one
 //! triangle, moved once). Nothing is lost but rounding.
-use mr_core::structure::{Build, Structure};
+use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
     ChangesVolume, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera, VolumeQuery,
 };
@@ -13,7 +13,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let mesh = s
             .input("triangles")

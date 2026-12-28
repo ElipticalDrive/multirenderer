@@ -1,4 +1,4 @@
-# A program built from nothing: nodes by the picker, bound to what they are made for.
+# A pipeline built from nothing: nodes by the picker, bound to what they are made for.
 new
 wait 5
 ask input
@@ -6,20 +6,20 @@ choose camera data
 rename-input data view
 input-field view w 320
 input-field view h 200
-ask node from view
+ask instance from view
 choose pinhole_camera
 ask input
 choose world changes
 rename-input changes world
-ask node from world
+ask instance from world
 choose dense_grid
-ask node from grid.volume
+ask instance from grid.volume
 choose dda
-ask node from dda.query
+ask instance from dda.query
 choose primary
 connect cam.camera prim.camera
 connect view prim.view
-ask node from prim.hits
+ask instance from prim.hits
 choose face_shade
 connect view shade.view
 ask input

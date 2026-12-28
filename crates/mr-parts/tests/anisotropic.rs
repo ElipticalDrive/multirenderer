@@ -2,7 +2,7 @@
 //! `anisotropy`: at 1 every shader's picture is the one of the knob left unsaid, at 4 another, alike
 //! on the CPU, built apart and together, and on the GPU; and a change of it leaves stale the nodes reading
 //! levels alone. (The filter against its meaning: `materials::levels`' own tests.)
-use mr_core::{BuiltStructure, Options, Program};
+use mr_core::{BuiltPipeline, Options, CompiledPipeline};
 use mr_parts::Fed;
 use mr_testing::{built, placed, spine, unopened};
 use mr_parts::parts::{ChangesVolume, PicturesLevels, QueryHits, Shading, ViewCamera, VolumeQuery};
@@ -43,7 +43,7 @@ fn world() -> mr_parts::World {
 /// `shader` on the world of [`grained`], its blocks' tops seen aslant with mip levels fed where
 /// `levels`, the features `asked` requested too, a read taking at most `most` samples (none: unsaid),
 /// all but the levels on the GPU where `gpu`.
-fn scene(shader: Shading, levels: bool, asked: &[&str], most: Option<i32>, gpu: bool) -> BuiltStructure {
+fn scene(shader: Shading, levels: bool, asked: &[&str], most: Option<i32>, gpu: bool) -> BuiltPipeline {
     built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]));
         let view = s.input("camera data").named("view").field("w", f64::from(SIDE)).field("h", f64::from(SIDE));
@@ -73,17 +73,17 @@ fn scene(shader: Shading, levels: bool, asked: &[&str], most: Option<i32>, gpu: 
 }
 
 /// `g` compiled, its functions built together where `fuse`; `None` where its device does not open here.
-fn program(g: &BuiltStructure, fuse: bool) -> Option<Program> {
+fn compiled(g: &BuiltPipeline, fuse: bool) -> Option<CompiledPipeline> {
     let options = Options { fuse, ..Options::default() };
-    match Program::compile_with(g, &mr_parts::library(), options) {
+    match CompiledPipeline::compile_with(g, &mr_parts::library(), options) {
         Err(e) if unopened(&e) => None,
         p => Some(p.unwrap_or_else(|e| panic!("{e:?}\n{g}"))),
     }
 }
 
 /// The channels of the image of `g`.
-fn image(g: &BuiltStructure, fuse: bool) -> Option<Vec<f32>> {
-    let p = program(g, fuse)?;
+fn image(g: &BuiltPipeline, fuse: bool) -> Option<Vec<f32>> {
+    let p = compiled(g, fuse)?;
     let worlds = [("grained", mr_parts::World { feed: grained, ..world() })];
     let chosen: Vec<(String, String)> = p.inputs().iter().map(|i| (i.0.clone(), "grained".to_string())).collect();
     let feeder = mr_parts::feed::Feeder::among(&worlds, &p.inputs(), &chosen);
@@ -124,7 +124,7 @@ fn a_read_of_more_samples_shows_alike_on_cpu_and_gpu() {
 #[test]
 fn a_change_of_the_knob_leaves_stale_the_nodes_reading_levels_alone() {
     for (levels, stale) in [(true, vec!["shade"]), (false, vec![])] {
-        let p = program(&scene(Shading::FaceShade, levels, &[], None, false), true).expect("the CPU");
+        let p = compiled(&scene(Shading::FaceShade, levels, &[], None, false), true).expect("the CPU");
         assert_eq!(p.incomplete("anisotropy", 4.0), stale, "levels {levels}");
         assert!(p.incomplete("anisotropy", 1.0).is_empty(), "levels {levels}");
     }

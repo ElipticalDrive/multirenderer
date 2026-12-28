@@ -105,7 +105,7 @@ impl Pipe {
         read
     }
 
-    /// Writes `text` to it at every read (a program's file is read again as its host is built),
+    /// Writes `text` to it at every read (a pipeline's file is read again as its host is built),
     /// from a thread of its own, until it is dropped. A pipe is written once: as its reader comes,
     /// and before a byte is written, another takes its place, with its time, for the next. So no
     /// reader, however slow, reads the text twice.

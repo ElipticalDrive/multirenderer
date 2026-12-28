@@ -65,7 +65,7 @@ states as default ([G12]). A synchronous one may say another run than the same: 
   2026-12-26). **◇** So are values read with others of the same view (hits, a camera, light), which
   support nothing else. What may take long to rebuild (a volume, faces, triangles) is synchronous by
   default and supports both.
-- **◇** An edge in a program that says nothing has its type's default. A program may say the other
+- **◇** An edge in a pipeline that says nothing has its type's default. A pipeline may say the other
   mode where the type supports it; where it does not, the edge is refused before code is made, by
   name. The library checks that a type claiming to support asynchronous edges has what they need, an
   empty value and a stored form ([G14]).
@@ -74,7 +74,7 @@ states as default ([G12]). A synchronous one may say another run than the same: 
 - **◇** A value is stored where it crosses between sections and nowhere else; within a section the
   ends are fused. Over an asynchronous edge a value may be shown runs after it was made: its writer
   works at a pace of its own and its reader never waits. A slow writer on a synchronous edge holds
-  its reader up: that is the price of the default, and the program's to change.
+  its reader up: that is the price of the default, and the pipeline's to change.
 - *Iterated*: see work that creates work ([N9]).
 
 ### G14 Late edges
@@ -86,7 +86,7 @@ states as default ([G12]). A synchronous one may say another run than the same: 
   value of the same run, as a history begins with the present colour (owner, 2026-12-24). The same
   statement gives an input fed by an iterated edge its first round's value ([Nodes](nodes.md)). A
   value with no grid extent of its own (a closure, a set of items, an input value) is carried across
-  any change of size. Inputs such as the world and the view are set from outside the structure and
+  any change of size. Inputs such as the world and the view are set from outside the pipeline and
   never change during a run, so they are read as they are at every point, late or not (owner,
   2026-12-02). The view's number (which of the view's values this one is, counted from the first)
   belongs to the view and is fed with it from outside; no node keeps a count of its own for it
@@ -109,29 +109,29 @@ states as default ([G12]). A synchronous one may say another run than the same: 
 
 ### G17 The producer of an asynchronous edge
 
-- The producer is the section of the structure joined to the edge's source by edges that are not
+- The producer is the section of the pipeline joined to the edge's source by edges that are not
   asynchronous. A node producing data for an asynchronous edge never makes its reader wait; how it
   manages that is the node's business. When it runs, and what becomes of a value its reader has not
-  taken, G18 says; what outlives a change of the structure, [G37]. Values reach a reader oldest
+  taken, G18 says; what outlives a change of the pipeline, [G37]. Values reach a reader oldest
   first. A value of a type of changes reaches it in one run at most, and a run in which none arrived
   holds the empty one (owner, 2026-11-30). Of a whole state, a run in which none arrived holds the
   last that did (owner, 2026-12-26), as an output does ([G11]), so a reader keeping nothing of its
   own loses nothing by its writer being slower. Every reader of a value in one section reads the
-  same one in a run. A producer that fails fails the program with its failure (owner, 2026-11-30).
+  same one in a run. A producer that fails fails the pipeline with its failure (owner, 2026-11-30).
 - Where values wait for a reader, each carries something that identifies it, so that a reader can
   tell a value held from a new one and counts none twice (owner, 2026-12-26). **◇** It is a number
   the edge gives, rising by one with each value and never a time of the clock, the same for every
   type. A value held keeps its number. An input may state that it reads the number beside the
   value; one that does not pays nothing.
-- Before the first value arrived a reader holds the empty one, so a program's first picture may hold
-  no world yet (owner, 2026-12-26). **◇** A program is settled when, its inputs left as they are, no
+- Before the first value arrived a reader holds the empty one, so a pipeline's first picture may hold
+  no world yet (owner, 2026-12-26). **◇** A pipeline is settled when, its inputs left as they are, no
   section has anything new to make and every region of a world that is wanted was given or is marked
-  as one that cannot ever be ([G27]). A region not given now is still on its way: a program whose
+  as one that cannot ever be ([G27]). A region not given now is still on its way: a pipeline whose
   source never answers does not settle, and whoever waits for it bounds the wait.
 
 ### G18 When a section runs, and what a slow reader misses
 
-- A section runs when someone wants its next value: a reader with room for it, or the program asking
+- A section runs when someone wants its next value: a reader with room for it, or the pipeline asking
   for an output. A reader has room while fewer values wait for it than its edge allows. With nobody
   wanting the next value there is no work, which is no waiting (owner, 2026-12-26).
 - What is asked for over the way back of an edge ([G27]) is wanted from the moment its source
@@ -149,7 +149,7 @@ states as default ([G12]). A synchronous one may say another run than the same: 
   replaces the oldest; the number replaced is counted and shown, never silent (owner, 2026-12-26).
   With the knob unbounded none is replaced, at the cost of memory.
 - The rule holds for every section alike and names none: the main section runs for every picture
-  because the program asks for every picture (owner, 2026-12-26).
+  because the pipeline asks for every picture (owner, 2026-12-26).
 - A section reading itself over an asynchronous edge takes each value in its next run, as over a
   late edge but without the reset on a change of size (owner, 2026-11-30).
 - Cycles made only of asynchronous edges exist without waiting on themselves for ever (owner,

@@ -1,6 +1,6 @@
-//! A renderer with a conversion of its own among the library's parts: it takes the materials of
-//! the world handed to it and the view, and a component of the library reads the colours it gives.
-use mr_core::structure::{Build, Conversion, Structure};
+//! A renderer with a conversion of its own among the library parts: it takes the materials of
+//! the world handed to it and the view, and a node of the library reads the colours it gives.
+use mr_core::pipeline::{Build, Conversion, Pipeline};
 use mr_parts::{
     edges::{camera_data::View, field::{Value, collect}, the_world::{World, materials}},
     image::Rgb,
@@ -33,7 +33,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("camera data").named("view").holding::<View>();
         let world = s.input("world").named("world").holding::<World>();
         let paint = s.add(Paint).materials(world).view(view);

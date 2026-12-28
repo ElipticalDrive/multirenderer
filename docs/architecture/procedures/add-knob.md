@@ -5,20 +5,20 @@ property of the picture that costs more is [a feature](add-feature.md).
 
 **Steps.**
 
-1. A `KnobDecl` in the component's `knobs`: name, default, a sentence, `range`, `step` in its own
+1. A `KnobDecl` in the node's `knobs`: name, default, a sentence, `range`, `step` in its own
    unit, `spacing` where it is walked in ratio, `modes` where its values are choices with names.
    Most are one line of `crates/mr-parts/src/setting.rs`. A number of a technique or a reference
    with neither range nor modes is refused by name; a seed, its values all alike, takes the range
-   of `setting::seed`. A knob that several components share stands beside their edge type
-   (`edges/field/knobs.rs`), a function of the default, which each component states.
+   of `setting::seed`. A knob that several nodes share stands beside their edge type
+   (`edges/field/knobs.rs`), a function of the default, which each node states.
 2. If it changes what the outcome should be, the reference of the type gets the same knob, with the
    same range, step and spacing; if it only changes how the outcome is reached, the reference has
    none.
-3. The code reads it: `k.get("NAME")` when the node is made, `$knob.NAME` in WGSL.
-4. `scripts/check.py component NAME` for the component, and for its reference if that changed: the
+3. The code reads it: `k.get("NAME")` when the node instance is made, `$knob.NAME` in WGSL.
+4. `scripts/check.py node NAME` for the node, and for its reference if that changed: the
    two ends of the range are scored, and their keys join the record. It says, failing nothing, of a
    knob that no code reads that it is never read; and of one the reference has too, whose results
-   at every value tried are the default's, that the component ignores it, or that no input shows
+   at every value tried are the default's, that the node ignores it, or that no input shows
    it. A knob the reference lacks may change the cost alone: read, it is not told.
 5. Commit the record with it.
 

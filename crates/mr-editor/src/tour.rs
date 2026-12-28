@@ -1,34 +1,34 @@
-//! A tour: a file of steps played over the shown program, one at a time. A step says what to do
+//! A tour: a file of steps played over the shown pipeline, one at a time. A step says what to do
 //! and why, holds the script's lines that do it ("do it for me") and the conditions on the
-//! structure or its program that say it is done; the player goes on once they hold. Nothing here
-//! names a component, a structure or a step: those are the file's.
+//! pipeline or its pipeline's code that say it is done; the player goes on once they hold. Nothing
+//! here names a node, a pipeline or a step: those are the file's.
 //!
 //! The file: steps parted by blank lines, `#` lines skipped; each line of a step starts with a
 //! word:
 //!
 //! ```text
-//! say Words shown, `{doc COMPONENT}` the first sentence of its documentation,
-//! say `{knob COMPONENT.KNOB}` a knob's (`{knob TYPE.KNOB}` an input node's), `{type COMPONENT.PORT}` the type a port carries with
-//! say its sentence, `{world WORLD}` the first sentence of a world's, `{menu KEY}` the label of
-//! say the button over the text that adds (`add`) and of its menu's entries (`node`, `input`,
-//! say `output`).
+//! say Words shown, `{doc NODE}` the first sentence of its documentation,
+//! say `{knob NODE.KNOB}` a knob's (`{knob TYPE.KNOB}` an input node's), `{type NODE.PORT}` the
+//! type a port carries with say its sentence, `{world WORLD}` the first sentence of a world's,
+//! `{menu KEY}` the label of say the button over the text that adds (`add`) and of its menu's
+//! entries (`instance`, `input`, say `output`).
 //! do a line of the script (several: done in turn)
-//! done node COMPONENT
+//! done instance NODE
 //! done input TYPE
 //! done edge FROM TO
-//! done output COMPONENT.PORT
+//! done output NODE.PORT
 //! done world TYPE
-//! done knob COMPONENT.KNOB (or TYPE.KNOB)
+//! done knob NODE.KNOB (or TYPE.KNOB)
 //! done runs
 //! done picture
 //! ```
 //!
-//! `node`: a node of the component is there; `input`: an input node of the type; `edge`: an
-//! edge joins the ends, each `COMPONENT.PORT` or a bare type (an input node's); `output`: an
-//! output node shows the port; `world`: a world feeds the input of the type; `knob`: a node of
-//! the component, or an input node of the type, has the knob away from its default; `runs`: the program runs as the structure
-//! is; `picture`: an output gave a picture.
-use mr_core::structure::{End, BuiltStructure};
+//! `instance`: a node instance of the node is there; `input`: an input node of the type; `edge`: an
+//! edge joins the ends, each `NODE.PORT` or a bare type (an input node's); `output`: an
+//! output node shows the port; `world`: a world feeds the input of the type; `knob`: a node
+//! instance of the node, or an input node of the type, has the knob away from its default; `runs`:
+//! the pipeline's code runs as the pipeline is; `picture`: an output gave a picture.
+use mr_core::pipeline::{End, BuiltPipeline};
 
 use crate::{
     command::Command,
@@ -43,19 +43,19 @@ pub const SHIPPED: &str = include_str!("../tours/first.tour");
 /// An end of an edge as a condition names it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Side {
-    Port { component: String, port: String },
+    Port { node: String, port: String },
     Input(String),
 }
 
 /// What holds once a step is done.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Done {
-    Node(String),
+    NodeInstance(String),
     Input(String),
     Edge(Side, Side),
-    Output { component: String, port: String },
+    Output { node: String, port: String },
     World(String),
-    /// Of a component's node, or of an input node of a type.
+    /// Of a node's instance, or of an input node of a type.
     Knob { of: String, knob: String },
     Runs,
     Picture,
@@ -92,13 +92,13 @@ impl Touring {
 }
 
 fn dotted(s: &str) -> Result<(String, String), String> {
-    let (a, b) = s.split_once('.').ok_or(format!("`{s}` is no COMPONENT.NAME"))?;
+    let (a, b) = s.split_once('.').ok_or(format!("`{s}` is no NODE.NAME"))?;
     Ok((a.into(), b.into()))
 }
 
 fn side(s: &str) -> Result<Side, String> {
     Ok(match s.split_once('.') {
-        Some((c, p)) => Side::Port { component: c.into(), port: p.into() },
+        Some((c, p)) => Side::Port { node: c.into(), port: p.into() },
         None => Side::Input(s.into()),
     })
 }
@@ -107,10 +107,10 @@ impl Done {
     pub fn parse(line: &str) -> Result<Done, String> {
         let words: Vec<&str> = line.split_whitespace().collect();
         Ok(match words.as_slice() {
-            ["node", c] => Done::Node(c.to_string()),
+            ["instance", c] => Done::NodeInstance(c.to_string()),
             ["input", t @ ..] if !t.is_empty() => Done::Input(t.join(" ")),
             ["edge", a @ .., b] if !a.is_empty() => Done::Edge(side(&a.join(" "))?, side(b)?),
-            ["output", p] => dotted(p).map(|(component, port)| Done::Output { component, port })?,
+            ["output", p] => dotted(p).map(|(node, port)| Done::Output { node, port })?,
             ["world", t @ ..] if !t.is_empty() => Done::World(t.join(" ")),
             ["knob", k @ ..] if !k.is_empty() => dotted(&k.join(" ")).map(|(of, knob)| Done::Knob { of, knob })?,
             ["runs"] => Done::Runs,
@@ -119,29 +119,29 @@ impl Done {
         })
     }
 
-    /// Whether it holds of structure `open`.
+    /// Whether it holds of pipeline `open`.
     pub fn holds(&self, open: &Open) -> bool {
         let library = open.doc.library();
         let g = open.doc.graph();
-        let of = |component: &str, end: &End| g.nodes.iter().any(|n| n.id == end.node && n.component == component);
+        let of = |node: &str, end: &End| g.instances.iter().any(|n| n.id == end.instance && n.node == node);
         let at = |s: &Side, end: &End| match s {
-            Side::Port { component, port } => end.port == *port && of(component, end),
-            Side::Input(ty) => g.inputs.iter().any(|i| i.name == end.node && i.ty == *ty),
+            Side::Port { node, port } => end.port == *port && of(node, end),
+            Side::Input(ty) => g.inputs.iter().any(|i| i.name == end.instance && i.ty == *ty),
         };
         match self {
-            Done::Node(c) => g.nodes.iter().any(|n| n.component == *c),
+            Done::NodeInstance(c) => g.instances.iter().any(|n| n.node == *c),
             Done::Input(t) => g.inputs.iter().any(|i| i.ty == *t),
             Done::Edge(a, b) => g.edges.iter().any(|e| at(a, &e.from) && at(b, &e.to)),
-            Done::Output { component, port } => g.outputs.iter().any(|(_, e)| e.port == *port && of(component, e)),
+            Done::Output { node, port } => g.outputs.iter().any(|(_, e)| e.port == *port && of(node, e)),
             Done::World(t) => g.inputs.iter().any(|i| i.ty == *t && open.doc.around().world(library, i).is_some()),
             Done::Knob { of, knob } => {
-                // With what the editor sets of its input nodes beside the program's source.
+                // With what the editor sets of its input nodes beside the pipeline's source.
                 let mut g = g.clone();
                 open.doc.around().over(&mut g);
                 let default = library.knob(of, knob).map(|k| k.default_value());
-                let nodes = g.nodes.iter().filter(|n| n.component == *of).flat_map(|n| &n.knobs);
+                let instances = g.instances.iter().filter(|n| n.node == *of).flat_map(|n| &n.knobs);
                 let inputs = g.inputs.iter().filter(|i| i.ty == *of).flat_map(|i| &i.fields);
-                nodes.chain(inputs).any(|(k, v)| k == knob && Some(*v) != default)
+                instances.chain(inputs).any(|(k, v)| k == knob && Some(*v) != default)
             }
             Done::Runs => matches!(open.session.state(), State::Runs { .. }),
             Done::Picture => open.session.outputs().iter().any(|o| o.extent.is_some()),
@@ -150,9 +150,9 @@ impl Done {
 
     /// The names it holds that the library has not.
     pub fn unknown(&self, library: &Described) -> Vec<String> {
-        let component = |c: &str| library.component(c).map_or(vec![format!("component {c}")], |_| vec![]);
-        let port = |c: &str, p: &str, output: bool| match library.component(c) {
-            None => vec![format!("component {c}")],
+        let node = |c: &str| library.node(c).map_or(vec![format!("node {c}")], |_| vec![]);
+        let port = |c: &str, p: &str, output: bool| match library.node(c) {
+            None => vec![format!("node {c}")],
             Some(a) => {
                 let ports = if output { &a.outputs } else { &a.inputs };
                 if ports.iter().any(|x| x.name == p) { vec![] } else { vec![format!("port {c}.{p}")] }
@@ -160,14 +160,14 @@ impl Done {
         };
         let ty = |t: &str| if library.edge_types.iter().any(|e| e.name == t) { vec![] } else { vec![format!("type {t}")] };
         let end = |s: &Side, output: bool| match s {
-            Side::Port { component, port: p } => port(component, p, output),
+            Side::Port { node, port: p } => port(node, p, output),
             Side::Input(t) => ty(t),
         };
         match self {
-            Done::Node(c) => component(c),
+            Done::NodeInstance(c) => node(c),
             Done::Input(t) | Done::World(t) => ty(t),
             Done::Edge(a, b) => [end(a, true), end(b, false)].concat(),
-            Done::Output { component, port: p } => port(component, p, true),
+            Done::Output { node, port: p } => port(node, p, true),
             Done::Knob { of, knob } => match library.knob(of, knob) {
                 Some(_) => vec![],
                 None => vec![format!("knob {of}.{knob}")],
@@ -238,14 +238,14 @@ pub fn words(say: &str, library: &Described) -> String {
 fn put(inner: &str, library: &Described) -> Option<String> {
     let (what, name) = inner.split_once(' ')?;
     match what {
-        "doc" => library.component(name).map(|a| sentence(a.doc)),
+        "doc" => library.node(name).map(|a| sentence(a.doc)),
         "knob" => {
             let (of, k) = name.split_once('.')?;
             library.knob(of, k).map(|x| x.doc.to_string())
         }
         "type" => {
             let (c, p) = name.split_once('.')?;
-            let a = library.component(c)?;
+            let a = library.node(c)?;
             let port = a.outputs.iter().chain(&a.inputs).find(|x| x.name == p)?;
             let ty = port.ty.clone()?;
             Some(port.ty_doc.as_ref().map_or(ty.clone(), |d| format!("{ty} ({})", d.trim_end_matches('.'))))
@@ -262,7 +262,7 @@ pub struct Playing {
     pub steps: Vec<Step>,
     /// The step shown.
     pub at: usize,
-    /// Gone back to: the structure's version then; the step does not go on by itself until it
+    /// Gone back to: the pipeline's version then; the step does not go on by itself until it
     /// changes.
     pub held: Option<u64>,
 }
@@ -272,7 +272,7 @@ impl Playing {
         Playing { steps, at: 0, held: None }
     }
 
-    /// Whether the step shown reads the outputs of the structure shown (looks for a picture).
+    /// Whether the step shown reads the outputs of the pipeline shown (looks for a picture).
     pub(crate) fn reads_outputs(&self) -> bool {
         self.steps.get(self.at).is_some_and(|s| s.done.contains(&Done::Picture))
     }
@@ -304,9 +304,9 @@ impl Playing {
     }
 }
 
-/// Whether structure `g` is empty: no node, input or output.
-pub fn empty(g: &BuiltStructure) -> bool {
-    g.nodes.is_empty() && g.inputs.is_empty() && g.outputs.is_empty()
+/// Whether pipeline `g` is empty: no node, input or output.
+pub fn empty(g: &BuiltPipeline) -> bool {
+    g.instances.is_empty() && g.inputs.is_empty() && g.outputs.is_empty()
 }
 
 impl crate::editor::Editor {
@@ -335,7 +335,7 @@ impl crate::editor::Editor {
         Ok(())
     }
 
-    /// The tour played goes on past the steps done in the shown program.
+    /// The tour played goes on past the steps done in the shown pipeline.
     pub(crate) fn follow_tour(&mut self) {
         let Some(mut playing) = self.tour.take() else { return };
         if let Some(open) = self.shown() {

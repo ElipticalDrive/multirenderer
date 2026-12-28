@@ -10,9 +10,9 @@ mod window;
 use std::{fs, path::Path, process::ExitCode, time::Instant};
 
 use mr_core::{
-    BUILDS_LIMIT, Cache, DATA_LIMIT, EdgeHow, BuiltStructure, Isolated, Library, Options, Program, Unmade, Worker, compile::Output, kept_limit,
+    BUILDS_LIMIT, Cache, DATA_LIMIT, EdgeHow, BuiltPipeline, Isolated, Library, Options, CompiledPipeline, Unmade, Worker, compile::Output, kept_limit,
     on_disk, remove_kept,
-    structure::{Assembled, Settings}, worker,
+    pipeline::{Assembled, Settings}, worker,
 };
 use mr_parts::{
     Asked, Fed, Feeder, chain,
@@ -21,11 +21,11 @@ use mr_parts::{
 
 const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit opens a `.rs` source's path too):
   multirenderer --help                         this text
-  multirenderer | edit [RENDERER...]           the editor, the renderers given open in it: programs built,
+  multirenderer | edit [RENDERER...]           the editor, the renderers given open in it: pipelines built,
                                                edited, run and flown (MR_EDITOR_SCRIPT=FILE plays a
                                                script of its commands, MR_EDITOR_SECONDS=N closes it)
-  multirenderer parts                          list the library's parts, a component with its metadata;
-                                               fails on a refused part or a component reading its
+  multirenderer parts                          list the library's parts, a node with its metadata;
+                                               fails on a refused part or a node reading its
                                                state unsaid, names what that check cannot cover
   multirenderer graphs [list [WORDS...]]       the graphs kept as source (graphs/): each with what it
                                                says of itself and its kind, those having every
@@ -51,9 +51,9 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
                                                on)
   multirenderer show RENDERER                  the Rust program building it, then how each edge
                                                compiled (fused or not, why) and what each build cost
-  multirenderer program RENDERER... [DIR]      the Rust program building each, written anew
-                                               from its structure (mr_core::structure): to DIR/NAME.rs,
-                                               else printed; crates/mr-parts/programs holds them
+  multirenderer pipeline RENDERER... [DIR]     the Rust program building each, written anew
+                                               from its pipeline (mr_core::pipeline): to DIR/NAME.rs,
+                                               else printed; crates/mr-parts/pipelines holds them
   multirenderer fly RENDERER... [WxH] [INPUT]  a window showing the outputs live, flying the pose
                                                of input node INPUT (default: the only input of a
                                                type a viewpoint steers), each in a worker
@@ -72,7 +72,7 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
                                                --judge: frame time and each build's time and size
                                                judged against the record of speed (slower, same,
                                                faster beyond the recorded runs' spread, or no
-                                               record), like with like only (program, knobs,
+                                               record), like with like only (pipeline, knobs,
                                                sizes, devices, placement, machine, options);
                                                --record: judged, then recorded unless slower
                                                (records/perf/speed.txt, not committed; the
@@ -97,21 +97,21 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
                                                the same for the spine shaded by material and
                                                face, written by hand, as an image
                                                (gpu-compute: nothing read back, one wait for all)
-  multirenderer scores [record] [COMPONENT...] [--ways=N]
-                                               every node check's score (of the components named,
+  multirenderer scores [record] [NODE...] [--ways=N]
+                                               every node instance check's score (of the nodes named,
                                                else of all) judged against the last one recorded
                                                for its key (records/node-scores/): worse ones are
                                                said again at the end and fail nothing; failed
                                                checks, and keys, outputs and elements no longer
                                                compared, fail; record: writes the scores and
-                                               drops the gone keys, in the named components'
+                                               drops the gone keys, in the named nodes'
                                                files only, unless a check failed;
                                                N: the ways of providing a type each check tries
                                                (default 64)
-  multirenderer fuzz [COMPONENT...] --seconds=N | --rounds=N [--seed=N] [--level=P]
-                                               the node checks (every technique with a
+  multirenderer fuzz [NODE...] --seconds=N | --rounds=N [--seed=N] [--level=P]
+                                               the node instance checks (every technique with a
                                                reference, or those named) fed with seeds beyond
-                                               the fixed ones, one component at one seed a round,
+                                               the fixed ones, one node at one seed a round,
                                                until the limit; then each key's new scores are
                                                judged against its recorded distribution
                                                (records/fuzz-scores/): an exact key below
@@ -129,21 +129,21 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
                                                limit records nothing; holds between rounds while
                                                the file MR_PAUSE_FILE names exists
   multirenderer fuzz --histogram [TEXT...]     each key's recorded distribution (keys containing
-                                               a TEXT, e.g. a component; none: every key) as a
+                                               a TEXT, e.g. a node; none: every key) as a
                                                text histogram, with its summary and kinds
   multirenderer fuzz --replay [--level=P]      every finding checked again: still worse or not
   multirenderer builds                         every build each API keeps on disk: its key, size,
                                                last use and what it is of; all together are kept
                                                under MR_BUILDS_LIMIT (bytes, or e.g. 500MB, 2GB;
                                                default 4GB), least recently used removed first;
-                                               beside them the data nodes keep (in the user's
+                                               beside them the data node instances keep (in the user's
                                                cache directory, or the one MR_DATA_DIR names),
                                                under MR_DATA_LIMIT (default 4GB) alike
   multirenderer builds clear [KEY...]          removes what these keys name only (an unknown
                                                key: nothing is removed); no key: all builds
-  multirenderer builds clear data              removes all data nodes keep, and no build
-  KNOB=VALUE (anywhere)                        set a knob the program states of its own
-  NODE.KNOB=VALUE (anywhere)                   set a knob before running (yardstick: world.size);
+  multirenderer builds clear data              removes all data node instances keep, and no build
+  KNOB=VALUE (anywhere)                        set a knob the pipeline states of its own
+  INSTANCE.KNOB=VALUE (anywhere)                   set a knob before running (yardstick: world.size);
                                                a knob with named modes takes a mode's name for its
                                                number (an unknown name is refused naming the
                                                modes);
@@ -255,7 +255,7 @@ fn usage() -> String {
 
 /// The renderer named `name`, isolated by a worker process: this program run again
 /// as `worker RENDERER` with the same options and knobs, whose crash of any kind (an abort or a
-/// segfault too) leaves this one running. Restarted, it compiles the same structure. A name that is
+/// segfault too) leaves this one running. Restarted, it compiles the same pipeline. A name that is
 /// no renderer's is that renderer's failure, like any other.
 fn isolated(name: &str) -> Result<Box<dyn Isolated>, String> {
     let me = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
@@ -342,12 +342,12 @@ fn remove(keys: &[String]) -> Result<(), String> {
     }
 }
 
-/// The number `word` of `NODE.KNOB=word`.
-fn number(node: &str, knob: &str, word: &str) -> Result<f64, String> {
-    word.parse().map_err(|_| format!("bad value in `{node}.{knob}={word}`"))
+/// The number `word` of `INSTANCE.KNOB=word`.
+fn number(instance: &str, knob: &str, word: &str) -> Result<f64, String> {
+    word.parse().map_err(|_| format!("bad value in `{instance}.{knob}={word}`"))
 }
 
-/// The settings given ([`Settings`]): the one parser of `NODE=COMPONENT`, `NODE.KEY=VALUE` and
+/// The settings given ([`Settings`]): the one parser of `INSTANCE=NODE`, `INSTANCE.KEY=VALUE` and
 /// `KNOB=VALUE`.
 fn settings() -> Result<Settings, String> {
     Settings::given()
@@ -358,15 +358,15 @@ fn knobs() -> Result<Vec<(String, String, String)>, String> {
     Ok(settings()?.0.into_iter().filter_map(|s| Some((s.name, s.key?, s.value))).collect())
 }
 
-/// The outputs' connections given (`OUTPUT=SINK`), the settings of the component of a node of
-/// one of the renderers `paths` (`NODE=COMPONENT`) and of their own knobs (`KNOB=VALUE`) left out. Refused as a renderer is, where a
-/// setting given names what it has not.
+/// The outputs' connections given (`OUTPUT=SINK`), the settings of the node of a node instance of
+/// one of the renderers `paths` (`INSTANCE=NODE`) and of their own knobs (`KNOB=VALUE`) left out.
+/// Refused as a renderer is, where a setting given names what it has not.
 fn connections(paths: &[String]) -> Result<Vec<(String, Sink)>, String> {
-    let structures = paths.iter().map(|p| structure(p)).collect::<Result<Vec<_>, _>>()?;
-    let own = |g: &BuiltStructure| g.knobs.0.iter().map(|k| k.decl.name.to_string()).collect::<Vec<_>>();
-    let nodes: Vec<String> = structures.into_iter().flat_map(|g| [own(&g), g.nodes.into_iter().map(|n| n.id).collect()].concat()).collect();
-    let node = |a: &String| a.split_once('=').is_some_and(|(n, _)| n.ends_with('?') || nodes.iter().any(|m| m == n));
-    sink::connections(&std::env::args().skip(1).filter(|a| !node(a)).collect::<Vec<_>>())
+    let pipelines = paths.iter().map(|p| pipeline(p)).collect::<Result<Vec<_>, _>>()?;
+    let own = |g: &BuiltPipeline| g.knobs.0.iter().map(|k| k.decl.name.to_string()).collect::<Vec<_>>();
+    let instances: Vec<String> = pipelines.into_iter().flat_map(|g| [own(&g), g.instances.into_iter().map(|n| n.id).collect()].concat()).collect();
+    let instance = |a: &String| a.split_once('=').is_some_and(|(n, _)| n.ends_with('?') || instances.iter().any(|m| m == n));
+    sink::connections(&std::env::args().skip(1).filter(|a| !instance(a)).collect::<Vec<_>>())
 }
 
 /// Times `frame` after three unmeasured calls and prints the median and best per frame.
@@ -398,71 +398,71 @@ fn frames(arg: Option<&String>) -> Result<usize, String> {
 
 /// The shipped renderer named `name`.
 fn shipped(name: &str) -> Result<mr_parts::Written, String> {
-    mr_parts::program(name).ok_or_else(|| {
-        let all: Vec<&str> = mr_parts::programs().iter().map(|p| p.name).collect();
+    mr_parts::pipeline(name).ok_or_else(|| {
+        let all: Vec<&str> = mr_parts::pipelines().iter().map(|p| p.name).collect();
         let file = if name.contains(['.', '/', '\\']) { " (a renderer is given by its name, no file is read)" } else { "" };
         format!("no renderer is named `{name}`{file}; there are: {}", all.join(", "))
     })
 }
 
-/// The structure of the shipped renderer named `name`, given the settings given, as compiled
+/// The pipeline of the shipped renderer named `name`, given the settings given, as compiled
 /// ([`asked`]).
-fn structure(name: &str) -> Result<BuiltStructure, String> {
+fn pipeline(name: &str) -> Result<BuiltPipeline, String> {
     let made = shipped(name)?.assembled_with(&settings()?)?;
-    Ok(asked(&made.structure, &made.library)?.0.structure)
+    Ok(asked(&made.pipeline, &made.library)?.0.pipeline)
 }
 
-/// `structure`, of `library`, as compiled ([`readied`]), fed by the worlds the arguments choose.
-fn asked(structure: &BuiltStructure, library: &Library) -> Result<(Asked, Option<String>), String> {
-    Ok(readied(structure, library, &feeder(&mr_parts::inputs_asking(structure, library))?))
+/// `pipeline`, of `library`, as compiled ([`readied`]), fed by the worlds the arguments choose.
+fn asked(pipeline: &BuiltPipeline, library: &Library) -> Result<(Asked, Option<String>), String> {
+    Ok(readied(pipeline, library, &feeder(&mr_parts::inputs_asking(pipeline, library))?))
 }
 
-/// `structure`, of `library`, its views asking for what the worlds of `feeder` use where they say
+/// `pipeline`, of `library`, its views asking for what the worlds of `feeder` use where they say
 /// nothing ([`Feeder::asked`]), and the chain of post effects behind it ([`chain::appended`], as
 /// the editor's): no effect, the step alone that brings a picture of another size to the view's.
 /// It is what is compiled, and what its inputs are fed by. Where the chain is refused it stands
 /// without, and why is given beside.
-fn readied(structure: &BuiltStructure, library: &Library, feeder: &Feeder) -> (Asked, Option<String>) {
-    let mut asked = feeder.asked(structure, library);
-    match chain::appended(&asked.structure, library, &[], None, None) {
+fn readied(pipeline: &BuiltPipeline, library: &Library, feeder: &Feeder) -> (Asked, Option<String>) {
+    let mut asked = feeder.asked(pipeline, library);
+    match chain::appended(&asked.pipeline, library, &[], None, None) {
         Ok(chained) => {
-            asked.structure = chained;
+            asked.pipeline = chained;
             (asked, None)
         }
         Err(why) => (asked, Some(why)),
     }
 }
 
-/// The structure of the renderer named `name` compiled with the options and knobs given, with the
-/// library its program assembles (the components it defines added, as its host compiles it).
-fn compile(name: &str) -> Result<(BuiltStructure, Program), Unmade> {
+/// The pipeline of the renderer named `name` compiled with the options and knobs given, with the
+/// library its pipeline's code assembles (the nodes it defines added, as its host compiles it).
+fn compile(name: &str) -> Result<(BuiltPipeline, CompiledPipeline), Unmade> {
     compile_timed(name, options()?.time_functions)
 }
 
 /// [`compile`], with each function and part of a frame timed when `timed`; `name` may be
 /// `NAME SETTING...`, its settings after those given. What its worlds use and what is left out of
 /// it is said; refused for what they use, how to go without it too.
-fn compile_timed(name: &str, timed: bool) -> Result<(BuiltStructure, Program), Unmade> {
+fn compile_timed(name: &str, timed: bool) -> Result<(BuiltPipeline, CompiledPipeline), Unmade> {
     let mut words = name.split_whitespace();
     let mut given = settings()?;
     let at = words.next().unwrap_or_default();
     given.0.extend(Settings::parse(words)?.0);
     let made = shipped(at)?.assembled_with(&given)?;
-    let (asked, unchained) = asked(&made.structure, &made.library)?;
+    let (asked, unchained) = asked(&made.pipeline, &made.library)?;
     asked.said().iter().for_each(|l| eprintln!("{name}: {l}"));
     unchained.iter().for_each(|why| eprintln!("{name}: the chain of post effects is not shown: {why}"));
-    let program = compile_in(name, &asked.structure, &made.library, timed).map_err(|u| {
+    let compiled = compile_in(name, &asked.pipeline, &made.library, timed).map_err(|u| {
         let without = asked.without(&u.invalid).map_or(String::new(), |w| format!("\n  {w}"));
         Unmade::new(u.text + &without, u.invalid)
     })?;
-    Ok((asked.structure, program))
+    Ok((asked.pipeline, compiled))
 }
 
-/// `structure`, named `path`, compiled with `library`, each function and part of a frame timed when
+/// `pipeline`, named `path`, compiled with `library`, each function and part of a frame timed when
 /// `timed`.
-fn compile_in(path: &str, structure: &BuiltStructure, library: &Library, timed: bool) -> Result<Program, Unmade> {
-    let program = Program::compile_with(
-        structure,
+fn compile_in(path: &str, pipeline: &BuiltPipeline, library: &Library, timed: bool) -> Result<CompiledPipeline, Unmade> {
+    let compiled = CompiledPipeline::compile_with(
+        pipeline,
         library,
         Options { time_functions: timed, ..options()? },
     )
@@ -471,8 +471,8 @@ fn compile_in(path: &str, structure: &BuiltStructure, library: &Library, timed: 
         Unmade::new(format!("{path} is invalid:\n{}", lines.join("\n")), errs)
     })?;
     // Its inputs fed as asked: a world chosen where several could feed one, settings it has.
-    feeder(&program.inputs())?;
-    Ok(program)
+    feeder(&compiled.inputs())?;
+    Ok(compiled)
 }
 
 /// The worlds fed to the input nodes `inputs` (name, type), with the settings given
@@ -491,9 +491,9 @@ fn feeder(inputs: &[(String, String)]) -> Result<Feeder, String> {
         }
         None => Feeder::new(inputs).map_err(|e| format!("{e}: choose one with --world=NAME"))?,
     };
-    for (node, setting, v) in knobs()? {
-        if fed.feeds(&node) {
-            fed.set(&node, &setting, number(&node, &setting, &v)?)?;
+    for (instance, setting, v) in knobs()? {
+        if fed.feeds(&instance) {
+            fed.set(&instance, &setting, number(&instance, &setting, &v)?)?;
         }
     }
     Ok(fed)
@@ -510,7 +510,7 @@ fn how(h: &EdgeHow) -> String {
         EdgeHow::Iterated => "iterated: read in the next round".into(),
         EdgeHow::Late => "late: read in the next frame".into(),
         EdgeHow::Asynchronous { waiting } => format!(
-            "asynchronous: each value read in the frame it arrives, waiting={}",
+            "asynchronous: each value read in the run it arrives, waiting={}",
             waiting.map_or("inf".into(), |n| n.to_string())
         ),
     }
@@ -518,15 +518,15 @@ fn how(h: &EdgeHow) -> String {
 
 /// The frame `shot` of `renderer`, taken again, no time moving, until one is made of everything its
 /// worlds `fed` give for what it asks of them ([`mr_core::Status::holds_all`]). One that failed is
-/// itself. A program whose every frame asks for something else, or whose worlds go on giving, never
-/// comes to that: after `most` the last frame is kept and said to be none.
+/// itself. A pipeline whose every frame asks for something else, or whose worlds go on giving,
+/// never comes to that: after `most` the last frame is kept and said to be none.
 fn settled(renderer: &dyn Isolated, mut fed: Option<&mut Feeder>, mut shot: mr_core::renderer::Shot, most: std::time::Duration) -> Result<(mr_core::renderer::Shot, bool), mr_core::Failure> {
     let began = std::time::Instant::now();
     while shot.outputs.is_ok() {
         let given = match &mut fed {
             Some(fed) => {
                 let crossed = fed.carry(false, |answers| renderer.carry(answers).wait().ok());
-                crossed.map_err(|crashed| mr_core::Failure::new("the program's inputs", crashed))?
+                crossed.map_err(|crashed| mr_core::Failure::new("the pipeline's inputs", crashed))?
             }
             None => true,
         };
@@ -545,32 +545,32 @@ fn settled(renderer: &dyn Isolated, mut fed: Option<&mut Feeder>, mut shot: mr_c
 /// The inputs of the renderer named `path` given the frame's size `size` (none when `None`): each
 /// of a type an edge type gives as a width and height.
 fn sized(path: &str, size: Option<[u32; 2]>) -> Vec<mr_core::InputValue> {
-    let (Some([w, h]), Ok(structure)) = (size, structure(path)) else {
+    let (Some([w, h]), Ok(pipeline)) = (size, pipeline(path)) else {
         return vec![];
     };
-    mr_parts::sized(&structure, [w, h]).unwrap_or_default()
+    mr_parts::sized(&pipeline, [w, h]).unwrap_or_default()
 }
 
 /// Compiles the renderer named `path`, gives its size inputs `size`, and feeds its world inputs.
 fn compile_sized(path: &str, size: Option<[u32; 2]>) -> Result<Fed, String> {
-    sized_program(compile(path).map_err(|u| u.text)?.1, size)
+    sized_pipeline(compile(path).map_err(|u| u.text)?.1, size)
 }
 
-/// `program`, its size inputs given `size`, with what feeds its world inputs.
-fn sized_program(mut program: Program, size: Option<[u32; 2]>) -> Result<Fed, String> {
+/// `compiled`, its size inputs given `size`, with what feeds its world inputs.
+fn sized_pipeline(mut compiled: CompiledPipeline, size: Option<[u32; 2]>) -> Result<Fed, String> {
     if let Some(size) = size {
-        mr_parts::set_size(&mut program, size)?;
+        mr_parts::set_size(&mut compiled, size)?;
     }
-    let feeder = feeder(&program.inputs())?;
-    Ok(Fed::of(program, feeder))
+    let feeder = feeder(&compiled.inputs())?;
+    Ok(Fed::of(compiled, feeder))
 }
 
-/// Tells what there is to tell of the program for information.
-fn told(program: &Program) {
-    notices(program.features(), program.apart(), program.unread());
+/// Tells what there is to tell of the pipeline for information.
+fn told(compiled: &CompiledPipeline) {
+    notices(compiled.features(), compiled.apart(), compiled.unread());
 }
 
-/// Tells what a program is made without, which of its nodes' inputs expected to be of the same
+/// Tells what a pipeline is made without, which of its nodes' inputs expected to be of the same
 /// data are not known to be, and which edges stand unread: information, nothing wrong.
 fn notices(features: &[mr_core::features::Supported], apart: &[mr_core::identity::Apart], unread: &[String]) {
     features.iter().filter_map(|f| f.notice()).for_each(|n| eprintln!("{n}"));
@@ -580,13 +580,13 @@ fn notices(features: &[mr_core::features::Supported], apart: &[mr_core::identity
 /// The lines telling of the nodes whose inputs are not known to be of the same data, and of the
 /// edges standing unread.
 fn information(apart: &[mr_core::identity::Apart], unread: &[String]) -> impl Iterator<Item = String> {
-    let unread = unread.iter().map(|e| format!("information: `{e}` stands unread: the component there has no input for it"));
+    let unread = unread.iter().map(|e| format!("information: `{e}` stands unread: the node there has no input for it"));
     apart.iter().map(|a| format!("information: {a}")).chain(unread)
 }
 
-/// Prints every build made for the program and what it cost, each line after `lead`.
-fn builds(program: &Program, lead: &str) {
-    let all = program.builds();
+/// Prints every build made for the pipeline and what it cost, each line after `lead`.
+fn builds(compiled: &CompiledPipeline, lead: &str) {
+    let all = compiled.builds();
     let total = all.iter().fold(0.0, |t, b| t + b.seconds);
     println!("{lead}{} builds, {total:.3} s in all:", all.len());
     for b in all {
@@ -632,7 +632,7 @@ fn size(arg: Option<&String>) -> Result<Option<[u32; 2]>, String> {
     Ok(Some([w.parse().map_err(|_| format!("bad width `{w}`"))?, h.parse().map_err(|_| format!("bad height `{h}`"))?]))
 }
 
-/// What the library refuses (a component of no declared node type, metadata not fitting its
+/// What the library refuses (a node of no declared node type, metadata not fitting its
 /// type's form), or refused of the worlds, printed; an error when there is any.
 fn refused() -> Result<(), String> {
     let mut refused = mr_core::meta::refused(&mr_parts::library());
@@ -643,11 +643,12 @@ fn refused() -> Result<(), String> {
     if refused.is_empty() { Ok(()) } else { Err(format!("the library refuses {} parts", refused.len())) }
 }
 
-/// The check of undeclared state reads over the library ([`mr_core::check::undeclared_state_reads`]):
-/// what it cannot cover is named; fails where a component reads its state without declaring it.
+/// The check of undeclared state reads over the library
+/// ([`mr_core::scoring::undeclared_state_reads`]): what it cannot cover is named; fails where a
+/// node reads its state without declaring it.
 fn state_reads() -> Result<(), String> {
     let mut found = 0;
-    for (name, r) in mr_core::check::undeclared_state_reads(&mr_parts::library()) {
+    for (name, r) in mr_core::scoring::undeclared_state_reads(&mr_parts::library()) {
         match r {
             Err(why) => {
                 found += 1;
@@ -657,11 +658,11 @@ fn state_reads() -> Result<(), String> {
             Ok(_) => {}
         }
     }
-    if found == 0 { Ok(()) } else { Err(format!("{found} components read their state without declaring it")) }
+    if found == 0 { Ok(()) } else { Err(format!("{found} nodes read their state without declaring it")) }
 }
 
 /// A Rust source of the tree this binary was built from (its `src` and `crates`, tests aside,
-/// as `scripts/check.py component` judges it) changed after the binary: the newest. None where
+/// as `scripts/check.py node` judges it) changed after the binary: the newest. None where
 /// the sources or the binary's time cannot be read (a binary away from its tree).
 fn newer_source() -> Option<std::path::PathBuf> {
     fn newest(dir: &Path, best: &mut Option<(std::time::SystemTime, std::path::PathBuf)>) {
@@ -687,16 +688,16 @@ fn newer_source() -> Option<std::path::PathBuf> {
     best.filter(|(t, _)| *t > built).map(|(_, p)| p)
 }
 
-/// Every node check's score judged against the record ([`mr_core::guard`]), of the components
+/// Every node instance check's score judged against the record ([`mr_core::guard`]), of the nodes
 /// `names` (none: every technique); `record`: the scores written into it, the
-/// gone keys dropped, only the files of the components checked written. A worse one is said and
+/// gone keys dropped, only the files of the nodes checked written. A worse one is said and
 /// fails nothing. Fails when a check failed, or one is gone or compares less and is not
 /// recorded anew. The record holds what the tests compare: written by a
 /// build with the feature `planted` (as the tests are built), whose library states a
 /// part more; a plain build neither judges nor drops the keys naming it.
 fn scores(record: bool, names: &[String]) -> Result<(), String> {
     if record && let Some(source) = newer_source() {
-        return Err(format!("this binary is older than {}: it would record the keys of another library; build it first (`scripts/check.py component NAME` does)", source.display()));
+        return Err(format!("this binary is older than {}: it would record the keys of another library; build it first (`scripts/check.py node NAME` does)", source.display()));
     }
     refused()?;
     state_reads()?;
@@ -704,17 +705,17 @@ fn scores(record: bool, names: &[String]) -> Result<(), String> {
     let mut records = mr_core::guard::Records::load(&path)?;
     let ways = match option::<usize>("ways")? {
         Some(0) => return Err("--ways: not a count of at least 1".into()),
-        n => n.unwrap_or(mr_core::check::Sampling::WAYS),
+        n => n.unwrap_or(mr_core::scoring::Sampling::WAYS),
     };
-    let sampling = mr_core::check::Sampling {
+    let sampling = mr_core::scoring::Sampling {
         ways,
-        ..mr_core::check::Sampling::default()
+        ..mr_core::scoring::Sampling::default()
     };
     let lib = mr_parts::library();
-    if let Some(n) = names.iter().find(|n| lib.component(n).is_none()) {
-        return Err(format!("`{n}` is no component"));
+    if let Some(n) = names.iter().find(|n| lib.node(n).is_none()) {
+        return Err(format!("`{n}` is no node"));
     }
-    // Recording, a named component the whole run does not check (by its stated meaning) is
+    // Recording, a named node the whole run does not check (by its stated meaning) is
     // not scored nor judged: said why, as no record would hold its scores.
     let asked: Vec<&str> = names.iter().map(String::as_str).collect();
     let (only, said) = if record { mr_core::guard::recordable(&lib, &asked) } else { (asked, vec![]) };
@@ -722,10 +723,10 @@ fn scores(record: bool, names: &[String]) -> Result<(), String> {
         println!("{s}");
     }
     let scores = match names {
-        [] => mr_core::check::check_all(&lib, &sampling).0,
-        _ => only.iter().flat_map(|n| mr_core::check::check(&lib, n, &sampling)).collect(),
+        [] => mr_core::scoring::check_all(&lib, &sampling).0,
+        _ => only.iter().flat_map(|n| mr_core::scoring::check(&lib, n, &sampling)).collect(),
     };
-    // A component asked (every one, none named) that gives no score at all fails.
+    // A node asked (every one, none named) that gives no score at all fails.
     let judged = match names {
         [] => records.judge_whole(&lib, &scores),
         _ => records.judge_of(&lib, &scores, &only),
@@ -733,7 +734,7 @@ fn scores(record: bool, names: &[String]) -> Result<(), String> {
     for j in &judged {
         println!("{j}");
     }
-    // A key below 100 % of a component stating no loss: shown.
+    // A key below 100 % of a node stating no loss: shown.
     for u in mr_core::guard::unstated(&lib, &judged) {
         println!("{u}");
     }
@@ -793,7 +794,7 @@ fn fuzz(names: &[String]) -> Result<(), String> {
         let record = scores::Distributions::load(&distributions)?;
         let mut worse = 0;
         for (f, r) in found.iter().zip(fuzz::replay(&lib, &record, &records, &found, level)) {
-            let what = format!("{} at seeds {}: {}", f.component, scores::ranges(&f.seeds), f.key);
+            let what = format!("{} at seeds {}: {}", f.node, scores::ranges(&f.seeds), f.key);
             match r {
                 fuzz::Replayed::Worse(why) => {
                     worse += 1;
@@ -807,7 +808,7 @@ fn fuzz(names: &[String]) -> Result<(), String> {
         return if worse == 0 { Ok(()) } else { Err(format!("{worse} findings still worse")) };
     }
     let all = fuzz::checked(&lib);
-    let components = match names {
+    let nodes = match names {
         [] => all,
         _ => names
             .iter()
@@ -818,11 +819,11 @@ fn fuzz(names: &[String]) -> Result<(), String> {
     let f = fuzz::Fuzz {
         lib: &lib,
         fixed: &records,
-        components,
+        nodes,
         findings: path,
         scores: distributions,
         seed: option("seed")?,
-        frames: mr_core::check::Sampling::default().frames,
+        runs: mr_core::scoring::Sampling::default().runs,
         level,
     };
     let ran = fuzz::run(&f, limit, &mut |s| println!("{s}"))?;
@@ -834,12 +835,12 @@ fn fuzz(names: &[String]) -> Result<(), String> {
     }
 }
 
-/// What the line of part `name` ends with where it is a component of `lib`: what it is within
+/// What the line of part `name` ends with where it is a node of `lib`: what it is within
 /// its node type (`tested by=... ...`), then the corner cases of its type its checks leave untested.
 fn stated(lib: &mr_core::Library, name: &str) -> String {
-    let Some(c) = lib.component(name) else { return String::new() };
+    let Some(c) = lib.node(name) else { return String::new() };
     let meta: String = mr_core::meta::facts(&lib.made(), &c).iter().map(|(k, v)| format!(" {k}={v}")).collect();
-    let mark = mr_core::check::not_fully_tested(&mr_core::check::untested(lib, name, &c));
+    let mark = mr_core::scoring::not_fully_tested(&mr_core::scoring::untested(lib, name, &c));
     meta + &mark.map_or(String::new(), |m| format!(" ({m})"))
 }
 
@@ -907,12 +908,12 @@ fn run(args: &[String]) -> Result<(), String> {
                 .iter()
                 .map(|p| isolated(p))
                 .collect::<Result<Vec<_>, String>>()?;
-            // The worlds of each, a tick on, cross to it (one that is no structure has none: its
+            // The worlds of each, a tick on, cross to it (one that is no pipeline has none: its
             // renderer fails for the same reason), and every frame is asked for before any is
             // waited for.
             let (mut worlds, mut replies) = (vec![], vec![]);
             for (p, r) in paths.iter().zip(&renderers) {
-                let mut fed = structure(p).ok().map(|g| feeder(&mr_parts::inputs_switched(&g, &mr_parts::library()))).transpose()?;
+                let mut fed = pipeline(p).ok().map(|g| feeder(&mr_parts::inputs_switched(&g, &mr_parts::library()))).transpose()?;
                 if let Some(fed) = &mut fed {
                     fed.carry(true, |answers| r.carry(answers).wait().ok())?;
                 }
@@ -923,9 +924,9 @@ fn run(args: &[String]) -> Result<(), String> {
             let mut windowed = vec![];
             let one = paths.len() == 1;
             for ((((r, reply), stem), path), mut fed) in renderers.into_iter().zip(replies).zip(stems(paths)).zip(paths).zip(worlds) {
-                let kept = reply.wait().and_then(|shot| settled(&*r, fed.as_mut(), shot, Program::MOST));
+                let kept = reply.wait().and_then(|shot| settled(&*r, fed.as_mut(), shot, CompiledPipeline::MOST));
                 if let Ok((_, false)) = kept {
-                    let waited = Program::MOST.as_secs();
+                    let waited = CompiledPipeline::MOST.as_secs();
                     eprintln!("{}: not settled: in {waited} s no frame was made of everything its worlds gave, which goes on changing; the last is kept", r.name());
                 }
                 match kept.and_then(|(shot, _)| shot.outputs) {
@@ -936,9 +937,9 @@ fn run(args: &[String]) -> Result<(), String> {
                         notices(&status.features, &status.apart, &status.unread);
                         if !shown.is_empty() {
                             // The window's worlds begin anew, as its first frame is given them.
-                            let structure = structure(path)?;
-                            let fed = feeder(&mr_parts::inputs_switched(&structure, &mr_parts::library()))?;
-                            windowed.push(((structure, r, fed), shown));
+                            let pipeline = pipeline(path)?;
+                            let fed = feeder(&mr_parts::inputs_switched(&pipeline, &mr_parts::library()))?;
+                            windowed.push(((pipeline, r, fed), shown));
                         }
                     }
                     Err(f) => {
@@ -956,17 +957,17 @@ fn run(args: &[String]) -> Result<(), String> {
                 return Err(format!("failed: {}", failed.join(", ")));
             }
         }
-        // This program run as a worker process: serves the renderer of the shipped program whose
+        // This program run as a worker process: serves the renderer of the shipped pipeline whose
         // name it is handed (by the editor; by `run` and `fly`, the one named on its line too),
-        // or a structure handed with it (as the editor changed it), compiled with the library that
-        // program assembles and the options given.
+        // or a pipeline handed with it (as the editor changed it), compiled with the library that
+        // pipeline's code assembles and the options given.
         Some("worker") if args.len() <= 2 && worker::asked_to_serve() => {
             let build = |name: &str, settings: &Settings| shipped(name.split_whitespace().next().unwrap_or_default())?.assembled_with(settings);
-            let given = |a: &Assembled| -> Result<Program, Unmade> { Ok(Program::compile_with(&a.structure, &a.library, options()?)?) };
-            worker::serve_given(|name| compile(name).map(|(_, program)| program), build, given)?;
+            let given = |a: &Assembled| -> Result<CompiledPipeline, Unmade> { Ok(CompiledPipeline::compile_with(&a.pipeline, &a.library, options()?)?) };
+            worker::serve_given(|name| compile(name).map(|(_, compiled)| compiled), build, given)?;
         }
-        Some("program") if args.len() >= 2 => {
-            // A directory given last takes the programs.
+        Some("pipeline") if args.len() >= 2 => {
+            // A directory given last takes the pipelines.
             let (paths, dir) = match args[1..].split_last() {
                 Some((dir, paths)) if Path::new(dir).is_dir() => (paths, Some(dir)),
                 _ => (&args[1..], None),
@@ -983,14 +984,14 @@ fn run(args: &[String]) -> Result<(), String> {
             }
         }
         Some("show") if args.len() >= 2 => {
-            let (structure, program) = compile(&args[1]).map_err(|u| u.text)?;
+            let (pipeline, compiled) = compile(&args[1]).map_err(|u| u.text)?;
             print!("{}", shipped(&args[1])?.rewritten()?);
             println!();
             // Each edge with what is made from it (one left out: nothing).
             let library = shipped(&args[1])?.assembled()?.library;
-            let (_, kept) = mr_core::meta::taken(&structure, &library);
-            for (at, edge) in structure.edges.iter().enumerate() {
-                let noted = program.edge_shown(at).map(|e| {
+            let (_, kept) = mr_core::meta::taken(&pipeline, &library);
+            for (at, edge) in pipeline.edges.iter().enumerate() {
+                let noted = compiled.edge_shown(at).map(|e| {
                     let mut said = how(&e.how);
                     if e.replaces {
                         said += &format!("; {}", mr_core::REPLACES);
@@ -1014,22 +1015,22 @@ fn run(args: &[String]) -> Result<(), String> {
                 });
                 let noted = noted.unwrap_or_else(|| match kept.contains(&at) {
                     true => "left out: made only with a feature its view does not request".into(),
-                    false => format!("unread: `{}` is an input the component there does without; one having it reads the edge", edge.to),
+                    false => format!("unread: `{}` is an input the node there does without; one having it reads the edge", edge.to),
                 });
                 println!("// edge {} -> {}: {noted}", edge.from, edge.to);
             }
-            for join in program.joins() {
+            for join in compiled.joins() {
                 println!("// {join}");
             }
-            for (name, ty) in program.inputs() {
+            for (name, ty) in compiled.inputs() {
                 println!("// input node {name} : {ty}, set by the caller");
             }
-            for (name, ty) in program.outputs() {
+            for (name, ty) in compiled.outputs() {
                 let shown = mr_parts::shown(&ty);
                 println!("// output node {name} : {ty}, {}", if shown { "shown as an image" } else { "not shown: no observer of its type" });
             }
             let list = |l: &[&str]| if l.is_empty() { "none".to_string() } else { l.join(", ") };
-            for f in program.features() {
+            for f in compiled.features() {
                 println!(
                     "// output node {} features: supported {}; left out {}; does not apply {}; not supported {}",
                     f.output,
@@ -1039,35 +1040,35 @@ fn run(args: &[String]) -> Result<(), String> {
                     list(&f.unsupported)
                 );
             }
-            information(program.apart(), program.unread()).for_each(|line| println!("// {line}"));
-            builds(&program, "// ");
+            information(compiled.apart(), compiled.unread()).for_each(|line| println!("// {line}"));
+            builds(&compiled, "// ");
         }
         Some("fly") if args.len() >= 2 => {
             let (paths, rest) = renderers(&args[1..]);
             let mut flown = vec![];
             for path in paths {
-                let structure = structure(path)?;
-                let fed = feeder(&mr_parts::inputs_switched(&structure, &mr_parts::library()))?;
-                flown.push((structure, isolated(path)?, fed));
+                let pipeline = pipeline(path)?;
+                let fed = feeder(&mr_parts::inputs_switched(&pipeline, &mr_parts::library()))?;
+                flown.push((pipeline, isolated(path)?, fed));
             }
             eprintln!("{}", window::KEYS);
             window::fly(flown, size(rest.first())?, rest.get(1).map(String::as_str), None)?;
         }
         Some("pattern") if args.len() == 1 => pattern::show(surface::setting()?)?,
         Some("time") if args.len() >= 2 => {
-            let mut program = compile_sized(&args[1], size(args.get(2))?)?;
-            told(&program);
+            let mut compiled = compile_sized(&args[1], size(args.get(2))?)?;
+            told(&compiled);
             let mut waits = 0;
             let (times, circumstance) = paced::time(&args[1], size(args.get(2))?, frames(args.get(3))?, || {
-                program.frame().map_err(|f| format!("{}: {f}", args[1]))?;
-                waits = program.waits();
+                compiled.run_once().map_err(|f| format!("{}: {f}", args[1]))?;
+                waits = compiled.waits();
                 Ok(())
             })?;
             println!(
                 "  {waits} device waits per frame; the last frame ran: {}",
-                program.ran().join(" ")
+                compiled.ran().join(" ")
             );
-            builds(&program, "  ");
+            builds(&compiled, "  ");
             if let Some(record) = paced::judging() {
                 // Each option says what it has, those named only when changed last, so runs with
                 // them at their defaults are compared with those recorded before they were options.
@@ -1079,15 +1080,15 @@ fn run(args: &[String]) -> Result<(), String> {
                 options.extend(Options::KNOBS.iter().filter(|d| d.says[0].is_empty()).map(said).filter(|w| !w.is_empty()));
                 let measured = paced::Measured {
                     path: &args[1],
-                    structure: &structure(&args[1])?,
+                    pipeline: &pipeline(&args[1])?,
                     knobs: std::env::args().skip(1).filter(|a| a.contains('=') && !a.starts_with("--")).collect(),
                     size: size(args.get(2))?,
-                    devices: program.device_names(),
-                    placement: program.placement(),
+                    devices: compiled.device_names(),
+                    placement: compiled.placement(),
                     circumstance,
                     options: options.join(", "),
                     times,
-                    builds: program.builds(),
+                    builds: compiled.builds(),
                 };
                 paced::judge(paced::entries(&measured)?, record)?;
             }
@@ -1101,10 +1102,10 @@ fn run(args: &[String]) -> Result<(), String> {
             let (s, n) = (size(args.get(2))?.unwrap_or([320, 200]), frames(args.get(3))?);
             let s = mr_yardsticks::Screen { w: s[0], h: s[1] };
             let mut size = 32;
-            for (node, knob, v) in knobs()? {
-                match (node.as_str(), knob.as_str()) {
-                    ("world", "size") => size = number(&node, &knob, &v)? as i32,
-                    _ => return Err(format!("the yardstick has no knob `{node}.{knob}`")),
+            for (instance, knob, v) in knobs()? {
+                match (instance.as_str(), knob.as_str()) {
+                    ("world", "size") => size = number(&instance, &knob, &v)? as i32,
+                    _ => return Err(format!("the yardstick has no knob `{instance}.{knob}`")),
                 }
             }
             let (grid, mut colours) = (Grid::world(size), vec![]);
@@ -1178,16 +1179,16 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    /// A component's line names the corner cases it is not tested at, here of one not saying what
+    /// A node's line names the corner cases it is not tested at, here of one not saying what
     /// it gives there, behind the reference it names; of one fully tested, that reference alone.
     #[test]
-    fn a_components_line_names_the_corner_cases_it_is_not_tested_at() {
+    fn a_nodes_line_names_the_corner_cases_it_is_not_tested_at() {
         let lib = mr_parts::library();
-        let saying = lib.made().parts.iter().find(|p| !p.component.cases.keeps.is_empty()).expect("one saying").name;
-        let mut unsaid = lib.component(saying).unwrap();
+        let saying = lib.made().parts.iter().find(|p| !p.node.cases.keeps.is_empty()).expect("one saying").name;
+        let mut unsaid = lib.node(saying).unwrap();
         unsaid.cases = Default::default();
         let mut planted = lib.clone();
-        planted.components_mut().push(("unsaid", mr_core::component_maker(move || unsaid.clone())));
+        planted.nodes_mut().push(("unsaid", mr_core::node_maker(move || unsaid.clone())));
         let (whole, marked) = (stated(&lib, saying), stated(&planted, "unsaid"));
         assert!(whole.contains(" tested by=") && !whole.contains('('), "{whole}");
         let mark = marked.strip_prefix(&whole).unwrap_or_else(|| panic!("{marked}"));
@@ -1196,24 +1197,24 @@ mod tests {
     }
 
     /// Where a node is given two storages of one world it is told of for information, naming the
-    /// node, both inputs, what each is of and where they part, and the program compiles; of one
+    /// node, both inputs, what each is of and where they part, and the pipeline compiles; of one
     /// with one storage nothing is told.
     #[test]
     fn a_node_given_two_storages_is_told_of_for_information() {
-        let one = mr_testing::structure("discover");
+        let one = mr_testing::pipeline("discover");
         let mut two = one.clone();
-        let mut other = mr_testing::node_mut(&mut two, "store").clone();
+        let mut other = mr_testing::instance_mut(&mut two, "store").clone();
         other.id = "other".into();
-        two.nodes.push(other);
+        two.instances.push(other);
         two.edges.push(mr_testing::link("world", "other.changes"));
         mr_testing::edge_mut(&mut two, "store.volume", "disc.volume").from = mr_testing::end("other.volume");
         let told = |g| {
-            let p = Program::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
+            let p = CompiledPipeline::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
             information(p.apart(), p.unread()).collect::<Vec<_>>()
         };
         assert_eq!(told(&one), Vec::<String>::new());
         let lines = told(&two);
-        let [line] = &lines[..] else { panic!("one node: {lines:?}") };
+        let [line] = &lines[..] else { panic!("one node instance: {lines:?}") };
         for named in ["information: ", "`disc`", "`query` is of `store`", "`volume` of `other`", "part at `world.volume`"] {
             assert!(line.contains(named), "{named}: {line}");
         }
@@ -1223,12 +1224,12 @@ mod tests {
     /// the frame asked for first, and was done before anybody looked whether all was settled.
     #[test]
     fn the_settled_picture_is_one_taken_after_the_world_was_made() {
-        let mut spine = mr_testing::structure("spine");
-        spine.edges.iter_mut().filter(|e| e.from.node == "store").for_each(|e| e.timing = mr_core::structure::Timing::Asynchronous { knobs: vec![] });
+        let mut spine = mr_testing::pipeline("spine");
+        spine.edges.iter_mut().filter(|e| e.from.instance == "store").for_each(|e| e.timing = mr_core::pipeline::Timing::Asynchronous { knobs: vec![] });
         let mut fed = Feeder::of_world(&mr_parts::inputs_of(&spine), mr_testing::tests_world()).unwrap();
         let given = mr_parts::sized(&spine, [64, 40]).unwrap();
         let options = mr_core::Options { merge: mr_core::Merge::Off, ..Default::default() };
-        let r = mr_core::Renderer::start("spine", move || Program::compile_with(&spine, &mr_parts::library(), options));
+        let r = mr_core::RendererThread::start("spine", move || CompiledPipeline::compile_with(&spine, &mr_parts::library(), options));
         fed.carry(true, |answers| r.carry(answers).wait().ok()).unwrap();
         let first = r.shoot_with(vec![], given, true).wait().unwrap();
         // The section done, its value waits: that is settled, and the frame taken before is old.
@@ -1236,25 +1237,25 @@ mod tests {
             std::thread::yield_now();
         }
         let image = |shot: mr_core::renderer::Shot| shot.outputs.unwrap().into_iter().find(|o| o.name == "image").expect("an image").words;
-        let (kept, all) = settled(&r, Some(&mut fed), first, Program::MOST).unwrap();
+        let (kept, all) = settled(&r, Some(&mut fed), first, CompiledPipeline::MOST).unwrap();
         assert!(all, "made of everything given");
         let kept = image(kept);
         assert!(kept.chunks(3).any(|c| c != &kept[..3]), "one colour: no world");
         assert!(kept == image(r.shoot_with(vec![], vec![], true).wait().unwrap()), "a later frame shows more");
     }
 
-    /// A program making its picture at half the view's size is compiled with the step closing the
+    /// A pipeline making its picture at half the view's size is compiled with the step closing the
     /// chain: the file its output is written to is of the view's size, and the picture as made
     /// stays beside it, of its own size, going nowhere unless connected.
     #[test]
     fn a_picture_of_half_the_size_is_written_at_the_views() {
-        let (library, half) = mr_testing::scaled::scaled(&mr_testing::structure("spine"), 0.5);
+        let (library, half) = mr_testing::scaled::scaled(&mr_testing::pipeline("spine"), 0.5);
         let feeder = Feeder::of_world(&mr_parts::inputs_asking(&half, &library), mr_testing::tests_world()).unwrap();
         let (asked, unchained) = readied(&half, &library, &feeder);
         assert_eq!(unchained, None);
         let size = [64, 40];
-        let mut program = mr_testing::made(&asked.structure, &library, Options::default()).expect("the CPU alone");
-        let outputs = mr_testing::outputs_at(&mut program, size).unwrap();
+        let mut compiled = mr_testing::made(&asked.pipeline, &library, Options::default()).expect("the CPU alone");
+        let outputs = mr_testing::outputs_at(&mut compiled, size).unwrap();
         let dir = mr_testing::Scratch::new("half").file("out");
         let named: Vec<(String, String)> = outputs.iter().map(|o| (o.name.clone(), o.ty.clone())).collect();
         let written = |given: &[(String, Sink)]| -> Vec<Vec<u8>> {
@@ -1272,8 +1273,8 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
 
         // At the view's size there is nothing to bring, and no node.
-        let whole = mr_testing::structure("spine");
+        let whole = mr_testing::pipeline("spine");
         let (asked, _) = readied(&whole, &mr_parts::library(), &feeder);
-        assert_eq!(asked.structure.nodes, whole.nodes);
+        assert_eq!(asked.pipeline.instances, whole.instances);
     }
 }

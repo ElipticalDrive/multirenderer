@@ -11,7 +11,8 @@ three digits.
 Checked: a number heads one section only; every number cited anywhere in the tree (`[G17]` in
 text, `rule("G17", ..)` in a contract table) heads a section; every file of the directory stands
 in the README's index with the numbers it holds, and the index names no other; no word the
-vocabulary retires stands outside its row there. Of the procedures (`procedures/`): each stands in their README's index and has the parts of PARTS in that order, a
+vocabulary retires stands in any tracked file (vendor/ apart), alone or in a name, outside its row
+there and the uses ALLOWED lists with their reasons. Of the procedures (`procedures/`): each stands in their README's index and has the parts of PARTS in that order, a
 link of theirs leads to a file, and a cost named is a column of `cost.py`."""
 import pathlib
 import re
@@ -29,7 +30,22 @@ INDEXED = re.compile(r"\| \[[^\]]+\]\(([\w-]+\.md)\) \|.*\|([^|\n]*)\|")
 CITED = re.compile(rf"\[({ID}[a-z]?)\](?!\()|\brule\(\s*\"({ID}[a-z]?)\"")
 RETIRED = "## Retired words"
 PARTS = ("**When.**", "**Steps.**", "**Ends when**", "**Never.**", "**Cost.**")  # of a procedure
-TEXT = (".md", ".rs", ".py", ".wgsl", ".toml", ".yml")
+# Where a retired word may stand: (files, the word with its surroundings, why it is not the retired
+# one).
+ALLOWED = [
+    ('^scripts/spec\\.py$', '.*', 'this list and what it holds name the words'),
+    ('^(crates/mr-(editor|yardsticks)/|src/|docs/editor/|docs/overview/editor-tour|crates/mr-parts/(src/paced|tests/speed)\\.rs|crates/mr-core/src/(speed|requested)\\.rs)', '(?i)\\w*frames?\\w*', 'one image shown on a display, as displays, egui and their speeds are spoken of'),
+    ('^crates/mr-parts/tests/boundary\\.rs$', 'frames? presented', 'what the binary prints of those it shows'),
+    ('^docs/overview/', 'edges-(one|sixteen)-frames?|per frame; the last frame', "a picture's file, and what the binary prints of those it shows"),
+    ('^crates/mr-parts/edges/the_world/', "next_frame|celestial pole's frame", "the PNG crate's function; a frame of reference"),
+    ('^(\\.github/|install\\.py|scripts/(?:check|ends)\\.py|crates/mr-core/src/speed\\.rs)', 'kernel(32)?', "the operating system's"),
+    ('.', '(?i)\\b(data|acceleration)[ _-]?structures?|\\w*(acceleration_structure|AccelerationStructure)\\w*', "what an algorithm keeps its data in; the GPU APIs' name for theirs"),
+    ('^crates/mr-parts/(apis/wgsl/|edges/ray_query/)', '\\bstructures?\\b', "acceleration structures, in the API's own code"),
+    ('^crates/mr-parts/apis/wgsl/fold\\.rs$', '\\bcomponents\\b', "a field of the shader compiler's"),
+    ('^crates/mr-parts/tests/binding\\.rs$', '\\bpath::Component\\b', 'a piece of a path, in the standard library'),
+    ('^crates/(mr-parts/(build/code|tests/binding)|mr-testing/src/contract)\\.rs$', '\\.components\\(\\)', 'the pieces of a path, in the standard library'),
+]
+TEXT = (".md", ".rs", ".py", ".wgsl", ".toml", ".yml", ".txt", ".tour")
 
 
 def numbers(listed):
@@ -126,14 +142,25 @@ def lint():
     words, allowed = retired()
     if not words:
         problems.append(f"vocabulary.md: no `{RETIRED}` with its words")
-    banned = re.compile(r"\b(" + "|".join(map(re.escape, words or ["\0"])) + r")s?\b", re.I)
+    # A word alone or as a part of a name: `frame`, `next_frame`, `FrameNumber`, `FRAMES`.
+    any_of = "|".join(w.lower() for w in words) or "\0"
+    banned = re.compile("|".join(rf"(?<![A-Za-z])(?i:{w})s?(?![a-z])|(?<=[a-z0-9]){w.capitalize()}s?(?![a-z])" for w in any_of.split("|")))
+    fine = [(re.compile(where), re.compile(what)) for where, what, _ in ALLOWED]
     problems += procedures()
     pages = [f"procedures/{p.name}" for p in sorted((DOC / "procedures").glob("*.md"))]
-    for f in files + ["README.md"] + pages:
-        text = (DOC / f).read_text()
+    for file in tracked():
+        f = str(file.relative_to(ROOT))
+        text = file.read_text(errors="replace")
+        if not banned.search(text):
+            continue
+        here = [what for where, what in fine if where.search(f)]
         for number, line in enumerate(text.splitlines(), 1):
-            if (m := banned.search(line)) and not (f == "vocabulary.md" and number in allowed):
-                problems.append(f"docs/architecture/{f}:{number}: the retired word `{m.group(1)}`")
+            if f == "docs/architecture/vocabulary.md" and number in allowed:
+                continue
+            for what in here:
+                line = what.sub("", line)
+            if m := banned.search(line):
+                problems.append(f"{f}:{number}: the retired word `{m[0]}`")
     for p in problems:
         print(p)
     print(f"spec: {len(seen)} numbers on {len(found)} sections in {len(files) + 1} files, {len(pages)} pages of procedures, {cited} citations, "

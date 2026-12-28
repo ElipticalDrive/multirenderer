@@ -1,4 +1,4 @@
-//! Looking inside, without a window: every type and value of the shipped programs shown some way;
+//! Looking inside, without a window: every type and value of the shipped pipelines shown some way;
 //! a field's colours, legend and categories; the element at a pixel; edges observed by the
 //! view's commands, a tile each, the frames unchanged; looks, maxima and a tile's menu.
 use mr_testing::Scratch;
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mr_core::{Field, Number, Program, Stored, Value, compile::Output, input};
+use mr_core::{Field, Number, CompiledPipeline, Stored, Value, compile::Output, input};
 use mr_editor::{
     App,
     boundary::Around,
@@ -65,7 +65,7 @@ struct Other(u32);
 /// neither it nor an input reading two of them is said to be functions; one of open functions is.
 #[test]
 fn a_port_of_members_is_described_by_what_stands_there() {
-    use mr_core::{Category, Component, DynNode, BuiltStructure, Knobs, Parts, Port, TypePart, structure::End};
+    use mr_core::{Category, Node, DynInstance, BuiltPipeline, Knobs, Parts, Port, TypePart, pipeline::End};
     const PARTS: &[TypePart] = &[TypePart { name: "one", doc: "a member", needs: &[] }, TypePart { name: "other", doc: "a member", needs: &[] }];
     fn word(w: &[u32]) -> u32 {
         w.first().copied().unwrap_or(0)
@@ -81,29 +81,30 @@ fn a_port_of_members_is_described_by_what_stands_there() {
     }
     let two = |name| Port { name, ..variant(0) }.parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: &[], members: true, input_knobs: &[] });
     let planted = move || {
-        let never = |_: &Knobs| -> Box<dyn DynNode> { unreachable!("never made") };
-        Component {
+        let never = |_: &Knobs| -> Box<dyn DynInstance> { unreachable!("never made") };
+        Node {
             inputs: vec![two("both").reads("one").reads("other")],
             outputs: vec![two("one").gives("one"), Port::of::<fn()>("open").category(Category::new("planted open", "functions"))],
-            ..Component::new("Planted.", mr_core::node_maker(never))
+            doc: "Planted.",
+            ..Node::new(mr_core::instance_maker(never))
         }
     };
     let mut lib = mr_parts::library();
-    lib.components_mut().push(("planted", mr_core::component_maker(planted)));
+    lib.nodes_mut().push(("planted", mr_core::node_maker(planted)));
     let library = Described::new(&lib);
-    let mut g = BuiltStructure::default();
-    g.nodes.push(mr_testing::built(|s| { s.add(Planted::Planted).named("n"); }).nodes.remove(0));
-    let shown = |port: &str| gesture::handed_out(&library, &g, &End { node: "n".into(), port: port.into() });
+    let mut g = BuiltPipeline::default();
+    g.instances.push(mr_testing::built(|s| { s.add(Planted::Planted).named("n"); }).instances.remove(0));
+    let shown = |port: &str| gesture::handed_out(&library, &g, &End { instance: "n".into(), port: port.into() });
     assert_eq!(shown("one"), Ok(()));
     assert!(shown("open").is_err());
-    let about = library.component("planted").unwrap();
+    let about = library.node("planted").unwrap();
     let open: Vec<&str> = about.inputs.iter().chain(&about.outputs).filter(|p| p.notes.iter().any(|n| n.starts_with("an open value"))).map(|p| p.name.as_str()).collect();
     assert_eq!(open, ["open"]);
 }
 
 #[test]
-fn every_value_of_the_shipped_programs_is_shown() {
-    // Its many programs find the devices open.
+fn every_value_of_the_shipped_pipelines_is_shown() {
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let library = Described::new(&lib);
@@ -127,7 +128,7 @@ fn every_value_of_the_shipped_programs_is_shown() {
             i.fields.retain(|f| !d.fields.contains(&f.0.as_str()));
             i.fields.extend(d.set(SIZE));
         }
-        let mut p = match Program::compile(&g, &lib) {
+        let mut p = match CompiledPipeline::compile(&g, &lib) {
             Ok(p) => p,
             Err(e) if mr_testing::unopened(&e) => {
                 eprintln!("SKIPPED: {name}: its devices cannot be opened here");
@@ -262,7 +263,7 @@ fn every_edge_of_the_spine_is_seen() {
         }
         assert!(said.is_empty(), "{said:?}");
         let name = name.unwrap();
-        assert!(name.contains(&edge.to.node) && name.contains(&edge.from.node), "{name}");
+        assert!(name.contains(&edge.to.instance) && name.contains(&edge.from.instance), "{name}");
         until_shown(&mut e, SIZE, &line, |e| e.compiled() && !observed(e, &name).is_empty());
         let n = e.shown().unwrap().session.counts().1;
         until_shown(&mut e, SIZE, &line, |e| e.shown().unwrap().session.counts().1 > n + 1);
@@ -274,7 +275,7 @@ fn every_edge_of_the_spine_is_seen() {
         let version = e.shown().unwrap().doc.version();
         assert!(make(&mut e, &line).is_empty());
         assert_eq!((e.shown().unwrap().doc.around().goes(&name), e.shown().unwrap().doc.version()), (vec![mr_parts::sink::Sink::Window], version));
-        // Observed no longer, the program is as it was.
+        // Observed no longer, the pipeline is as it was.
         assert!(make(&mut e, &format!("observe {} {} -", edge.from, edge.to)).is_empty());
         assert_eq!(*e.shown().unwrap().doc.graph(), g);
     }
@@ -282,19 +283,19 @@ fn every_edge_of_the_spine_is_seen() {
     // A port: its edge observed, or an output node where it has none.
     assert!(make(&mut e, "show-port prim.hits").is_empty());
     assert!(e.shown().unwrap().doc.graph().edges.iter().any(|x| x.observe.as_deref() == Some("prim_hits_shade")));
-    // An open edge observed by name: the program says what there is of it.
+    // An open edge observed by name: the pipeline says what there is of it.
     let edge = g.edges.iter().find(|x| gesture::handed_out(&e.library, &g, &x.from).is_err()).unwrap();
     assert!(make(&mut e, &format!("observe {} {} calls", edge.from, edge.to)).is_empty());
     until_shown(&mut e, SIZE, "the handle", |e| e.shown().unwrap().session.status().is_some_and(|s| s.handles.iter().any(|h| h.0 == "calls")));
-    // What an edge of the program is not.
+    // What an edge of the pipeline is not.
     assert!(make(&mut e, "show-edge prim.hits prim.hits")[0].contains("no edge"));
 }
 
-/// The pictures edge of the program with textures, looked into: its usual look is the image its
+/// The pictures edge of the pipeline with textures, looked into: its usual look is the image its
 /// type's observer makes, the sheet of the materials' sides, material 1's checker of white and
 /// dark red at its first cell.
 #[test]
-fn the_pictures_edge_of_the_textured_program_is_its_sheet() {
+fn the_pictures_edge_of_the_textured_pipeline_is_its_sheet() {
     let mut e = Editor::launched(Launch::TestThread);
     assert!(make(&mut e, &format!("open {}", common::source("textured"))).is_empty());
     // The world of known pictures, chosen for them, feeds every input it can.
@@ -458,14 +459,14 @@ fn a_tile_is_shown_as_its_menu_says() {
 fn the_file_picker_is_as_wide_as_its_paths_and_cuts_their_beginnings() {
     let ctx = egui::Context::default();
     let mut app = App::new(&[], None, Launch::TestThread);
-    // One path wider than the least width, one wider than the window, both programs.
+    // One path wider than the least width, one wider than the window, both pipelines.
     let scratch = Scratch::new("wide-paths");
     let tmp = scratch.display().to_string();
     let wide = format!("{tmp}/{}useful-end.rs", "a-start/".repeat(3));
     let wider = format!("{tmp}/{}far-end.rs", "a-very-long-common-start/".repeat(40));
     for p in [&wide, &wider] {
         fs::create_dir_all(std::path::Path::new(p).parent().unwrap()).unwrap();
-        fs::write(p, common::program_text("spine")).unwrap();
+        fs::write(p, common::pipeline_text("spine")).unwrap();
     }
     let mut texts = painted(&mut app, &ctx, 0.0, vec![]);
     app.editor.recent = vec![wide.clone().into(), wider.into()];
@@ -546,7 +547,7 @@ fn paused_an_edit_waits_until_it_runs_again() {
     frame(&mut app, vec![]);
     assert!(app.editor.paused);
     let started = app.editor.shown().unwrap().session.counts().0;
-    // An edge observed, the editor's: a program compiled anew, once it runs.
+    // An edge observed, the editor's: a pipeline compiled anew, once it runs.
     let g = app.editor.shown().unwrap().doc.graph().clone();
     let edge = g.edges.iter().find(|x| gesture::handed_out(&app.editor.library, &g, &x.from).is_ok()).unwrap();
     app.editor.push(Command::parse(&format!("show-edge {} {}", edge.from, edge.to)).unwrap());
@@ -559,7 +560,7 @@ fn paused_an_edit_waits_until_it_runs_again() {
     assert!(given(&app, "image"));
     let seen = |app: &App| app.editor.shown().is_some_and(|s| s.session.outputs().iter().any(|o| o.name == name || o.name.starts_with(&format!("{name}."))));
     assert!(!seen(&app));
-    // Running again, the program as it now stands.
+    // Running again, the pipeline as it now stands.
     app.editor.push(Command::parse("run").unwrap());
     while !seen(&app) {
         frame(&mut app, vec![]);
@@ -711,7 +712,7 @@ fn a_paused_or_failed_run_is_marked_on_its_pictures() {
         };
         let state = |app: &App| app.editor.shown().unwrap().session.state();
         // Running, its tile's picture is of a frame at the size the tile asks (the first frames
-        // can be of the program's own): the frames after it are the same.
+        // can be of the pipeline's own): the frames after it are the same.
         let sized = |app: &App, drawn: &[egui::Shape]| {
             pictured(&ctx, drawn).is_some_and(|p| Some(p) == app.editor.shown().unwrap().session.size())
         };
@@ -779,7 +780,7 @@ fn a_paused_or_failed_run_is_marked_on_its_pictures() {
 }
 
 #[test]
-fn the_open_picker_shows_the_programs_as_a_tree_folded_by_the_arrows_or_listed() {
+fn the_open_picker_shows_the_pipelines_as_a_tree_folded_by_the_arrows_or_listed() {
     let ctx = egui::Context::default();
     let mut app = App::new(&[], None, Launch::TestThread);
     let mut time = 0.0;
@@ -820,8 +821,8 @@ fn the_open_picker_shows_the_programs_as_a_tree_folded_by_the_arrows_or_listed()
     assert!(app.editor.picker_list && has(&texts, "shipped") && !has(&texts, "query_hits  ("), "{texts:?}");
     // Listed, the header over it orders it, and its choice is kept as the command makes it.
     assert!(has(&texts, "order by") && has(&texts, "name ▲") && !has(&texts, "▼"), "{texts:?}");
-    app.editor.push(Command::parse("picker-sort nodes down").unwrap());
+    app.editor.push(Command::parse("picker-sort node-instances down").unwrap());
     frame(&mut app, vec![]);
     let texts = frame(&mut app, vec![]);
-    assert!(has(&texts, "nodes ▼") && !has(&texts, "name ▲"), "{texts:?}");
+    assert!(has(&texts, "node-instances ▼") && !has(&texts, "name ▲"), "{texts:?}");
 }

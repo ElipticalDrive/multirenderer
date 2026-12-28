@@ -2,14 +2,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{DynNode, Group, backend::{Backend, Bind, Built, Plan}, model::{Bound, Domain}};
-use super::{Program, engines::Engine, failure::Invalid};
+use crate::{DynInstance, Group, backend::{Backend, Bind, Built, Plan}, model::{Bound, Domain}};
+use super::{CompiledPipeline, engines::Engine, failure::Invalid};
 
 crate::wire::wired! {
-    /// One build made for the program (at compilation, for a knob change), and what it cost.
+    /// One build made for the pipeline (at compilation, for a knob change), and what it cost.
     #[derive(Clone, Debug, PartialEq)]
     pub struct BuildCost {
-        /// `node.function`.
+        /// `instance.function`.
         pub function: String,
         /// The API it was built in.
         pub api: &'static str,
@@ -28,7 +28,7 @@ crate::wire::wired! {
 /// When a build was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildWhen {
-    /// While the structure was compiled, before its first run.
+    /// While the pipeline was compiled, before its first run.
     Compile,
     /// For a knob change, its code holding the knob's value.
     Knob,
@@ -48,7 +48,7 @@ impl std::fmt::Display for BuildCost {
     }
 }
 
-/// Builds function `f` of node `n` on `backend` (of API `api`), timed.
+/// Builds function `f` of node instance `n` on `backend` (of API `api`), timed.
 pub(super) fn build_timed(
     backend: &dyn Backend,
     api: &'static str,
@@ -76,24 +76,24 @@ pub(super) fn build_timed(
 }
 
 /// What a run does: the reads fused, the functions in order, the slots the host reads.
-pub(super) struct Form {
+pub(super) struct FusedCode {
     pub(super) inline: HashSet<(usize, usize, usize)>,
     pub(super) schedule: Vec<(usize, usize)>,
     pub(super) host_reads: HashSet<usize>,
 }
 
-/// What `form` needs built (node, function, engine): code of an API that is not native, or of
-/// one that is, for a function with fused reads.
-pub(super) fn to_build(plan: &Plan, exec: &[Vec<usize>], engines: &[Engine], form: &Form) -> Vec<(usize, usize, usize)> {
+/// What `code` needs built (node instance, function, engine): code of an API that is not native, or
+/// of one that is, for a function with fused reads.
+pub(super) fn to_build(plan: &Plan, exec: &[Vec<usize>], engines: &[Engine], fused: &FusedCode) -> Vec<(usize, usize, usize)> {
     let wants = |n: usize, f: usize, e: usize| {
-        let fused = form.inline.iter().any(|&(m, g, _)| (m, g) == (n, f));
-        (!engines[e].facts.native || fused) && plan.nodes[n].decl.functions[f].domain != Domain::Open
+        let fused = fused.inline.iter().any(|&(m, g, _)| (m, g) == (n, f));
+        (!engines[e].facts.native || fused) && plan.instances[n].decl.functions[f].domain != Domain::Open
     };
-    let keys = form.schedule.iter().flat_map(|&(n, f)| exec[n].iter().map(move |&e| (n, f, e)));
+    let keys = fused.schedule.iter().flat_map(|&(n, f)| exec[n].iter().map(move |&e| (n, f, e)));
     keys.filter(|&(n, f, e)| wants(n, f, e)).collect()
 }
 
-/// Builds by the (node, function, engine) they are of, and what each cost.
+/// Builds by the (node instance, function, engine) they are of, and what each cost.
 type BuiltNow = (HashMap<(usize, usize, usize), (Built, Vec<Bind>)>, Vec<BuildCost>);
 
 /// Builds `keys` before the first run.
@@ -113,12 +113,12 @@ pub(super) fn build_now(plan: &Plan, engines: &[Engine], keys: Vec<(usize, usize
     if errors.is_empty() { Ok((built, costs)) } else { Err(errors) }
 }
 
-/// The nodes whose objects are not of the types the native builds in `built` take (a node made
-/// by other than its component's own code: wrapped, substituted), each build asked with its
-/// nodes bound alone ([`Group::probing`]).
+/// The node instances whose objects are not of the types the native builds in `built` take (a node
+/// instance made by other than its node's own code: wrapped, substituted), each build asked with
+/// its node instances bound alone ([`Group::probing`]).
 pub(super) fn unfit<'a>(
     engines: &[Engine],
-    objects: &mut [Box<dyn DynNode>],
+    objects: &mut [Box<dyn DynInstance>],
     built: impl IntoIterator<Item = (&'a (usize, usize, usize), &'a (Built, Vec<Bind>))>,
 ) -> HashSet<usize> {
     let mut unfit = HashSet::new();
@@ -126,10 +126,10 @@ pub(super) fn unfit<'a>(
         if !engines[e].facts.native {
             continue;
         }
-        let mut objects: Vec<Option<&mut Box<dyn DynNode>>> = objects.iter_mut().map(Some).collect();
+        let mut objects: Vec<Option<&mut Box<dyn DynInstance>>> = objects.iter_mut().map(Some).collect();
         let bound = binds.iter().map(|b| match *b {
             Bind::State(m, _) => match objects[m].take() {
-                Some(o) => Bound::Node(crate::AsAny::as_any_mut(&mut **o)),
+                Some(o) => Bound::NodeInstance(crate::AsAny::as_any_mut(&mut **o)),
                 None => Bound::Other,
             },
             _ => Bound::Other,
@@ -149,11 +149,11 @@ pub(super) fn unfit<'a>(
     unfit
 }
 
-/// Builds made, by the (node, function, engine) they are of.
+/// Builds made, by the (node instance, function, engine) they are of.
 pub(super) type Made = Vec<((usize, usize, usize), (Built, Vec<Bind>))>;
 
-impl Program {
-    /// Waits for what is being compiled for a change (a far machine lost, a structure handed, a
+impl CompiledPipeline {
+    /// Waits for what is being compiled for a change (a far machine lost, a pipeline handed, a
     /// knob's code, other outputs asked for), and runs it from now on. Does nothing where nothing is.
     pub fn finish_builds(&mut self) {
         self.follow_lost(None, true);
@@ -162,14 +162,14 @@ impl Program {
         self.finish_asked();
     }
 
-    /// Every build made for the program so far (at compilation, for knob changes; failed ones
+    /// Every build made for the pipeline so far (at compilation, for knob changes; failed ones
     /// too), in order, with what each cost.
     pub fn builds(&self) -> &[BuildCost] {
         &self.counted.build_costs
     }
 }
 
-/// Why a node's code cannot be built: its object is not of the type the code takes.
+/// Why a node instance's code cannot be built: its object is not of the type the code takes.
 pub(super) fn unfit_why() -> String {
-    "its object is not of the type its component's code takes (wrapped or substituted)".into()
+    "its object is not of the type its node's code takes (wrapped or substituted)".into()
 }

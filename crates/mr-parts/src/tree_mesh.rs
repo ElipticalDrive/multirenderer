@@ -1,11 +1,11 @@
 //! A tree over items a ray meets by index, written once for every tree and every rule building
-//! it: the tree is built by the component's [`Rule`] whenever the items change and walked per
+//! it: the tree is built by the node's [`Rule`] whenever the items change and walked per
 //! ray, parts the ray does not reach before the nearest hit so far passed by; each item a leaf
 //! holds is met by the items' own [`Items::meet`], the nearest kept by the computed t, of equal
 //! ones the first listed, so it answers as trying every item does. The items, the tree's nodes
-//! and the leaves' order are kept as the node's state, given to the device as words. The items
-//! (their kind's edge type) implement [`Items`], a tree's family its [`Walk`]; the query made of
-//! it, the node's calls and the component are the query's edge type's.
+//! and the leaves' order are kept as the node instance's state, given to the device as words. The
+//! items (their kind's edge type) implement [`Items`], a tree's family its [`Walk`]; the query made
+//! of it, the node instance's calls and the node are the query's edge type's.
 use std::sync::Arc;
 
 use crate::reach::Reach;
@@ -62,7 +62,7 @@ impl Walk for crate::box_tree::Tree {
         crate::box_tree::Tree::walk(self, o, d, reach, |i| visit(i, f32::INFINITY));
     }
     fn words(&self) -> Vec<Vec<u32>> {
-        vec![self.node_words(), never_empty(&self.order)]
+        vec![self.instance_words(), never_empty(&self.order)]
     }
 }
 
@@ -73,7 +73,8 @@ pub(crate) fn never_empty(list: &[u32]) -> Vec<u32> {
     words
 }
 
-/// How a component builds its tree: its knobs, and the tree over the items' corners given the knobs the node is made with.
+/// How a node builds its tree: its knobs, and the tree over the items' corners given the knobs the
+/// node instance is made with.
 pub struct Rule<T> {
     pub knobs: Vec<mr_core::KnobDecl>,
     pub build: fn(&[Corners], &Knobs) -> T,
@@ -130,7 +131,7 @@ impl Nearest {
 }
 
 /// The node's state: the items it was given last and the tree over them.
-pub struct Node<I, T> {
+pub struct NodeInstance<I, T> {
     items: I,
     tree: Arc<T>,
     /// How many times the items changed.
@@ -143,10 +144,10 @@ pub struct Node<I, T> {
     knobs: Knobs,
 }
 
-impl<I: Items, T: Walk> Node<I, T> {
+impl<I: Items, T: Walk> NodeInstance<I, T> {
     pub fn new(build: fn(&[Corners], &Knobs) -> T, knobs: &Knobs, held: mr_core::PartBits, behind: f32) -> Self {
         let (items, tree, version) = (I::default(), Arc::default(), 0);
-        Node { items, tree, version, held, behind, build, knobs: knobs.clone() }
+        NodeInstance { items, tree, version, held, behind, build, knobs: knobs.clone() }
     }
 
     /// Takes `items`, the tree built anew if they changed (or none was built yet): what makes

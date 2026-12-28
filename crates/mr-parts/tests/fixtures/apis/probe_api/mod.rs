@@ -1,12 +1,12 @@
 //! A fixture API: added to a copy of the tree by the binding test, to show that adding an API
 //! touches only its own directory.
-use mr_core::{ApiDecl, ApiFacts, Backend, Cache, DynNode, Io, Reach};
+use mr_core::{ApiDecl, ApiFacts, Backend, Cache, DynInstance, Io, Reach};
 
 struct Probe;
 
 impl Backend for Probe {
-    fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
-        node.call(f, io);
+    fn call(&self, instance: &mut dyn DynInstance, f: usize, io: &mut Io) {
+        instance.call(f, io);
     }
 }
 

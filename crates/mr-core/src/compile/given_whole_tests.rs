@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 
 use super::*;
 use crate::asking::{Answers, Request, Source};
-use crate::{Component, Domain, DynNode, FnDecl, Io, Out, Port, Read, Value, Write, model::Access, structure::Structure};
+use crate::{Node, Domain, DynInstance, FnDecl, Io, Out, Port, Read, Value, Write, model::Access, pipeline::Pipeline};
 
 crate::parts! {
     Kind { Holds = "holds", Relays = "relays", Pairs = "pairs" }
@@ -44,7 +44,7 @@ fn changed(held: &mut BTreeSet<u32>, changes: &[u32]) {
 #[derive(Default)]
 struct Holds(BTreeSet<u32>);
 
-impl DynNode for Holds {
+impl DynInstance for Holds {
     fn call(&mut self, _: usize, io: &mut Io) {
         changed(&mut self.0, &io.input::<Changes>(0).0);
         io.put(0, Cells(self.0.iter().copied().collect()));
@@ -54,7 +54,7 @@ impl DynNode for Holds {
 /// Hands its changes on.
 struct Relays;
 
-impl DynNode for Relays {
+impl DynInstance for Relays {
     fn call(&mut self, _: usize, io: &mut Io) {
         let all = io.input::<Changes>(0).0.clone();
         io.put(0, Changes(all));
@@ -64,7 +64,7 @@ impl DynNode for Relays {
 /// Gives the cells of both.
 struct Pairs;
 
-impl DynNode for Pairs {
+impl DynInstance for Pairs {
     fn call(&mut self, _: usize, io: &mut Io) {
         let all = [0, 1].map(|i| io.input::<Cells>(i).0.clone()).concat();
         io.put(0, Cells(all));
@@ -72,7 +72,7 @@ impl DynNode for Pairs {
 }
 
 fn library() -> Library {
-    let node = |inputs: Vec<Port>, out: Port, state: bool, new| {
+    let instance = |inputs: Vec<Port>, out: Port, state: bool, new| {
         let mut reads: Vec<Read> = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
         let mut writes = vec![Write::Output { port: 0, how: Out::One }];
         if state {
@@ -80,15 +80,15 @@ fn library() -> Library {
             writes.push(Write::State);
         }
         let functions = vec![FnDecl { reads, writes, apis: vec!["native"], ..FnDecl::new("f", Domain::Once) }];
-        Component { inputs, outputs: vec![out], functions, ..Component::new("", new) }
+        Node { inputs, outputs: vec![out], functions, doc: "", ..Node::new(new) }
     };
     let all = [
-        ("holds", node(vec![changes("in")], cells("out"), true, crate::node_maker(|_| Box::new(Holds::default())))),
-        ("relays", node(vec![changes("in")], changes("out"), false, crate::node_maker(|_| Box::new(Relays)))),
-        ("pairs", node(vec![cells("a"), cells("b")], cells("out"), false, crate::node_maker(|_| Box::new(Pairs)))),
+        ("holds", instance(vec![changes("in")], cells("out"), true, crate::instance_maker(|_| Box::new(Holds::default())))),
+        ("relays", instance(vec![changes("in")], changes("out"), false, crate::instance_maker(|_| Box::new(Relays)))),
+        ("pairs", instance(vec![cells("a"), cells("b")], cells("out"), false, crate::instance_maker(|_| Box::new(Pairs)))),
     ];
     let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
-    Library::new(all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect(), vec![], apis)
+    Library::new(all.into_iter().map(|(n, c)| (n, crate::node_maker(move || c.clone()))).collect(), vec![], apis)
 }
 
 /// Where what is given waits for the slower reader.
@@ -100,8 +100,8 @@ enum Waits {
     AtARelay,
     /// On the asynchronous edge from the input node.
     OnItsEdge,
-    /// In the program, both readers in the caller's section.
-    InTheProgram,
+    /// In the pipeline, both readers in the caller's section.
+    InThePipeline,
 }
 
 /// Gives, a value a tick, eight cells and from then on a new one, taking the oldest away: asked for
@@ -136,11 +136,11 @@ impl Source for Thins {
 /// The cells reader `one`, begun over, and reader `two`, which is not, hold at the end, one after
 /// the other: `held`, the values of three ticks wait for the slower as the whole is given.
 fn read(waits: Waits, held: bool) -> Vec<Vec<u32>> {
-    let s = Structure::default();
+    let s = Pipeline::default();
     let input = s.input(&changes("").category_name()).named("given");
     let [one, two] = ["one", "two"].map(|name| s.add(Kind::Holds).named(name));
     match waits {
-        Waits::AtItsSection | Waits::InTheProgram => [&one, &two].map(|r| _ = r.read("in", input)),
+        Waits::AtItsSection | Waits::InThePipeline => [&one, &two].map(|r| _ = r.read("in", input)),
         Waits::OnItsEdge => [&one, &two].map(|r| _ = r.read("in", input).asynchronous()),
         Waits::AtARelay => {
             let relay = s.add(Kind::Relays).named("relay");
@@ -148,7 +148,7 @@ fn read(waits: Waits, held: bool) -> Vec<Vec<u32>> {
             [&one, &two].map(|r| _ = r.read("in", relay.out("out")).asynchronous())
         }
     };
-    if waits == Waits::InTheProgram {
+    if waits == Waits::InThePipeline {
         let pairs = s.add(Kind::Pairs).named("pairs");
         pairs.read("a", one.out("out"));
         pairs.read("b", two.out("out"));
@@ -158,10 +158,10 @@ fn read(waits: Waits, held: bool) -> Vec<Vec<u32>> {
         s.output(two.out("out")).named("two");
     }
     let options = Options { deterministic: true, narrow_after: 0, merge: crate::Merge::Off, ..Options::default() };
-    let mut p = Program::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &library(), options).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &library(), options).unwrap_or_else(|e| panic!("{e:?}"));
     let ticks = Arc::new(AtomicU32::new(0));
     let source = p.source("given", Box::new(Thins { ticks: ticks.clone(), at: 0, gone: vec![] })).unwrap();
-    let ask = |p: &mut Program| -> Vec<Vec<u32>> { p.next_values().unwrap_or_else(|f| panic!("{f}")).iter().map(|o| o.words.to_vec()).collect() };
+    let ask = |p: &mut CompiledPipeline| -> Vec<Vec<u32>> { p.next_values().unwrap_or_else(|f| panic!("{f}")).iter().map(|o| o.words.to_vec()).collect() };
     let tick = || {
         ticks.fetch_add(1, SeqCst);
         source.rouse();
@@ -174,13 +174,13 @@ fn read(waits: Waits, held: bool) -> Vec<Vec<u32>> {
         Waits::AtARelay => "relay",
         _ => "two",
     };
-    let paused = (held && waits != Waits::InTheProgram).then(|| {
+    let paused = (held && waits != Waits::InThePipeline).then(|| {
         let at = p.producers.iter().position(|s| s.has(slower)).expect("a section of its own");
         crate::asynchronous::Paused::new(&p.producers[at..=at])
     });
     for _ in 0..3 {
         tick();
-        if held && waits == Waits::InTheProgram {
+        if held && waits == Waits::InThePipeline {
             p.take_answers();
         } else {
             ask(&mut p);
@@ -188,7 +188,7 @@ fn read(waits: Waits, held: bool) -> Vec<Vec<u32>> {
     }
     p.start_over("one").unwrap();
     tick();
-    if waits != Waits::InTheProgram {
+    if waits != Waits::InThePipeline {
         ask(&mut p);
     }
     drop(paused);
@@ -202,7 +202,7 @@ fn read(waits: Waits, held: bool) -> Vec<Vec<u32>> {
 #[test]
 fn what_waits_for_a_slower_reader_is_taken_before_what_a_source_gives_whole() {
     let mut wrong = vec![];
-    for waits in [Waits::AtItsSection, Waits::AtARelay, Waits::OnItsEdge, Waits::InTheProgram] {
+    for waits in [Waits::AtItsSection, Waits::AtARelay, Waits::OnItsEdge, Waits::InThePipeline] {
         let (at_once, held) = (read(waits, false), read(waits, true));
         assert_eq!(at_once.concat(), [(6..14).collect::<Vec<u32>>(), (6..14).collect()].concat(), "{waits:?}, nothing held");
         if held != at_once {

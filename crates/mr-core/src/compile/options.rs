@@ -1,16 +1,16 @@
-//! How a structure is compiled.
+//! How a pipeline is compiled.
 
 use crate::{KnobDecl, Mode};
 
 /// Which parts in lockstep are merged into one ([`crate::lockstep`]): two parts merged run as
-/// one, in turn, each node still on the cores of its own unit. The outputs are the same at every
-/// setting; a merge across units loses only that the two run at once. Parts on two machines meet
-/// only through gates, which no part runs across, so are never merged.
+/// one, in turn, each node instance still on the cores of its own unit. The outputs are the same at
+/// every setting; a merge across units loses only that the two run at once. Parts on two machines
+/// meet only through gates, which no part runs across, so are never merged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Merge {
-    /// None: every part runs as the program split it.
+    /// None: every part runs as the pipeline split it.
     Off,
-    /// Parts on the cores of one unit, the placement the program states kept.
+    /// Parts on the cores of one unit, the placement the pipeline states kept.
     Unit,
     /// Parts on units of one machine too, which one compiled part holds.
     Machine,
@@ -107,16 +107,16 @@ macro_rules! options {
 }
 
 options! {
-    /// How a structure is compiled.
+    /// How a pipeline is compiled.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Options {
         /// Apply the fusion rules (on by default). Off, every function runs with its outputs
-        /// stored, whatever the structure's edges ask.
+        /// stored, whatever the pipeline's edges ask.
         fuse: bool = 1.0, words "fuse", says ["fused", "unfused"],
-            doc "apply the fusion rules; off, every function runs with its outputs stored, whatever the structure's edges ask";
-        /// Build for the machine the program runs on, with its own instruction set (on by
+            doc "apply the fusion rules; off, every function runs with its outputs stored, whatever the pipeline's edges ask";
+        /// Build for the machine the pipeline runs on, with its own instruction set (on by
         /// default). Off, an API that chooses an instruction set builds for any machine of this
-        /// one's architecture. Every valid structure runs either way.
+        /// one's architecture. Every valid pipeline runs either way.
         for_machine: bool = 1.0, words "for this machine", says ["builds for this machine", "baseline builds"],
             doc "build for this machine, with its own instruction set; off, for any of its architecture";
         /// Remove from the code a back end makes what the values known when it is made decide
@@ -133,31 +133,33 @@ options! {
         write_changed: bool = 1.0, words "write changed words", says ["", "values written whole"],
             doc "write to a device only the words that changed since it was last written; off, a value sent is uploaded whole";
         /// Measure the wall time of each function run in the process's own code (off by
-        /// default): `Program::times`. Off, nothing is measured and nothing is paid for it.
+        /// default): `CompiledPipeline::times`. Off, nothing is measured and nothing is paid for
+        /// it.
         time_functions: bool = 0.0, words "time functions", says ["", "functions timed"],
             doc "measure the wall time of each function the last run ran in the process's own code; one on a device is said not measured";
         /// Run the producers of asynchronous edges on the caller's thread, after each run of its
-        /// part, each once at most, in the order of the structure's parts (off by default): the
+        /// part, each once at most, in the order of the pipeline's parts (off by default): the
         /// same inputs give the same order of runs, and what is compiled for a change is waited for
         /// where the change is made. Off, the scheduler runs each part when what it needs is there,
         /// on every core, in no order.
         deterministic: bool = 0.0, words "deterministic", says ["", "deterministic schedule"],
-            doc "run the producers of asynchronous edges after each run of the caller's part, once at most, in a fixed order; off, whenever what each needs is there";
+            doc "run the producers of asynchronous edges after each run of the caller's section, once at most, in a fixed order; off, whenever what each needs is there";
         /// Which parts in lockstep are merged into one ([`Merge`]): none, those on one unit (the
         /// default), or those on units of one machine too. The outputs are the same at each.
         merge: Merge = 1.0, words "merge parts", says ["", ""],
             doc "which parts in lockstep run as one: off, those on one unit, or those on units of one machine too; the outputs are the same at each";
-        /// How many programs compiled for combinations of the switchable set are kept besides
-        /// the present one and those a single switch away (`Program::switching`), the least
-        /// recently used dropped beyond it.
+        /// How many pipelines compiled for combinations of the switchable set are kept besides
+        /// the present one and those a single switch away (`CompiledPipeline::switching`), the
+        /// least recently used dropped beyond it.
         kept_paths: u32 = 2.0, words "kept paths", says ["", ""],
-            doc "how many programs compiled for other combinations of the switchable features are kept besides those one switch away",
+            doc "how many pipelines compiled for other combinations of the switchable features are kept besides those one switch away",
             range Some((0.0, 32.0)), step 1.0;
-        /// Over how many runs fewer outputs must have been asked for (`Program::want_outputs`)
-        /// before a program leaving out the others is compiled (`Program::asking`); 0: at once.
-        /// An output asked for that the program does not compute is compiled for at once.
+        /// Over how many runs fewer outputs must have been asked for
+        /// (`CompiledPipeline::want_outputs`) before a pipeline leaving out the others is compiled
+        /// (`CompiledPipeline::asking`); 0: at once. An output asked for that the pipeline does not
+        /// compute is compiled for at once.
         narrow_after: u32 = 30.0, words "narrow after runs", says ["", ""],
-            doc "over how many runs fewer outputs must be asked for before a program computing only those is compiled; 0: at once",
+            doc "over how many runs fewer outputs must be asked for before a pipeline computing only those is compiled; 0: at once",
             range Some((0.0, 600.0)), step 1.0;
         /// How many seconds a far machine that says nothing is waited for, as it is connected to
         /// and at each answer ([`crate::far`]): beyond it, it is lost. 0: without limit, only what

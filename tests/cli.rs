@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-/// The option choosing the tests' world, which a command running a structure needs where several
+/// The option choosing the tests' world, which a command running a pipeline needs where several
 /// worlds could feed its inputs.
 fn world() -> String {
     format!("--world={}", mr_testing::tests_world())
@@ -54,7 +54,7 @@ fn run_to_a_file_ends() {
 /// going without what that renderer lacks of what the world uses.
 fn multirenderer(args: &[&str]) -> (bool, String, String) {
     let runs = ["run", "show", "fly", "time"].contains(&args[0]);
-    let name = args.get(1).filter(|n| runs && mr_parts::program(n).is_some());
+    let name = args.get(1).filter(|n| runs && mr_parts::pipeline(n).is_some());
     let lacking = name.map_or(vec![], |n| mr_testing::asking(&mr_testing::unasked(n), &mr_testing::world_uses()).1);
     let more: Vec<String> = runs.then(world).into_iter().chain(lacking.iter().map(|f| format!("view.{f}=0"))).collect();
     bare(&args.iter().copied().chain(more.iter().map(String::as_str)).collect::<Vec<_>>())
@@ -109,17 +109,17 @@ fn the_ways_of_the_checker_are_a_setting_of_scores() {
 
 /// A knob given on the command line by a mode's name is the mode's number;
 /// one that is none of the modes is refused naming them. (The first shipped renderer on the
-/// host alone with a node whose component has such a knob.)
+/// host alone with a node instance whose node has such a knob.)
 #[test]
 fn a_knob_takes_the_name_of_a_mode() {
     let lib = mr_parts::library();
-    let moded = |n: &mr_core::structure::NodeSpec| {
-        let knob = lib.component(&n.component)?.knobs.into_iter().find(|k| !k.modes.is_empty())?;
+    let moded = |n: &mr_core::pipeline::InstanceSpec| {
+        let knob = lib.node(&n.node)?.knobs.into_iter().find(|k| !k.modes.is_empty())?;
         Some((format!("{}.{}", n.id, knob.name), knob.modes))
     };
     let shipped = mr_testing::shipped();
     let hosted = shipped.iter().filter(|(_, g)| g.topology.units.is_empty());
-    let (name, (knob, modes)) = hosted.flat_map(|(name, g)| g.nodes.iter().map(move |n| (name, n))).find_map(|(name, n)| Some((name, moded(n)?))).expect("a knob with modes");
+    let (name, (knob, modes)) = hosted.flat_map(|(name, g)| g.instances.iter().map(move |n| (name, n))).find_map(|(name, n)| Some((name, moded(n)?))).expect("a knob with modes");
     let edges = |value: &str| {
         let (ok, said, why) = multirenderer(&["show", name, &format!("{knob}={value}")]);
         assert!(ok, "{why}");
@@ -130,23 +130,23 @@ fn a_knob_takes_the_name_of_a_mode() {
     assert!(!ok && said.contains("`bogus`") && modes.iter().all(|m| said.contains(&format!("{} = {}", m.name, m.value))), "{said}");
 }
 
-/// `show` prints the program building the structure, then each edge with what came of it, though a
-/// feature the view does not request leaves one out.
+/// `show` prints the pipeline's code building the pipeline, then each edge with what came of it,
+/// though a feature the view does not request leaves one out.
 #[test]
-fn show_prints_the_program_and_each_edge_with_what_came_of_it() {
-    let program = mr_parts::program("spine").unwrap();
+fn show_prints_the_pipeline_and_each_edge_with_what_came_of_it() {
+    let compiled = mr_parts::pipeline("spine").unwrap();
     let (ok, said, err) = multirenderer(&["show", "spine"]);
     assert!(ok, "{err}");
     // Every knob of the library as shipped states its default: a start warns of nothing.
     assert!(!err.contains("warning"), "{err}");
-    assert!(said.starts_with(program.text), "{said}");
-    let edges = program.built().unwrap().edges;
+    assert!(said.starts_with(compiled.text), "{said}");
+    let edges = compiled.built().unwrap().edges;
     let line = |said: &str, edge: &str| said.lines().find(|l| l.starts_with(&format!("// edge {edge}: "))).unwrap_or_else(|| panic!("{edge} in\n{said}")).to_string();
     edges.iter().for_each(|e| { line(&said, &format!("{} -> {}", e.from, e.to)); });
     // Each line its own edge's notes: what it holds of the view's features among them.
     // One over which no timing is marked says the one its type has, and what that comes to.
     let world = line(&said, "world.value -> shade.sky");
-    assert!(world.contains("asynchronous: each value read in the frame it arrives, waiting=1") && world.contains("none lost"), "{said}");
+    assert!(world.contains("asynchronous: each value read in the run it arrives, waiting=1") && world.contains("none lost"), "{said}");
     let view = line(&said, "view.value -> prim.view");
     assert!(view.contains("`prim` reads it") && view.contains("holds lighting"), "{said}");
     // A feature the view does not request leaves an edge out: the line says so, the others keep
@@ -162,7 +162,7 @@ fn show_prints_the_program_and_each_edge_with_what_came_of_it() {
 /// that is none names those there are.
 #[test]
 fn a_renderer_is_given_by_its_name_alone() {
-    for args in [&["show"][..], &["program"], &["time"], &["readback"], &["run"]] {
+    for args in [&["show"][..], &["pipeline"], &["time"], &["readback"], &["run"]] {
         for (given, says) in [("some/where.graph", "no file is read"), ("nobody", "there are: ")] {
             let (ok, _, said) = multirenderer(&[args, &[given]].concat());
             assert!(!ok && said.contains(&format!("no renderer is named `{given}`")) && said.contains(says), "{args:?}: {said}");
@@ -170,10 +170,10 @@ fn a_renderer_is_given_by_its_name_alone() {
     }
 }
 
-/// Without `--world`, a structure whose inputs several worlds could feed is refused, naming the
+/// Without `--world`, a pipeline whose inputs several worlds could feed is refused, naming the
 /// input and the worlds; a world that is none is refused naming those there are.
 #[test]
-fn a_structure_several_worlds_could_feed_needs_one_chosen() {
+fn a_pipeline_several_worlds_could_feed_needs_one_chosen() {
     if mr_parts::worlds().len() < 2 {
         return;
     }
@@ -184,15 +184,15 @@ fn a_structure_several_worlds_could_feed_needs_one_chosen() {
     assert!(!ok && why.contains("no world `none_such`"), "{why}");
 }
 
-/// A setting naming a component there is none of is refused as such, naming those there are, not
+/// A setting naming a node there is none of is refused as such, naming those there are, not
 /// taken as an output's sink.
 #[test]
-fn an_unknown_component_is_named() {
+fn an_unknown_node_is_named() {
     let (ok, _, why) = multirenderer(&["run", "spine", "walk=ddda"]);
-    assert!(!ok && why.contains("no component `ddda`") && why.contains("there are:") && !why.contains("sink"), "{why}");
+    assert!(!ok && why.contains("no node `ddda`") && why.contains("there are:") && !why.contains("sink"), "{why}");
 }
 
-/// A run of a structure having a feature its view does not request says so.
+/// A run of a pipeline having a feature its view does not request says so.
 #[test]
 fn a_feature_no_view_requests_is_said() {
     let out = mr_testing::Scratch::new("cli-left").file("out.ppm");
@@ -227,25 +227,25 @@ fn the_graphs_kept_as_source_are_listed_by_their_words() {
     assert!(ok && names(&out) == set.graphs().len(), "{why}{out}");
     let one = &set.listed("")[0];
     assert!(one.description.lines().chain([one.text.as_str()]).all(|l| out.contains(l)), "{out}");
-    let (_, component) = one.facts.iter().find(|f| f.0 == "components").unwrap();
-    let (ok, out, _) = bare(&["graphs", "list", component]);
-    assert!(ok && names(&out) == set.listed(component).len() && out.contains(&one.text), "{out}");
+    let (_, node) = one.facts.iter().find(|f| f.0 == "nodes").unwrap();
+    let (ok, out, _) = bare(&["graphs", "list", node]);
+    assert!(ok && names(&out) == set.listed(node).len() && out.contains(&one.text), "{out}");
     let (ok, _, why) = bare(&["graphs", "lst"]);
     assert!(!ok && why.contains("list [WORDS...]"), "{why}");
 }
 
-/// `parts` ends the line of each component whose checks leave corner cases of its node type
+/// `parts` ends the line of each node whose checks leave corner cases of its node type
 /// untested with those cases, named; no other line says so.
 #[test]
-fn parts_names_the_corner_cases_a_component_is_not_tested_at() {
+fn parts_names_the_corner_cases_a_node_is_not_tested_at() {
     let (ok, said, why) = multirenderer(&["parts"]);
     assert!(ok, "{why}");
     let lib = mr_parts::library();
     let mut listed = 0;
-    for line in said.lines().filter(|l| l.starts_with("Component ")) {
+    for line in said.lines().filter(|l| l.starts_with("Node ")) {
         let name = line.split(' ').nth(1).unwrap();
         listed += 1;
-        match mr_core::check::not_fully_tested(&mr_core::check::untested(&lib, name, &lib.component(name).unwrap())) {
+        match mr_core::scoring::not_fully_tested(&mr_core::scoring::untested(&lib, name, &lib.node(name).unwrap())) {
             Some(mark) => assert!(line.ends_with(&format!(" ({mark})")), "{line}"),
             None => assert!(!line.contains("not fully tested"), "{line}"),
         }

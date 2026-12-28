@@ -1,4 +1,4 @@
-//! The editor by its pointer and keys, without a window: what stands beside a program's lines
+//! The editor by its pointer and keys, without a window: what stands beside a pipeline's lines
 //! selected and renamed, its menus with every entry, the picker, copying, values typed, a tile
 //! flown by every key, saving, tabs, the question before unsaved edits are dropped.
 use std::{
@@ -26,16 +26,16 @@ const EMPTY: Pos2 = pos2(300.0, 730.0);
 /// Every other pane out of the lines' way.
 const LINES: &str = "collapse right on\nwait compiled";
 
-fn node(name: &str) -> Item {
-    Item::Node(name.into())
+fn instance(name: &str) -> Item {
+    Item::NodeInstance(name.into())
 }
 
-/// A node of the plain program, found by the program's shape.
-fn spine(find: for<'a> fn(&'a mr_core::BuiltStructure) -> &'a mr_core::structure::NodeSpec) -> mr_core::structure::NodeSpec {
-    find(&mr_testing::structure("plain")).clone()
+/// A node of the plain pipeline, found by the pipeline's shape.
+fn spine(find: for<'a> fn(&'a mr_core::BuiltPipeline) -> &'a mr_core::pipeline::InstanceSpec) -> mr_core::pipeline::InstanceSpec {
+    find(&mr_testing::pipeline("plain")).clone()
 }
 
-/// The plain program's rays, walk, camera and storage.
+/// The plain pipeline's rays, walk, camera and storage.
 fn prim_id() -> String {
     spine(mr_testing::rays).id
 }
@@ -59,13 +59,13 @@ fn names_are_selected() {
     h.size.y = 1600.0;
     h.settle();
     let (prim, walk) = (prim_id(), walk_id());
-    h.click(h.node(&prim));
-    assert_eq!(h.selected(), [node(&prim)]);
+    h.click(h.instance(&prim));
+    assert_eq!(h.selected(), [instance(&prim)]);
     h.mods = Modifiers::SHIFT;
-    h.click(h.node(&walk));
-    assert_eq!(h.selected(), [node(&prim), node(&walk)]);
-    h.click(h.node(&walk));
-    assert_eq!(h.selected(), [node(&prim)]);
+    h.click(h.instance(&walk));
+    assert_eq!(h.selected(), [instance(&prim), instance(&walk)]);
+    h.click(h.instance(&walk));
+    assert_eq!(h.selected(), [instance(&prim)]);
     h.mods = Modifiers::NONE;
     // An input's and an output's.
     for item in [Item::Input("view".into()), Item::Output("image".into())] {
@@ -78,24 +78,24 @@ fn names_are_selected() {
 fn a_name_is_typed_anew_where_it_stands() {
     let mut h = Hand::new("plain", LINES);
     h.settle();
-    let has = |h: &Hand, n: &str| h.graph().nodes.iter().any(|m| m.id == n);
+    let has = |h: &Hand, n: &str| h.graph().instances.iter().any(|m| m.id == n);
     let rename = |h: &mut Hand, item: Item| {
         h.menu(h.named(&item).center());
         h.press("rename");
     };
     let walk = walk_id();
-    rename(&mut h, node(&walk));
+    rename(&mut h, instance(&walk));
     h.write("er");
     h.key(Key::Enter);
     let er = format!("{walk}er");
     assert!(has(&h, &er) && !has(&h, &walk), "{}", h.text());
     h.settle();
-    rename(&mut h, node(&er));
+    rename(&mut h, instance(&er));
     h.write("s");
     h.key(Key::Escape);
     assert!(has(&h, &er), "{}", h.text());
     // Left for something else, what was typed is taken.
-    rename(&mut h, node(&er));
+    rename(&mut h, instance(&er));
     h.write("s");
     h.click(EMPTY);
     assert!(has(&h, &format!("{er}s")), "{}", h.text());
@@ -119,12 +119,12 @@ fn the_menus_of_adding_and_of_a_node_do_what_they_say() {
         assert_eq!(h.text(), was);
     };
     // What can be added: pickers, pasting.
-    for (entry, picks) in [("add a node ⏵", 0), ("add an input node ⏵", 1), ("add an output node ⏵", 2)] {
+    for (entry, picks) in [("add a node instance ⏵", 0), ("add an input node ⏵", 1), ("add an output node ⏵", 2)] {
         h.press("+ add");
         assert_eq!(h.asked(), Some(&Asked::Menu(Of::Add)));
         h.press(entry);
         let right = match h.asked() {
-            Some(Asked::Pick(Choice::Node { bound: None })) => picks == 0,
+            Some(Asked::Pick(Choice::NodeInstance { bound: None })) => picks == 0,
             Some(Asked::Pick(Choice::Input)) => picks == 1,
             Some(Asked::Pick(Choice::Output)) => picks == 2,
             _ => false,
@@ -141,10 +141,10 @@ fn the_menus_of_adding_and_of_a_node_do_what_they_say() {
     assert_eq!(h.text(), was);
     // A node's.
     let menu = |h: &mut Hand, n: &str| {
-        h.menu(h.node(n));
-        assert_eq!(h.asked(), Some(&Asked::Menu(Of::Item(node(n)))));
+        h.menu(h.instance(n));
+        assert_eq!(h.asked(), Some(&Asked::Menu(Of::Item(instance(n)))));
     };
-    for (entry, filter) in [(format!("component: {} ⏵", spine(mr_testing::walk).component), "ray"), ("unit: the default one ⏵".into(), ""), ("API: not stated ⏵".into(), "")] {
+    for (entry, filter) in [(format!("node: {} ⏵", spine(mr_testing::walk).node), "ray"), ("unit: the default one ⏵".into(), ""), ("API: not stated ⏵".into(), "")] {
         menu(&mut h, &walk_id());
         h.press(&entry);
         assert!(matches!(h.asked(), Some(Asked::Pick(_))), "{entry}");
@@ -156,17 +156,17 @@ fn the_menus_of_adding_and_of_a_node_do_what_they_say() {
     h.press("rename");
     h.write("er");
     h.key(Key::Enter);
-    assert!(h.graph().nodes.iter().any(|n| n.id == format!("{}er", walk_id())), "{}", h.text());
+    assert!(h.graph().instances.iter().any(|n| n.id == format!("{}er", walk_id())), "{}", h.text());
     undo(&mut h);
     menu(&mut h, &walk_id());
     h.press("copy");
     menu(&mut h, &walk_id());
     h.press("duplicate");
-    assert_eq!(h.graph().nodes.len(), 6);
+    assert_eq!(h.graph().instances.len(), 6);
     undo(&mut h);
     menu(&mut h, &walk_id());
     h.press("remove");
-    assert!(!h.graph().nodes.iter().any(|n| n.id == walk_id()));
+    assert!(!h.graph().instances.iter().any(|n| n.id == walk_id()));
     undo(&mut h);
     // An input's, an output's.
     h.menu(h.named(&Item::Input("view".into())).center());
@@ -188,9 +188,9 @@ fn the_menus_of_adding_and_of_a_node_do_what_they_say() {
     assert!(h.asked().is_none() && h.text() == was);
 }
 
-/// What opens the menu of the edge to `other` under the row of `node`, the one selected.
-fn edge_menu(h: &Hand, node: &str, other: &str) -> Pos2 {
-    let end = h.under(node, other);
+/// What opens the menu of the edge to `other` under the row of `instance`, the one selected.
+fn edge_menu(h: &Hand, instance: &str, other: &str) -> Pos2 {
+    let end = h.under(instance, other);
     let after = h.texts.iter().filter(|t| t.0 == "…" && (t.1.center().y - end.center().y).abs() < 6.0 && t.1.min.x > end.max.x);
     after.map(|t| t.1).min_by(|a, b| a.min.x.total_cmp(&b.min.x)).unwrap_or_else(|| panic!("no menu beside {other}")).center()
 }
@@ -200,11 +200,11 @@ fn the_menus_of_edge_and_port_do_what_they_say() {
     let mut h = Hand::new("plain", LINES);
     h.settle();
     let was = h.text();
-    let edge = |h: &Hand| h.graph().edges.iter().find(|e| e.to.node == "shade" && e.to.port == "hits").unwrap().clone();
+    let edge = |h: &Hand| h.graph().edges.iter().find(|e| e.to.instance == "shade" && e.to.port == "hits").unwrap().clone();
     let menu = |h: &mut Hand| {
-        h.run("pick node shade");
+        h.run("pick instance shade");
         h.click(edge_menu(h, "shade", &format!("{}.hits", prim_id())));
-        assert!(matches!(h.asked(), Some(Asked::Menu(Of::Item(Item::Edge(e)))) if e.to.node == "shade" && e.to.port == "hits"), "{:?}", h.asked());
+        assert!(matches!(h.asked(), Some(Asked::Menu(Of::Item(Item::Edge(e)))) if e.to.instance == "shade" && e.to.port == "hits"), "{:?}", h.asked());
     };
     let undo = |h: &mut Hand| {
         h.run("undo");
@@ -258,14 +258,14 @@ fn the_menus_of_edge_and_port_do_what_they_say() {
     undo(&mut h);
     menu(&mut h);
     h.press("remove");
-    assert!(!h.graph().edges.iter().any(|e| e.to.node == "shade" && e.to.port == "hits"));
+    assert!(!h.graph().edges.iter().any(|e| e.to.instance == "shade" && e.to.port == "hits"));
     undo(&mut h);
     // Ports, by their names.
     let prim = prim_id();
-    let port = |h: &mut Hand, node: &str, output: bool| {
-        h.run(&format!("pick node {node}"));
-        h.click(h.under(node, "hits").center());
-        assert!(matches!(h.asked(), Some(Asked::Menu(Of::Port { end, output: o })) if end.node == node && *o == output), "{:?}", h.asked());
+    let port = |h: &mut Hand, instance: &str, output: bool| {
+        h.run(&format!("pick instance {instance}"));
+        h.click(h.under(instance, "hits").center());
+        assert!(matches!(h.asked(), Some(Asked::Menu(Of::Port { end, output: o })) if end.instance == instance && *o == output), "{:?}", h.asked());
     };
     port(&mut h, &prim, true);
     h.press("output");
@@ -293,10 +293,10 @@ fn a_new_node_is_picked_for_a_port_by_keys() {
     let was = h.text();
     let (cam, port) = (cam_id(), h.edge_from(&cam_id()).from.port);
     let ask = |h: &mut Hand| {
-        h.run(&format!("pick node {cam}"));
+        h.run(&format!("pick instance {cam}"));
         h.click(h.under(&cam, &port).center());
-        h.press("a new node taking it ⏵");
-        assert!(matches!(h.asked(), Some(Asked::Pick(Choice::Node { bound: Some(_) }))), "{:?}", h.asked());
+        h.press("a new node instance taking it ⏵");
+        assert!(matches!(h.asked(), Some(Asked::Pick(Choice::NodeInstance { bound: Some(_) }))), "{:?}", h.asked());
     };
     // Escape closes it, nothing made.
     ask(&mut h);
@@ -310,19 +310,19 @@ fn a_new_node_is_picked_for_a_port_by_keys() {
     h.key(Key::ArrowUp);
     h.key(Key::Enter);
     assert!(h.asked().is_none());
-    let made = h.graph().nodes.last().unwrap().clone();
-    assert_eq!(h.graph().nodes.len(), 6);
-    assert!(h.graph().edges.iter().any(|e| e.from.node == cam && e.to.node == made.id), "{}", h.text());
+    let made = h.graph().instances.last().unwrap().clone();
+    assert_eq!(h.graph().instances.len(), 6);
+    assert!(h.graph().edges.iter().any(|e| e.from.instance == cam && e.to.instance == made.id), "{}", h.text());
     h.run("undo");
     h.settle();
     assert_eq!(h.text(), was);
     // Filtered; a click picks.
     h.press("+ add");
-    h.press("add a node ⏵");
-    let stored = h.component(&store_id());
+    h.press("add a node instance ⏵");
+    let stored = h.node(&store_id());
     h.write(&stored);
     h.press(&stored);
-    assert_eq!(h.graph().nodes.last().unwrap().component, stored);
+    assert_eq!(h.graph().instances.last().unwrap().node, stored);
 }
 
 #[test]
@@ -330,7 +330,7 @@ fn copied_pasted_duplicated_and_deleted_by_keys() {
     let mut h = Hand::new("plain", LINES);
     h.settle();
     let was = h.text();
-    h.click(h.node(&walk_id()));
+    h.click(h.instance(&walk_id()));
     // Copied: the source lines that made it; pasted into the source, undone.
     h.frame(vec![Event::Copy]);
     h.frames(2);
@@ -339,31 +339,31 @@ fn copied_pasted_duplicated_and_deleted_by_keys() {
     assert_ne!(h.text(), was, "{:?}", h.app.editor.refused);
     h.ctrl(Key::Z);
     assert_eq!(h.text(), was);
-    h.click(h.node(&walk_id()));
+    h.click(h.instance(&walk_id()));
     h.ctrl(Key::D);
-    assert_eq!(h.graph().nodes.len(), 6, "{}", h.text());
+    assert_eq!(h.graph().instances.len(), 6, "{}", h.text());
     h.ctrl(Key::Z);
     h.ctrl(Key::Y);
-    assert_eq!(h.graph().nodes.len(), 6);
+    assert_eq!(h.graph().instances.len(), 6);
     h.ctrl(Key::Z);
     assert_eq!(h.text(), was);
-    h.click(h.node(&walk_id()));
+    h.click(h.instance(&walk_id()));
     h.key(Key::Delete);
-    assert_eq!(h.graph().nodes.len(), 4);
+    assert_eq!(h.graph().instances.len(), 4);
     h.ctrl(Key::Z);
     assert_eq!(h.text(), was);
 }
 
 #[test]
 fn a_value_is_typed_taken_and_put_back() {
-    let mut h = Hand::changed("plain", keyed, &format!("pick node {}\n{LINES}", prim_id()));
+    let mut h = Hand::changed("plain", keyed, &format!("pick instance {}\n{LINES}", prim_id()));
     h.settle();
     let value = |h: &Hand| {
         // The value left of its name.
         let name = h.under(&prim_id(), "seed");
         pos2(name.min.x - 100.0, name.center().y)
     };
-    let knobs = |h: &Hand| h.graph().nodes.iter().find(|n| n.id == prim_id()).unwrap().knobs.clone();
+    let knobs = |h: &Hand| h.graph().instances.iter().find(|n| n.id == prim_id()).unwrap().knobs.clone();
     let typed = |h: &mut Hand, text: &str| {
         let p = value(h);
         h.click(p);
@@ -563,7 +563,7 @@ fn tabs_go_to_docks_and_the_centre() {
 }
 
 /// A button that asks for a choice does so also while a menu is open (the click closes it). The
-/// programs' window is a window of its own: the editor's buttons stay beside it.
+/// pipelines' window is a window of its own: the editor's buttons stay beside it.
 #[test]
 fn a_button_works_while_a_picker_or_menu_is_open() {
     let mut h = Hand::new("spine", LINES);
@@ -686,17 +686,17 @@ fn a_value_of_modes_opens_its_list() {
     assert_eq!(merge(&h), mr_core::Merge::Unit);
 }
 
-/// The inspector says where the program made the selected node.
+/// The inspector says where the pipeline made the selected node.
 #[test]
 fn the_inspector_says_where_a_node_was_made() {
     let mut h = Hand::new("spine", "wait compiled\nshow inspector");
     h.settle();
-    h.click(h.node(&walk_id()));
+    h.click(h.instance(&walk_id()));
     h.run("open spine");
     h.settle();
-    h.click(h.node(&walk_id()));
+    h.click(h.instance(&walk_id()));
     let g = h.graph();
-    let made = g.nodes.iter().find(|n| n.id == walk_id()).unwrap().places.made.expect("a program's node");
+    let made = g.instances.iter().find(|n| n.id == walk_id()).unwrap().places.made.expect("a pipeline's node instance");
     assert!(h.seen(&format!("at {made}")).is_some(), "not said: {made}");
 }
 
@@ -713,8 +713,8 @@ fn a_source_opens_as_its_host_reports_it() {
     h.run(&format!("open {}", source.display()));
     h.settle();
     let g = h.graph();
-    let made = g.nodes.iter().find(|n| n.component == "face_raster").and_then(|n| n.places.made);
-    let made = made.expect("the source's node, made there");
+    let made = g.instances.iter().find(|n| n.node == "face_raster").and_then(|n| n.places.made);
+    let made = made.expect("the source's node instance, made there");
     assert!(std::path::Path::new(&made.file).ends_with("sources/small.rs") && made.line == line, "{made:?}");
 }
 
@@ -727,18 +727,18 @@ fn every_knob_is_in_the_knobs_pane() {
     h.size = vec2(1200.0, 2400.0);
     h.settle();
     // The texts painted together under the pane's filter: the pane.
-    let f = h.find("filter: node, component or knob");
+    let f = h.find("filter: node instance, node or knob");
     let pane = |h: &Hand| -> Vec<(String, Rect)> {
         let inside = |t: &&(String, Rect)| t.1.min.y > f.max.y && t.1.min.x >= f.min.x - 10.0;
         h.texts.iter().skip_while(|t| !inside(t)).take_while(inside).cloned().collect()
     };
     let has = |h: &Hand, text: &str| pane(h).iter().any(|t| t.0 == text);
     let g = h.graph();
-    for n in &g.nodes {
-        let knobs = h.app.editor.library.node(&g, n).component.map_or(0, |c| c.knobs.len());
-        assert_eq!(has(&h, &n.id) && has(&h, &n.component), knobs > 0, "{}", n.id);
+    for n in &g.instances {
+        let knobs = h.app.editor.library.instance(&g, n).node.map_or(0, |c| c.knobs.len());
+        assert_eq!(has(&h, &n.id) && has(&h, &n.node), knobs > 0, "{}", n.id);
     }
-    let knobs = |h: &Hand| h.graph().nodes.iter().find(|n| n.id == prim_id()).unwrap().knobs.clone();
+    let knobs = |h: &Hand| h.graph().instances.iter().find(|n| n.id == prim_id()).unwrap().knobs.clone();
     let name = pane(&h).into_iter().find(|t| t.0 == "seed").unwrap().1;
     h.click(pos2(name.min.x - 100.0, name.center().y));
     h.write("7");
@@ -777,24 +777,24 @@ fn tabs_are_dragged_into_another_order() {
     assert_eq!(names(&h, Group::Right), ["keys", "view"]);
 }
 
-/// The structure the shipped program `name` builds.
-fn built(name: &std::path::Path) -> mr_core::BuiltStructure {
-    mr_parts::program(name.to_str().unwrap()).unwrap().built().unwrap()
+/// The pipeline the shipped pipeline's code `name` builds.
+fn built(name: &std::path::Path) -> mr_core::BuiltPipeline {
+    mr_parts::pipeline(name.to_str().unwrap()).unwrap().built().unwrap()
 }
 
-/// 📂 Open, a node type typed, Enter: the first program listed with a node of it opens (a
+/// 📂 Open, a node type typed, Enter: the first pipeline listed with a node of it opens (a
 /// shipped one, as a copy).
 #[test]
-fn the_open_picker_opens_the_first_program_typed_for() {
+fn the_open_picker_opens_the_first_pipeline_typed_for() {
     let library = mr_editor::describe::Described::new(&mr_parts::library());
-    let ty_of = |n: &mr_core::structure::NodeSpec| library.component(&n.component).and_then(|a| a.node_type).map(|t| t.0.to_string());
+    let ty_of = |n: &mr_core::pipeline::InstanceSpec| library.node(&n.node).and_then(|a| a.node_type).map(|t| t.0.to_string());
     let shipped = shipped();
-    let graphs: Vec<(PathBuf, mr_core::BuiltStructure)> = shipped.iter().map(|p| (p.clone(), built(p))).collect();
-    let has = |g: &mr_core::BuiltStructure, ty: &str| g.nodes.iter().any(|n| ty_of(n).as_deref() == Some(ty));
+    let graphs: Vec<(PathBuf, mr_core::BuiltPipeline)> = shipped.iter().map(|p| (p.clone(), built(p))).collect();
+    let has = |g: &mr_core::BuiltPipeline, ty: &str| g.instances.iter().any(|n| ty_of(n).as_deref() == Some(ty));
     // A node type the spine has not whose name no description of a file without it holds.
     let spine = mr_testing::unasked("spine");
-    let types: std::collections::BTreeSet<String> = graphs.iter().flat_map(|g| g.1.nodes.iter().filter_map(ty_of)).collect();
-    let said = |ty: &str| graphs.iter().any(|(p, g)| !has(g, ty) && common::program_text(&p.to_string_lossy()).to_lowercase().contains(&ty.to_lowercase()));
+    let types: std::collections::BTreeSet<String> = graphs.iter().flat_map(|g| g.1.instances.iter().filter_map(ty_of)).collect();
+    let said = |ty: &str| graphs.iter().any(|(p, g)| !has(g, ty) && common::pipeline_text(&p.to_string_lossy()).to_lowercase().contains(&ty.to_lowercase()));
     let ty = types.iter().find(|t| !has(&spine, t) && !said(t)).expect("a node type to type").clone();
     let mut h = Hand::new("spine", "");
     h.click(h.find("📂 Open").center());
@@ -818,7 +818,7 @@ fn the_open_picker_opens_the_first_program_typed_for() {
 }
 
 /// The hint line names what the pointer is over and lists what the Keys table has for it,
-/// held keys change it, an empty program says how to begin, the preference hides it.
+/// held keys change it, an empty pipeline says how to begin, the preference hides it.
 #[test]
 fn the_hint_line_says_what_can_be_done_where_the_pointer_is() {
     use mr_editor::ui::keys::{self, At, On};
@@ -835,7 +835,7 @@ fn the_hint_line_says_what_can_be_done_where_the_pointer_is() {
         }
     };
     let cam = cam_id();
-    h.at(h.node(&cam));
+    h.at(h.instance(&cam));
     h.frames(2);
     let over = line(&h, &format!("{cam}  ·  "));
     lists(&over, At::Name);
@@ -846,7 +846,7 @@ fn the_hint_line_says_what_can_be_done_where_the_pointer_is() {
     assert!(line(&h, &format!("{cam}  ·  ")).contains(keys::PICK_ALSO.doc));
     h.mods = Modifiers::NONE;
     let port = h.edge_from(&cam).from.port;
-    h.run(&format!("pick node {cam}"));
+    h.run(&format!("pick instance {cam}"));
     h.at(h.under(&cam, &port).center());
     h.frames(2);
     lists(&line(&h, &format!("{cam}.{port}  ·  ")), At::Port);
@@ -871,8 +871,8 @@ fn the_hint_line_says_what_can_be_done_where_the_pointer_is() {
     h.run("collapse right off");
     h.run("front knobs");
     h.frames(2);
-    // The list is as long as the program's knobs make it: gone down until the row is in sight.
-    let list = h.find("filter: node, component or knob").center() + vec2(0.0, 60.0);
+    // The list is as long as the pipeline's knobs make it: gone down until the row is in sight.
+    let list = h.find("filter: node instance, node or knob").center() + vec2(0.0, 60.0);
     let knob = (0..100).find_map(|_| {
         let row = h.clipped.iter().find(|t| t.0 == "seed" && t.2.contains_rect(t.1)).map(|t| t.1);
         if row.is_none() {
@@ -898,21 +898,21 @@ fn the_hint_line_says_what_can_be_done_where_the_pointer_is() {
     h.key(Key::Escape);
     // Hidden by the preference.
     h.run("hints off");
-    h.at(h.node(&cam));
+    h.at(h.instance(&cam));
     h.frames(2);
     assert!(!h.texts.iter().any(|t| t.0.starts_with(&format!("{cam}  ·  "))));
-    // A new program says how to begin.
+    // A new pipeline says how to begin.
     h.run("new");
     h.frames(3);
     let begin = line(&h, "Nothing is made yet.");
-    assert!(begin.contains("+ add: add a node") && begin.contains(&keys::PALETTE.names()), "{begin}");
+    assert!(begin.contains("+ add: add a node instance") && begin.contains(&keys::PALETTE.names()), "{begin}");
     // Panes with nothing to list say how it gets there.
     h.run("collapse right off");
     h.run("collapse bottom off");
-    for (pane, said) in [("knobs", "add a node"), ("inputs", "add an input node")] {
+    for (pane, said) in [("knobs", "add a node instance"), ("inputs", "add an input node")] {
         h.run(&format!("front {pane}"));
         h.frames(2);
-        let reached = format!("+ add over the program's text: {said}");
+        let reached = format!("+ add over the pipeline's text: {said}");
         assert!(h.texts.iter().any(|t| t.0.contains(&reached)), "{pane}: {:?}", h.texts.iter().map(|t| &t.0).collect::<Vec<_>>());
     }
 }
@@ -922,24 +922,24 @@ fn the_hint_line_says_what_can_be_done_where_the_pointer_is() {
 #[test]
 fn the_explain_pane_says_what_the_pointer_is_over() {
     let prim = prim_id();
-    let mut h = Hand::changed("plain", keyed, &format!("show explain\npick node {prim}\nwait compiled"));
+    let mut h = Hand::changed("plain", keyed, &format!("show explain\npick instance {prim}\nwait compiled"));
     h.settle();
     let says = |h: &Hand, what: &str| h.texts.iter().any(|t| t.0.starts_with(what));
     let shown = |h: &Hand| h.texts.iter().map(|t| t.0.clone()).collect::<Vec<_>>();
-    let selected = format!("Node `{prim}` is a");
+    let selected = format!("Node instance `{prim}` is a");
     h.at(EMPTY);
     h.frames(2);
     assert!(says(&h, &selected), "the selection: {:?}", shown(&h));
     let walk = walk_id();
-    let pointed = format!("Node `{walk}` is a");
-    h.at(h.node(&walk));
+    let pointed = format!("Node instance `{walk}` is a");
+    h.at(h.instance(&walk));
     h.frames(2);
     assert!(says(&h, &pointed) && !says(&h, &selected), "{:?}", shown(&h));
     // Under the one selected: its port, an edge from it.
     h.at(h.under(&prim, "hits").center());
     h.frames(2);
     assert!(says(&h, "Output `hits` gives") && !says(&h, &pointed), "{:?}", shown(&h));
-    let to = h.graph().edges.into_iter().find(|e| e.from.node == prim).unwrap().to;
+    let to = h.graph().edges.into_iter().find(|e| e.from.instance == prim).unwrap().to;
     h.at(h.under(&prim, &to.to_string()).center());
     h.frames(2);
     assert!(says(&h, "The edge from"), "{:?}", shown(&h));
@@ -952,10 +952,10 @@ fn the_explain_pane_says_what_the_pointer_is_over() {
     assert!(says(&h, &selected), "{:?}", shown(&h));
 }
 
-/// The outputs the program shown is asked for, once they are `want`.
+/// The outputs the pipeline shown is asked for, once they are `want`.
 fn asked_for(h: &mut Hand, want: &[&str], when: &str) {
     let asked = |h: &Hand| h.app.editor.shown().unwrap().session.status().and_then(|s| s.asking.asked.clone());
-    // However many frames its program takes to hear it.
+    // However many frames its pipeline takes to hear it.
     while asked(h).is_none_or(|a| a != want) {
         assert!(h.start.elapsed() < Duration::from_secs(200), "{when}: asked for {:?}, not {want:?}", asked(h));
         h.frames(1);
@@ -963,10 +963,10 @@ fn asked_for(h: &mut Hand, want: &[&str], when: &str) {
 }
 
 /// What is drawn is what is asked for: the view behind another tab or in a collapsed dock, the
-/// program is asked for no output; drawn again (brought in front, its dock peeked, a window of
+/// pipeline is asked for no output; drawn again (brought in front, its dock peeked, a window of
 /// its own), for those the view shows.
 #[test]
-fn a_program_is_asked_for_what_is_drawn() {
+fn a_pipeline_is_asked_for_what_is_drawn() {
     let mut h = Hand::new("spine", "wait compiled");
     h.settle();
     asked_for(&mut h, &["image"], "the view in front");
@@ -1013,7 +1013,7 @@ fn the_hint_line_over_a_name_in_the_status_log_and_cost_lists() {
     let mut h = Hand::new("spine", LINES);
     h.settle();
     let removed = cam_id();
-    h.run(&format!("remove-node {removed}"));
+    h.run(&format!("remove-instance {removed}"));
     h.run("collapse right off");
     h.run("collapse bottom off");
     let docs: Vec<_> = keys::ALL.iter().filter(|g| g.on == On::Lists && g.at.contains(&At::Named)).map(|g| g.doc).collect();
@@ -1071,30 +1071,30 @@ fn every_mark_is_painted_as_its_row_says() {
     };
     // Where a mark of a node stands: in its row, under it (where it is selected), at its line.
     type On = fn(&Hand, &str) -> Rect;
-    let row: On = |h, n| h.row_box(&node(n));
+    let row: On = |h, n| h.row_box(&instance(n));
     let under: On = |h, n| {
-        let row = h.row_box(&node(n));
+        let row = h.row_box(&instance(n));
         Rect::from_min_max(row.min, pos2(row.max.x, row.max.y + 300.0))
     };
     let line: On = |h, n| {
-        let at = h.app.editor.shown().unwrap().doc.line_of(&Made::Item(node(n))).unwrap();
+        let at = h.app.editor.shown().unwrap().doc.line_of(&Made::Item(instance(n))).unwrap();
         Rect::from_x_y_ranges(0.0..=h.size.x, h.band(at).shrink(2.0))
     };
     // Marks reached by a script of a fresh copy of the spine, by the commands of the row: the
     // draw list of the settled frame must hold each mark of the row as its look says.
     let by_script: &[(&[Mark], &[&str], &str, On)] = &[
         (&[Mark::KnobDefault, Mark::Choose, Mark::Reads, Mark::Readers], &[], "prim", row),
-        (&[Mark::Picked], &["pick node prim"], "prim", row),
-        (&[Mark::LinePicked], &["pick node prim"], "prim", line),
+        (&[Mark::Picked], &["pick instance prim"], "prim", row),
+        (&[Mark::LinePicked], &["pick instance prim"], "prim", line),
         (&[Mark::KnobChanged], &["knob prim seed 5"], "prim", row),
-        (&[Mark::Observed], &["observe cam.camera prim.camera seen", "pick node prim"], "prim", under),
-        (&[Mark::Typed, Mark::Wrong], &["add-output more cam.camera", "save", "pick node prim"], "prim", under),
+        (&[Mark::Observed], &["observe cam.camera prim.camera seen", "pick instance prim"], "prim", under),
+        (&[Mark::Typed, Mark::Wrong], &["add-output more cam.camera", "save", "pick instance prim"], "prim", under),
         (&[Mark::Fault], &["add-output more cam.camera", "save"], "prim", row),
         (&[Mark::LineWrong], &["add-output more cam.camera", "save"], "prim", line),
     ];
     // No edit makes an edge of ports there are not: such a one is written by hand.
     let faulty = |text: String| {
-        let edge = "        prim.node().read(In::nothing, cam.node().out(Out::nowhere));\n        s.output(";
+        let edge = "        prim.instance().read(In::nothing, cam.instance().out(Out::nowhere));\n        s.output(";
         let text = text.replaced("        s.output(", edge);
         keyed(text.replaced("/// The renderer.", "mr_core::roles! { in { nothing } out { nowhere } }\n\n/// The renderer."))
     };
@@ -1115,39 +1115,39 @@ fn every_mark_is_painted_as_its_row_says() {
         h.frames(2);
         check(&h, &lines.join("; "), keys, on(&h, of));
     }
-    // A node of a name the library has not, as a program may place.
+    // A node of a name the library has not, as a pipeline may place.
     let made_up = |text: String| {
         let text = text.replaced("        s.output(", "        s.add(MadeUp::Extra).named(\"extra\");\n        s.output(");
-        text.replaced("/// The renderer.", "mr_core::parts! { MadeUp { Extra = \"some_component\" } }\n\n/// The renderer.")
+        text.replaced("/// The renderer.", "mr_core::parts! { MadeUp { Extra = \"some_node\" } }\n\n/// The renderer.")
     };
     let mut h = Hand::changed("plain", made_up, LINES);
     h.settle();
-    check(&h, "a component there is not", &[Mark::Unknown], row(&h, "extra"));
+    check(&h, "a node there is not", &[Mark::Unknown], row(&h, "extra"));
     // What a loop makes is changed by hand.
     let twice = "        for name in [\"one\", \"two\"] {\n            s.add(ViewCamera::PinholeCamera).named(name).view(view);\n        }\n";
     let mut h = Hand::changed("plain", |text| text.replaced("        s.output(", &format!("{twice}        s.output(")), LINES);
     h.settle();
     // Said once over both: the rows from their count down to the first of them.
-    let over = h.row_box(&node("one"));
+    let over = h.row_box(&instance("one"));
     let over = Rect::from_min_max(pos2(over.min.x, over.min.y - over.height() * 1.5), over.max);
     check(&h, "what a loop makes", &[Mark::ByHand, Mark::Several], over);
     // A value typed into a knob's row that is no number: clicked, typed and taken, as a user does.
     let prim = prim_id();
     let mut h = Hand::changed("plain", keyed, LINES);
     h.settle();
-    h.run(&format!("pick node {prim}"));
+    h.run(&format!("pick instance {prim}"));
     let name = h.under(&prim, "seed");
     h.click(pos2(name.min.x - 100.0, name.center().y)); // left of the slider over the seed's range
     h.write("nonsense");
     h.key(Key::Enter);
     check(&h, "a value typed that is no number", &[Mark::RowRefused], under(&h, &prim));
-    // Marks of what a program does as it runs, by a program and the commands of the row: frame by
+    // Marks of what a pipeline does as it runs, by a pipeline and the commands of the row: frame by
     // frame until the state is there, the draw list of that frame holding each mark of the row on
     // the node in that state; the view drawn, as nothing runs for what is drawn nowhere.
     type Holds = fn(&Hand) -> Option<String>;
     let made = |h: &Hand, name: &str| match h.graph().inputs.iter().any(|i| i.name == name) {
         true => Item::Input(name.into()),
-        false => node(name),
+        false => instance(name),
     };
     fn ran(h: &Hand) -> Vec<(String, usize)> {
         let shown = h.app.editor.shown().unwrap();
@@ -1156,8 +1156,8 @@ fn every_mark_is_painted_as_its_row_says() {
     let building: Holds = |h| h.app.editor.shown().unwrap().session.building().first().map(|b| b.split('.').next().unwrap().to_string());
     let rounds: Holds = |h| ran(h).into_iter().find(|n| n.1 > 1).map(|n| n.0);
     let unchanged: Holds = |h| ran(h).into_iter().find(|n| n.1 == 0).map(|n| n.0);
-    let timed: Holds = |h| h.app.editor.shown().unwrap().session.status().and_then(|s| s.node_times().first().map(|n| n.0.clone()));
-    let apart: Holds = |h| h.app.editor.shown().unwrap().session.status().and_then(|s| s.apart.first().map(|a| a.node.clone()));
+    let timed: Holds = |h| h.app.editor.shown().unwrap().session.status().and_then(|s| s.instance_times().first().map(|n| n.0.clone()));
+    let apart: Holds = |h| h.app.editor.shown().unwrap().session.status().and_then(|s| s.apart.first().map(|a| a.instance.clone()));
     type Change = fn(String) -> String;
     let as_it_is: Change = |text| text;
     let by_run: &[(Mark, &str, Change, &[&str], Holds)] = &[
@@ -1202,10 +1202,10 @@ fn every_mark_is_painted_as_its_row_says() {
                 break;
             }
         }
-        let node = building(&h).unwrap_or_else(|| panic!("{graph} with {line} builds nothing"));
+        let instance = building(&h).unwrap_or_else(|| panic!("{graph} with {line} builds nothing"));
         // Frames alone: `frames` waits until nothing is built.
         (0..2).for_each(|_| h.frame(vec![]));
-        check(&h, &format!("{graph}; {line}"), &[Mark::Building], h.row_box(&made(&h, &node)));
+        check(&h, &format!("{graph}; {line}"), &[Mark::Building], h.row_box(&made(&h, &instance)));
         drop(held);
     } else {
         skipped.push(Mark::Building);
@@ -1228,7 +1228,7 @@ fn a_tip_in_a_menu_covers_none_of_its_rows() {
     let mut h = Hand::new("spine", LINES);
     h.settle();
     h.press("+ add");
-    h.press("add a node ⏵");
+    h.press("add a node instance ⏵");
     let Some(Asked::Pick(choice)) = h.asked().cloned() else { panic!("no picker: {:?}", h.asked()) };
     let groups = h.app.editor.groups("", &choice);
     let entry = groups.iter().flat_map(|g| &g.entries).find(|e| !e.doc.is_empty() && h.seen(&e.text).is_some()).expect("an entry with a description, shown").clone();
@@ -1243,19 +1243,19 @@ fn a_tip_in_a_menu_covers_none_of_its_rows() {
     }
 }
 
-/// Open shows the programs in a window of their own: typed for, one is opened by Enter and
+/// Open shows the pipelines in a window of their own: typed for, one is opened by Enter and
 /// by a double click, and the tab shows it; Escape closes it, opening nothing.
 #[test]
-fn the_programs_are_a_window_of_their_own() {
+fn the_pipelines_are_a_window_of_their_own() {
     let shipped = shipped();
     let spine = mr_testing::unasked("spine");
-    let other = shipped.iter().map(|p| (p.clone(), built(p))).find(|g| g.1 != spine).expect("a program not the spine's");
+    let other = shipped.iter().map(|p| (p.clone(), built(p))).find(|g| g.1 != spine).expect("a pipeline not the spine's");
     let stem = other.0.file_stem().unwrap().to_string_lossy().into_owned();
     let mut h = Hand::new("spine", "");
     let open = |h: &mut Hand| {
         h.click(h.find("📂 Open").center());
         assert!(matches!(h.asked(), Some(Asked::Pick(Choice::File { .. }))));
-        assert!(h.seen("MultiRenderer: open").is_some(), "no window of programs");
+        assert!(h.seen("MultiRenderer: open").is_some(), "no window of pipelines");
     };
     // Escape: closed, nothing opened.
     open(&mut h);
@@ -1301,18 +1301,18 @@ fn the_programs_are_a_window_of_their_own() {
     assert_eq!(h.app.editor.shown().unwrap().doc.graph(), &other.1, "{stem}");
 }
 
-/// A knob's row offers a slider over the range its component declares, and only then: a drag
+/// A knob's row offers a slider over the range its node declares, and only then: a drag
 /// past its right end sets the highest value of the range, a value typed past the range is kept
 /// as typed. The sentences explaining a row say the range where one is declared, else none.
 #[test]
 fn a_knob_with_a_declared_range_offers_a_slider_over_it() {
     let mut h = Hand::changed("plain", keyed, "wait compiled\nshow knobs");
     let lib = &h.app.editor.library;
-    let ranged = |n: &str| lib.component(n).and_then(|c| c.knobs.iter().find(|k| k.range.is_some()).cloned());
-    let (component, knob) = lib.components().iter().find_map(|(n, _)| ranged(n).map(|k| (n.to_string(), k))).expect("a knob declaring a range");
+    let ranged = |n: &str| lib.node(n).and_then(|c| c.knobs.iter().find(|k| k.range.is_some()).cloned());
+    let (node, knob) = lib.nodes().iter().find_map(|(n, _)| ranged(n).map(|k| (n.to_string(), k))).expect("a knob declaring a range");
     let (low, high) = knob.range.unwrap();
-    let unranged = |n: &str| lib.component(n).and_then(|c| c.knobs.iter().find(|k| k.range.is_none() && k.modes.is_empty() && k.only_with.is_none() && k.name != knob.name).map(|k| k.name));
-    let (without, bare) = lib.components().iter().find_map(|(n, _)| unranged(n).map(|k| (n.to_string(), k))).expect("a knob declaring no range");
+    let unranged = |n: &str| lib.node(n).and_then(|c| c.knobs.iter().find(|k| k.range.is_none() && k.modes.is_empty() && k.only_with.is_none() && k.name != knob.name).map(|k| k.name));
+    let (without, bare) = lib.nodes().iter().find_map(|(n, _)| unranged(n).map(|k| (n.to_string(), k))).expect("a knob declaring no range");
     // The explaining sentences.
     let said = |decl| {
         let row = mr_editor::ui::knobs::Row { mark: "", marked: "", switch: false, value: knob.default_value(), differ: false, default: Some(knob.default_value()), name: knob.name, doc: knob.doc, modes: knob.modes, decl, refused: &[] };
@@ -1323,21 +1323,21 @@ fn a_knob_with_a_declared_range_offers_a_slider_over_it() {
     let tip = mr_editor::ui::knobs::slider_tip(&knob);
     let tipped = |h: &Hand| h.texts.iter().any(|t| t.0.starts_with("drag over its range"));
     // A row without a range: the value's field and the name, nothing between.
-    h.run(&format!("add-node bare_row {without}"));
-    h.run(&format!("add-node ranged_row {component}"));
+    h.run(&format!("add-instance bare_row {without}"));
+    h.run(&format!("add-instance ranged_row {node}"));
     h.settle();
-    let f = h.find("filter: node, component or knob");
+    let f = h.find("filter: node instance, node or knob");
     h.click(f.center());
     h.write("_row");
     h.settle();
-    let name = |h: &Hand, text: &str| h.texts.iter().find(|t| t.0 == text && t.1.min.y > f.max.y && t.1.min.x >= f.min.x - 10.0).unwrap_or_else(|| panic!("no row `{text}` ({without}, {component}): {:?}", h.texts.iter().map(|t| &t.0).collect::<Vec<_>>())).1;
+    let name = |h: &Hand, text: &str| h.texts.iter().find(|t| t.0 == text && t.1.min.y > f.max.y && t.1.min.x >= f.min.x - 10.0).unwrap_or_else(|| panic!("no row `{text}` ({without}, {node}): {:?}", h.texts.iter().map(|t| &t.0).collect::<Vec<_>>())).1;
     let at = name(&h, bare);
     h.at(pos2(at.min.x - 20.0, at.center().y));
     h.frames(60);
     assert!(!tipped(&h));
     // A row with one: the slider between them.
     let at = name(&h, knob.name);
-    let value = |h: &Hand| h.graph().nodes.iter().find(|n| n.id == "ranged_row").unwrap().knobs.iter().find(|k| k.0 == knob.name).map(|k| k.1);
+    let value = |h: &Hand| h.graph().instances.iter().find(|n| n.id == "ranged_row").unwrap().knobs.iter().find(|k| k.0 == knob.name).map(|k| k.1);
     let slider = pos2(at.min.x - 30.0, at.center().y);
     h.at(slider);
     h.frames(60);
@@ -1379,13 +1379,13 @@ fn a_slider_walks_a_logarithmic_range_in_ratio() {
     assert!((slider_place(&log, 10.0) - 0.5).abs() < 1e-12);
 }
 
-/// A post effect needing what no output gives, but an edge of the structure carries: the chain
+/// A post effect needing what no output gives, but an edge of the pipeline carries: the chain
 /// offers to add that output, and with it added the offer goes; nothing is added unasked.
 #[test]
 fn a_needed_output_an_edge_carries_is_offered() {
     let mut h = Hand::new("spine", "chain-add depth_of_field\nshow chain\nwait compiled");
     h.settle();
-    let outputs = |h: &Hand| h.app.editor.shown().unwrap().doc.graph().outputs.iter().map(|o| (o.0.clone(), o.1.node.clone(), o.1.port.clone())).collect::<Vec<_>>();
+    let outputs = |h: &Hand| h.app.editor.shown().unwrap().doc.graph().outputs.iter().map(|o| (o.0.clone(), o.1.instance.clone(), o.1.port.clone())).collect::<Vec<_>>();
     assert_eq!(outputs(&h).len(), 1);
     let offer = h.find("add output hits (prim.hits)").center();
     h.click(offer);
@@ -1423,7 +1423,7 @@ fn the_source_is_never_drawn_scrolled_past_its_end() {
     }
 }
 
-/// A tile says beside its output's name the port it shows, of the program that runs. Where an
+/// A tile says beside its output's name the port it shows, of the pipeline that runs. Where an
 /// output's choice is made, a port is shown instead or, at a click beside it, as well (what the
 /// output shows staying), and what it showed before is listed first.
 #[test]
@@ -1452,7 +1452,7 @@ fn a_tile_says_the_port_it_shows_and_another_is_shown_as_well_or_instead() {
     assert!(h.asked().is_none());
     assert_eq!(h.graph().outputs.iter().find(|o| o.0 == "image"), Some(&was));
     assert_eq!((titles(&h, &format!(" · image shows {} · ", was.1)), titles(&h, &format!(" shows {hits} · "))), (1, 1), "{:?}", h.texts);
-    // Instead: the title of the output says so, once the program runs so.
+    // Instead: the title of the output says so, once the pipeline runs so.
     ask(&mut h);
     h.write(&hits);
     h.press(&hits);

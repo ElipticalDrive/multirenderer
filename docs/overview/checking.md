@@ -1,7 +1,7 @@
 # Checking a technique
 
 Pictures are a poor test: a faulty renderer often looks right. So a technique is held against a
-*reference*, a component of the same type that does the job in a slow and plain way. Both are run on
+*reference*, a node of the same type that does the job in a slow and plain way. Both are run on
 the same made cases, and the answers that are equal to the last bit are counted. That count is
 the technique's score.
 
@@ -23,14 +23,14 @@ rounds otherwise, and it states by how much at most. `jittered_rays` is meant to
 otherwise.
 
 The reference itself is trusted through a few answers worked out by hand. For
-[`sobel_reference`](../../crates/mr-parts/components/sobel_reference/known.rs) they are frames of one
+[`sobel_reference`](../../crates/mr-parts/nodes/tone/references/sobel_reference/known.rs) they are runs of one
 to four pixels.
 
 ## A technique that loses on purpose
 
-`jittered_rays` casts each pixel's ray through a place in the pixel drawn anew every frame, where its
-reference casts through the middle. A low score is no fault here: one frame alone has rougher edges,
-and [frames blended](pace-splitting-history.md) have smoother ones. The score says how much changes.
+`jittered_rays` casts each pixel's ray through a place in the pixel drawn anew every run, where its
+reference casts through the middle. A low score is no fault here: one run alone has rougher edges,
+and [runs blended](pace-splitting-history.md) have smoother ones. The score says how much changes.
 
 ## A fault the eye misses
 
@@ -45,8 +45,8 @@ that the check still notices.
 python3 scripts/check.py one edge_outline
 ```
 
-checks one component as the run of all checks does each.
+checks one node as the run of all checks does each.
 
 The rules are in the architecture: [node types and references](../architecture/references.md),
-[checking a component](../architecture/component-checks.md) and
+[checking a node](../architecture/node-checks.md) and
 [checking a pipeline](../architecture/correctness.md). Next: [refusals](refusals.md).

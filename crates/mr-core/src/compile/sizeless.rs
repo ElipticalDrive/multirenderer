@@ -5,12 +5,12 @@
 //! that shape of the empty value may hold nothing: then an output written over the grid is empty
 //! for no reason its reader sees. So the first run giving such an output says it once, naming the
 //! input node and the fields that set the size: those the shape follows. A size of nothing that was
-//! given, in the structure or by the caller, is an answer, and so is any empty value that is no
+//! given, in the pipeline or by the caller, is an answer, and so is any empty value that is no
 //! grid: nothing is said of either.
-use crate::{GridSize, Library, Port, Shape, structure::{BuiltStructure, End, InputSpec}};
-use super::{Program, Source};
+use crate::{GridSize, Library, Port, Shape, pipeline::{BuiltPipeline, End, InputSpec}};
+use super::{CompiledPipeline, Source};
 
-impl Program {
+impl CompiledPipeline {
     /// Per input node whose size was missed (module doc), its name and the warning said, in the order
     /// they were.
     pub fn sizeless(&self) -> &[(String, String)] {
@@ -20,7 +20,7 @@ impl Program {
     /// Says of each output the run just gave over a grid of nothing which input nodes were never
     /// given its size, each once.
     pub(super) fn say_sizeless(&mut self) {
-        let Source::BuiltStructure(source) = &self.source else { return };
+        let Source::BuiltPipeline(source) = &self.source else { return };
         let nothing = |slot: usize| self.slots[slot].extent.is_some_and(|e| e.contains(&0));
         let empty = self.outputs.iter().filter(|(name, slot)| self.wants(name) && self.computes(name) && nothing(*slot));
         let mut said = vec![];
@@ -50,29 +50,30 @@ impl Program {
     }
 }
 
-/// The input nodes of `structure` the grid output `output` is written over is stated from, each with
-/// the shape: read by the node writing it, or handed there through nodes giving the same type.
-fn sized_by<'s>(structure: &'s BuiltStructure, lib: &Library, output: &str) -> Vec<(&'s InputSpec, &'static Shape)> {
-    let observed = structure.edges.iter().filter(|e| e.observe.as_deref() == Some(output)).map(|e| &e.from);
-    let given = structure.outputs.iter().filter(|o| o.0 == output).map(|o| &o.1);
-    let of = |node: &str| structure.nodes.iter().find(|n| n.id == node).and_then(|n| lib.component(&n.component));
-    let entering = |node: &str, port: &str| -> Vec<&'s End> {
-        structure.edges.iter().filter(|e| e.to.node == node && e.to.port == port).map(|e| &e.from).collect()
+/// The input nodes of `pipeline` the grid output `output` is written over is stated from, each with
+/// the shape: read by the node instance writing it, or handed there through node instances giving
+/// the same type.
+fn sized_by<'s>(pipeline: &'s BuiltPipeline, lib: &Library, output: &str) -> Vec<(&'s InputSpec, &'static Shape)> {
+    let observed = pipeline.edges.iter().filter(|e| e.observe.as_deref() == Some(output)).map(|e| &e.from);
+    let given = pipeline.outputs.iter().filter(|o| o.0 == output).map(|o| &o.1);
+    let of = |instance: &str| pipeline.instances.iter().find(|n| n.id == instance).and_then(|n| lib.node(&n.node));
+    let entering = |instance: &str, port: &str| -> Vec<&'s End> {
+        pipeline.edges.iter().filter(|e| e.to.instance == instance && e.to.port == port).map(|e| &e.from).collect()
     };
     let mut found = vec![];
     for end in given.chain(observed) {
-        let Some(writer) = of(&end.node) else { continue };
+        let Some(writer) = of(&end.instance) else { continue };
         let Some(port) = writer.outputs.iter().position(|p| p.name == end.port) else { continue };
         for size in writer.functions.iter().filter_map(|f| f.grid_written(port)) {
             let GridSize::Extent { input, shape } = size else { continue };
             let ty = writer.inputs[input].ty;
-            let (mut ends, mut at) = (entering(&end.node, writer.inputs[input].name), 0);
+            let (mut ends, mut at) = (entering(&end.instance, writer.inputs[input].name), 0);
             while let Some(&from) = ends.get(at) {
                 at += 1;
-                found.extend(structure.inputs.iter().filter(|i| i.name == from.node).map(|i| (i, shape)));
-                let Some(through) = of(&from.node) else { continue };
+                found.extend(pipeline.inputs.iter().filter(|i| i.name == from.instance).map(|i| (i, shape)));
+                let Some(through) = of(&from.instance) else { continue };
                 for p in through.inputs.iter().filter(|p| p.ty == ty) {
-                    let more = entering(&from.node, p.name).into_iter().filter(|e| !ends.contains(e)).collect::<Vec<_>>();
+                    let more = entering(&from.instance, p.name).into_iter().filter(|e| !ends.contains(e)).collect::<Vec<_>>();
                     ends.extend(more);
                 }
             }

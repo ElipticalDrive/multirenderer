@@ -1,13 +1,13 @@
-//! That the functions of a component's WGSL others call only read ([`misfit`]): they and the helpers
+//! That the functions of a node's WGSL others call only read ([`misfit`]): they and the helpers
 //! they call are stitched alone, the state they bind declared `read`, and naga's validation refuses
-//! a store. What they call over the component's own inputs is stood in for by the signatures the
+//! a store. What they call over the node's own inputs is stood in for by the signatures the
 //! edge types declare ([`mr_core::EdgeFn`]), so no pipeline is needed. Every line is read: once with
 //! every choice of the text left, once with every one taken, and once per branch, taken with those
 //! it stands in, so the modules grow with the branches and not with the ways to combine them.
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
-use mr_core::{Component, Passed, Port};
+use mr_core::{Node, Passed, Port};
 use naga::valid::{Capabilities, FunctionError, ValidationError, ValidationFlags, Validator};
 use naga::{Expression, Function, Handle, Module};
 
@@ -20,7 +20,7 @@ static SOUND: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 
 /// Why a function of `c` others call, or a helper it calls, stores to what `c`'s code `code`
 /// binds, if one does; or why those functions make no module, so that nobody can tell.
-pub(super) fn misfit(c: &Component, code: &str) -> Option<String> {
+pub(super) fn misfit(c: &Node, code: &str) -> Option<String> {
     // Without a binding declared so there is nothing to store to.
     if !code.contains("read_write") {
         return None;
@@ -104,7 +104,7 @@ impl Way {
     }
 }
 
-/// The functions of a component others call, with what they call, as one module of text.
+/// The functions of a node others call, with what they call, as one module of text.
 struct Stitched {
     src: String,
     /// Per function in it: its name there, its name as written, and the called function that
@@ -121,7 +121,7 @@ enum Refused {
 
 impl Stitched {
     /// `c`'s code `code` read `way`; none where it defines no function others call.
-    fn of(c: &Component, code: &str, way: &Way) -> Result<Option<Stitched>, String> {
+    fn of(c: &Node, code: &str, way: &Way) -> Result<Option<Stitched>, String> {
         let [inputs, outputs] = [&c.inputs, &c.outputs].map(|ports| ports.iter().map(|p| way.held(p)).collect::<Vec<_>>());
         let ports: Vec<Port> = inputs.iter().chain(&outputs).cloned().collect();
         let holds = |port: &str, part: &str| match ports.iter().find(|p| p.name == port).and_then(|p| Some((p, p.parts.as_ref()?))) {
@@ -235,7 +235,7 @@ fn under(p: &Port) -> Vec<(String, Port)> {
 /// taken too ([`gpu::rewrite`]); what it calls that is not `c`'s own goes to `stubs`, by its name.
 /// `ports`: `c`'s inputs, its outputs and both.
 fn stood(
-    c: &Component,
+    c: &Node,
     ports: [&[Port]; 3],
     stubs: &mut BTreeMap<String, String>,
     [head, name]: [&str; 2],

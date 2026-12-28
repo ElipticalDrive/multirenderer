@@ -4,14 +4,14 @@
 //! it runs and by the check of every type's split. Of a type stating several algorithms each is
 //! checked, and a node reading a split's pieces is given the cells the one named gives, over a grid
 //! and over items. (In rounds: rounds.rs.)
-use mr_core::structure::{Part as _, Structure};
+use mr_core::pipeline::{Part as _, Pipeline};
 use mr_core::{
-    Access, Cells, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Io, Library, Port,
-    Program, Write,
+    Access, Cells, Node, Domain, DynInstance, FnDecl, BuiltPipeline, InputRole, Io, Library, Port,
+    CompiledPipeline, Write,
 };
 use mr_parts::planted::{self, Division, EveryNth, divided};
 use mr_testing::{built, unopened};
-use mr_core::structure::generic::{Join, Split};
+use mr_core::pipeline::generic::{Join, Split};
 
 mr_core::roles! { in { v, all, size } out { out, size, v } }
 
@@ -29,7 +29,7 @@ fn list<D: Division>(name: &'static str) -> Port {
 /// own.
 struct Placed;
 
-impl DynNode for Placed {
+impl DynInstance for Placed {
     fn call(&mut self, _: usize, io: &mut Io) {
         let (v, all): (&Vec<u32>, _) = (io.read(In::v), io.read(In::all));
         let own = |[x, y]: [u32; 2]| &v[(y * io.extent[0] + x) as usize];
@@ -53,34 +53,36 @@ fn $self.placed(px: vec2<u32>, extent: vec2<u32>, v: u32) -> u32 {
 fn library<D: Division>() -> Library {
     let mut lib = mr_parts::library();
     let apis = planted::apis(&lib);
-    let frame = Domain::Grid(In::size.extent(&planted::FRAME));
+    let run = Domain::Grid(In::size.extent(&planted::ROWS));
     let writes = vec![Write::Output { port: 0, how: mr_core::Out::One }];
-    let ramp = Component {
+    let ramp = Node {
         inputs: vec![planted::list("size", apis)],
         outputs: vec![list::<D>("v")],
-        functions: vec![FnDecl { writes: writes.clone(), apis: vec![apis.0], ..FnDecl::new("ramp", frame) }],
-        ..Component::new("A planted ramp.", mr_core::node_maker(|_| Box::new(planted::Ramp)))
+        functions: vec![FnDecl { writes: writes.clone(), apis: vec![apis.0], ..FnDecl::new("ramp", run) }],
+        doc: "A planted ramp.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(planted::Ramp)))
     };
     let reads = vec![In::v.read(Access::AtOwn), In::all.read(Access::AtAny)];
-    let placed = Component {
+    let placed = Node {
         inputs: vec![planted::list("size", apis), list::<D>("v"), list::<D>("all")],
         outputs: vec![list::<D>("out")],
-        functions: vec![FnDecl { reads, writes, apis: vec![apis.0, apis.1], ..FnDecl::new("placed", frame) }],
+        functions: vec![FnDecl { reads, writes, apis: vec![apis.0, apis.1], ..FnDecl::new("placed", run) }],
         code: vec![(apis.1, PLACED)],
-        ..Component::new("Each cell placed.", mr_core::node_maker(|_| Box::new(Placed)))
+        doc: "Each cell placed.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Placed)))
     };
-    lib.components_mut().extend([
-        (Planted::Size.name(), mr_core::component_maker(move || planted::size(&SIZE, apis))),
-        (Planted::Ramp.name(), mr_core::component_maker(move || ramp.clone())),
-        (Planted::Placed.name(), mr_core::component_maker(move || placed.clone())),
+    lib.nodes_mut().extend([
+        (Planted::Size.name(), mr_core::node_maker(move || planted::size(&SIZE, apis))),
+        (Planted::Ramp.name(), mr_core::node_maker(move || ramp.clone())),
+        (Planted::Placed.name(), mr_core::node_maker(move || placed.clone())),
     ]);
     lib
 }
 
 /// The ramp placed: on a work group of one unit per device of `members`, or, where `across`, on
 /// one unit of them all.
-fn structure(members: &[&str], across: bool) -> BuiltStructure {
-    built(|s: &Structure| {
+fn pipeline(members: &[&str], across: bool) -> BuiltPipeline {
+    built(|s: &Pipeline| {
         let size = s.add(Planted::Size).named("size");
         let ramp = s.add(Planted::Ramp).named("ramp");
         ramp.read(In::size, size.out(Out::size));
@@ -117,8 +119,8 @@ fn shares_of_cells_far_apart_join_into_what_the_whole_gives() {
     let more = ["cpu"; 100];
     let groups: [&[&str]; 6] = [&["cpu"], &["cpu", "cpu", "cpu"], &more, &["gpu", "gpu"], &["cpu", "gpu"], &["gpu", "cpu", "gpu"]];
     let mut ran = 0;
-    for (g, what) in groups.iter().map(|m| (structure(m, false), format!("on a work group of {m:?}"))).chain([(structure(&["cpu", "gpu"], true), "across devices".into())]) {
-        let mut p = match Program::compile(&g, &lib) {
+    for (g, what) in groups.iter().map(|m| (pipeline(m, false), format!("on a work group of {m:?}"))).chain([(pipeline(&["cpu", "gpu"], true), "across devices".into())]) {
+        let mut p = match CompiledPipeline::compile(&g, &lib) {
             Err(e) if unopened(&e) => continue,
             made => made.unwrap_or_else(|e| panic!("{what}: {e:?}\n{g}")),
         };
@@ -170,10 +172,10 @@ impl Division for Fewer {
 /// alone.
 fn refused<D: Division>(why: &str) {
     let lib = library::<D>();
-    let mut p = Program::compile(&structure(&["cpu", "cpu"], false), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&pipeline(&["cpu", "cpu"], false), &lib).unwrap_or_else(|e| panic!("{e:?}"));
     let failed = p.next_stored().map(|_| ()).expect_err("refused").to_string();
     assert!(failed.contains("divides 13 by 7 cells among 2 members wrong") && failed.contains(why), "{failed}");
-    let caught = mr_core::check::split_round_trips(&lib);
+    let caught = mr_core::scoring::split_round_trips(&lib);
     let wrong: Vec<_> = caught.iter().filter(|(_, _, r)| r.is_err()).collect();
     assert!(wrong.len() == 1 && wrong[0].2.as_ref().unwrap_err().contains("wrong"), "{wrong:?}");
 }
@@ -189,9 +191,9 @@ fn a_type_whose_shares_are_not_each_cell_once_is_refused() {
 #[test]
 fn each_algorithm_of_a_type_is_checked() {
     let mut lib = mr_parts::library();
-    let other = Component { outputs: vec![divided::<Twice>(list::<EveryNth>("out"))], ..planted::size(&SIZE, planted::apis(&lib)) };
-    lib.components_mut().push(("other", mr_core::component_maker(move || other.clone())));
-    let tried = mr_core::check::split_round_trips(&lib);
+    let other = Node { outputs: vec![divided::<Twice>(list::<EveryNth>("out"))], ..planted::size(&SIZE, planted::apis(&lib)) };
+    lib.nodes_mut().push(("other", mr_core::node_maker(move || other.clone())));
+    let tried = mr_core::scoring::split_round_trips(&lib);
     let lists: Vec<_> = tried.iter().filter(|(ty, ..)| *ty == std::any::type_name::<Vec<u32>>()).collect();
     assert!(matches!(&lists[..], [(_, "every n-th", Ok(_)), (_, "twice", Err(why))] if why.contains("wrong")), "{lists:?}");
 }
@@ -222,7 +224,7 @@ const WAYS: [(Option<&str>, Shares); 3] = [(None, Even::shares), (Some(Even::NAM
 /// Hands on what it reads of its cells (over items: all it is given), and notes what that was.
 struct Noting(Seen, bool);
 
-impl DynNode for Noting {
+impl DynInstance for Noting {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v: &Vec<u32> = io.read(In::v);
         let given: Vec<u32> = if self.1 { v.clone() } else { io.cells.of(v, 1).flatten().copied().collect() };
@@ -240,20 +242,21 @@ fn noted(by: Option<&str>, items: bool) -> (Vec<Call>, Vec<u32>) {
     let mut lib = library::<Even>();
     let apis = planted::apis(&lib);
     let two = |name| divided::<EveryNth>(list::<Even>(name));
-    for (_, make) in lib.components_mut().iter_mut().filter(|c| c.0 == "ramp") {
-        let ramp = Component { outputs: vec![two("v")], ..make() };
-        *make = mr_core::component_maker(move || ramp.clone());
+    for (_, make) in lib.nodes_mut().iter_mut().filter(|c| c.0 == "ramp") {
+        let ramp = Node { outputs: vec![two("v")], ..make() };
+        *make = mr_core::node_maker(move || ramp.clone());
     }
-    let domain = if items { In::v.items() } else { Domain::Grid(In::size.extent(&planted::FRAME)) };
+    let domain = if items { In::v.items() } else { Domain::Grid(In::size.extent(&planted::ROWS)) };
     let (reads, writes) = (vec![In::v.read(Access::AtOwn)], vec![Write::Output { port: 0, how: mr_core::Out::One }]);
     let notes = seen.clone();
-    let noting = Component {
+    let noting = Node {
         inputs: vec![two("v"), planted::list("size", apis)],
         outputs: vec![two("out")],
         functions: vec![FnDecl { reads, writes, apis: vec![apis.0], ..FnDecl::new("noting", domain) }],
-        ..Component::new("Notes what it is given.", mr_core::node_maker(move |_| Box::new(Noting(notes.clone(), items))))
+        doc: "Notes what it is given.",
+        ..Node::new(mr_core::instance_maker(move |_| Box::new(Noting(notes.clone(), items))))
     };
-    lib.components_mut().push((Planted::Noting.name(), mr_core::component_maker(move || noting.clone())));
+    lib.nodes_mut().push((Planted::Noting.name(), mr_core::node_maker(move || noting.clone())));
     let g = mr_testing::built_in(&lib, |s| {
         let size = s.add(Planted::Size).named("size");
         let ramp = s.add(Planted::Ramp).named("ramp");
@@ -270,7 +273,7 @@ fn noted(by: Option<&str>, items: bool) -> (Vec<Call>, Vec<u32>) {
         s.output(joined.whole).named("out");
     });
     let options = mr_core::Options { deterministic: true, ..Default::default() };
-    let mut p = Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
     let words = p.next_stored().unwrap_or_else(|f| panic!("{f}"))[0].1.to_vec();
     let seen = seen.lock().unwrap().clone();
     (seen, words)
@@ -312,10 +315,10 @@ fn a_node_over_items_is_given_the_pieces_of_the_algorithm_its_split_names() {
 fn a_second_split_of_a_type_is_checked_too() {
     let mut lib = library::<EveryNth>();
     let apis = planted::apis(&lib);
-    let other = Component { outputs: vec![list::<Twice>("out")], ..planted::size(&SIZE, apis) };
-    lib.components_mut().push(("other", mr_core::component_maker(move || other.clone())));
+    let other = Node { outputs: vec![list::<Twice>("out")], ..planted::size(&SIZE, apis) };
+    lib.nodes_mut().push(("other", mr_core::node_maker(move || other.clone())));
     let lists = |lib: &Library| -> Vec<Result<usize, String>> {
-        let tried = mr_core::check::split_round_trips(lib);
+        let tried = mr_core::scoring::split_round_trips(lib);
         tried.into_iter().filter(|(n, ..)| *n == std::any::type_name::<Vec<u32>>()).map(|(_, _, r)| r).collect()
     };
     let one = lists(&library::<EveryNth>());

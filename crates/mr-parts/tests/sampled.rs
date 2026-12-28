@@ -1,56 +1,56 @@
-//! The fourth binding test: with fusion off, sampled valid structures run, and their fused outputs'
-//! ideal-ness is measured. Structures are sampled from the library by seed
-//! ([`mr_core::sample::sample`]: components wired by type alone). Each is compiled unfused:
-//! refused, every reason must be one the document lists as making a structure invalid (any other,
+//! The fourth binding test: with fusion off, sampled valid pipelines run, and their fused outputs'
+//! ideal-ness is measured. Pipelines are sampled from the library by seed
+//! ([`mr_core::sample::sample`]: nodes wired by type alone). Each is compiled unfused:
+//! refused, every reason must be one the document lists as making a pipeline invalid (any other,
 //! "not yet" included, is a finding); valid, it runs a few
-//! frames at each of a few sizes its seed gives (changing while it runs, no elements among them,
+//! runs at each of a few sizes its seed gives (changing while it runs, no elements among them,
 //! an input stating one sometimes of its own: [`mr_core::sample::sizes`]; its input nodes fed
-//! values the library's generators make, [`mr_core::sample::Feeds`]), where a node refusing an
-//! input outside the region it states is a defined failure (counted) and any other failure is a
-//! finding. A structure is drawn asking for no feature, so what the world's lights light and the
-//! media are asked for where it holds them ([`asking`]), else nothing of them would run. Then it is
-//! compiled fused (builds waited for) and runs the same frames, both on a
+//! values the library's generators make, [`mr_core::sample::Feeds`]), where a node instance
+//! refusing an input outside the region it states is a defined failure (counted) and any other
+//! failure is a finding. A pipeline is drawn asking for no feature, so what the world's lights
+//! light and the media are asked for where it holds them ([`asking`]), else nothing of them would
+//! run. Then it is compiled fused (builds waited for) and make the same runs, both on a
 //! deterministic schedule ([`compared`]); each output is compared with the unfused one
-//! in its type's own measure ([`Compared`]) and the ideal-ness printed per structure and in total,
-//! no tolerance asserted, with how many structures fused an edge (at least [`FUSING`] in a full
-//! run: further seeds sampled until so many did, bounded, their findings kept; per structure the
-//! components drawn and why each stored edge is not fused printed); a difference of a kind not
+//! in its type's own measure ([`Compared`]) and the ideal-ness printed per pipeline and in total,
+//! no tolerance asserted, with how many pipelines fused an edge (at least [`FUSING`] in a full
+//! run: further seeds sampled until so many did, bounded, their findings kept; per pipeline the
+//! nodes drawn and why each stored edge is not fused printed); a difference of a kind not
 //! counted in steps is a finding.
 //!
-//! What the compiler does to a structure beside fusing it is held to the same structure run without
-//! it, on the same frames ([`Change`]). Bit for bit: the options that change no result turned off
+//! What the compiler does to a pipeline beside fusing it is held to the same pipeline run without
+//! it, on the same runs ([`Change`]). Bit for bit: the options that change no result turned off
 //! all at once ([`plainly`]: values skipped, words written, rounds joined and code folded, parts
-//! merged), and a node split over a work group of two ([`split`], the first that can be). As
-//! far as its components are exact: the nodes a structure draws on a device brought to the host
-//! ([`home`]), and with them the open functions they call: an output equal where nothing brought
-//! that is not [`exact`] stands before it, else measured, a difference of a kind not counted in steps a finding (how roundings add up along a
-//! structure no component states). One of a type stating no measure says nothing there of how far it
-//! is off, so that change does not judge it; how many it did not is counted and said. A fault
-//! planted for each change is caught.
+//! merged), and a node instance split over a work group of two ([`split`], the first that can be).
+//! As far as its nodes are exact: the node instances a pipeline draws on a device brought to the
+//! host ([`home`]), and with them the open functions they call: an output equal where nothing
+//! brought that is not [`exact`] stands before it, else measured, a difference of a kind not
+//! counted in steps a finding (how roundings add up along a pipeline no node states). One of a type
+//! stating no measure says nothing there of how far it is off, so that change does not judge it;
+//! how many it did not is counted and said. A fault planted for each change is caught.
 //!
-//! Findings fail the test, each with its structure held as a program (its seed, the sizes it ran at
-//! and the program building it, [`Held`]) to paste into [`REPLAY`] or [`LEFT_OUT`];
-//! `MR_SAMPLED_SEED=N` samples seed N alone, its structure printed before it runs.
+//! Findings fail the test, each with its pipeline held as a pipeline's code (its seed, the sizes it
+//! ran at and the pipeline's code building it, [`Held`]) to paste into [`REPLAY`] or [`LEFT_OUT`];
+//! `MR_SAMPLED_SEED=N` samples seed N alone, its pipeline printed before it runs.
 //!
-//! `MR_SAMPLED_SEEDS=N` samples seeds 0..N (default [`SEEDS`]). A seed's structure changes as the
-//! library grows, so a finding holds its structure, never its seed alone: the structures in
-//! [`REPLAY`] run as their own test; the seeds of the structures in [`LEFT_OUT`] are left out of
-//! the default set, each with its finding said, and an entry whose seed draws another structure now
+//! `MR_SAMPLED_SEEDS=N` samples seeds 0..N (default [`SEEDS`]). A seed's pipeline changes as the
+//! library grows, so a finding holds its pipeline, never its seed alone: the pipelines in
+//! [`REPLAY`] run as their own test; the seeds of the pipelines in [`LEFT_OUT`] are left out of
+//! the default set, each with its finding said, and an entry whose seed draws another pipeline now
 //! is a finding.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use mr_testing::{built, end, link, node_of, unopened};
-use mr_core::check::Compared;
+use mr_testing::{built, end, link, instance_of, unopened};
+use mr_core::scoring::Compared;
 use mr_core::feed::Generated;
 use mr_core::guard::Records;
-use mr_core::sample::{Feeds, NODES, draws, sample, sample_from, sizes};
-use mr_core::structure::{EdgeSpec, NodeSpec, Structure, by_name, written};
+use mr_core::sample::{Feeds, INSTANCES, draws, sample, sample_from, sizes};
+use mr_core::pipeline::{EdgeSpec, InstanceSpec, Pipeline, by_name, written};
 use mr_core::{
-    Access, Component, Domain, DynNode, EdgeHow, EdgeOf, FnDecl, BuiltStructure,
+    Access, Node, Domain, DynInstance, EdgeHow, EdgeOf, FnDecl, BuiltPipeline,
     InputElement, InputRole, Io, Library, Meaning, Merge, MetaField, MetaValue, NodeType, Options,
-    Port, PortRole, Program, Read, Stored, UnitSpec, Write, input, Why,
+    Port, PortRole, CompiledPipeline, Read, Stored, UnitSpec, Write, input, Why,
 };
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -64,16 +64,16 @@ mr_core::parts! { Planted { Every = "every", Slow = "slow", None = "none", Count
 /// Seeds sampled by default.
 const SEEDS: u64 = 100;
 
-/// Structures that fused an edge a full run asks for (a tenth of [`SEEDS`]): fewer among the seeds
+/// Pipelines that fused an edge a full run asks for (a tenth of [`SEEDS`]): fewer among the seeds
 /// sampled, further seeds are sampled until so many did, up to [`FURTHEST`].
 const FUSING: usize = 10;
 
 /// The seed further sampling stops before.
 const FURTHEST: u64 = 10 * SEEDS;
 
-/// A structure a finding was about, held as the program building it (a seed draws another structure
-/// whenever the library grows, so an entry never holds a seed alone), as a finding prints it
-/// ([`held`]).
+/// A pipeline a finding was about, held as the pipeline's code building it (a seed draws another
+/// pipeline whenever the library grows, so an entry never holds a seed alone), as a finding prints
+/// it ([`held`]).
 struct Held {
     /// What was found.
     found: &'static str,
@@ -82,29 +82,29 @@ struct Held {
     /// The sizes it runs at one after the other, `; ` between them, each its inputs stating a
     /// size as `NAME WxH`, `, ` between them, `-` for none.
     sizes: &'static str,
-    program: fn(&Structure),
+    compiled: fn(&Pipeline),
 }
 
 impl Held {
-    /// Its structure and the sizes it runs at.
-    fn read(&self) -> (BuiltStructure, Vec<Size>) {
-        let g = built(self.program);
-        let sizes = sizes_of(&g, self.sizes).unwrap_or_else(|e| panic!("the structure held of seed {}: {e}", self.seed));
+    /// Its pipeline and the sizes it runs at.
+    fn read(&self) -> (BuiltPipeline, Vec<Size>) {
+        let g = built(self.compiled);
+        let sizes = sizes_of(&g, self.sizes).unwrap_or_else(|e| panic!("the pipeline held of seed {}: {e}", self.seed));
         (g, sizes)
     }
 }
 
-/// Structures whose seeds are left out of the default set, each with what it found (never
-/// silently); an entry whose seed no longer draws its structure is a finding.
+/// Pipelines whose seeds are left out of the default set, each with what it found (never
+/// silently); an entry whose seed no longer draws its pipeline is a finding.
 const LEFT_OUT: &[Held] = &[];
 
-/// Structures that once found something: they stay tests.
+/// Pipelines that once found something: they stay tests.
 const REPLAY: &[Held] = &[
     Held {
-        found: "a GPU node bound to an empty state buffer smaller than one element the shader declares",
+        found: "a GPU node instance bound to an empty state buffer smaller than one element the shader declares",
         seed: 153,
         sizes: "i0 13x25; i0 19x24; i0 25x8",
-        program: |s| {
+        compiled: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("world").named("i1");
@@ -117,10 +117,10 @@ const REPLAY: &[Held] = &[
         },
     },
     Held {
-        found: "the same as seed 153 through another world (then the node test_world, now an input)",
+        found: "the same as seed 153 through another world (then the node instance test_world, now an input)",
         seed: 205,
         sizes: "i1 32x3; i1 10x1; i1 5x26",
-        program: |s| {
+        compiled: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("world").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -143,7 +143,7 @@ const REPLAY: &[Held] = &[
         found: "a late value not fitted to its grid, read by a writer compiled into its reader",
         seed: 3557,
         sizes: "i0 20x24, i1 5x12, i2 9x14; i0 12x5, i1 12x5, i2 14x9; i0 5x12, i1 5x12, i2 6x6",
-        program: |s| {
+        compiled: |s| {
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
             let i2 = s.input("camera data").named("i2");
@@ -169,7 +169,7 @@ const REPLAY: &[Held] = &[
         found: "a walk in WGSL over a late storage, called by rays on the cpu: 431 of 1308 hits differed fused",
         seed: 5,
         sizes: "i0 27x11, i1 27x11, i3 27x11; i0 11x27, i1 11x27, i3 11x27; i0 2x30, i1 2x30, i3 2x30",
-        program: |s| {
+        compiled: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -193,10 +193,10 @@ const REPLAY: &[Held] = &[
         },
     },
     Held {
-        found: "runs unfused, a fused frame failed: the discovery's built code took its query as holding the parts its hits hold, the query holding none (its writer on the GPU, the query called, not compiled in)",
+        found: "runs unfused, a fused run failed: the discovery's built code took its query as holding the parts its hits hold, the query holding none (its writer on the GPU, the query called, not compiled in)",
         seed: 37,
         sizes: "i0 7x28, i1 7x28, i2 7x28; i0 22x15, i1 19x12, i2 22x15; i0 12x16, i1 12x16, i2 12x16",
-        program: |s| {
+        compiled: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -222,10 +222,10 @@ const REPLAY: &[Held] = &[
         },
     },
     Held {
-        found: "runs unfused, a fused frame failed: n3.cast failed: panicked: input 0 has no value this run",
+        found: "runs unfused, a fused run failed: n3.cast failed: panicked: input 0 has no value this run",
         seed: 8,
         sizes: "i0 18x24; i0 16x28; i0 6x11",
-        program: |s| {
+        compiled: |s| {
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("world").named("i1");
             let n0 = s.add(LitShading::LitShade).named("n0").api("scalar");
@@ -260,10 +260,10 @@ const REPLAY: &[Held] = &[
         },
     },
     Held {
-        found: "split, a late value joined of pieces kept the size it had before its grid changed: Split: frame 3: output n1_outlined differs at word 0 (Some(1065353216), was Some(1056964608))",
+        found: "split, a late value joined of pieces kept the size it had before its grid changed: Split: run 3: output n1_outlined differs at word 0 (Some(1065353216), was Some(1056964608))",
         seed: 45,
         sizes: "i0 4x1, i1 4x1, i2 4x1; i0 25x23, i1 25x23, i2 8x6; i0 16x14, i1 16x14, i2 16x14",
-        program: |s| {
+        compiled: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -283,10 +283,10 @@ const REPLAY: &[Held] = &[
         },
     },
     Held {
-        found: "split, a value handed on holding more parts than its readers read, fitted to another grid as if it held theirs: Split: frame 4: output n0_colour differs at word 0 (Some(1061855318), was Some(1061664081))",
+        found: "split, a value handed on holding more parts than its readers read, fitted to another grid as if it held theirs: Split: run 4: output n0_colour differs at word 0 (Some(1061855318), was Some(1061664081))",
         seed: 200,
         sizes: "i0 12x9; i0 9x30; i0 25x21",
-        program: |s| {
+        compiled: |s| {
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("world").named("i1");
             let n0 = s.add(LitShading::LitShade).named("n0").api("scalar");
@@ -324,7 +324,7 @@ const REPLAY: &[Held] = &[
         found: "a cube of what is seen at the end of the numbers a cell has overflowed; then the priorities of cubes, of a type stating no measure, taken for a fault where a camera's rounding made them",
         seed: 201,
         sizes: "i0 18x6, i1 18x6, i4 20x10; i0 32x12, i1 32x12, i4 32x12; i0 32x7, i1 32x7, i4 32x7",
-        program: |s| {
+        compiled: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -351,10 +351,10 @@ const REPLAY: &[Held] = &[
         },
     },
     Held {
-        found: "the same as seed 201, the camera read in the same frame",
+        found: "the same as seed 201, the camera read in the same run",
         seed: 323,
         sizes: "i0 13x8, i1 13x8, i3 13x8, i4 13x8; i0 15x15, i1 13x4, i3 13x4, i4 13x4; i0 4x13, i1 27x25, i3 4x13, i4 4x13",
-        program: |s| {
+        compiled: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -384,7 +384,7 @@ const REPLAY: &[Held] = &[
         found: "brought to the host, a probe differs by 1 step in the weights of the open query it calls, which states a rounding and stands on the default unit",
         seed: 1,
         sizes: "i0 24x30, i2 6x26; i0 9x11, i2 9x11; i0 11x9, i2 6x12",
-        program: |s| {
+        compiled: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("triangles").named("i1");
@@ -402,27 +402,27 @@ const REPLAY: &[Held] = &[
     },
 ];
 
-/// The seed of the structure [`REPLAY`] holds that runs on the host alone: the planted finding's.
+/// The seed of the pipeline [`REPLAY`] holds that runs on the host alone: the planted finding's.
 const LATE_TONE: u64 = 3557;
 
-/// How many sizes each valid structure runs at, the longest side of one, frames per size.
+/// How many sizes each valid pipeline runs at, the longest side of one, runs per size.
 const SIZES: usize = 3;
 const MOST: u32 = 32;
-const FRAMES: usize = 2;
+const RUNS: usize = 2;
 
-/// The kinds of refusal the document lists as making a structure invalid: any other (a gap of the
+/// The kinds of refusal the document lists as making a pipeline invalid: any other (a gap of the
 /// system, [`Why::NotBuilt`], among them) is a finding.
 const LASTING: &[Why] = &[Why::TypeMismatch, Why::MissingInput, Why::Unfit, Why::Cycle, Why::SelfReference];
 
-/// One frame's outputs (name, words, stored form), the values arrived on asynchronous edges
-/// and those the frame replaced untaken (named `replaced NODE`).
-type Frame = (Vec<(String, std::sync::Arc<[u32]>, Stored)>, Vec<(String, u64)>);
+/// One run's outputs (name, words, stored form), the values arrived on asynchronous edges
+/// and those the run replaced untaken (named `replaced INSTANCE`).
+type Run = (Vec<(String, std::sync::Arc<[u32]>, Stored)>, Vec<(String, u64)>);
 
 /// Per input node whose type states a size: its name, its type's port and the fields to set.
 type Size = Vec<(String, Port, Vec<(String, f64)>)>;
 
-/// The sizes structure `g` of seed `seed` runs at, one after the other.
-fn sized(g: &BuiltStructure, seed: u64) -> Vec<Size> {
+/// The sizes pipeline `g` of seed `seed` runs at, one after the other.
+fn sized(g: &BuiltPipeline, seed: u64) -> Vec<Size> {
     let inputs: Vec<(String, String)> = mr_parts::inputs_of(g);
     let stating = mr_parts::dimensioned(&inputs);
     let port = |name: &str| input::stored_type(&mr_parts::library(), &g.inputs.iter().find(|i| i.name == name).unwrap().ty).unwrap();
@@ -432,8 +432,8 @@ fn sized(g: &BuiltStructure, seed: u64) -> Vec<Size> {
         .collect()
 }
 
-/// Of structure `g`, the sizes `text` writes (as [`Held`] does), or why it does not.
-fn sizes_of(g: &BuiltStructure, text: &str) -> Result<Vec<Size>, String> {
+/// Of pipeline `g`, the sizes `text` writes (as [`Held`] does), or why it does not.
+fn sizes_of(g: &BuiltPipeline, text: &str) -> Result<Vec<Size>, String> {
     let inputs: Vec<(String, String)> = mr_parts::inputs_of(g);
     let stating = mr_parts::dimensioned(&inputs);
     let lib = mr_parts::library();
@@ -466,23 +466,23 @@ fn shown(sizes: &[Size]) -> String {
     sizes.iter().map(step).collect::<Vec<_>>().join("; ")
 }
 
-/// The program building `g`, each node placed by its value; or why none does.
-fn program(g: &BuiltStructure) -> Result<String, String> {
+/// The pipeline building `g`, each node placed by its value; or why none does.
+fn compiled(g: &BuiltPipeline) -> Result<String, String> {
     let lib = mr_parts::library();
-    written(g, "", |component| mr_parts::typed(&lib, component))
+    written(g, "", |node| mr_parts::typed(&lib, node))
 }
 
-/// Structure `g` of seed `seed` run over `sizes`, which found `what` (its first line), as an entry
-/// of [`REPLAY`] or [`LEFT_OUT`] is written; or why no program builds it. One that reads or shows a
-/// port its node's type does not name (a component's own, as `truth`) has no form by value: it is
-/// said by name, to be read and not pasted, the reason over it.
-fn held(what: &str, seed: u64, g: &BuiltStructure, sizes: &[Size]) -> Result<String, String> {
+/// Pipeline `g` of seed `seed` run over `sizes`, which found `what` (its first line), as an entry
+/// of [`REPLAY`] or [`LEFT_OUT`] is written; or why no pipeline builds it. One that reads or shows
+/// a port its node instance's type does not name (a node's own, as `truth`) has no form by value:
+/// it is said by name, to be read and not pasted, the reason over it.
+fn held(what: &str, seed: u64, g: &BuiltPipeline, sizes: &[Size]) -> Result<String, String> {
     let (found, sizes) = (what.lines().next().unwrap_or(""), shown(sizes));
-    let (program, unsaid) = match program(g) {
-        Ok(program) => (program, String::new()),
-        Err(why) => (by_name(g)?, format!("    // By name, no program: {why}.\n")),
+    let (compiled, unsaid) = match compiled(g) {
+        Ok(compiled) => (compiled, String::new()),
+        Err(why) => (by_name(g)?, format!("    // By name, no pipeline: {why}.\n")),
     };
-    let (_, body) = program.split_once("s: &Structure) {\n").expect("a function");
+    let (_, body) = compiled.split_once("s: &Pipeline) {\n").expect("a function");
     // The body of `fn build` inside `impl Build`: its closing braces dropped, a chain of calls
     // the written form wraps joined into its statement's line, its lines one level less deep,
     // then as deep as the entry's closure.
@@ -498,29 +498,29 @@ fn held(what: &str, seed: u64, g: &BuiltStructure, sizes: &[Size]) -> Result<Str
     }
     let body: String = lines.iter().map(|l| format!("        {}\n", l.strip_prefix("    ").unwrap_or(l))).collect();
     Ok(format!(
-        "{unsaid}    Held {{\n        found: {found:?},\n        seed: {seed},\n        sizes: {sizes:?},\n        program: |s| {{\n{body}        }},\n    }},\n"
+        "{unsaid}    Held {{\n        found: {found:?},\n        seed: {seed},\n        sizes: {sizes:?},\n        pipeline: |s| {{\n{body}        }},\n    }},\n"
     ))
 }
 
-/// Runs `p` over `sizes`, its input nodes fed generated values of them: every frame, or the
+/// Runs `p` over `sizes`, its input nodes fed generated values of them: every run, or the
 /// failure that stopped it.
-fn run(p: &mut Program, feeds: &mut Feeds, sizes: &[Size]) -> Result<Vec<Frame>, String> {
-    let mut frames = vec![];
+fn run(p: &mut CompiledPipeline, feeds: &mut Feeds, sizes: &[Size]) -> Result<Vec<Run>, String> {
+    let mut runs = vec![];
     for size in sizes {
-        for _ in 0..FRAMES {
+        for _ in 0..RUNS {
             for (name, element, mut words) in feeds.values().map_err(|f| f.to_string())? {
                 if let Some((_, port, fields)) = size.iter().find(|(n, ..)| *n == name) {
                     words = input::with_fields(port, Some(words), fields)?.expect("a value given");
                 }
-                // A failed program refuses inputs; its frame says why.
+                // A failed pipeline refuses inputs; its run says why.
                 let _ = p.set_input(&name, &element, words);
             }
             let out = p.next_stored().map_err(|f| f.to_string())?;
             let replaced = p.replaced().into_iter().map(|(n, k)| (format!("replaced {n}"), k));
-            frames.push((out, p.arrived().into_iter().chain(replaced).collect()));
+            runs.push((out, p.arrived().into_iter().chain(replaced).collect()));
         }
     }
-    Ok(frames)
+    Ok(runs)
 }
 
 #[derive(Default)]
@@ -529,58 +529,58 @@ struct Tally {
     valid: usize,
     ran: usize,
     refused_in_region: usize,
-    /// The seeds of the structures left out, what they ask not to be opened here.
+    /// The seeds of the pipelines left out, what they ask not to be opened here.
     unopened: Vec<u64>,
     lasting: BTreeMap<String, usize>,
     equal: usize,
     total: usize,
-    /// Frames not compared because their asynchronous edges had delivered differently.
+    /// Runs not compared because their asynchronous edges had delivered differently.
     uncompared: usize,
-    /// Edges the fused programs fused, the structures with one, and builds they made.
+    /// Edges the fused pipelines fused, the pipelines with one, and builds they made.
     fused: usize,
     fusing: usize,
     builds: usize,
-    /// Structures run that ask for a feature, by feature ([`asking`]).
+    /// Pipelines run that ask for a feature, by feature ([`asking`]).
     asked: BTreeMap<&'static str, usize>,
-    /// Structures held to themselves under each [`Change`].
+    /// Pipelines held to themselves under each [`Change`].
     changed: BTreeMap<Change, usize>,
-    /// Outputs of a frame that differed under one and were not judged ([`beyond`]).
+    /// Outputs of a run that differed under one and were not judged ([`beyond`]).
     unjudged: usize,
     /// Edges sampled, by timing.
     timings: BTreeMap<&'static str, usize>,
     findings: Vec<String>,
 }
 
-/// Says which seeds' structures `t` left out as not to be opened here, if any.
+/// Says which seeds' pipelines `t` left out as not to be opened here, if any.
 fn said_left_out(t: &Tally) {
     if !t.unopened.is_empty() {
         println!("{} left out, cannot be opened here: seeds {:?}", t.unopened.len(), t.unopened);
     }
 }
 
-/// A finding `what` of structure `g` of seed `seed` run over `sizes`: said with the entry
+/// A finding `what` of pipeline `g` of seed `seed` run over `sizes`: said with the entry
 /// holding it to paste into [`REPLAY`] or [`LEFT_OUT`].
-fn finding(t: &mut Tally, seed: u64, g: &BuiltStructure, sizes: &[Size], what: String) {
-    let entry = held(&what, seed, g, sizes).unwrap_or_else(|why| format!("no program builds it ({why}): {g:?}"));
+fn finding(t: &mut Tally, seed: u64, g: &BuiltPipeline, sizes: &[Size], what: String) {
+    let entry = held(&what, seed, g, sizes).unwrap_or_else(|why| format!("no pipeline builds it ({why}): {g:?}"));
     t.findings.push(format!("seed {seed}: {what}\nheld (into REPLAY or LEFT_OUT):\n{entry}"));
 }
 
 fn one(t: &mut Tally, seed: u64) {
     let g = sample(&mr_parts::library(), seed);
     let sizes = sized(&g, seed);
-    one_structure(t, seed, g, sizes);
+    one_pipeline(t, seed, g, sizes);
 }
 
-/// The options a structure is run with to be compared, fused or not: a
-/// deterministic schedule, so that the frames of both runs hold values made from the same
+/// The options a pipeline is run with to be compared, fused or not: a
+/// deterministic schedule, so that the runs of both pipelines hold values made from the same
 /// inputs whatever the pace of their producers. Outputs made by different parts arrive at no
 /// time known in advance (an output's arrivals are no edge's, so none is reported); run on
-/// their own schedule two runs' frames would match by time, not by what made them.
+/// their own schedule two pipelines' runs would match by time, not by what made them.
 fn compared(fuse: bool) -> Options {
     Options { fuse, deterministic: true, ..Options::default() }
 }
 
-/// What is done to a structure that changes no value beyond what its components state.
+/// What is done to a pipeline that changes no value beyond what its nodes state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Change {
     Plainly,
@@ -594,10 +594,10 @@ fn plainly(options: Options) -> Options {
     Options { fold: false, join_on_device: false, write_changed: false, merge: Merge::Off, ..options }
 }
 
-/// Whether component `c`, named `name`, gives its type's reference's values on every device: it
+/// Whether node `c`, named `name`, gives its type's reference's values on every device: it
 /// states no loss, or roundings of 0 steps, and none is recorded of it (a recorded score below
 /// 100 % is a loss it ought to state).
-fn exact(name: &str, c: &Component) -> bool {
+fn exact(name: &str, c: &Node) -> bool {
     static RECORDS: OnceLock<Records> = OnceLock::new();
     let records = RECORDS.get_or_init(|| {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -616,20 +616,20 @@ fn exact(name: &str, c: &Component) -> bool {
 /// edges, of what one of those not [`exact`] gives: the others are made of equal values. Open
 /// functions run where their caller does, so those a node brought calls, and those these call, came
 /// with it, wherever their own nodes stand.
-fn home(g: &BuiltStructure, lib: &Library) -> Option<(BuiltStructure, Vec<String>)> {
+fn home(g: &BuiltPipeline, lib: &Library) -> Option<(BuiltPipeline, Vec<String>)> {
     const HOST: &str = "cpu";
     let native: Vec<&str> = lib.native_apis();
     let of = |id: &str| {
-        let name = &g.nodes.iter().find(|n| n.id == id)?.component;
-        lib.component(name).map(|c| (name, c))
+        let name = &g.instances.iter().find(|n| n.id == id)?.node;
+        lib.node(name).map(|c| (name, c))
     };
     let (mut home, mut came) = (g.clone(), vec![]);
-    for n in &mut home.nodes {
+    for n in &mut home.instances {
         let Some(unit) = n.unit.as_ref().and_then(|u| g.topology.unit(u)) else { continue };
         if unit.devices.iter().all(|d| d == HOST) {
             continue;
         }
-        let c = lib.component(&n.component).expect("listed");
+        let c = lib.node(&n.node).expect("listed");
         if native.iter().any(|api| c.functions.iter().all(|f| f.apis.contains(api))) {
             (n.unit, n.api, n.on) = (None, None, vec![]);
             came.push(n.id.clone());
@@ -638,14 +638,14 @@ fn home(g: &BuiltStructure, lib: &Library) -> Option<(BuiltStructure, Vec<String
     if came.is_empty() {
         return None;
     }
-    let open = |e: &EdgeSpec| of(&e.from.node).is_some_and(|(_, c)| {
+    let open = |e: &EdgeSpec| of(&e.from.instance).is_some_and(|(_, c)| {
         c.functions.iter().flat_map(|f| &f.writes).any(|w| {
             matches!(w, Write::Output { port, how: mr_core::Out::Callable } if c.outputs[*port].name == e.from.port)
         })
     });
     let mut at = 0;
     while at < came.len() {
-        let called = g.edges.iter().filter(|e| e.to.node == came[at] && open(e)).map(|e| e.from.node.clone());
+        let called = g.edges.iter().filter(|e| e.to.instance == came[at] && open(e)).map(|e| e.from.instance.clone());
         let more: Vec<String> = called.filter(|n| !came.contains(n)).collect();
         came.extend(more);
         at += 1;
@@ -654,36 +654,36 @@ fn home(g: &BuiltStructure, lib: &Library) -> Option<(BuiltStructure, Vec<String
     rounded.retain(|id| of(id).is_some_and(|(name, c)| !exact(name, &c)));
     let mut at = 0;
     while at < rounded.len() {
-        let read = g.edges.iter().filter(|e| e.from.node == rounded[at]).map(|e| e.to.node.clone());
+        let read = g.edges.iter().filter(|e| e.from.instance == rounded[at]).map(|e| e.to.instance.clone());
         let more: Vec<String> = read.filter(|n| !rounded.contains(n)).collect();
         rounded.extend(more);
         at += 1;
     }
-    let behind = g.outputs.iter().filter(|o| rounded.contains(&o.1.node)).map(|o| o.0.clone()).collect();
+    let behind = g.outputs.iter().filter(|o| rounded.contains(&o.1.instance)).map(|o| o.0.clone()).collect();
     Some((home, behind))
 }
 
-/// `g` with its node `k` on a work group of two units of the host's: the input `port` it reads
-/// split before it by the algorithm it is given with (none: every one read whole), its output `out`
-/// joined after it.
-fn split(g: &BuiltStructure, k: usize, port: Option<(&str, Option<&str>)>, out: &str) -> BuiltStructure {
+/// `g` with its node instance `k` on a work group of two units of the host's: the input `port` it
+/// reads split before it by the algorithm it is given with (none: every one read whole), its output
+/// `out` joined after it.
+fn split(g: &BuiltPipeline, k: usize, port: Option<(&str, Option<&str>)>, out: &str) -> BuiltPipeline {
     let mut g = g.clone();
     g.topology.units.extend(built(|s| {
         let units = [0, 1].map(|u| s.unit(&["cpu"]).cores(1).named(&format!("split{u}")));
         s.work_group(&units).named("split");
     }).topology.units);
-    (g.nodes[k].unit, g.nodes[k].api) = (Some("split".into()), None);
-    let id = g.nodes[k].id.clone();
+    (g.instances[k].unit, g.instances[k].api) = (Some("split".into()), None);
+    let id = g.instances[k].id.clone();
     let (from, joined) = (end(&format!("{id}.{out}")), end("joined.whole"));
     g.edges.iter_mut().filter(|e| e.from == from).for_each(|e| e.from = joined.clone());
     g.outputs.iter_mut().filter(|o| o.1 == from).for_each(|o| o.1 = joined.clone());
-    g.nodes.push(node_of("joined", "join"));
+    g.instances.push(instance_of("joined", "join"));
     g.edges.push(link(&from.to_string(), "joined.pieces"));
     if let Some((port, by)) = port {
         let to = end(&format!("{id}.{port}"));
         let read = g.edges.iter_mut().find(|e| e.to == to).expect("a bound port");
         let whole = std::mem::replace(&mut read.from, end("cut.pieces"));
-        g.nodes.push(NodeSpec { by: by.map(Into::into), ..node_of("cut", "split") });
+        g.instances.push(InstanceSpec { by: by.map(Into::into), ..instance_of("cut", "split") });
         g.edges.push(link(&whole.to_string(), "cut.whole"));
     }
     g
@@ -692,20 +692,20 @@ fn split(g: &BuiltStructure, k: usize, port: Option<(&str, Option<&str>)>, out: 
 /// `g` split ([`split`]) at the first of its nodes on the default unit that can be, by one of the
 /// algorithms the type split states, the one `seed` draws, compiled with `lib`; `None`: at none.
 /// One the compiler panicked on, in place of refusing it: `Err`, said.
-fn first_split(g: &BuiltStructure, lib: &Library, seed: u64) -> Option<Result<Program, String>> {
+fn first_split(g: &BuiltPipeline, lib: &Library, seed: u64) -> Option<Result<CompiledPipeline, String>> {
     let plain = |port: &str, id: &str| {
-        let mut to = g.edges.iter().filter(|e| e.to.node == id && e.to.port == port);
+        let mut to = g.edges.iter().filter(|e| e.to.instance == id && e.to.port == port);
         to.any(|e| e.timing.in_run())
     };
-    g.nodes.iter().enumerate().filter(|(_, n)| n.unit.is_none()).find_map(|(k, n)| {
-        let c = lib.component(&n.component)?;
+    g.instances.iter().enumerate().filter(|(_, n)| n.unit.is_none()).find_map(|(k, n)| {
+        let c = lib.node(&n.node)?;
         let drawn = |p: &mr_core::Port| p.splittings.get(seed as usize % p.splittings.len().max(1)).map(|s| s.name());
         let ports = c.inputs.iter().filter(|p| plain(p.name, &n.id)).map(|p| Some((p.name, drawn(p)))).chain([None]);
         let read = g.outputs.iter().map(|o| &o.1).chain(g.edges.iter().map(|e| &e.from));
-        let outs = c.outputs.iter().map(|o| o.name).filter(|o| read.clone().any(|x| x.node == n.id && x.port == *o));
+        let outs = c.outputs.iter().map(|o| o.name).filter(|o| read.clone().any(|x| x.instance == n.id && x.port == *o));
         let outs: Vec<&str> = outs.collect();
         ports.flat_map(|port| outs.iter().map(move |out| (port, *out))).find_map(|(port, out)| {
-            match Program::compile_with(&split(g, k, port, out), lib, compared(false)) {
+            match CompiledPipeline::compile_with(&split(g, k, port, out), lib, compared(false)) {
                 Ok(p) => Some(Ok(p)),
                 Err(e) => e.iter().any(|e| e.why == Why::Failed).then(|| Err(mr_core::compile::said(&e))),
             }
@@ -713,23 +713,23 @@ fn first_split(g: &BuiltStructure, lib: &Library, seed: u64) -> Option<Result<Pr
     })
 }
 
-/// The first word an output of the frames `got` differs in from `want`, said; `None`: none does.
-/// A frame whose asynchronous edges delivered differently is passed over.
-fn differing(got: &[Frame], want: &[Frame]) -> Option<String> {
+/// The first word an output of the runs `got` differs in from `want`, said; `None`: none does.
+/// A run whose asynchronous edges delivered differently is passed over.
+fn differing(got: &[Run], want: &[Run]) -> Option<String> {
     got.iter().zip(want).enumerate().filter(|(_, (a, b))| a.1 == b.1).find_map(|(f, (got, want))| {
         want.0.iter().find_map(|(name, words, _)| {
             let ours = &got.0.iter().find(|o| o.0 == *name)?.1;
             let at = (0..words.len().max(ours.len())).find(|&i| words.get(i) != ours.get(i))?;
-            Some(format!("frame {f}: output {name} differs at word {at} ({:?}, was {:?})", ours.get(at), words.get(at)))
+            Some(format!("run {f}: output {name} differs at word {at} ({:?}, was {:?})", ours.get(at), words.get(at)))
         })
     })
 }
 
-/// How an output of the frames `got` differs from `want`, said, where it may not: at all but for
+/// How an output of the runs `got` differs from `want`, said, where it may not: at all but for
 /// those `behind` a rounding, by a kind not counted in steps for these; `None`: none does. One
 /// differing as it may is printed; one behind a rounding whose type states no measure too, not
-/// judged and counted in `unjudged`. Frames are passed over as by [`differing`].
-fn beyond(got: &[Frame], want: &[Frame], behind: &[String], unjudged: &Cell<usize>) -> Option<String> {
+/// judged and counted in `unjudged`. Runs are passed over as by [`differing`].
+fn beyond(got: &[Run], want: &[Run], behind: &[String], unjudged: &Cell<usize>) -> Option<String> {
     got.iter().zip(want).enumerate().filter(|(_, (a, b))| a.1 == b.1).find_map(|(f, (got, want))| {
         want.0.iter().find_map(|(name, words, stored)| {
             let mut c = Compared::new(name, stored);
@@ -737,7 +737,7 @@ fn beyond(got: &[Frame], want: &[Frame], behind: &[String], unjudged: &Cell<usiz
             if c.equal == c.total {
                 return None;
             }
-            let said = format!("frame {f}: {c}");
+            let said = format!("run {f}: {c}");
             let rounded = behind.contains(name);
             if rounded && !c.measured() {
                 unjudged.set(unjudged.get() + 1);
@@ -753,13 +753,13 @@ fn beyond(got: &[Frame], want: &[Frame], behind: &[String], unjudged: &Cell<usiz
     })
 }
 
-/// Holds structure `g`, which gives `plain` run with [`compared`] options unfused, to it under each
+/// Holds pipeline `g`, which gives `plain` run with [`compared`] options unfused, to it under each
 /// [`Change`]: those it took, each with how it differs if it does; what none judges is counted in
 /// `unjudged` ([`beyond`]).
-fn changed(lib: &Library, g: &BuiltStructure, seed: u64, sizes: &[Size], plain: &[Frame], unjudged: &Cell<usize>) -> Vec<(Change, Option<String>)> {
+fn changed(lib: &Library, g: &BuiltPipeline, seed: u64, sizes: &[Size], plain: &[Run], unjudged: &Cell<usize>) -> Vec<(Change, Option<String>)> {
     let options = compared(false);
     let refused = |e: Vec<mr_core::Invalid>| format!("refused: {}", mr_core::compile::said(&e));
-    let run = |p: Result<Program, String>, differ: &dyn Fn(&[Frame]) -> Option<String>| -> Option<String> {
+    let run = |p: Result<CompiledPipeline, String>, differ: &dyn Fn(&[Run]) -> Option<String>| -> Option<String> {
         let ran = p.and_then(|mut p| {
             let mut feeds = Feeds::new(lib, &p, seed)?;
             run(&mut p, &mut feeds, sizes)
@@ -769,10 +769,10 @@ fn changed(lib: &Library, g: &BuiltStructure, seed: u64, sizes: &[Size], plain: 
             Err(why) => Some(why),
         }
     };
-    let alike = |got: &[Frame]| differing(got, plain);
-    let mut all = vec![(Change::Plainly, run(Program::compile_with(&mr_testing::without(g, lib, mr_core::compile::SKIP_UNCHANGED.name), lib, plainly(options)).map_err(refused), &alike))];
+    let alike = |got: &[Run]| differing(got, plain);
+    let mut all = vec![(Change::Plainly, run(CompiledPipeline::compile_with(&mr_testing::without(g, lib, mr_core::compile::SKIP_UNCHANGED.name), lib, plainly(options)).map_err(refused), &alike))];
     if let Some((at_home, behind)) = home(g, lib) {
-        match Program::compile_with(&at_home, lib, options) {
+        match CompiledPipeline::compile_with(&at_home, lib, options) {
             // A node it reads may have code of a device alone, which nothing on the host calls.
             Err(e) if e.iter().all(|i| LASTING.contains(&i.why)) => {
                 println!("not on the host: {}", mr_core::compile::said(&e));
@@ -794,12 +794,12 @@ const ASKED: [&str; 2] = ["lighting", "media"];
 /// would refuse `g`: an output the view feeds lacks it, a provider does not give the parts read
 /// with it, or a node reads another view beside it that does not ask. A shading by the sky's side
 /// alone stays as drawn, unlit.
-fn asking(g: &BuiltStructure, lib: &Library) -> BuiltStructure {
+fn asking(g: &BuiltPipeline, lib: &Library) -> BuiltPipeline {
     let mut made = g.clone();
     let Ok((_, outputs)) = mr_core::features::apply(g, lib) else { return made };
-    for n in &g.nodes {
-        let Some(c) = lib.component(&n.component) else { continue };
-        let into = |port: &str| g.edges.iter().find(|e| e.to.node == n.id && e.to.port == port);
+    for n in &g.instances {
+        let Some(c) = lib.node(&n.node) else { continue };
+        let into = |port: &str| g.edges.iter().find(|e| e.to.instance == n.id && e.to.port == port);
         let bound = |p: &&Port| into(p.name).is_some();
         let only = |p: &Port, f: &str| p.only_with.iter().any(|w| w.name == f);
         let wants = |f: &str| match f {
@@ -807,7 +807,7 @@ fn asking(g: &BuiltStructure, lib: &Library) -> BuiltStructure {
             _ => c.inputs.iter().filter(bound).any(|p| only(p, f)),
         };
         let views = c.inputs.iter().filter(|p| p.parts.as_ref().is_some_and(|q| !q.stated.is_empty()));
-        let views: Vec<&str> = views.filter_map(|p| into(p.name)).map(|e| e.from.node.as_str()).collect();
+        let views: Vec<&str> = views.filter_map(|p| into(p.name)).map(|e| e.from.instance.as_str()).collect();
         for f in ASKED.into_iter().filter(|f| wants(f)) {
             let mut asked = made.clone();
             for i in asked.inputs.iter_mut().filter(|i| views.contains(&i.name.as_str())) {
@@ -817,7 +817,7 @@ fn asking(g: &BuiltStructure, lib: &Library) -> BuiltStructure {
                 }
             }
             let not_given = mr_core::members::as_compiled(&asked, lib).is_err_and(|e| e.iter().any(|e| e.why == mr_core::Why::PartsNotGiven));
-            if !not_given && !Program::refused(&asked, lib, compared(false)).iter().any(|e| e.why == mr_core::Why::Conflict) {
+            if !not_given && !CompiledPipeline::refused(&asked, lib, compared(false)).iter().any(|e| e.why == mr_core::Why::Conflict) {
                 made = asked;
             }
         }
@@ -825,9 +825,9 @@ fn asking(g: &BuiltStructure, lib: &Library) -> BuiltStructure {
     made
 }
 
-/// Structure `drawn` run unfused and fused over `sizes`, asking for what it shows ([`asking`]), its
+/// Pipeline `drawn` run unfused and fused over `sizes`, asking for what it shows ([`asking`]), its
 /// inputs fed values of seed `seed`: tallied in `t`, what differs a finding.
-fn one_structure(t: &mut Tally, seed: u64, drawn: BuiltStructure, sizes: Vec<Size>) {
+fn one_pipeline(t: &mut Tally, seed: u64, drawn: BuiltPipeline, sizes: Vec<Size>) {
     let lib = mr_parts::library();
     let g = asking(&drawn, &lib);
     t.sampled += 1;
@@ -835,18 +835,18 @@ fn one_structure(t: &mut Tally, seed: u64, drawn: BuiltStructure, sizes: Vec<Siz
         *t.timings.entry(e.timing.word()).or_default() += 1;
     }
     if let Err(why) = by_name(&g) {
-        return finding(t, seed, &drawn, &sizes, format!("no program builds it: {why}"));
+        return finding(t, seed, &drawn, &sizes, format!("no pipeline builds it: {why}"));
     }
-    let fed = |t: &mut Tally, p: &Program| match Feeds::new(&lib, p, seed) {
+    let fed = |t: &mut Tally, p: &CompiledPipeline| match Feeds::new(&lib, p, seed) {
         Ok(f) => Some(f),
         Err(e) => {
             finding(t, seed, &drawn, &sizes, format!("its inputs cannot be fed: {e}"));
             None
         }
     };
-    let mut p = match Program::compile_with(&g, &lib, compared(false)) {
+    let mut p = match CompiledPipeline::compile_with(&g, &lib, compared(false)) {
         Ok(p) => p,
-        // What this machine cannot open is no finding, and nothing of the structure is judged.
+        // What this machine cannot open is no finding, and nothing of the pipeline is judged.
         Err(invalid) if unopened(&invalid) => {
             t.unopened.push(seed);
             println!("seed {seed}: left out, cannot be opened here: {}", mr_core::compile::said(&invalid));
@@ -867,13 +867,13 @@ fn one_structure(t: &mut Tally, seed: u64, drawn: BuiltStructure, sizes: Vec<Siz
     let finding = |t: &mut Tally, what: String| finding(t, seed, &drawn, &sizes, what);
     let Some(mut feeds) = fed(t, &p) else { return };
     let plain = match run(&mut p, &mut feeds, &sizes) {
-        Ok(frames) => frames,
+        Ok(runs) => runs,
         Err(f) if f.contains("failed: refused: ") => {
             t.refused_in_region += 1;
             println!("seed {seed}: valid, refused an input outside its region: {f}");
             return;
         }
-        Err(f) => return finding(t, format!("valid, unfused, and a frame failed: {f}")),
+        Err(f) => return finding(t, format!("valid, unfused, and a run failed: {f}")),
     };
     drop(p);
     t.ran += 1;
@@ -889,14 +889,14 @@ fn one_structure(t: &mut Tally, seed: u64, drawn: BuiltStructure, sizes: Vec<Siz
             finding(t, format!("{change:?}: {how}"));
         }
     }
-    let mut q = match Program::compile_with(&g, &lib, compared(true)) {
+    let mut q = match CompiledPipeline::compile_with(&g, &lib, compared(true)) {
         Ok(q) => q,
         Err(e) => return finding(t, format!("runs unfused, refused fused: {}", e.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))),
     };
     let edges = q.edges().iter().filter(|e| e.how == EdgeHow::Fused).count();
     t.fused += edges;
     t.fusing += usize::from(edges > 0);
-    let drawn: Vec<&str> = g.nodes.iter().map(|n| n.component.as_str()).collect();
+    let drawn: Vec<&str> = g.instances.iter().map(|n| n.node.as_str()).collect();
     let stored: Vec<String> = q
         .edges()
         .iter()
@@ -910,8 +910,8 @@ fn one_structure(t: &mut Tally, seed: u64, drawn: BuiltStructure, sizes: Vec<Siz
     t.builds += q.builds().len();
     let Some(mut feeds) = fed(t, &q) else { return };
     let built = match run(&mut q, &mut feeds, &sizes) {
-        Ok(frames) => frames,
-        Err(f) => return finding(t, format!("runs unfused, a fused frame failed: {f}")),
+        Ok(runs) => runs,
+        Err(f) => return finding(t, format!("runs unfused, a fused run failed: {f}")),
     };
     let mut compared: Vec<Compared> = vec![];
     let mut uncompared = 0;
@@ -934,7 +934,7 @@ fn one_structure(t: &mut Tally, seed: u64, drawn: BuiltStructure, sizes: Vec<Siz
     println!(
         "seed {seed}: fused {:.4} % ({equal} of {total}){}; {}",
         if total == 0 { 100.0 } else { 100.0 * equal as f64 / total as f64 },
-        if uncompared > 0 { format!(", {uncompared} frames not compared (arrivals differ)") } else { String::new() },
+        if uncompared > 0 { format!(", {uncompared} runs not compared (arrivals differ)") } else { String::new() },
         shown.join("; ")
     );
     t.equal += equal;
@@ -958,14 +958,14 @@ fn words(held: mr_core::PartBits) -> Vec<u32> {
     (1..=3 * parted().1.holding(held).stored.unwrap().words as u32).collect()
 }
 
-/// A planted once-a-frame node handing on a value holding `held`: the one it reads, else
+/// A planted once-a-run node handing on a value holding `held`: the one it reads, else
 /// [`words`].
 struct Hands {
     held: mr_core::PartBits,
     reads: bool,
 }
 
-impl DynNode for Hands {
+impl DynInstance for Hands {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = parted().1.holding(self.held).stored.unwrap();
         let words = match self.reads {
@@ -976,9 +976,9 @@ impl DynNode for Hands {
     }
 }
 
-fn hands(inputs: Vec<Port>, output: Port, new: fn(&mr_core::Knobs) -> Box<dyn DynNode>) -> Component {
+fn hands(inputs: Vec<Port>, output: Port, new: fn(&mr_core::Knobs) -> Box<dyn DynInstance>) -> Node {
     let reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
-    Component {
+    Node {
         inputs,
         outputs: vec![output],
         functions: vec![FnDecl {
@@ -987,19 +987,20 @@ fn hands(inputs: Vec<Port>, output: Port, new: fn(&mr_core::Knobs) -> Box<dyn Dy
             apis: mr_parts::library().native_apis(),
             ..FnDecl::new("hand", Domain::Once)
         }],
-        ..Component::new("Hands on a value.", mr_core::node_maker(new))
+        doc: "Hands on a value.",
+        ..Node::new(mr_core::instance_maker(new))
     }
 }
 
 /// A generator of [`parted`]'s type, its value holding what its output is asked.
-fn generator() -> Component {
-    let new = |k: &mr_core::Knobs| -> Box<dyn DynNode> {
+fn generator() -> Node {
+    let new = |k: &mr_core::Knobs| -> Box<dyn DynInstance> {
         let parts = parted().1.parts.clone().unwrap();
         Box::new(Hands { held: parts.bits(parts.parts.iter().map(|p| p.name).filter(|p| k.gives(Out::out, p))), reads: false })
     };
     let parts = parted().1.parts.clone().unwrap().parts;
     let out = parts.iter().fold(Port { name: "out", ..parted().1.clone() }, |p, part| p.gives(part.name));
-    Component { meta: &[("is", "generator")], ..hands(vec![], out, new) }
+    Node { meta: &[("is", "generator")], ..hands(vec![], out, new) }
 }
 
 /// The node type of [`generator`], known by [`Hands`]: a source of [`parted`]'s type.
@@ -1009,37 +1010,37 @@ fn source() -> NodeType {
         doc: "Gives values of the type.",
         is: Some(std::any::TypeId::of::<Hands>()),
         outputs: vec![mr_core::OutputOf::new("out", EdgeOf { ty: port.ty, ty_name: port.ty_name })],
-        form: &[MetaField { name: "is", doc: "A generator.", values: &[MetaValue { name: "generator", meaning: Some(Meaning::Generator) }], ..MetaField::NONE }],
+        fields: &[MetaField { name: "is", doc: "A generator.", values: &[MetaValue { name: "generator", meaning: Some(Meaning::Generator) }], ..MetaField::NONE }],
         ..Default::default()
     }
 }
 
 /// A node reading the parts `HELD` and handing on the element holding them, a type of its own.
-fn reader<const HELD: mr_core::PartBits>() -> Component {
+fn reader<const HELD: mr_core::PartBits>() -> Node {
     let port = Port { name: "in", ..parted().1.clone() };
     let parts = port.parts.as_ref().unwrap().names(HELD);
     let input = parts.into_iter().fold(port.clone(), |p, part| p.reads(part));
     hands(vec![input], Port { name: "out", parts: None, ..port.holding(HELD) }, |_| Box::new(Hands { held: HELD, reads: true }))
 }
 
-/// What makes a planted component.
-type Makes = fn() -> Component;
+/// What makes a planted node.
+type Makes = fn() -> Node;
 
 /// The library with [`generator`] (named `gives`) and `parts`, every port of [`parted`]'s type
 /// listing that generator alone.
 fn giving(parts: &[(&'static str, Makes)]) -> Library {
     let mut lib = mr_parts::library();
-    lib.components_mut().push(("gives", mr_core::component_of::<Hands>(generator)));
-    lib.components_mut().extend(parts.iter().map(|(n, c)| (*n, mr_core::component_maker(*c))));
+    lib.nodes_mut().push(("gives", mr_core::node_of::<Hands>(generator)));
+    lib.nodes_mut().extend(parts.iter().map(|(n, c)| (*n, mr_core::node_maker(*c))));
     lib.types_mut().push(("planted_source", source));
     fn listing<'a>(ports: impl Iterator<Item = &'a mut Port>) {
         ports.filter(|p| p.typed() == parted().1.typed()).for_each(|p| p.generators = &["gives"]);
     }
-    // The type's own declaration, which an input node of it is made by, and every component's.
+    // The type's own declaration, which an input node of it is made by, and every node's.
     listing(lib.edges_mut().iter_mut().flat_map(|(_, ports)| ports));
-    for (_, make) in lib.components_mut() {
+    for (_, make) in lib.nodes_mut() {
         let own = make.clone();
-        *make = mr_core::component_maker(move || {
+        *make = mr_core::node_maker(move || {
             let mut c = own();
             listing(c.inputs.iter_mut().chain(&mut c.outputs));
             c
@@ -1052,20 +1053,20 @@ fn giving(parts: &[(&'static str, Makes)]) -> Library {
 const SLOW: Duration = Duration::from_millis(100);
 
 /// A node reading every part of [`parted`]'s type and handing it on, each call taking [`SLOW`].
-fn slow() -> Component {
+fn slow() -> Node {
     struct Slow(Hands);
-    impl DynNode for Slow {
+    impl DynInstance for Slow {
         fn call(&mut self, i: usize, io: &mut Io) {
             std::thread::sleep(SLOW);
             self.0.call(i, io);
         }
     }
-    let new = |_: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Slow(Hands { held: mr_core::PartBits::MAX, reads: true })) };
+    let new = |_: &mr_core::Knobs| -> Box<dyn DynInstance> { Box::new(Slow(Hands { held: mr_core::PartBits::MAX, reads: true })) };
     hands(reader::<{ mr_core::PartBits::MAX }>().inputs, reader::<{ mr_core::PartBits::MAX }>().outputs.remove(0), new)
 }
 
-/// Two outputs made apart, one by a node taking a while, compare frame by frame whatever their
-/// pace: run with the options of the comparison ([`compared`]) the frames are the same whether
+/// Two outputs made apart, one by a node taking a while, compare run by run whatever their
+/// pace: run with the options of the comparison ([`compared`]) the runs are the same whether
 /// the caller waits between them, the slow part finishing meanwhile, or not.
 #[test]
 fn outputs_made_apart_compare_whatever_their_pace() {
@@ -1078,23 +1079,23 @@ fn outputs_made_apart_compare_whatever_their_pace() {
         s.output(r.out(Out::out)).named("quick");
         s.output(w.out(Out::out)).named("slow");
     });
-    let frames = |pause: Duration| {
-        let mut p = Program::compile_with(&g, &lib, compared(false)).unwrap_or_else(|e| panic!("{e:?}"));
+    let runs = |pause: Duration| {
+        let mut p = CompiledPipeline::compile_with(&g, &lib, compared(false)).unwrap_or_else(|e| panic!("{e:?}"));
         let mut feeds = Feeds::new(&lib, &p, 1).unwrap();
-        let frame = |p: &mut Program, feeds: &mut Feeds| {
+        let one_run = |p: &mut CompiledPipeline, feeds: &mut Feeds| {
             feeds.feed(p).unwrap();
             let out: Vec<(String, Vec<u32>)> = p.next_stored().unwrap().into_iter().map(|(n, w, _)| (n, w.to_vec())).collect();
             std::thread::sleep(pause);
             (out, p.arrived())
         };
-        (0..4).map(|_| frame(&mut p, &mut feeds)).collect::<Vec<_>>()
+        (0..4).map(|_| one_run(&mut p, &mut feeds)).collect::<Vec<_>>()
     };
-    let (hurried, waited) = (frames(Duration::ZERO), frames(3 * SLOW));
+    let (hurried, waited) = (runs(Duration::ZERO), runs(3 * SLOW));
     assert!(waited.iter().any(|(out, _)| out.iter().any(|(n, w)| n == "slow" && !w.is_empty())), "the slow output arrives: {waited:?}");
     assert_eq!(hurried, waited);
 }
 
-/// An input is fed the parts it holds, asked of the program, by a generator giving parts on
+/// An input is fed the parts it holds, asked of the pipeline, by a generator giving parts on
 /// demand: none, all.
 #[test]
 fn an_input_is_fed_exactly_the_parts_it_holds() {
@@ -1104,14 +1105,14 @@ fn an_input_is_fed_exactly_the_parts_it_holds() {
     let all = (1 << parts.parts.len()) - 1;
     let lib = giving(&[("none", reader::<0>), ("every", reader::<ALL>)]);
     for held in [0, all] {
-        let node = if held == 0 { Planted::None } else { Planted::Every };
+        let instance = if held == 0 { Planted::None } else { Planted::Every };
         let g = built(|s| {
             let i = s.input(name).named("i");
-            let r = s.add(node).named("r");
+            let r = s.add(instance).named("r");
             r.read(In::r#in, i);
             s.output(r.out(Out::out)).named("o");
         });
-        let mut p = Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{node:?}: {e:?}"));
+        let mut p = CompiledPipeline::compile(&g, &lib).unwrap_or_else(|e| panic!("{instance:?}: {e:?}"));
         let element = InputElement::of(name, &parts.names(held));
         assert_eq!(p.input_element("i"), Ok(&element));
         let mut feeds = Feeds::new(&lib, &p, 1).unwrap();
@@ -1119,25 +1120,25 @@ fn an_input_is_fed_exactly_the_parts_it_holds() {
         let given = (stored.upload)(&(stored.download)(&words(held), None, stored.held));
         assert_eq!(feeds.values().unwrap(), [("i".to_string(), element, given.clone())]);
         feeds.feed(&mut p).unwrap();
-        assert_eq!(p.next_stored().unwrap()[0].1[..], given[..], "{node:?}");
+        assert_eq!(p.next_stored().unwrap()[0].1[..], given[..], "{instance:?}");
     }
 }
 
-/// What an input of a stored type holds does not depend on which component carries the type
-/// first: components listed first, one reading every part of [`parted`]'s type, one reading the world
+/// What an input of a stored type holds does not depend on which node carries the type
+/// first: nodes listed first, one reading every part of [`parted`]'s type, one reading the world
 /// only with a feature, change none of the stored types there were.
 #[test]
-fn stored_types_are_the_same_whichever_component_carries_one_first() {
+fn stored_types_are_the_same_whichever_node_carries_one_first() {
     const ALL: mr_core::PartBits = mr_core::PartBits::MAX;
     let before = input::stored_types(&mr_parts::library());
     let mut lib = mr_parts::library();
-    let reads = mr_core::component_maker(reader::<ALL>);
-    lib.components_mut().insert(0, ("planted_reads_every_part", reads));
+    let reads = mr_core::node_maker(reader::<ALL>);
+    lib.nodes_mut().insert(0, ("planted_reads_every_part", reads));
     let world = input::stored_type(&mr_parts::library(), "world").unwrap();
-    let inputs = lib.made().parts.iter().flat_map(|p| p.component.inputs.clone()).collect::<Vec<_>>();
+    let inputs = lib.made().parts.iter().flat_map(|p| p.node.inputs.clone()).collect::<Vec<_>>();
     let port = inputs.into_iter().find(|p| p.ty == world.ty && !p.only_with.is_empty()).expect("the pictures' port");
-    let sometimes = mr_core::component_maker(move || Component { inputs: vec![port.clone()], ..reader::<ALL>() });
-    lib.components_mut().insert(0, ("planted_reads_the_world_with_textures", sometimes));
+    let sometimes = mr_core::node_maker(move || Node { inputs: vec![port.clone()], ..reader::<ALL>() });
+    lib.nodes_mut().insert(0, ("planted_reads_the_world_with_textures", sometimes));
     let after = input::stored_types(&lib);
     // Most of its ports exist with no feature, and so does the type, in both libraries.
     let sure = |t: &[(String, Port)]| t.iter().any(|(_, p)| p.ty == world.ty && p.only_with.is_empty());
@@ -1155,7 +1156,7 @@ fn stored_types_are_the_same_whichever_component_carries_one_first() {
 /// so, asked with the calls it had: a fault no declaration tells of.
 struct Drops(u32, fn(u32) -> bool);
 
-impl DynNode for Drops {
+impl DynInstance for Drops {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = parted().1.holding(mr_core::PartBits::MAX).stored.unwrap();
         let mut words = (stored.upload)(io.read_value(In::r#in).expect("connected"));
@@ -1168,7 +1169,7 @@ impl DynNode for Drops {
 }
 
 /// [`reader`] of every part, wrong in every call but its first: its state undeclared.
-fn counts() -> Component {
+fn counts() -> Node {
     let r = reader::<{ mr_core::PartBits::MAX }>();
     hands(r.inputs, r.outputs[0].clone(), |_| Box::new(Drops(0, |calls| calls > 0)))
 }
@@ -1177,7 +1178,7 @@ fn counts() -> Component {
 /// element of each call another.
 struct Marks(Stored, [PortRole; 2]);
 
-impl DynNode for Marks {
+impl DynInstance for Marks {
     fn call(&mut self, _: usize, io: &mut Io) {
         let (all, n) = ((self.0.upload)(io.read_value(self.1[0]).expect("connected")), self.0.words);
         let mut words: Vec<u32> = io.indices().flat_map(|i| &all[i as usize * n..][..n]).copied().collect();
@@ -1188,19 +1189,19 @@ impl DynNode for Marks {
 
 /// An effect of the library stating no rounding, whose code for a device is its own and whose code
 /// for the host is [`Marks`]: what it gives depends on where it runs.
-fn skewed() -> Component {
-    let c = mr_parts::library().component("tone_curve").unwrap();
+fn skewed() -> Node {
+    let c = mr_parts::library().node("tone_curve").unwrap();
     let (stored, ports) = (c.inputs[0].stored.unwrap(), [c.inputs[0].role(), c.outputs[0].role()]);
-    Component { new: mr_core::node_maker(move |_| Box::new(Marks(stored, ports))), ..c }
+    Node { new: mr_core::instance_maker(move |_| Box::new(Marks(stored, ports))), ..c }
 }
 
 /// A picture handed on by [`Marks`]: over pieces it is not what it is over the whole.
-fn marks() -> Component {
-    let c = mr_parts::library().component("tone_curve").unwrap();
+fn marks() -> Node {
+    let c = mr_parts::library().node("tone_curve").unwrap();
     let stored = c.inputs[0].stored.unwrap();
     let (from, to) = (Port { name: "in", ..c.inputs[0].clone() }, Port { name: "out", ..c.inputs[0].clone() }.carries(In::r#in));
     let ports = [from.role(), to.role()];
-    Component {
+    Node {
         inputs: vec![from, c.inputs[1].clone()],
         outputs: vec![to],
         functions: vec![FnDecl {
@@ -1209,7 +1210,8 @@ fn marks() -> Component {
             apis: vec!["scalar"],
             ..FnDecl::new("mark", c.functions[0].domain)
         }],
-        ..Component::new("Marks a picture.", mr_core::node_maker(move |_| Box::new(Marks(stored, ports))))
+        doc: "Marks a picture.",
+        ..Node::new(mr_core::instance_maker(move |_| Box::new(Marks(stored, ports))))
     }
 }
 
@@ -1220,25 +1222,25 @@ fn marks() -> Component {
 #[test]
 fn a_fault_planted_for_each_change_is_caught() {
     let lib = giving(&[("every", reader::<{ mr_core::PartBits::MAX }>), ("counts", counts), ("skewed", skewed), ("marks", marks)]);
-    // One output, so made in the frame, which runs every time: a section of its own has no run
+    // One output, so made in the run, which runs every time: a section of its own has no run
     // while what it reads stands.
-    let one = |node: Planted| built(|s| {
-        let r = s.add(node).named("a");
+    let one = |instance: Planted| built(|s| {
+        let r = s.add(instance).named("a");
         r.read(In::r#in, s.input(&parted().0).named("i"));
         s.output(r.out(Out::out)).named("a");
     });
-    let after = |component: &str, [takes, gives]: [&str; 2]| {
-        let mut g = mr_testing::structure("spine");
+    let after = |node: &str, [takes, gives]: [&str; 2]| {
+        let mut g = mr_testing::pipeline("spine");
         let shown = std::mem::replace(&mut g.outputs[0].1, end(&format!("mark.{gives}")));
-        g.nodes.push(node_of("mark", component));
+        g.instances.push(instance_of("mark", node));
         let view = mr_testing::input_of(&g, "camera data").to_string();
         g.edges.extend([link(&shown.to_string(), &format!("mark.{takes}")), link(&format!("{view}.value"), "mark.view")]);
         // Its other nodes on a unit of their own: the one split, or brought home, is this.
         g.topology.units.push(UnitSpec::on("rest", &["cpu"]));
-        g.nodes.iter_mut().filter(|n| n.id != "mark").for_each(|n| n.unit = Some("rest".into()));
+        g.instances.iter_mut().filter(|n| n.id != "mark").for_each(|n| n.unit = Some("rest".into()));
         g
     };
-    let caught = |g: &BuiltStructure| -> Option<Vec<Change>> {
+    let caught = |g: &BuiltPipeline| -> Option<Vec<Change>> {
         let sizes = sized(g, 1);
         let mut p = mr_testing::made(g, &lib, compared(false))?;
         let mut feeds = Feeds::new(&lib, &p, 1).unwrap();
@@ -1251,11 +1253,11 @@ fn a_fault_planted_for_each_change_is_caught() {
     assert_eq!(caught(&after("marks", ["in", "out"])), Some(vec![Change::Split]));
     let c = skewed();
     let mut away = after("skewed", [c.inputs[0].name, c.outputs[0].name]);
-    mr_testing::node_mut(&mut away, "mark").unit = None;
+    mr_testing::instance_mut(&mut away, "mark").unit = None;
     mr_testing::on_gpu(&mut away, |n| n.id == "mark");
     // A rounding behind it, brought to the host with it, excuses nothing of what stands before.
     let mut rounds = away.clone();
-    rounds.nodes.push(NodeSpec { id: "rounds".into(), component: "edge_outline".into(), ..mr_testing::node_mut(&mut away, "mark").clone() });
+    rounds.instances.push(InstanceSpec { id: "rounds".into(), node: "edge_outline".into(), ..mr_testing::instance_mut(&mut away, "mark").clone() });
     let view = mr_testing::input_of(&away, "camera data").to_string();
     rounds.edges.extend([link(&format!("mark.{}", c.outputs[0].name), "rounds.colour"), link(&format!("{view}.value"), "rounds.view")]);
     rounds.outputs.push(("rounds".into(), end("rounds.colour")));
@@ -1268,15 +1270,15 @@ fn a_fault_planted_for_each_change_is_caught() {
 }
 
 /// The seeds `entries` (as [`LEFT_OUT`]) leave out, each said with what it found; a finding of
-/// each entry whose seed no longer draws its structure.
-fn left_out(t: &mut Tally, entries: &[Held], structure: impl Fn(&Held) -> BuiltStructure) -> Vec<u64> {
+/// each entry whose seed no longer draws its pipeline.
+fn left_out(t: &mut Tally, entries: &[Held], pipeline: impl Fn(&Held) -> BuiltPipeline) -> Vec<u64> {
     let lib = mr_parts::library();
     let mut seeds = vec![];
     for h in entries {
         let (found, seed) = (h.found, h.seed);
         println!("seed {seed} left out: {found}");
-        if sample(&lib, seed) != structure(h) {
-            t.findings.push(format!("seed {seed} no longer draws the structure this entry is about (left out for: {found}); the entry goes, or holds what the seed draws now"));
+        if sample(&lib, seed) != pipeline(h) {
+            t.findings.push(format!("seed {seed} no longer draws the pipeline this entry is about (left out for: {found}); the entry goes, or holds what the seed draws now"));
         }
         seeds.push(seed);
     }
@@ -1284,8 +1286,8 @@ fn left_out(t: &mut Tally, entries: &[Held], structure: impl Fn(&Held) -> BuiltS
 }
 
 #[test]
-fn sampled_valid_structures_run_and_fused_is_measured() {
-    // Its many programs find the devices open.
+fn sampled_valid_pipelines_run_and_fused_is_measured() {
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let mut t = Tally::default();
     let left_out = left_out(&mut t, LEFT_OUT, |h| h.read().0);
@@ -1302,11 +1304,11 @@ fn sampled_valid_structures_run_and_fused_is_measured() {
         if !alone {
             one(&mut t, seed);
         } else {
-            // A seed asked alone: its structure shown before it runs, as a finding would hold it.
+            // A seed asked alone: its pipeline shown before it runs, as a finding would hold it.
             let g = sample(&mr_parts::library(), seed);
             let sizes = sized(&g, seed);
             println!("seed {seed}, sizes {}:\n{g}", shown(&sizes));
-            one_structure(&mut t, seed, g, sizes);
+            one_pipeline(&mut t, seed, g, sizes);
         }
     }
     let mut further = (0..FURTHEST).filter(|s| full && !seeds.contains(s) && !left_out.contains(s));
@@ -1318,12 +1320,12 @@ fn sampled_valid_structures_run_and_fused_is_measured() {
         last = Some(seed);
     }
     if let Some(last) = last {
-        println!("further seeds sampled to {last}: {} structures fused an edge", t.fusing);
+        println!("further seeds sampled to {last}: {} pipelines fused an edge", t.fusing);
     }
     let lasting: Vec<String> = t.lasting.iter().map(|(r, n)| format!("{n}x {r}")).collect();
     let timings: Vec<String> = t.timings.iter().map(|(r, n)| format!("{n} {r}")).collect();
     println!(
-        "sampled {} (edges: {}), valid {}, ran {}, refused in a region {}; invalid for: {}; fused ideal-ness {:.4} % ({} of {}){}, {} edges fused in {} structures, {} builds",
+        "sampled {} (edges: {}), valid {}, ran {}, refused in a region {}; invalid for: {}; fused ideal-ness {:.4} % ({} of {}){}, {} edges fused in {} pipelines, {} builds",
         t.sampled,
         timings.join(", "),
         t.valid,
@@ -1333,7 +1335,7 @@ fn sampled_valid_structures_run_and_fused_is_measured() {
         if t.total == 0 { 100.0 } else { 100.0 * t.equal as f64 / t.total as f64 },
         t.equal,
         t.total,
-        if t.uncompared > 0 { format!(", {} frames not compared (arrivals differ)", t.uncompared) } else { String::new() },
+        if t.uncompared > 0 { format!(", {} runs not compared (arrivals differ)", t.uncompared) } else { String::new() },
         t.fused,
         t.fusing,
         t.builds,
@@ -1342,21 +1344,21 @@ fn sampled_valid_structures_run_and_fused_is_measured() {
     println!("held to themselves: {:?}, {} outputs behind a rounding and of no measure not judged; asking for {:?}", t.changed, t.unjudged, t.asked);
     assert!(t.findings.is_empty(), "{} findings:\n{}", t.findings.len(), t.findings.join("\n"));
     let mut each = [Change::Plainly, Change::Home, Change::Split].iter();
-    // [`Change::Home`] takes a node off a device: where structures on one are left out, too few
+    // [`Change::Home`] takes a node off a device: where pipelines on one are left out, too few
     // are left to ask for.
     let asked = |c: &Change| *c != Change::Home || t.unopened.is_empty();
     assert!(!full || each.all(|c| !asked(c) || t.changed.get(c) >= Some(&FUSING)), "{:?}", t.changed);
     let fusing = t.fusing;
-    assert!(!full || fusing >= FUSING, "{fusing} of {} structures run fused an edge, seeds to {FURTHEST}", t.ran);
+    assert!(!full || fusing >= FUSING, "{fusing} of {} pipelines run fused an edge, seeds to {FURTHEST}", t.ran);
 }
 
-/// A structure stated with no feature asks for lighting where the world's lights are read only with
+/// A pipeline stated with no feature asks for lighting where the world's lights are read only with
 /// it and for media where a medium stands in it, and is then lit and seen through them; one shaded by
 /// the sky's side alone, or one a view of which would be refused, asks for nothing more.
 #[test]
-fn a_structure_drawn_asks_for_the_light_and_the_media_it_holds() {
+fn a_pipeline_drawn_asks_for_the_light_and_the_media_it_holds() {
     let lib = mr_parts::library();
-    let of = |g: &BuiltStructure| {
+    let of = |g: &BuiltPipeline| {
         let made = asking(g, &lib);
         let fields = made.inputs.iter().flat_map(|i| i.fields.iter().filter(|(f, _)| ASKED.contains(&f.as_str())).map(|(f, v)| (f.clone(), *v)));
         let mut fields: Vec<_> = fields.collect();
@@ -1369,48 +1371,49 @@ fn a_structure_drawn_asks_for_the_light_and_the_media_it_holds() {
         g
     };
     let (lit, media) = (("lighting".to_string(), 1.0), ("media".to_string(), 1.0));
-    let calls = |g: &BuiltStructure| Program::compile_with(g, &lib, compared(false)).unwrap_or_else(|e| panic!("{e:?}")).calls();
-    let finds = |g: &BuiltStructure, node: &str| calls(g).iter().any(|c| c.split('.').next() == Some(node));
+    let calls = |g: &BuiltPipeline| CompiledPipeline::compile_with(g, &lib, compared(false)).unwrap_or_else(|e| panic!("{e:?}")).calls();
+    let finds = |g: &BuiltPipeline, instance: &str| calls(g).iter().any(|c| c.split('.').next() == Some(instance));
     let drawn = bare("spine-lit-medium");
     let (made, fields) = of(&drawn);
     assert_eq!(fields, [lit.clone(), media]);
-    for node in ["share", "shafts"] {
-        assert!(finds(&made, node) && !finds(&drawn, node), "{node}: {:?}, drawn {:?}", calls(&made), calls(&drawn));
+    for instance in ["share", "shafts"] {
+        assert!(finds(&made, instance) && !finds(&drawn, instance), "{instance}: {:?}, drawn {:?}", calls(&made), calls(&drawn));
     }
     assert_eq!(of(&bare("spine")).1, std::slice::from_ref(&lit));
     let mut refused = drawn;
     refused.edges.retain(|e| e.to != end("seen.stretch"));
     assert!(of(&refused).1.iter().all(|(f, _)| f == "lighting"));
-    // An ambient light is one of the world's lights, so the plain program's shading reads them too.
+    // An ambient light is one of the world's lights, so the plain pipeline's shading reads them
+    // too.
     assert_eq!(of(&bare("plain")).1, [lit]);
     let mut dark = bare("plain");
     dark.edges.retain(|e| e.to != end("shade.lights"));
     assert_eq!(of(&dark).1, []);
     // The sky's light read of a giver of cells alone, which gives none on demand.
     let mut unlit = bare("spine");
-    unlit.nodes.push(node_of("cells", "stated_cells"));
+    unlit.instances.push(instance_of("cells", "stated_cells"));
     unlit.edges.retain(|e| e.to != end("shade.sky"));
     unlit.edges.push(link("cells.changes", "shade.sky"));
     assert_eq!(of(&unlit).1, []);
 }
 
-/// Valid sampled structures grown from one component a check of it alone runs.
+/// Valid sampled pipelines grown from one node a check of it alone runs.
 const DRAWING: usize = 4;
 
-/// Structures grown from the component `MR_CHECK_COMPONENT` names ([`sample_from`]: each holds it,
+/// Pipelines grown from the node `MR_CHECK_NODE` names ([`sample_from`]: each holds it,
 /// however large the library), of the first seeds until [`DRAWING`] were valid, at most
-/// [`SEEDS`], run as the whole run's test runs its seeds (`scripts/check.py component NAME`).
-/// None valid fails: it ran in no sampled structure. A generator, which feeds structures from
+/// [`SEEDS`], run as the whole run's test runs its seeds (`scripts/check.py node NAME`).
+/// None valid fails: it ran in no sampled pipeline. A generator, which feeds pipelines from
 /// outside, is in none.
 #[test]
-#[ignore = "run by `scripts/check.py component NAME`"]
-fn sampled_structures_drawing_one_component() {
-    let name = std::env::var("MR_CHECK_COMPONENT").expect("MR_CHECK_COMPONENT names a component");
+#[ignore = "run by `scripts/check.py node NAME`"]
+fn sampled_pipelines_drawing_one_node() {
+    let name = std::env::var("MR_CHECK_NODE").expect("MR_CHECK_NODE names a node");
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
-    let c = lib.component(&name).unwrap_or_else(|| panic!("`{name}` is no component"));
+    let c = lib.node(&name).unwrap_or_else(|| panic!("`{name}` is no node"));
     if mr_core::meta::meaning(&lib, &c) == Some(Meaning::Generator) {
-        println!("one component: a generator, no node of a structure: none drawn");
+        println!("one node: a generator, no node instance of a pipeline: none drawn");
         return;
     }
     let mut t = Tally::default();
@@ -1421,43 +1424,43 @@ fn sampled_structures_drawing_one_component() {
         }
         if let Some(g) = sample_from(&lib, &name, seed) {
             let sizes = sized(&g, seed);
-            one_structure(&mut t, seed, g, sizes);
+            one_pipeline(&mut t, seed, g, sizes);
             seeds.push(seed);
         }
     }
     println!(
-        "one component: {} structures grown from it, valid {}, ran {}, {} findings",
+        "one node: {} pipelines grown from it, valid {}, ran {}, {} findings",
         seeds.len(),
         t.valid,
         t.ran,
         t.findings.len()
     );
     said_left_out(&t);
-    assert!(t.valid > 0 || !t.unopened.is_empty(), "{name}: no valid structure of {} grown from it by {SEEDS} seeds: it ran in no sampled structure", seeds.len());
+    assert!(t.valid > 0 || !t.unopened.is_empty(), "{name}: no valid pipeline of {} grown from it by {SEEDS} seeds: it ran in no sampled pipeline", seeds.len());
     assert!(t.findings.is_empty(), "{name}: {} findings:\n{}", t.findings.len(), t.findings.join("\n"));
 }
 
-/// However many components its type has, a named one is in every structure grown from it: planted
+/// However many nodes its type has, a named one is in every pipeline grown from it: planted
 /// beside 200 copies of itself, with a stored output of its own or (one giving none) shown
-/// through what reads it; the structure is the seed's own. A generator is drawn as no node.
+/// through what reads it; the pipeline is the seed's own. A generator is drawn as no node instance.
 #[test]
-fn a_named_component_is_drawn_however_large_the_library() {
+fn a_named_node_is_drawn_however_large_the_library() {
     let mut lib = mr_parts::library();
     let made = lib.made();
     let stored = |stored: bool| {
-        let gives = |p: &&mr_core::meta::Part| p.meaning == Some(Meaning::Compared) && p.component.outputs.iter().any(|o| o.stored_form().is_some()) == stored;
+        let gives = |p: &&mr_core::meta::MadeNode| p.meaning == Some(Meaning::Compared) && p.node.outputs.iter().any(|o| o.stored_form().is_some()) == stored;
         made.parts.iter().find(gives).expect("such a technique").name
     };
     let names = [stored(true), stored(false)];
     let generator = made.parts.iter().find(|p| p.meaning == Some(Meaning::Generator)).expect("a generator").name;
     for name in names {
         let make = lib.listed(name).unwrap().1.clone();
-        lib.components_mut().extend((0..200).map(|i| (&*format!("planted_{name}_{i}").leak(), make.clone())));
+        lib.nodes_mut().extend((0..200).map(|i| (&*format!("planted_{name}_{i}").leak(), make.clone())));
     }
     for name in names {
         for seed in 0..4 {
-            let g = sample_from(&lib, name, seed).unwrap_or_else(|| panic!("{name}: no structure of seed {seed}"));
-            assert_eq!(g.nodes[0].component, name);
+            let g = sample_from(&lib, name, seed).unwrap_or_else(|| panic!("{name}: no pipeline of seed {seed}"));
+            assert_eq!(g.instances[0].node, name);
             assert!(!g.outputs.is_empty(), "{name}, seed {seed}: shows nothing");
             assert_eq!(Some(g), sample_from(&lib, name, seed), "{name}, seed {seed}");
         }
@@ -1465,27 +1468,27 @@ fn a_named_component_is_drawn_however_large_the_library() {
     assert_eq!(sample_from(&lib, generator, 0), None);
 }
 
-/// Each structure [`REPLAY`] holds runs, at its sizes and fed values of its seed, with no finding.
+/// Each pipeline [`REPLAY`] holds runs, at its sizes and fed values of its seed, with no finding.
 #[test]
-fn every_held_structure_gives_no_finding() {
+fn every_held_pipeline_gives_no_finding() {
     let _keep = mr_core::Keep::new();
     let mut t = Tally::default();
     for h in REPLAY {
         let (g, sizes) = h.read();
-        println!("held structure of seed {}, found: {}", h.seed, h.found);
-        one_structure(&mut t, h.seed, g, sizes);
+        println!("held pipeline of seed {}, found: {}", h.seed, h.found);
+        one_pipeline(&mut t, h.seed, g, sizes);
     }
     println!("{} held, valid {}, ran {}, refused in a region {}, {} outputs not judged", REPLAY.len(), t.valid, t.ran, t.refused_in_region, t.unjudged);
     said_left_out(&t);
     assert!(t.findings.is_empty(), "{} findings:\n{}", t.findings.len(), t.findings.join("\n"));
 }
 
-/// A finding says its structure as the entry to paste: every entry held is, word for word, what a
-/// finding of its structure prints, and the one of [`LATE_TONE`] runs. So has every structure of the
+/// A finding says its pipeline as the entry to paste: every entry held is, word for word, what a
+/// finding of its pipeline prints, and the one of [`LATE_TONE`] runs. So has every pipeline of the
 /// seeds sampled by default such an entry, of names this file has, but those using a port their
 /// node's type does not name, said to be by name.
 #[test]
-fn a_finding_pasted_holds_its_structure_and_runs() {
+fn a_finding_pasted_holds_its_pipeline_and_runs() {
     let _keep = mr_core::Keep::new();
     let this = include_str!("sampled.rs");
     for h in REPLAY.iter().chain(LEFT_OUT) {
@@ -1497,129 +1500,130 @@ fn a_finding_pasted_holds_its_structure_and_runs() {
     let mut by_value = 0;
     for seed in 0..SEEDS {
         let g = sample(&lib, seed);
-        match program(&g) {
+        match compiled(&g) {
             Ok(text) => {
                 by_value += 1;
                 for used in text.lines().filter(|l| l.starts_with("use ")) {
-                    assert!(used == "use mr_core::structure::{Build, Structure};" || used.starts_with("use mr_parts::parts::"), "seed {seed}: {used}");
+                    assert!(used == "use mr_core::pipeline::{Build, Pipeline};" || used.starts_with("use mr_parts::parts::"), "seed {seed}: {used}");
                 }
             }
             Err(why) => {
                 println!("seed {seed}: by name: {why}");
                 assert!(why.starts_with("the node type of "), "seed {seed}: {why}");
-                assert!(held("planted", seed, &g, &[]).unwrap().starts_with("    // By name, no program: "), "seed {seed}");
+                assert!(held("planted", seed, &g, &[]).unwrap().starts_with("    // By name, no pipeline: "), "seed {seed}");
             }
         }
     }
     println!("{by_value} of {SEEDS} seeds by value");
     assert!(by_value > 0);
-    let h = REPLAY.iter().find(|h| h.seed == LATE_TONE).expect("its structure");
+    let h = REPLAY.iter().find(|h| h.seed == LATE_TONE).expect("its pipeline");
     let (g, sizes) = h.read();
     let mut t = Tally::default();
     finding(&mut t, h.seed, &g, &sizes, format!("{}\nsaid on a second line", h.found));
     assert!(t.findings[0].ends_with(&held(h.found, h.seed, &g, &sizes).unwrap()), "{}", t.findings[0]);
     let mut t = Tally::default();
-    one_structure(&mut t, h.seed, g, sizes);
+    one_pipeline(&mut t, h.seed, g, sizes);
     assert_eq!(t.ran, 1, "it runs");
     assert!(t.findings.is_empty(), "{}", t.findings.join("\n"));
 }
 
-/// The nodes of `g` whose component is a generator ([`Meaning::Generator`], as its declaration
-/// says): a generator feeds a structure from outside, through its inputs, and is never its node.
-fn generator_nodes(g: &BuiltStructure) -> Vec<String> {
+/// The node instances of `g` whose node is a generator ([`Meaning::Generator`], as its declaration
+/// says): a generator feeds a pipeline from outside, through its inputs, and is never its node
+/// instance.
+fn generator_instances(g: &BuiltPipeline) -> Vec<String> {
     let lib = mr_parts::library();
     let made = lib.made();
     let generator = |name: &str| made.parts.iter().any(|p| p.name == name && p.meaning == Some(Meaning::Generator));
-    g.nodes.iter().filter(|n| generator(&n.component)).map(|n| format!("{} = {}", n.id, n.component)).collect()
+    g.instances.iter().filter(|n| generator(&n.node)).map(|n| format!("{} = {}", n.id, n.node)).collect()
 }
 
-/// No shipped structure, no structure held here and no structure of the seeds sampled by default has
-/// a generator node; a structure with one is told by [`generator_nodes`] and refused by the
+/// No shipped pipeline, no pipeline held here and no pipeline of the seeds sampled by default has
+/// a generator node; a pipeline with one is told by [`generator_instances`] and refused by the
 /// compiler (so no check builds one: `references.rs` judges the refusals of every check).
 #[test]
-fn no_shipped_held_or_sampled_structure_has_a_generator_node() {
+fn no_shipped_held_or_sampled_pipeline_has_a_generator_node() {
     let lib = mr_parts::library();
-    let mut structures = mr_testing::shipped();
-    assert!(structures.len() > 1);
+    let mut pipelines = mr_testing::shipped();
+    assert!(pipelines.len() > 1);
     for h in REPLAY.iter().chain(LEFT_OUT) {
-        structures.push((format!("held structure of seed {} ({})", h.seed, h.found), h.read().0));
+        pipelines.push((format!("held pipeline of seed {} ({})", h.seed, h.found), h.read().0));
     }
-    structures.extend((0..SEEDS).map(|seed| (format!("seed {seed}"), sample(&lib, seed))));
-    let with: Vec<String> = structures
+    pipelines.extend((0..SEEDS).map(|seed| (format!("seed {seed}"), sample(&lib, seed))));
+    let with: Vec<String> = pipelines
         .iter()
-        .filter_map(|(name, g)| Some(generator_nodes(g)).filter(|n| !n.is_empty()).map(|n| format!("{name}: {}", n.join(", "))))
+        .filter_map(|(name, g)| Some(generator_instances(g)).filter(|n| !n.is_empty()).map(|n| format!("{name}: {}", n.join(", "))))
         .collect();
-    assert!(with.is_empty(), "structures with a generator node:\n{}", with.join("\n"));
-    // Planted: a structure of a generator of the library is told.
+    assert!(with.is_empty(), "pipelines with a generator node instance:\n{}", with.join("\n"));
+    // Planted: a pipeline of a generator of the library is told.
     let made = lib.made();
     let p = made.parts.iter().find(|p| p.meaning == Some(Meaning::Generator)).expect("a generator");
-    let out = p.component.outputs[0].role();
+    let out = p.node.outputs[0].role();
     let planted = built(|s| {
             let n0 = s.add(lib.listing(p.name).unwrap()).named("n0");
             s.output(n0.out(out)).named("o");
         });
-    assert_eq!(generator_nodes(&planted), [format!("n0 = {}", p.name)]);
+    assert_eq!(generator_instances(&planted), [format!("n0 = {}", p.name)]);
     // Compiled, it is refused, the refusal naming the node and saying where it belongs.
-    let refused = mr_core::Program::compile(&planted, &lib).err().expect("refused");
+    let refused = mr_core::CompiledPipeline::compile(&planted, &lib).err().expect("refused");
     assert!(refused.iter().any(|e| *e == (Why::Generator, "n0")), "{refused:?}");
 }
 
-/// A structure a generator feeds holds an input node where the generator was: each generator of the
-/// library added to a feed ([`Generated::node`]) and shown by a structure output
-/// ([`Generated::output`]) leaves the structure no generator node, and joined again it is the
-/// structure planted.
+/// A pipeline a generator feeds holds an input node where the generator was: each generator of the
+/// library added to a feed ([`Generated::instance`]) and shown by a pipeline output
+/// ([`Generated::output`]) leaves the pipeline no generator node, and joined again it is the
+/// pipeline planted.
 #[test]
-fn a_fed_structure_holds_input_nodes_where_its_generators_were() {
+fn a_fed_pipeline_holds_input_nodes_where_its_generators_were() {
     let lib = mr_parts::library();
     let made = lib.made();
     let generators: Vec<_> = made.parts.iter().filter(|p| p.meaning == Some(Meaning::Generator)).collect();
     assert!(generators.len() > 1);
     for p in generators {
-        let out = p.component.outputs[0].role();
+        let out = p.node.outputs[0].role();
         let planted = built(|s| {
             let n0 = s.add(lib.listing(p.name).unwrap()).named("n0");
             s.output(n0.out(out)).named("o");
         });
-        let mut fed = Generated::new(BuiltStructure::default());
-        fed.node(planted.nodes[0].clone(), true);
+        let mut fed = Generated::new(BuiltPipeline::default());
+        fed.instance(planted.instances[0].clone(), true);
         fed.output(&lib, "o".into(), planted.outputs[0].1.clone());
-        assert!(generator_nodes(&fed.structure).is_empty(), "{}: {:?}", p.name, fed.structure.nodes);
-        assert_eq!(fed.structure.inputs.len(), 1, "{}", p.name);
+        assert!(generator_instances(&fed.pipeline).is_empty(), "{}: {:?}", p.name, fed.pipeline.instances);
+        assert_eq!(fed.pipeline.inputs.len(), 1, "{}", p.name);
         assert_eq!(fed.joined(), planted, "{}", p.name);
     }
 }
 
-/// An entry of [`LEFT_OUT`] leaves its seed out while the seed draws its structure, and is a
+/// An entry of [`LEFT_OUT`] leaves its seed out while the seed draws its pipeline, and is a
 /// finding once the seed draws another.
 #[test]
-fn a_seed_left_out_for_a_structure_it_no_longer_draws_is_a_finding() {
+fn a_seed_left_out_for_a_pipeline_it_no_longer_draws_is_a_finding() {
     let lib = mr_parts::library();
     let g = sample(&lib, 0);
     // Entries of seeds 0 and 1, each holding what seed 0 draws.
-    let entry = |seed: u64| Held { found: "planted", seed, sizes: "-", program: |_| {} };
+    let entry = |seed: u64| Held { found: "planted", seed, sizes: "-", compiled: |_| {} };
     let mut t = Tally::default();
     assert_eq!(left_out(&mut t, &[entry(0)], |_| g.clone()), [0]);
     assert!(t.findings.is_empty(), "{}", t.findings.join("\n"));
-    assert_ne!(sample(&lib, 1), g, "seeds 0 and 1 draw different structures");
+    assert_ne!(sample(&lib, 1), g, "seeds 0 and 1 draw different pipelines");
     assert_eq!(left_out(&mut t, &[entry(1)], |_| g.clone()), [1]);
     assert_eq!(t.findings.len(), 1);
-    assert!(t.findings[0].starts_with("seed 1 no longer draws the structure this entry is about"), "{}", t.findings[0]);
+    assert!(t.findings[0].starts_with("seed 1 no longer draws the pipeline this entry is about"), "{}", t.findings[0]);
 }
 
-/// A structure refused for a provider not giving the parts its readers read is drawn again, and the
-/// one kept is a structure the part rule accepts: planted, no output of the library giving a part
+/// A pipeline refused for a provider not giving the parts its readers read is drawn again, and the
+/// one kept is a pipeline the part rule accepts: planted, no output of the library giving a part
 /// on demand, the first [`REFUSED`] seeds whose first attempt is so refused (how many of
 /// the library's own are, printed).
 #[test]
-fn a_structure_refused_for_parts_not_given_is_drawn_again() {
+fn a_pipeline_refused_for_parts_not_given_is_drawn_again() {
     const REFUSED: usize = 4;
-    let refused = |g: &BuiltStructure, lib: &Library| mr_core::members::as_compiled(g, lib).is_err_and(|e| e.iter().any(|e| e.why == mr_core::Why::PartsNotGiven));
-    let once = |seed: &u64, lib: &Library| draws(lib, *seed, NODES).next().is_some_and(|g| refused(&g, lib));
+    let refused = |g: &BuiltPipeline, lib: &Library| mr_core::members::as_compiled(g, lib).is_err_and(|e| e.iter().any(|e| e.why == mr_core::Why::PartsNotGiven));
+    let once = |seed: &u64, lib: &Library| draws(lib, *seed, INSTANCES).next().is_some_and(|g| refused(&g, lib));
     let mut lib = mr_parts::library();
     println!("of the library itself: {} of {SEEDS} seeds", (0..SEEDS).filter(|s| once(s, &lib)).count());
-    for (_, make) in lib.components_mut() {
+    for (_, make) in lib.nodes_mut() {
         let own = make.clone();
-        *make = mr_core::component_maker(move || {
+        *make = mr_core::node_maker(move || {
             let mut c = own();
             c.outputs.iter_mut().for_each(|o| o.gives.clear());
             c
@@ -1630,26 +1634,26 @@ fn a_structure_refused_for_parts_not_given_is_drawn_again() {
     assert_eq!(seeds.len(), REFUSED);
     for seed in seeds {
         let g = sample(&lib, seed);
-        assert_eq!(g, sample(&lib, seed), "seed {seed} draws the same structure twice");
+        assert_eq!(g, sample(&lib, seed), "seed {seed} draws the same pipeline twice");
         assert!(!refused(&g, &lib), "seed {seed}: kept, and refused\n{g}");
     }
 }
 
-/// A component more changes the structures it is drawn into and no other: planted, copies of a
-/// technique (as many as its type has components, so that some are drawn) and of a
-/// generator its type then lists too. Every attempt at a structure not holding a copy is the one
-/// drawn without them, and no structure changes for a generator more, which is an input node as
+/// A node more changes the pipelines it is drawn into and no other: planted, copies of a
+/// technique (as many as its type has nodes, so that some are drawn) and of a
+/// generator its type then lists too. Every attempt at a pipeline not holding a copy is the one
+/// drawn without them, and no pipeline changes for a generator more, which is an input node as
 /// those before it.
 #[test]
-fn a_component_more_changes_only_the_structures_it_is_drawn_into() {
+fn a_node_more_changes_only_the_pipelines_it_is_drawn_into() {
     let lib = mr_parts::library();
     let made = lib.made();
-    let of = |m: Meaning| made.parts.iter().find(|p| p.meaning == Some(m) && p.component.outputs[0].stored.is_some()).expect("such a part");
+    let of = |m: Meaning| made.parts.iter().find(|p| p.meaning == Some(m) && p.node.outputs[0].stored.is_some()).expect("such a part");
     let changed = |more: &Library| {
-        let holds = |g: &BuiltStructure| g.nodes.iter().any(|n| n.component.starts_with("planted_more"));
+        let holds = |g: &BuiltPipeline| g.instances.iter().any(|n| n.node.starts_with("planted_more"));
         let mut changed = 0;
         for seed in 0..SEEDS {
-            for (now, was) in draws(more, seed, NODES).zip(draws(&lib, seed, NODES)).take(2) {
+            for (now, was) in draws(more, seed, INSTANCES).zip(draws(&lib, seed, INSTANCES)).take(2) {
                 assert!(now == was || holds(&now), "seed {seed}: changed, and holds no copy\n{was}\n{now}");
             }
             changed += usize::from(sample(more, seed) != sample(&lib, seed));
@@ -1660,25 +1664,25 @@ fn a_component_more_changes_only_the_structures_it_is_drawn_into() {
     let copies = made.of_type(made.type_name(technique).unwrap()).count();
     let mut more = lib.clone();
     let make = lib.listed(technique.name).unwrap().1.clone();
-    more.components_mut().extend((0..copies).map(|i| (&*format!("planted_more_{i}").leak(), make.clone())));
+    more.nodes_mut().extend((0..copies).map(|i| (&*format!("planted_more_{i}").leak(), make.clone())));
     let n = changed(&more);
-    println!("{copies} copies of `{}` more: {n} of {SEEDS} structures changed, each holding one", technique.name);
+    println!("{copies} copies of `{}` more: {n} of {SEEDS} pipelines changed, each holding one", technique.name);
     assert!(n > 0, "no copy drawn");
 
     let generator = of(Meaning::Generator);
-    let ty = generator.component.outputs[0].typed();
+    let ty = generator.node.outputs[0].typed();
     let mut more = lib.clone();
     let make = lib.listed(generator.name).unwrap().1.clone();
-    more.components_mut().insert(0, ("planted_more", make));
+    more.nodes_mut().insert(0, ("planted_more", make));
     let listing = move |p: &mut Port| {
         if p.typed() == ty {
             p.generators = Box::leak([&["planted_more"], p.generators].concat().into_boxed_slice());
         }
     };
     more.edges_mut().iter_mut().flat_map(|(_, ports)| ports).for_each(listing);
-    for (_, make) in more.components_mut() {
+    for (_, make) in more.nodes_mut() {
         let own = make.clone();
-        *make = mr_core::component_maker(move || {
+        *make = mr_core::node_maker(move || {
             let mut c = own();
             c.inputs.iter_mut().for_each(listing);
             c

@@ -1,0 +1,5 @@
+{
+  "does": "Temporal accumulation: each channel to last + weight · (colour - last), last the run before's result over a late edge.",
+  "reference": "references/history_reference",
+  "settles": 128
+}

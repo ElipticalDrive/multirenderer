@@ -1,0 +1,6 @@
+{
+  "does": "Reference: each channel c >= 0 to c (1 + c / white²) / (1 + c), in f32 operation by operation; its truth in f64.",
+  "job": {
+    "effect": "curve"
+  }
+}

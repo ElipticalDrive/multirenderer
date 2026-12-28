@@ -44,14 +44,14 @@ holds a section and never states it. A cost that grows is a warning, never an er
 |---|---|---|
 | [Principles](principles.md) | why: the vision, the values, and the philosophy every design is held against | A1–A16, P1–P9, V1–V13 |
 | [Vocabulary](vocabulary.md) | what each term means, and the words retired | O2–O13, O15–O24 |
-| [The program and its structure](program.md) | the Rust program that builds and runs the structure, its host and workers, and how nodes are wired | G1–G5, R1–R12, X2 |
+| [The pipeline's code and its pipeline](pipeline.md) | the Rust program that builds and runs the pipeline, its host and workers, and how nodes are wired | G1–G5, R1–R12, X2 |
 | [The boundary](boundary.md) | input and output nodes, the view, and the one form colour leaves the renderer in | G6, G9–G10, G19, G34 |
-| [Post-processing](post-processing.md) | the post effects the program runs after the structure | G7 |
+| [Post-processing](post-processing.md) | the post effects the pipeline's code runs after the pipeline | G7 |
 | [The world](world.md) | the world as one edge, and how its regions are loaded while the renderer runs | G8, G22–G23, G25–G33, G35 |
 | [What the world holds](world-parts.md) | the world's lights, what a point sees of them, its media and its textures | F9, G20–G21, G24 |
 | [Timing](timing.md) | when an edge's value arrives: sections, groups, late and asynchronous edges | G11–G18 |
 | [Asking and answering](asking.md) | how what an asynchronous edge carries is asked for and handed over | G36 |
-| [Keeping state](keeping-state.md) | what a section keeps when the structure changes, and what outlives it on disk | G37 |
+| [Keeping state](keeping-state.md) | what a section keeps when the pipeline changes, and what outlives it on disk | G37 |
 | [Edge types](edge-types.md) | data types on edges: what a type declares, what crosses, parts, identity | T1–T16 |
 | [Splitting and serialization](splitting-and-serialization.md) | how a type splits its data, and turns it into a stream and back | T20–T23 |
 | [Nodes](nodes.md) | what a node, a knob and a function state; scatters; work that creates work | N1–N12, O1 |
@@ -59,7 +59,7 @@ holds a section and never states it. A cost that grows is a warning, never an er
 | [Control, compilation and speed](compilation.md) | control, compile-time options, fusion, builds, and what speed demands | C1, C3–C18, S1–S7 |
 | [Correctness and ideal-ness](correctness.md) | the scale outputs are judged on, and what holds a pipeline, none being judged by another | Q1–Q6, Q16–Q21 |
 | [Node types and references](references.md) | what a node type is, the references its nodes are held against, and corner cases | Q7–Q10, Q14–Q15 |
-| [Checking a component](component-checks.md) | generators, rounding bounds, settling, regions and settings | Q11–Q13 |
+| [Checking a node](node-checks.md) | generators, rounding bounds, settling, regions and settings | Q11–Q13 |
 | [Validity and failure](validity-and-failure.md) | refusals before code is made, failures while running | L1–L8 |
 | [Gates and isolation](gates-and-isolation.md) | gates, what they simulate, and what stays isolated | I1–I6 |
 | [Features](features.md) | properties of the picture: supported, requested, never paid for unused | F1–F8 |

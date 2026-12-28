@@ -1,24 +1,24 @@
 //! What a node type giving a view's hits promises: the hit of a pixel lies at its distance along the
-//! ray of the camera the node gives, or, of a component giving none, of the camera it takes. So a
-//! component giving a pixel the hit of another's ray and not saying whose ray it was is found. Asked
-//! of every component of every type giving hits that the plain program's rays can feed (their camera,
-//! their query, their hits and the view), found by what the types state: the component stands beside
-//! those rays, and a planted node says how far each hit's point is from the sides of the cell it
-//! names.
+//! ray of the camera the node instance gives, or, of a node giving none, of the camera it takes. So
+//! a node giving a pixel the hit of another's ray and not saying whose ray it was is found. Asked
+//! of every node of every type giving hits that the plain pipeline's rays can feed (their camera,
+//! their query, their hits and the view), found by what the types state: the node stands beside
+//! those rays, and a planted node instance says how far each hit's point is from the sides of the
+//! cell it names.
 use std::any::TypeId;
 use std::collections::BTreeMap;
 
-use mr_core::check::placements;
+use mr_core::scoring::placements;
 use mr_core::meta::meaning;
-use mr_core::structure::{End, NodeSpec};
-use mr_core::{BuiltStructure, Component, Library, Meaning, Need, Options, UnitSpec};
-use mr_testing::{end, fed, frame_stored, link, made, node_of, rays, shown, structure, words};
+use mr_core::pipeline::{End, InstanceSpec};
+use mr_core::{BuiltPipeline, Node, Library, Meaning, Need, Options, UnitSpec};
+use mr_testing::{end, fed, run_stored, link, made, instance_of, rays, shown, pipeline, words};
 
 #[path = "sources/off_rays.rs"]
 mod off_rays;
 
 const SIZE: [u32; 2] = [64, 40];
-const FRAMES: usize = 4;
+const RUNS: usize = 4;
 /// How far from its cell's sides a hit's point may lie by rounding, in cells.
 const ROUNDED: f32 = 1e-3;
 
@@ -27,37 +27,37 @@ fn types() -> [TypeId; 3] {
     ["hits", "camera", "view"].map(|n| off_rays::off().inputs.iter().find(|i| i.name == n).expect("an input").typed())
 }
 
-/// The plain program's rays: the structure without what shades them, and where a value of each type
+/// The plain pipeline's rays: the pipeline without what shades them, and where a value of each type
 /// they read or give comes from.
-fn cast() -> (BuiltStructure, BTreeMap<TypeId, End>) {
-    let mut g = structure("plain");
+fn cast() -> (BuiltPipeline, BTreeMap<TypeId, End>) {
+    let mut g = pipeline("plain");
     let (last, prim) = (shown(&g).id.clone(), rays(&g).clone());
-    let hits = g.edges.iter().find(|e| e.to.node == last && e.from.node == prim.id).expect("the rays' hits read").from.clone();
-    let c = mr_parts::library().component(&prim.component).unwrap();
+    let hits = g.edges.iter().find(|e| e.to.instance == last && e.from.instance == prim.id).expect("the rays' hits read").from.clone();
+    let c = mr_parts::library().node(&prim.node).unwrap();
     let given = c.outputs.iter().find(|o| o.name == hits.port).unwrap().typed();
-    let read = g.edges.iter().filter(|e| e.to.node == prim.id);
+    let read = g.edges.iter().filter(|e| e.to.instance == prim.id);
     let mut from: BTreeMap<TypeId, End> = read.map(|e| (c.inputs.iter().find(|i| i.name == e.to.port).unwrap().typed(), e.from.clone())).collect();
     from.insert(given, hits);
-    g.nodes.retain(|n| n.id != last);
-    g.edges.retain(|e| e.to.node != last);
+    g.instances.retain(|n| n.id != last);
+    g.edges.retain(|e| e.to.instance != last);
     // What the shading alone read of the view is asked no more.
     g.inputs.iter_mut().for_each(|i| i.fields.retain(|(f, _)| ["w", "h"].contains(&f.as_str())));
     (g, from)
 }
 
-/// The components concerned: of each node type giving hits, those whose inputs can all come `from`
-/// the rays (no generator, which stands outside a structure).
-fn concerned(lib: &Library, from: &BTreeMap<TypeId, End>) -> Vec<(&'static str, Component)> {
+/// The nodes concerned: of each node type giving hits, those whose inputs can all come `from`
+/// the rays (no generator, which stands outside a pipeline).
+fn concerned(lib: &Library, from: &BTreeMap<TypeId, End>) -> Vec<(&'static str, Node)> {
     let [hits, ..] = types();
-    let fed = |c: &Component| c.inputs.iter().all(|i| i.need != Need::Always || from.contains_key(&i.typed()));
-    let all = lib.components().iter().map(|(n, make)| (*n, make()));
-    let node = |c: &Component| matches!(meaning(lib, c), Some(Meaning::Compared | Meaning::Reference));
-    all.filter(|(_, c)| node(c) && c.outputs.iter().any(|o| o.typed() == hits) && fed(c)).collect()
+    let fed = |c: &Node| c.inputs.iter().all(|i| i.need != Need::Always || from.contains_key(&i.typed()));
+    let all = lib.nodes().iter().map(|(n, make)| (*n, make()));
+    let instance = |c: &Node| matches!(meaning(lib, c), Some(Meaning::Compared | Meaning::Reference));
+    all.filter(|(_, c)| instance(c) && c.outputs.iter().any(|o| o.typed() == hits) && fed(c)).collect()
 }
 
-/// Of component `name` at each placement, the pixels of all frames whose hit is off the ray of the
+/// Of node `name` at each placement, the pixels of all runs whose hit is off the ray of the
 /// camera it gives, or of the one it takes where it gives none; with `taken`, of the one it takes.
-fn astray(lib: &Library, name: &str, c: &Component, taken: bool) -> Vec<usize> {
+fn astray(lib: &Library, name: &str, c: &Node, taken: bool) -> Vec<usize> {
     let [hits, camera, view] = types();
     let mut found = vec![];
     for place in placements(lib, c) {
@@ -66,8 +66,8 @@ fn astray(lib: &Library, name: &str, c: &Component, taken: bool) -> Vec<usize> {
             g.topology.units.push(UnitSpec::on(unit, &[device]));
         }
         let unit = place.unit.as_ref().map(|u| u.0.clone());
-        g.nodes.extend([NodeSpec { unit, api: Some(place.api.into()), ..node_of("tried", name) }, node_of("off", "off")]);
-        let mut edge = |from: &End, to: String| g.edges.push(mr_core::structure::EdgeSpec { from: from.clone(), ..link("x", &to) });
+        g.instances.extend([InstanceSpec { unit, api: Some(place.api.into()), ..instance_of("tried", name) }, instance_of("off", "off")]);
+        let mut edge = |from: &End, to: String| g.edges.push(mr_core::pipeline::EdgeSpec { from: from.clone(), ..link("x", &to) });
         for i in &c.inputs {
             if let Some(end) = from.get(&i.typed()) {
                 edge(end, format!("tried.{}", i.name));
@@ -83,20 +83,20 @@ fn astray(lib: &Library, name: &str, c: &Component, taken: bool) -> Vec<usize> {
             continue;
         };
         let mut p = fed(p);
-        let mut frame = || words::<BTreeMap<_, _>>(frame_stored(&mut p, SIZE).unwrap_or_else(|f| panic!("{name} ({}): {f}", place.shown))).remove("off").unwrap();
-        let off: Vec<u32> = (0..FRAMES).flat_map(|_| frame()).collect();
+        let mut run = || words::<BTreeMap<_, _>>(run_stored(&mut p, SIZE).unwrap_or_else(|f| panic!("{name} ({}): {f}", place.shown))).remove("off").unwrap();
+        let off: Vec<u32> = (0..RUNS).flat_map(|_| run()).collect();
         assert!(off.iter().any(|&w| f32::from_bits(w) != 0.0), "{name} ({}): no hit", place.shown);
         found.push(off.iter().filter(|&&w| f32::from_bits(w) > ROUNDED).count());
     }
     found
 }
 
-/// Each component's hits lie on the rays of the camera it gives; of one that gives a camera, not all
+/// Each node's hits lie on the rays of the camera it gives; of one that gives a camera, not all
 /// lie on those of the camera it takes: without the one it gives it would be found.
 #[test]
 fn hits_lie_on_the_rays_of_the_camera_given_with_them() {
     let mut lib = mr_parts::library();
-    lib.components_mut().push(("off", mr_core::component_maker(off_rays::off)));
+    lib.nodes_mut().push(("off", mr_core::node_maker(off_rays::off)));
     let [_, camera, _] = types();
     let (mut wrong, mut lending) = (vec![], 0);
     for (name, c) in concerned(&lib, &cast().1) {
@@ -114,5 +114,5 @@ fn hits_lie_on_the_rays_of_the_camera_given_with_them() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
-    assert!(lending > 0, "no component gives a camera with its hits");
+    assert!(lending > 0, "no node gives a camera with its hits");
 }

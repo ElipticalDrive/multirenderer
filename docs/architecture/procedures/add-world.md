@@ -5,7 +5,7 @@ setting of the world that has it.
 
 **Steps.**
 
-1. `scripts/new_component.py NAME --like worlds/PATTERN` copies a world's directory, renamed and
+1. `scripts/new_node.py NAME --like worlds/PATTERN` copies a world's directory, renamed and
    marked.
 2. State its settings, its cells (`Seeded`), its colours, its lights and sky, and what more it has
    (textures, media, transparency); it uses the features that these bring, and says so nowhere else.
@@ -13,7 +13,7 @@ setting of the world that has it.
    it the scene it is.
 4. Look at it: `multirenderer run spine --world=NAME image=file:NAME.ppm`.
 
-**Ends when** `scripts/check.py changed BASE` passes: `worlds` feeds it twice and runs a program in
+**Ends when** `scripts/check.py changed BASE` passes: `worlds` feeds it twice and runs a pipeline in
 it, `units` runs its own tests.
 
 **Never.** A world named by a renderer, or chosen by one. A default world.

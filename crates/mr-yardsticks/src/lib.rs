@@ -1,6 +1,6 @@
 //! Yardsticks: the spine (a pinhole camera over the small test world in a dense grid, walked cell
 //! by cell, shaded by material and face) written by hand as one Rust loop and as one WGSL shader,
-//! with no structure, no nodes and no compiler. They make the same pixels as the structure
+//! with no pipeline, no nodes and no compiler. They make the same pixels as the pipeline
 //! and measure what the system's generality costs against code written for the one case.
 //!
 //! They are measuring instruments, not parts: nothing in the library uses them, and they copy
@@ -169,7 +169,7 @@ pub fn cpu_frame(grid: &Grid, pose: Pose, screen: Screen, tmax: f32, out: &mut V
 }
 
 /// The order in which planes met at one distance are passed, least first: x, y, z of those the ray
-/// moves down along, then z, y, x of those it moves up along (the structure's `crossing::place`,
+/// moves down along, then z, y, x of those it moves up along (the pipeline's `crossing::place`,
 /// written out here since a yardstick draws on nothing of the library).
 fn place(a: usize, up: bool) -> usize {
     if up { 5 - a } else { a }

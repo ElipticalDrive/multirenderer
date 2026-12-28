@@ -24,7 +24,7 @@ fn sphere(count: usize) -> Vec<[f32; 3]> {
 /// directions as dense as the cosine of their angle to n. `s` itself where there is no orientation,
 /// `n` where s is opposite to it. The length of n + s is sqrt(2 (1 + n . s)), both being unit
 /// vectors, so along an axis every step is one a device rounds alike ([`occlusion_wgsl!`]). Where s
-/// is so nearly opposite that 1 + n . s keeps few digits, it is measured by its components.
+/// is so nearly opposite that 1 + n . s keeps few digits, it is measured by its nodes.
 #[inline]
 pub(crate) fn turned(n: [f32; 3], s: [f32; 3]) -> [f32; 3] {
     if n == [0.0; 3] {

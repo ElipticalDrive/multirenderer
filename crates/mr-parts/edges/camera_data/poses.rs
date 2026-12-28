@@ -5,7 +5,7 @@ use super::View;
 
 /// The views, of an output of `w` by `h`, each with why it is there.
 pub(crate) fn picked(w: u32, h: u32) -> Vec<(&'static str, View)> {
-    let view = |eye, target, fov, shift, frame| View { eye, target, w, h, fov, shift, frame, ..View::EMPTY };
+    let view = |eye, target, fov, shift, number| View { eye, target, w, h, fov, shift, number, ..View::EMPTY };
     vec![
         ("the eye on a corner of cells", view([2.0, 3.0, -4.0], [0.3, 0.7, 0.2], 60.0, 0.0, 1)),
         ("the eye on a face, looking level but for a slope of a thousandth", view([-6.0, 2.37, 3.61], [1.2, 2.3784, -0.7], 50.0, 0.0, 2)),

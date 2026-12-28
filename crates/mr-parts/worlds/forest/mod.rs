@@ -194,7 +194,7 @@ const SETTINGS: &[KnobDecl] = &[
     setting::seed(0.0, "the ground's waves, where the trees stand, their heights, their leaves and which edits"),
 ];
 
-/// The forest as a world the program feeds input nodes with.
+/// The forest as a world the pipeline feeds input nodes with.
 pub fn world() -> crate::World {
     crate::edges::the_world::world::<Shape>(
         "A forest: rolling ground (grass, soil), about `trees` trees per 100 columns, each a trunk one cell thin low to high tall and a ball of leaves canopy in radius with a `leaves` share filled, the rest holes (materials 1-5); then `edits` cells a value. Colours, a sky and side lights.",

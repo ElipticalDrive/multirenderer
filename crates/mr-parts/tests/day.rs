@@ -1,18 +1,18 @@
-//! A day's light in a frame: the spine shaded by shadow rays under the sun and sky of the
+//! A day's light in a run: the spine shaded by shadow rays under the sun and sky of the
 //! generators of an hour (`day_light`, `day_lights`) renders, and two hours give different
 //! images. A world with a sky (one feeding lights and sky) feeds the light of the same
 //! generator at its input's knobs of the same names.
 use mr_parts::image::Image;
-use mr_core::structure::Structure;
-use mr_core::Program;
+use mr_core::pipeline::Pipeline;
+use mr_core::CompiledPipeline;
 use mr_testing::{built, fed_by};
 use mr_parts::parts::{ChangesVolume, LightShares, LitShading, QueryHits, ViewCamera, VolumeQuery};
 
 const SCREEN: [u32; 2] = [64, 40];
 
-/// The third frame's image of the spine shaded by shadow rays at `hour`, 45 degrees north.
+/// The third run's image of the spine shaded by shadow rays at `hour`, 45 degrees north.
 fn at(hour: f64) -> Image {
-    let text = |s: &Structure| {
+    let text = |s: &Pipeline| {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1);
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         cam.view(view);
@@ -38,9 +38,9 @@ fn at(hour: f64) -> Image {
     };
     let (lib, day) = (mr_parts::library(), [("hour", hour), ("latitude", 45.0)]);
     let g = fed_by(&lib, &built(text), &[("sun", "day_light", &day), ("sky", "day_lights", &day)]);
-    let mut p = Program::compile_fed(&g, &lib, Default::default()).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_fed(&g, &lib, Default::default()).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
     mr_parts::set_size(&mut p, SCREEN).unwrap();
-    let out = p.frame_settled().unwrap();
+    let out = p.run_settled().unwrap();
     mr_parts::images(&out, Some(SCREEN)).remove(0).1
 }
 
@@ -49,7 +49,7 @@ fn two_hours_of_a_day_give_two_images() {
     let _keep = mr_core::Keep::new();
     let (morning, noon) = (at(8.5), at(12.0));
     assert_eq!(morning.rgb.len(), (SCREEN[0] * SCREEN[1]) as usize);
-    assert!(noon.rgb.iter().any(|&c| c != [0; 3]), "noon lights the frame");
+    assert!(noon.rgb.iter().any(|&c| c != [0; 3]), "noon lights the run");
     let changed = morning.rgb.iter().zip(&noon.rgb).filter(|(a, b)| a != b).count();
     eprintln!("changed {changed}/{} between hour 8.5 and noon", morning.rgb.len());
     assert!(changed > 0, "two hours give the same image");
@@ -60,8 +60,8 @@ fn generated(hour: f64, latitude: f64, day: f64) -> Vec<u32> {
     let lib = mr_parts::library();
     let g = built(|s| _ = s.output(s.input("light list").named("sun")).named("sun"));
     let g = fed_by(&lib, &g, &[("sun", "day_light", &[("hour", hour), ("latitude", latitude), ("day", day)])]);
-    let p = Program::compile_fed(&g, &lib, Default::default()).unwrap_or_else(|e| panic!("{e:?}"));
-    let out = mr_testing::frame_stored(&mut mr_testing::fed(p), [8, 8]).unwrap();
+    let p = CompiledPipeline::compile_fed(&g, &lib, Default::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let out = mr_testing::run_stored(&mut mr_testing::fed(p), [8, 8]).unwrap();
     out[0].1.to_vec()
 }
 
@@ -74,10 +74,10 @@ fn at_the_day(w: &mr_parts::World, lights: &mr_core::Port, words: Vec<u32>, said
     mr_core::input::prepared(lights, &mr_core::input::of_member(&knobs, "lighting.lights"), words)
 }
 
-/// The stored type of what structure `name` reads at `input` (a member of the world, as
+/// The stored type of what pipeline `name` reads at `input` (a member of the world, as
 /// `world.lighting.lights`).
 fn read_by(name: &str, input: &str) -> mr_core::Port {
-    let inputs = mr_parts::inputs_of(&mr_testing::structure(name));
+    let inputs = mr_parts::inputs_of(&mr_testing::pipeline(name));
     let shown = &inputs.iter().find(|i| i.0 == input).unwrap_or_else(|| panic!("{input}: {inputs:?}")).1;
     mr_core::input::stored_type(&mr_parts::library(), shown).expect("a stored type")
 }
@@ -85,7 +85,7 @@ fn read_by(name: &str, input: &str) -> mr_core::Port {
 #[test]
 fn a_world_with_a_sky_feeds_the_generators_light_at_its_knobs() {
     let _keep = mr_core::Keep::new();
-    // The types of the world's lighting as the structure lit by the world's sun reads them.
+    // The types of the world's lighting as the pipeline lit by the world's sun reads them.
     let ty = |input: &str| read_by("spine-lit-medium", input);
     let (lights, sky) = (ty("world.lighting.lights"), ty("world.lighting.sky").ty);
     let sun = lights.ty;
@@ -184,10 +184,10 @@ fn the_days_knobs_leave_the_worlds_own_direction_lights_unmoved() {
 }
 
 /// Each world whose lights move by its feed (a light of its list differing from one value to the
-/// next, the sun apart: it moves by the day's knobs), at least one: the lit frame of a shipped
-/// structure changes from frame to frame with it, the world's volume fixed.
+/// next, the sun apart: it moves by the day's knobs), at least one: the lit run of a shipped
+/// pipeline changes from run to run with it, the world's volume fixed.
 #[test]
-fn a_world_feeding_a_light_that_moves_changes_the_lit_frame() {
+fn a_world_feeding_a_light_that_moves_changes_the_lit_run() {
     let _keep = mr_core::Keep::new();
     let lights = read_by("spine", "world.lighting.lights");
     let n = lights.stored.expect("stored").words;
@@ -206,18 +206,18 @@ fn a_world_feeding_a_light_that_moves_changes_the_lit_frame() {
         })
         .collect();
     assert!(!moving.is_empty(), "no world's lights move by its feed");
-    let (lib, g) = (mr_parts::library(), mr_testing::structure("spine"));
+    let (lib, g) = (mr_parts::library(), mr_testing::pipeline("spine"));
     let options = mr_core::Options { ..Default::default() };
     for &world in &moving {
-        if let Some(program) = mr_testing::compiled(&g, &lib, options) {
-            let p = program.unwrap_or_else(|e| panic!("{e:?}"));
+        if let Some(compiled_pipeline) = mr_testing::compiled(&g, &lib, options) {
+            let p = compiled_pipeline.unwrap_or_else(|e| panic!("{e:?}"));
             let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), world.to_string())).collect();
             let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
             let mut fed = mr_parts::Fed::of(p, feeder);
             mr_parts::set_size(&mut fed, SCREEN).unwrap();
-            let mut frame = || mr_parts::images(&fed.frame_settled().unwrap(), Some(SCREEN)).remove(0).1;
-            let (_, second, third) = (frame(), frame(), frame());
-            assert_ne!(second.rgb, third.rgb, "{world}: a light moved, the frame did not");
+            let mut run = || mr_parts::images(&fed.run_settled().unwrap(), Some(SCREEN)).remove(0).1;
+            let (_, second, third) = (run(), run(), run());
+            assert_ne!(second.rgb, third.rgb, "{world}: a light moved, the run did not");
         }
     }
 }

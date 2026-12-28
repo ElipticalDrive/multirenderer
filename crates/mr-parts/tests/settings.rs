@@ -1,16 +1,16 @@
 //! A knob's value as code reads it: a value between a knob's steps reads as its nearest step, on
-//! every API a component has code in, compiled and set live alike (the one rounding of the core,
+//! every API a node has code in, compiled and set live alike (the one rounding of the core,
 //! [`mr_core::KnobDecl::rounded`]).
-use mr_core::{InputElement, Program};
+use mr_core::{InputElement, CompiledPipeline};
 use mr_testing::{built, unopened};
 use mr_parts::parts::Tone;
 
 /// The library, the vignette's knob `strength` given steps of 1/256.
 fn library() -> mr_core::Library {
     let mut lib = mr_parts::library();
-    let mut c = lib.component("vignette").expect("the vignette");
+    let mut c = lib.node("vignette").expect("the vignette");
     c.knobs.iter_mut().filter(|k| k.name == "strength").for_each(|k| k.step = 1.0 / 256.0);
-    mr_testing::remade(&mut lib, "vignette", mr_core::component_maker(move || c.clone()));
+    mr_testing::remade(&mut lib, "vignette", mr_core::node_maker(move || c.clone()));
     lib
 }
 
@@ -29,7 +29,7 @@ fn darkened(api: &str, native: bool, compiled: f64, live: &[f64]) -> Option<Vec<
         dark.view(view);
         s.output(dark.colour).named("o");
     });
-    let mut p = match Program::compile(&g, &library()) {
+    let mut p = match CompiledPipeline::compile(&g, &library()) {
         Ok(p) => p,
         Err(e) if unopened(&e) => return None,
         Err(e) => panic!("{e:?}\n{g}"),
@@ -38,7 +38,7 @@ fn darkened(api: &str, native: bool, compiled: f64, live: &[f64]) -> Option<Vec<
     // Colours of every pixel, each channel another value in [0, 2).
     let colours = (0..16 * 12 * 3).map(|i: u32| ((i * 37 % 101) as f32 / 50.0).to_bits()).collect();
     p.set_input("colours", &InputElement::of("field of colours", &[]), colours).unwrap();
-    let words = |p: &mut Program| p.next_stored().unwrap().into_iter().find(|o| o.0 == "o").expect("o").1.to_vec();
+    let words = |p: &mut CompiledPipeline| p.next_stored().unwrap().into_iter().find(|o| o.0 == "o").expect("o").1.to_vec();
     let mut out = vec![words(&mut p)];
     for &v in live {
         p.set_knob("dark", "strength", v).unwrap();
@@ -57,7 +57,7 @@ fn a_value_between_steps_reads_as_its_nearest_step_on_every_api_compiled_and_liv
     let step = 1.0 / 256.0;
     let (low, high) = (0.25, 0.5);
     let mut ran = vec![];
-    for (api, _) in &lib.component("vignette").expect("the vignette").code {
+    for (api, _) in &lib.node("vignette").expect("the vignette").code {
         let native = lib.apis().iter().find(|(a, _)| a == api).expect("a known API").1.facts.native;
         let Some(at_low) = darkened(api, native, low, &[]) else { continue };
         let between = darkened(api, native, low + 0.4 * step, &[]).unwrap();

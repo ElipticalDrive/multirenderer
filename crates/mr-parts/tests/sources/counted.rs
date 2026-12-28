@@ -1,18 +1,18 @@
-//! A renderer built through its host in the tests whose program states knobs of its own: how many
+//! A renderer built through its host in the tests whose pipeline states knobs of its own: how many
 //! tallies it makes, each counting its runs, and, where there are more than four, by how much a last
 //! one counts. One tally stands apart, made before them.
 use std::sync::Arc;
 
 use mr_core::{
     KnobDecl,
-    structure::{Build, Conversion, Structure},
+    pipeline::{Build, Conversion, Pipeline},
 };
 use mr_parts::{
     edges::{camera_data::View, field::{Field, Value}},
     image::Rgb,
 };
 
-/// What every tally reads: outputs whose nodes share one are made together, one run each frame.
+/// What every tally reads: outputs whose nodes share one are made together, one run each run.
 mod black {
     use super::*;
 
@@ -71,8 +71,8 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
-        // Every tally runs every frame, though nothing it reads changes.
+    fn build(&self, s: &Pipeline) {
+        // Every tally runs every run, though nothing it reads changes.
         let view = s.input("camera data").named("view").field("w", 8).field("h", 4).field("skip_unchanged", 0).holding::<View>();
         let black = s.add(black::Black).named("black").view(view);
         let apart = s.add(Tally { by: 0.0625, runs: 0 }).named("apart").under(black.colour);

@@ -1,23 +1,24 @@
-//! Values and states: a slot's forms, a node's state, and their way between host and engines.
+//! Values and states: a slot's forms, a node instance's state, and their way between host and
+//! engines.
 
 use std::sync::Arc;
 
-use crate::{DynNode, Value, asynchronous, backend::Buf, scheduler::waiting};
-use super::{HostWords, Program, Slot, StateCopy};
+use crate::{DynInstance, Value, asynchronous, backend::Buf, scheduler::waiting};
+use super::{HostWords, CompiledPipeline, Slot, StateCopy};
 
-impl Program {
-    /// Node `n`'s state as words: its owner's copy, or its node object's words when it takes
-    /// them back; else why it cannot be copied.
+impl CompiledPipeline {
+    /// Node instance `n`'s state as words: its owner's copy, or its node instance object's words
+    /// when it takes them back; else why it cannot be copied.
     pub(super) fn state_words(&mut self, n: usize) -> Result<Vec<Vec<u32>>, String> {
         match self.states[n].owner {
             Some(o) => {
                 self.state_on(o, n);
                 Ok(self.copied_back(o, n))
             }
-            None if self.dynamic[n].takes_words() => Ok(self.with_node(n, |d| d.words())),
+            None if self.dynamic[n].takes_words() => Ok(self.with_instance(n, |d| d.words())),
             None => Err(format!(
-                "its state is held in the node object of `{}`, which takes no words, so it cannot be copied",
-                self.plan.nodes[n].id
+                "its state is held in the node instance object of `{}`, which takes no words, so it cannot be copied",
+                self.plan.instances[n].id
             )),
         }
     }
@@ -72,8 +73,8 @@ impl Program {
         }
     }
 
-    /// Gives node `n` back its state from its owner's words if they changed since (a wait for
-    /// the device), so a native call of its open functions sees what the owner wrote.
+    /// Gives node instance `n` back its state from its owner's words if they changed since (a wait
+    /// for the device), so a native call of its open functions sees what the owner wrote.
     pub(super) fn take_back(&mut self, n: usize) {
         let state = &mut self.states[n];
         let Some(owner) = state.owner else {
@@ -84,26 +85,27 @@ impl Program {
         }
         state.stale = false;
         let words = self.copied_back(owner, n);
-        self.with_node(n, |d| d.take_words(words));
+        self.with_instance(n, |d| d.take_words(words));
     }
 
-    /// The words of engine `e`'s copy of node `n`'s state, read back (a wait per binding).
+    /// The words of engine `e`'s copy of node instance `n`'s state, read back (a wait per binding).
     pub(super) fn copied_back(&mut self, e: usize, n: usize) -> Vec<Vec<u32>> {
         let buffers = self.states[n].copies[&e].buffers.clone();
         buffers.iter().map(|(buf, w)| self.download(e, buf, *w)).collect()
     }
 
-    /// `work` on node `n`'s object, outside its functions: a crash in it names the node.
-    pub(super) fn with_node<T>(&mut self, n: usize, work: impl FnOnce(&mut dyn DynNode) -> T) -> T {
+    /// `work` on node instance `n`'s object, outside its functions: a crash in it names the node
+    /// instance.
+    pub(super) fn with_instance<T>(&mut self, n: usize, work: impl FnOnce(&mut dyn DynInstance) -> T) -> T {
         self.inside = Some(n);
         let out = work(&mut *self.dynamic[n]);
         self.inside = None;
         out
     }
 
-    /// The empty value node `z` ([`Program::plan`]'s `empty`) is made of.
+    /// The empty value node instance `z` ([`CompiledPipeline::plan`]'s `empty`) is made of.
     pub(super) fn empty_value(&self, z: usize) -> Value {
-        (self.plan.nodes[z].decl.outputs[0].empty.expect("a type with an empty value").native)()
+        (self.plan.instances[z].decl.outputs[0].empty.expect("a type with an empty value").native)()
     }
 
     /// Slot `slot`'s value in its stored form, its Rust value made if only that is there.
@@ -181,12 +183,12 @@ impl Program {
         Some(lent.swap_remove(k).1)
     }
 
-    /// What node `n`, just called, handed on where it lives is in its slots: there, on the engine of
-    /// that back end, else read back from it. Whoever gives it is told which back end alone reads
-    /// each here, so that it knows how to give the next.
+    /// What node instance `n`, just called, handed on where it lives is in its slots: there, on the
+    /// engine of that back end, else read back from it. Whoever gives it is told which back end
+    /// alone reads each here, so that it knows how to give the next.
     pub(super) fn hold_arrived(&mut self, n: usize) {
         let Some(there) = asynchronous::arrived_there(self.dynamic[n].as_mut()) else { return };
-        let slots = self.plan.nodes[n].slots.clone();
+        let slots = self.plan.instances[n].slots.clone();
         // What arrived before is read by nothing any more, a late edge having it already: its maker
         // may write it again from now on, not only once the next run is under way here.
         slots.iter().for_each(|&s| self.last[s].held.clear());
@@ -213,7 +215,7 @@ impl Program {
         if self.host_reads.contains(&slot) || port.changes.is_some() || port.stored.is_none() || port.form_asked().is_some() {
             return None;
         }
-        let readers = (0..self.plan.nodes.len()).filter(|&n| self.plan.nodes[n].bound.contains(&Some(slot)));
+        let readers = (0..self.plan.instances.len()).filter(|&n| self.plan.instances[n].bound.contains(&Some(slot)));
         let mut on: Vec<usize> = readers.flat_map(|n| self.exec[n].iter().copied()).collect();
         on.sort_unstable();
         on.dedup();
@@ -247,12 +249,12 @@ impl Program {
         count
     }
 
-    /// Makes node `m`'s state current as words on engine `e`: from its words when they
+    /// Makes node instance `m`'s state current as words on engine `e`: from its words when they
     /// changed, or once where `e` owns its state; where another engine owns it, from the
     /// owner's copy through the host (one wait) whenever the owner's functions changed it
     /// since.
     pub(super) fn state_on(&mut self, e: usize, m: usize) {
-        // A shadow's state is given at the run's start ([`Program::carry_open`]).
+        // A shadow's state is given at the run's start ([`CompiledPipeline::carry_open`]).
         if self.plan.shadow.contains_key(&m) {
             return;
         }
@@ -272,11 +274,11 @@ impl Program {
             return;
         }
         let owned = self.states[m].owner == Some(e);
-        let version = if owned { 0 } else { self.with_node(m, |d| d.words_version()) };
+        let version = if owned { 0 } else { self.with_instance(m, |d| d.words_version()) };
         let held = self.states[m].copies.get(&e).and_then(|c| c.version);
         if held != Some(version) {
             if owned {
-                let words = self.with_node(m, |d| d.words());
+                let words = self.with_instance(m, |d| d.words());
                 let buffers = self.upload_all(e, &words);
                 let copy = self.states[m].copies.entry(e).or_default();
                 copy.buffers = buffers;
@@ -286,7 +288,7 @@ impl Program {
                 // and may be kept.
                 let sent = |c: &StateCopy| !c.sent.is_empty() && c.sent.len() == c.buffers.len();
                 let since = held.filter(|_| self.options.write_changed && self.states[m].copies.get(&e).is_some_and(sent));
-                let words = self.with_node(m, |d| match since {
+                let words = self.with_instance(m, |d| match since {
                     Some(v) => d.words_since(v),
                     None => d.words().into_iter().map(Some).collect(),
                 });
@@ -295,9 +297,9 @@ impl Program {
         }
     }
 
-    /// Makes engine `e`'s copy of node `m`'s state (one following words written elsewhere)
-    /// hold `words`, of version `version`, each binding sent as [`Program::send`] does over
-    /// the words last sent into it; one of `None` unchanged since then, left as it is.
+    /// Makes engine `e`'s copy of node instance `m`'s state (one following words written elsewhere)
+    /// hold `words`, of version `version`, each binding sent as [`CompiledPipeline::send`] does
+    /// over the words last sent into it; one of `None` unchanged since then, left as it is.
     fn send_state(&mut self, e: usize, m: usize, words: Vec<Option<Vec<u32>>>, version: u64) {
         let copy = self.states[m].copies.entry(e).or_default();
         let buffers = std::mem::take(&mut copy.buffers);
@@ -320,8 +322,8 @@ impl Program {
         copy.version = Some(version);
     }
 
-    /// Puts `words` on engine `e` as `what` (see [`Program::send`]), over the buffer and words
-    /// it last sent there; returns the buffer.
+    /// Puts `words` on engine `e` as `what` (see [`CompiledPipeline::send`]), over the buffer and
+    /// words it last sent there; returns the buffer.
     pub(super) fn cross(&mut self, e: usize, what: HostWords, words: Vec<u32>) -> Buf {
         let kept = self.host_words.remove(&(what, e));
         if let (Some((buf, _)), HostWords::Value(slot)) = (&kept, what) {

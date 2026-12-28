@@ -1,11 +1,11 @@
-//! A renderer built through its host in the tests with a component of its own: the world's
+//! A renderer built through its host in the tests with a node of its own: the world's
 //! exposed faces met by each pixel's ray through a grid, the nearest wins, shaded, then taken
-//! along the tone curve `own_curve`, a component this program defines.
+//! along the tone curve `own_curve`, a node this pipeline defines.
 use std::any::TypeId;
 
 use mr_core::{
-    Component, DynNode, FnDecl, Io, KnobDecl,
-    structure::{Build, Structure},
+    Node, DynInstance, FnDecl, Io, KnobDecl,
+    pipeline::{Build, Pipeline},
 };
 use mr_parts::{
     edges::{camera_data, field},
@@ -25,24 +25,24 @@ pub fn curved(c: f32, white: f64) -> f32 {
 }
 
 /// A node of `own_curve`: the colour its knob brings to 1.
-struct Node {
+struct NodeInstance {
     white: f64,
 }
 
-impl DynNode for Node {
+impl DynInstance for NodeInstance {
     fn call(&mut self, _: usize, io: &mut Io) {
-        field::map::run(self, io, (In::colour, Out::colour), |node, _, _, c: &Rgb| Rgb(c.map(|c| curved(c, node.white))));
+        field::map::run(self, io, (In::colour, Out::colour), |instance, _, _, c: &Rgb| Rgb(c.map(|c| curved(c, instance.white))));
     }
 }
 
 /// A node of `own_curve` bringing `white` to 1.
-pub fn node(white: f64) -> Box<dyn DynNode> {
-    Box::new(Node { white })
+pub fn instance(white: f64) -> Box<dyn DynInstance> {
+    Box::new(NodeInstance { white })
 }
 
-/// The component this program defines: a tone curve, compared with the library's reference of
+/// The node this pipeline defines: a tone curve, compared with the library's reference of
 /// it.
-pub fn component() -> Component {
+pub fn node() -> Node {
     let white = KnobDecl {
         name: "white",
         default: Some(2.0),
@@ -50,17 +50,15 @@ pub fn component() -> Component {
         range: Some((0.5, 16.0)),
         ..KnobDecl::NONE
     };
-    Component {
+    Node {
         is: Some(TypeId::of::<Tone>()),
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         knobs: vec![white],
         functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("curved", In::colour, In::view, Out::colour, &camera_data::PIXELS) }],
         tested: mr_core::tested_by(parts::Tone::ToneReference),
-        ..Component::new(
-            "A tone curve of the program's own: each channel c >= 0 to c (1 + c / white²) / (1 + c).",
-            mr_core::node_maker(|k| node(k.get("white"))),
-        )
+        doc: "A tone curve of the pipeline's own: each channel c >= 0 to c (1 + c / white²) / (1 + c).",
+        ..Node::new(mr_core::instance_maker(|k| instance(k.get("white"))))
     }
 }
 
@@ -70,7 +68,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("camera data")
             .named("view")
             .field("w", 320)
@@ -83,7 +81,7 @@ impl Build for Renderer {
         let raster = s.add(FaceHits::FaceRaster).named("raster");
         let shade = s.add(Shading::FaceShade).named("shade");
         let outline = s.add(parts::Tone::EdgeOutline).named("outline");
-        let curve = s.own_node("own_curve", component).named("curve").knob("white", WHITE);
+        let curve = s.own_instance("own_curve", node).named("curve").knob("white", WHITE);
         cam.view(view);
         exposed.changes(world);
         raster.camera(cam.camera);

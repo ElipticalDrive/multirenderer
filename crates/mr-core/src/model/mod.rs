@@ -1,6 +1,6 @@
 //! What a part declares about itself: ports typed by the value they carry, knobs, and per
 //! function the facts the system needs to drive it (domain, reads, writes, purity, APIs). The
-//! system holds no list of types or components; it compares what parts declare.
+//! system holds no list of types or nodes; it compares what parts declare.
 use std::any::{Any, TypeId};
 
 mod port;
@@ -18,9 +18,9 @@ mod role;
 mod stored;
 mod knobs;
 mod function;
-mod component;
-mod node_type;
 mod node;
+mod node_type;
+mod instance;
 mod library;
 
 pub use port::*;
@@ -39,7 +39,7 @@ pub use role::{InputRole, OutputRole, PortRole, Role};
 pub use stored::*;
 pub use knobs::*;
 pub use function::*;
-pub use component::*;
-pub use node_type::*;
 pub use node::*;
+pub use node_type::*;
+pub use instance::*;
 pub use library::*;

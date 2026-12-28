@@ -8,10 +8,10 @@ pick edge prim.hits shade.hits
 menu edge prim.hits shade.hits
 wait 0.5 s
 shot target/editor/g-menu-edge.png
-pick node prim
-menu node prim
+pick instance prim
+menu instance prim
 wait 0.5 s
-shot target/editor/g-menu-node.png
+shot target/editor/g-menu-instance.png
 menu out prim.hits
 wait 0.5 s
 shot target/editor/g-menu-port.png

@@ -4,11 +4,11 @@
 //! label it keeps; another of one edited while it runs, whose label is another too, though the node
 //! holds the same.
 use mr_core::{
-    Component, Domain, DynNode, FnDecl, Io, Library, OutputRole, Port, Program, Read, Value, Write,
+    Node, Domain, DynInstance, FnDecl, Io, Library, OutputRole, Port, CompiledPipeline, Read, Value, Write,
     far::Code, label::Label, model::Access,
 };
 use mr_parts::feed::{Fed, Feeder};
-use mr_core::structure::Part as _;
+use mr_core::pipeline::Part as _;
 
 mr_core::roles! { in { changes } out { out } }
 
@@ -16,7 +16,7 @@ mr_core::parts! { Planted { Folds = "folds" } }
 
 /// Counts the values it folded.
 struct Folds(u32);
-impl DynNode for Folds {
+impl DynInstance for Folds {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
         io.write(Out::out, self.0);
@@ -36,7 +36,7 @@ fn changes() -> Port {
 
 /// The library with `folds`, its code of a planted digest.
 fn library() -> Library {
-    let folds = Component {
+    let folds = Node {
         inputs: vec![Port { name: "changes", ..changes() }],
         outputs: vec![num("out").labelled()],
         functions: vec![FnDecl {
@@ -45,22 +45,23 @@ fn library() -> Library {
             apis: mr_parts::library().native_apis(),
             ..FnDecl::new("fold", Domain::Once)
         }],
-        ..Component::new("Counts the values it folded.", mr_core::node_maker(|_| Box::new(Folds(0))))
+        doc: "Counts the values it folded.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Folds(0))))
     }
     .passive();
     let mut lib = mr_parts::library();
-    lib.components_mut().push((Planted::Folds.name(), mr_core::component_maker(move || folds.clone())));
+    lib.nodes_mut().push((Planted::Folds.name(), mr_core::node_maker(move || folds.clone())));
     lib.with_code(Code::of(&[("folds", "d")], &[("folds", &["folds"])], &[], &[]))
 }
 
 /// `folds` fed world `world`.
 fn fed(world: &str) -> Fed {
-    let s = mr_core::Structure::default();
+    let s = mr_core::Pipeline::default();
     let folds = s.add(Planted::Folds).named("folds");
     folds.read(In::changes, s.input(&changes().category_name()).named("world"));
     s.output(folds.out(Out::out)).named("out");
-    let program = Program::compile(&s.built().unwrap(), &library()).unwrap_or_else(|e| panic!("{e:?}"));
-    Fed::with(program, world).unwrap()
+    let compiled = CompiledPipeline::compile(&s.built().unwrap(), &library()).unwrap_or_else(|e| panic!("{e:?}"));
+    Fed::with(compiled, world).unwrap()
 }
 
 /// The names of the worlds with changes to give, each as it stands and, where it has the setting,
@@ -76,8 +77,8 @@ fn worlds() -> Vec<(&'static str, bool)> {
 const EDITS: &str = "edits";
 
 fn label(f: &mut Fed) -> Label {
-    f.frame().unwrap();
-    f.program.labels()[0].2.clone().unwrap()
+    f.run_once().unwrap();
+    f.compiled.labels()[0].2.clone().unwrap()
 }
 
 /// The next value of the changes `feeder` gives.
@@ -92,7 +93,7 @@ fn a_world_joined_after_a_swap_keeps_its_label_where_it_is_its_first_value() {
         let of = || {
             let mut f = fed(world);
             // A feeder beside it, giving the same values.
-            let mut beside = Feeder::of_world(&f.program.inputs(), world).unwrap();
+            let mut beside = Feeder::of_world(&f.compiled.inputs(), world).unwrap();
             for feeder in [&mut f.feeder, &mut beside] {
                 (0..usize::from(edited)).for_each(|_| feeder.set("world", EDITS, 24.0).unwrap());
             }
@@ -101,10 +102,10 @@ fn a_world_joined_after_a_swap_keeps_its_label_where_it_is_its_first_value() {
         let ((mut f, mut beside), mut again) = (of(), of().0);
         let first = value(&mut beside);
         let labels = [label(&mut f), label(&mut f), label(&mut f)];
-        assert_eq!(labels, [label(&mut again), label(&mut again), label(&mut again)], "{world}: two programs");
+        assert_eq!(labels, [label(&mut again), label(&mut again), label(&mut again)], "{world}: two pipelines");
         assert_eq!([labels[0] == labels[1], labels[1] == labels[2]], [!edited; 2], "{world}: edited {edited}");
         (0..2).for_each(|_| _ = value(&mut beside));
-        f.program.start_over("folds").unwrap();
+        f.compiled.start_over("folds").unwrap();
         let after = label(&mut f);
         let same = beside.values(&["world".into()]).remove(0).2 == first;
         assert_eq!(after == labels[0], same, "{world}: edited {edited}");

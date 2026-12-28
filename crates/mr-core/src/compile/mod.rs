@@ -1,39 +1,41 @@
-//! The compiler: checks a structure against what its parts declare, orders every node's functions
-//! from the facts they state, places them on back ends (an API on one of its unit's devices),
-//! fuses what the general rules allow, and runs the rest with every output stored.
+//! The compiler: checks a pipeline against what its parts declare, orders every node instance's
+//! functions from the facts they state, places them on back ends (an API on one of its unit's
+//! devices), fuses what the general rules allow, and runs the rest with every output stored.
 //!
 //! The order is the general rule: a function runs after the writers of what it reads (the
-//! producers of its inputs; within a node, the functions writing the state it reads). A cycle
-//! of such dependencies that no iterated edge breaks makes the structure invalid.
+//! producers of its inputs; within a node instance, the functions writing the state it reads). A
+//! cycle of such dependencies that no iterated edge breaks makes the pipeline invalid.
 //!
-//! Placement: a node's functions run on its back end, its device opened once it is known that
-//! something reads what runs there (`Demand`). An open function runs where its caller
+//! Placement: a node instance's functions run on its back end, its device opened once it is known
+//! that something reads what runs there (`Demand`). An open function runs where its caller
 //! does, compiled into it, so its provider needs code for the caller's API; its state reaches
-//! the caller through the node's own words ([`crate::DynNode::words`]) when the caller's API
-//! holds words. A stored value read by another back end than wrote it crosses through its
-//! type's stored form; Rust values need no crossing between native APIs.
+//! the caller through the node instance's own words ([`crate::DynInstance::words`]) when the
+//! caller's API holds words. A stored value read by another back end than wrote it crosses through
+//! its type's stored form; Rust values need no crossing between native APIs.
 //!
-//! Control on the device: consecutive calls on one back end holding words run as one batch,
+//! Control on the device: consecutive calls on one back end holding words go as one run of calls,
 //! driven from its device. A count the device wrote (items emitted) is read there by the next
 //! call, with no wait for the host; the checks (did an emission outgrow its room, does a state
-//! need to grow) are made once at the batch's end, in one wait, and the batch runs again from the
-//! state it started with when one fails. The host waits only at a batch's end and where a value
-//! crosses to it.
+//! need to grow) are made once at the run of calls' end, in one wait, and the run of calls is made
+//! again from the state it started with when one fails. The host waits only at a run of calls' end
+//! and where a value crosses to it.
 //!
 //! What nothing reads is left out: a pure function writing only values (no state, no open
 //! function) of which no function that runs reads one, and none is an output, observed or fed
-//! back by rounds, is neither built nor run, in every form and on every back end. Of a function
+//! back by rounds, is neither built nor run, in every code and on every back end. Of a function
 //! that runs, an output nothing reads is written nowhere ([`Write::Unread`]): built code binds,
-//! gathers and joins nothing for it, and a node's own code is told ([`crate::Io::wanted`]).
+//! gathers and joins nothing for it, and a node instance's own code is told
+//! ([`crate::Io::wanted`]).
 //!
-//! Fusion (on unless [`Options::fuse`] is off; every valid structure runs either way): a function
+//! Fusion (on unless [`Options::fuse`] is off; every valid pipeline runs either way): a function
 //! over a grid reading an input at its own index computes it in place, calling the writer
 //! compiled in, when the writer is a pure function over the same grid (its extent stated by the
-//! same shape from the same value, or from the knobs of the one node both are of) writing that one value and reading nothing but at its own
-//! index or by calling, both run on the same one back end and the same unit's cores, and
-//! its API states it can (`ApiFacts::fuses`). A fused value is still stored for every other
-//! reader and output; a writer whose every read is fused is not run. The structure decides per
-//! edge (`fuse`, `apart`, or the rule's choice), and [`Program::edges`] shows the outcome.
+//! same shape from the same value, or from the knobs of the one node instance both are of) writing
+//! that one value and reading nothing but at its own index or by calling, both run on the same one
+//! back end and the same unit's cores, and its API states it can (`ApiFacts::fuses`). A fused value
+//! is still stored for every other reader and output; a writer whose every read is fused is not
+//! run. The pipeline decides per edge (`fuse`, `apart`, or the rule's choice), and
+//! [`CompiledPipeline::edges`] shows the outcome.
 //!
 //! Rounds: an edge marked `iterated` (carrying a set of emitted items) closes a cycle in the
 //! run. Its body (the functions on a path from a reader of the input it binds to the writer
@@ -55,32 +57,32 @@
 //! elements of the new size where it is read; both made through its stored form. A late edge
 //! carrying open functions binds its input to a shadow of its source ([`Plan::shadow`]): the
 //! same functions over the source's state as it stood at the end of the run before (and so
-//! for every node they call), the state given at each run's start, copied only where it is
+//! for every node instance they call), the state given at each run's start, copied only where it is
 //! written in place before a caller runs; natively the source's own value of the run before,
 //! which holds the state it was made over. In the first run it is the empty value its type
 //! states ([`crate::Empty`]). A type with neither an empty value nor a stored form, or open
 //! functions whose type states none, is a type mismatch on a late edge.
 //!
 //! Asynchronous edges: an edge marked `async` hands its input each value its producer (the
-//! part of the structure joined to its source by other edges, run as a program of its own by the
-//! scheduler) finished, in one run each, oldest first, and the empty value of its
+//! part of the pipeline joined to its source by other edges, run as a compiled pipeline of its own
+//! by the scheduler) finished, in one run each, oldest first, and the empty value of its
 //! type in a run in which none arrived; the reader never waits for it. A producer takes
-//! asynchronous edges as the caller's part does, one value a run of its program. The input must
-//! declare it takes one. Open functions arrive as the state words of the nodes they are made
-//! over, which the reading program makes again (`arrived_shadows`). See the `asynchronous`
+//! asynchronous edges as the caller's section does, one value a run of its pipeline. The input must
+//! declare it takes one. Open functions arrive as the state words of the node instances they are
+//! made over, which the reading pipeline makes again (`arrived_shadows`). See the `asynchronous`
 //! module. Two producers provably in lockstep are one part, the edges between them ordinary ones
 //! inside it, which the rules above then fuse or store; [`EdgeShown::lockstep`] shows the outcome,
 //! or why the two stay apart (the `lockstep` module).
 //!
-//! Observed edges (`observe NAME` in the structure, or [`Program::observe`] on a running
-//! program): the slot an observed edge's input reads (a late edge's own slot, an arriving
+//! Observed edges (`observe NAME` in the pipeline, or [`CompiledPipeline::observe`] on a running
+//! compiled pipeline): the slot an observed edge's input reads (a late edge's own slot, an arriving
 //! value, the last gate's; an iterated edge's source, joined after the rounds) is an output of
-//! the program like an output node's, so it is stored even where its reader fuses it. An
-//! observed open function is called each run on a native engine its node runs on and its
-//! callable value handed out ([`Program::handle`]); where its node runs only in an API holding
-//! words, why not is said. An observed value knows the grid its writer wrote it over, past
-//! gates, arrivals and late edges too. An edge a producer reads is observed by the producer's
-//! program, each value it finished reaching the caller as an asynchronous edge's does
+//! the pipeline like an output node's, so it is stored even where its reader fuses it. An
+//! observed open function is called each run on a native engine its node instance runs on and its
+//! callable value handed out ([`CompiledPipeline::handle`]); where its node instance runs only in
+//! an API holding words, why not is said. An observed value knows the grid its writer wrote it
+//! over, past gates, arrivals and late edges too. An edge a producer reads is observed by the
+//! producer's pipeline, each value it finished reaching the caller as an asynchronous edge's does
 //! (the value arrived this run, else the empty value), never holding the producer.
 //!
 //! Every rule is stated over the facts of an API (`ApiFacts`); no device kind or API is named
@@ -106,12 +108,12 @@ mod kept_data;
 mod labels;
 mod late;
 mod native;
-mod nodes;
+mod node_instances;
 mod options;
 mod order;
 mod over_gates;
 mod place;
-mod program;
+mod compiled;
 mod rounds;
 mod run;
 mod settings;
@@ -126,7 +128,7 @@ mod sourced;
 mod take_over;
 mod turns;
 mod unchanged;
-mod batch;
+mod run_of_calls;
 mod values;
 #[cfg(test)]
 mod back_tests;
@@ -148,10 +150,10 @@ mod tests;
 use std::{collections::{BTreeMap, HashMap, HashSet}, sync::Arc};
 
 use crate::{
-    DynNode, Library, Value,
+    DynInstance, Library, Value,
     asynchronous::{self, Feed, Producer},
-    backend::{Bind, Buf, Built, Plan, PlanNode},
-    structure::BuiltStructure,
+    backend::{Bind, Buf, Built, Plan, PlanInstance},
+    pipeline::BuiltPipeline,
     input::InputSet,
     renderer::Knob,
     scheduler::{Placed, Scheduler},
@@ -176,10 +178,10 @@ pub use unchanged::SKIP_UNCHANGED;
 pub(crate) use ahead::{Ahead, Wanted};
 pub(crate) use arrived::arrived_id;
 pub(crate) use entered::Arrivals;
-pub(crate) use program::{featured, stages};
+pub(crate) use compiled::{featured, stages};
 pub(crate) use engines::Engine;
-pub(crate) use nodes::{check_declaration, held_runs_on, plan_nodes};
-pub(crate) use program::{Checked, Demand, Laid, Needs};
+pub(crate) use node_instances::{check_declaration, held_runs_on, plan_instances};
+pub(crate) use compiled::{Checked, Demand, Laid, Needs};
 pub(crate) use failure::{panic_text, unrefused};
 pub(crate) use late::{carried_late, late_id};
 pub(crate) use handed::has as handed_has;
@@ -188,10 +190,10 @@ pub(crate) use labels::Labels;
 pub(crate) use since::{Known, Since, another};
 pub(crate) use take_over::{Brought, Mapping};
 
-/// A node as the compiler places it.
-type Node = PlanNode;
+/// A node instance as the compiler places it.
+type NodeInstance = PlanInstance;
 
-/// A function of a node: (node, function).
+/// A function of a node instance: (node instance, function).
 type Call = (usize, usize);
 
 /// A slot's stored form on an engine: (engine, buffer, number of elements).
@@ -216,147 +218,155 @@ struct Slot {
     extent: Option<[u32; 2]>,
 }
 
-/// A node's state as words on one back end, and the version of its words they hold.
+/// A node instance's state as words on one back end, and the version of its words they hold.
 #[derive(Default)]
 struct StateCopy {
     version: Option<u64>,
     /// Each binding's buffer and length in words.
     buffers: Vec<(Buf, usize)>,
-    /// Buffers kept for a batch's next start copies (see [`Program::batch`]), with their length.
+    /// Buffers kept for a run of calls' next start copies (see [`CompiledPipeline::run_of_calls`]),
+    /// with their length.
     spare: Vec<(Buf, usize)>,
     /// Per binding, the words last sent from the host into its buffer, where they still are
-    /// what it holds (a copy following its node's words or another back end's copy): only
+    /// what it holds (a copy following its node instance's words or another back end's copy): only
     /// those differing from them are written when the state changes.
     sent: Vec<Vec<u32>>,
 }
 
-/// Where a node's state lives. With an owner (a back end holding words where its
+/// Where a node instance's state lives. With an owner (a back end holding words where its
 /// state-writing functions run), the owner's copy is the state: uploaded once, then replaced
 /// only when it grows; a copy on another back end holding words follows it through the host.
-/// Without, the node itself holds it and copies follow its words.
+/// Without, the node instance itself holds it and copies follow its words.
 #[derive(Default)]
-struct NodeState {
+struct InstanceState {
     owner: Option<usize>,
     copies: HashMap<usize, StateCopy>,
-    /// With an owner: the owner's copy changed since the node last took its words back.
+    /// With an owner: the owner's copy changed since the node instance last took its words back.
     stale: bool,
     /// With an owner: how many times its state-writing functions ran there (the version the
     /// copies on other back ends follow).
     changes: u64,
 }
 
-/// What a program's caller set and asked for since compilation: a program taking over from it
-/// takes it whole ([`Program::take_over`]).
+/// What a pipeline's caller set and asked for since compilation: a pipeline taking over from it
+/// takes it whole ([`CompiledPipeline::take_over`]).
 #[derive(Default)]
 struct CallerSet {
-    /// The knobs set ([`Program::knobs_set`]).
+    /// The knobs set ([`CompiledPipeline::knobs_set`]).
     knobs: Vec<Knob>,
     /// Those that wait for the code holding their values ([`ahead`]).
     waiting: ahead::Waiting,
-    /// The inputs set ([`Program::inputs_set`]).
+    /// The inputs set ([`CompiledPipeline::inputs_set`]).
     inputs: Vec<InputSet>,
     /// What entered at each input node, as labels are made of it ([`crate::label`]).
     entered: HashMap<String, crate::label::Entered>,
-    /// The input nodes read by a node a knob remade or a switch started over, not yet asked
-    /// ([`Program::restarted`]).
+    /// The input nodes read by a node instance a knob remade or a switch started over, not yet
+    /// asked ([`CompiledPipeline::restarted`]).
     restarted: Vec<String>,
     /// Those named so, not given since: what is set there next is all their readers hold, and what
     /// it is to what waits there.
     whole: BTreeMap<String, crate::input::GivenWhole>,
-    /// The next run is being fed: nothing takes over before it ([`Program::before_fed`]).
+    /// The next run is being fed: nothing takes over before it ([`CompiledPipeline::before_fed`]).
     fed: bool,
     /// While it is compiled anew as a far machine: the input nodes given values made otherwise
-    /// from then on ([`Program::told_anew`]).
+    /// from then on ([`CompiledPipeline::told_anew`]).
     otherwise: Vec<String>,
     /// As a far machine, while its next run goes on with one left: the input nodes whose changes
-    /// nothing gives again ([`Program::leave_given`]).
+    /// nothing gives again ([`CompiledPipeline::leave_given`]).
     once: Vec<String>,
-    /// The sources giving input nodes their values ([`Program::source`]), each with whether its
-    /// input node was held when a run last began.
+    /// The sources giving input nodes their values ([`CompiledPipeline::source`]), each with
+    /// whether its input node was held when a run last began.
     sources: Vec<(Arc<crate::asking::Sourced>, bool)>,
     /// What a source gave was set at its input node, and no run took it yet.
     answered: bool,
-    /// What is said with the next value of an input node, by that node: given with it
-    /// ([`Program::set_input`]).
+    /// What is said with the next value of an input node, by that node instance: given with it
+    /// ([`CompiledPipeline::set_input`]).
     telling: HashMap<String, (crate::InputElement, Vec<u32>)>,
     /// The input nodes said to have been given no size, each with what was said
-    /// ([`Program::sizeless`]).
+    /// ([`CompiledPipeline::sizeless`]).
     sizeless: Vec<(String, String)>,
-    /// What is wrong in the values given and their readers go on without ([`Program::warned`]).
+    /// What is wrong in the values given and their readers go on without
+    /// ([`CompiledPipeline::warned`]).
     warned: Vec<entered::Standing>,
     /// The input nodes given a value the next run is to look at ([`entered`]).
     due: BTreeMap<String, entered::Due>,
-    /// A feature was switched, not yet asked ([`Program::switched`]).
+    /// A feature was switched, not yet asked ([`CompiledPipeline::switched`]).
     switched: bool,
-    /// The outputs a run gives, by name: all when none are named ([`Program::want_outputs`]).
+    /// The outputs a run gives, by name: all when none are named
+    /// ([`CompiledPipeline::want_outputs`]).
     wanted: Option<HashSet<String>>,
     /// The format each output is given in, by name: any not here as its words
-    /// ([`Program::give_as`]).
+    /// ([`CompiledPipeline::give_as`]).
     formats: HashMap<String, Format>,
-    /// The structure to take over ([`Program::take_structure`]), while it is compiled.
+    /// The pipeline to take over ([`CompiledPipeline::take_pipeline`]), while it is compiled.
     handed: Option<handed::Handed>,
-    /// Whether one took over, or why not, not yet asked ([`Program::took_structure`]).
+    /// Whether one took over, or why not, not yet asked ([`CompiledPipeline::took_pipeline`]).
     took: Option<Result<(), String>>,
     /// One that took over, not yet kept by the renderer making it again at a restart
-    /// ([`Program::makes_again`]).
-    taken: Option<Box<BuiltStructure>>,
+    /// ([`CompiledPipeline::makes_again`]).
+    taken: Option<Box<BuiltPipeline>>,
 }
 
-/// What a program counted: a program taking over from it goes on counting there
-/// ([`Program::take_over`]).
+/// What a pipeline counted: a pipeline taking over from it goes on counting there
+/// ([`CompiledPipeline::take_over`]).
 #[derive(Default)]
 struct Counted {
-    /// What its gates' relays did ([`Program::traffic`]).
+    /// What its gates' relays did ([`CompiledPipeline::traffic`]).
     traffic: Arc<crate::gate::Traffic>,
-    /// Calls through open values' dynamic forms its nodes' values make ([`Program::open_calls`]).
+    /// Calls through open values' dynamic code its node instances' values make
+    /// ([`CompiledPipeline::open_calls`]).
     open_calls: Arc<crate::OpenCalls>,
-    /// Every build made for the program, in order, and what it cost.
+    /// Every build made for the pipeline, in order, and what it cost.
     build_costs: Vec<BuildCost>,
     /// How many runs began.
     runs_begun: u64,
 }
 
-/// What a program was compiled from.
+/// What a pipeline was compiled from.
 enum Source {
-    /// The structure as given: the program holding the run, compiled anew from it
-    /// ([`Program::observe`]).
-    BuiltStructure(Box<BuiltStructure>),
-    /// A part of one: a producer's program, compiled anew by the program holding the run.
+    /// The pipeline as given: the pipeline holding the run, compiled anew from it
+    /// ([`CompiledPipeline::observe`]).
+    BuiltPipeline(Box<BuiltPipeline>),
+    /// A part of one: a producer's pipeline, compiled anew by the pipeline holding the run.
     Part,
 }
 
-impl Program {
-    /// The plan its code is built from: its nodes (the checked node of a check's structure is
+impl CompiledPipeline {
+    /// The plan its code is built from: its node instances (the checked node instance of a check's
+    /// pipeline is
     /// `c`), their functions and the slots between them.
     pub fn plan(&self) -> &Plan {
         &self.plan
     }
 }
 
-/// A structure ready to run: nodes made, functions ordered and placed, a slot for every output.
-pub struct Program {
+/// A pipeline ready to run: node instances made, functions ordered and placed, a slot for every
+/// output.
+pub struct CompiledPipeline {
     plan: Plan,
-    dynamic: Vec<Box<dyn DynNode>>,
-    /// Per node, the engines its functions run on: one, or several sharing its calls (split).
+    dynamic: Vec<Box<dyn DynInstance>>,
+    /// Per node instance, the engines its functions run on: one, or several sharing its calls
+    /// (split).
     exec: Vec<Vec<usize>>,
-    /// Per node, where its calls run (none: a node of the system's own, where the part runs).
+    /// Per node instance, where its calls run (none: a node instance of the system's own, where the
+    /// part runs).
     places: Vec<Option<Placed>>,
-    /// Per node on a work group, where each member runs its share, in the order of its engines;
-    /// empty for any other.
+    /// Per node instance on a work group, where each member runs its share, in the order of its
+    /// engines; empty for any other.
     members: Vec<Vec<Placed>>,
-    /// Per node on a work group, an object of it for each member, made when first run: it holds
-    /// no state, so its knobs are all they are.
-    mates: HashMap<usize, Vec<Box<dyn DynNode>>>,
-    /// Per node some functions of which are called on an object of their own
-    /// ([`Component::beside`](field@crate::Component::beside)), that object, made when first run.
-    beside: HashMap<usize, Box<dyn DynNode>>,
-    /// Per slot written in pieces and read by a joining part alone, the pieces, each with the cells
-    /// it holds, until it joins them.
+    /// Per node instance on a work group, an object of it for each member, made when first run: it
+    /// holds no state, so its knobs are all they are.
+    mates: HashMap<usize, Vec<Box<dyn DynInstance>>>,
+    /// Per node instance some functions of which are called on an object of their own
+    /// ([`Node::beside`](field@crate::Node::beside)), that object, made when first run.
+    beside: HashMap<usize, Box<dyn DynInstance>>,
+    /// Per slot written in pieces and read by a joining section alone, the pieces, each with the
+    /// cells it holds, until it joins them.
     pieces: HashMap<usize, Vec<(crate::Cells, Value)>>,
-    /// What runs its producers, and its nodes' calls on their units' cores.
+    /// What runs its producers, and its node instances' calls on their units' cores.
     scheduler: std::sync::Arc<Scheduler>,
     engines: Vec<Engine>,
-    /// (node, function) in the order a run calls them.
+    /// (node instance, function) in the order a run calls them.
     schedule: Vec<(usize, usize)>,
     /// The cycles run in rounds; their bodies are blocks of the schedule.
     rounds: Vec<Rounds>,
@@ -376,34 +386,35 @@ pub struct Program {
     /// The slots of [`Plan::empty`] holding their type's empty value this run; between two, the open
     /// functions that held it as the last ended.
     empty_now: HashSet<usize>,
-    /// Per node whose state began again, by id and in whatever part, the slots whose changes, of
-    /// the run under way or else the last, are none for it: it is given them again whole
-    /// ([`Program::filled_again`], [`Program::leave_out`]).
+    /// Per node instance whose state began again, by id and in whatever part, the slots whose
+    /// changes, of the run under way or else the last, are none for it: it is given them again
+    /// whole ([`CompiledPipeline::filled_again`], [`CompiledPipeline::leave_out`]).
     left_out: HashMap<String, HashSet<usize>>,
-    /// Per node whose values enter the part in the run beginning, or else the next, those whose
-    /// state began again since they were made: an arriving node, or an input node holding changes
-    /// set before.
-    arrived_but: Vec<(usize, crate::asynchronous::Nodes)>,
+    /// Per node instance whose values enter the part in the run beginning, or else the next, those
+    /// whose state began again since they were made: an arriving node instance, or an input node
+    /// holding changes set before.
+    arrived_but: Vec<(usize, crate::asynchronous::NodeInstances)>,
     /// What is new since its last run began, or in the one under way: what it was given, and what
     /// arrived.
     news: asynchronous::News,
-    /// The next run takes nothing that arrived ([`Program::takes_nothing_next`]).
+    /// The next run takes nothing that arrived ([`CompiledPipeline::takes_nothing_next`]).
     takes_nothing: bool,
     /// The run under way, or else the last, takes nothing that arrived.
     held_only: bool,
-    /// What nodes reading changes that are none for some of those beside others are still to take.
+    /// What node instances reading changes that are none for some of those beside others are still
+    /// to take.
     turns: turns::Turns,
     /// What the run under way began with, where it may be left ([`gone_on`]).
     began: Option<gone_on::Began>,
     /// What stands of a run left.
     stands: gone_on::Stands,
-    /// Open functions arriving from another program: where their words arrive, the slot they
-    /// are read from and the nodes made again for them (`arrived_shadows`).
+    /// Open functions arriving from another pipeline: where their words arrive, the slot they
+    /// are read from and the node instances made again for them (`arrived_shadows`).
     arriving: Vec<Arriving>,
-    /// Per node made again for arriving open functions, the slot of those functions.
+    /// Per node instance made again for arriving open functions, the slot of those functions.
     arrived_root: HashMap<usize, usize>,
-    /// Functions of nodes made again with only some of their component's functions, or made
-    /// without a feature, each with its index among the component's own (by which the node
+    /// Functions of node instances made again with only some of their node's functions, or made
+    /// without a feature, each with its index among the node's own (by which the node instance
     /// object is called).
     own_fn: HashMap<Call, usize>,
     /// What each output node supports and leaves out ([`crate::features`]).
@@ -411,33 +422,33 @@ pub struct Program {
     /// The inputs expected to be of the same data that nothing guarantees to be
     /// ([`crate::identity`]).
     apart: Vec<crate::identity::Apart>,
-    /// The edges of its structure standing unread, as [`Program::unread`] gives them.
+    /// The edges of its pipeline standing unread, as [`CompiledPipeline::unread`] gives them.
     unread: Vec<String>,
-    /// The input nodes of its structure with who reads them ([`entered`]).
+    /// The input nodes of its pipeline with who reads them ([`entered`]).
     entering: Vec<entered::Entering>,
     /// Open functions carried across gates (`crossed_shadows`).
     over_gates: Vec<OverGate>,
-    /// Open functions entering and leaving the far runs among its nodes ([`crate::far`]).
+    /// Open functions entering and leaving the far runs among its node instances ([`crate::far`]).
     far_open: Vec<arrived::FarOpen>,
-    /// Of a far machine's part of a program: per output by which open functions leave it, what
-    /// is handed on for them, given with the outputs' values ([`Program::next_values`]).
+    /// Of a far machine's part of a pipeline: per output by which open functions leave it, what
+    /// is handed on for them, given with the outputs' values ([`CompiledPipeline::next_values`]).
     hands: Vec<(String, asynchronous::Gift)>,
-    /// Per node made again for open functions that crossed (a gate, or from another program),
-    /// the state words it was last given.
+    /// Per node instance made again for open functions that crossed (a gate, or from another
+    /// pipeline), the state words it was last given.
     given: HashMap<usize, Vec<Vec<u32>>>,
-    /// Per node made again for open functions, the knobs the state it holds was made with,
+    /// Per node instance made again for open functions, the knobs the state it holds was made with,
     /// where it was given any.
     given_knobs: HashMap<usize, Vec<f64>>,
-    /// Nodes made as their original ended the run before whose words cross (a gate's, or
-    /// handed to another program), and those whose words of the run before these are: given
+    /// Node instances made as their original ended the run before whose words cross (a gate's, or
+    /// handed to another pipeline), and those whose words of the run before these are: given
     /// their original's words at each run's start.
-    kept_nodes: HashSet<usize>,
+    kept_instances: HashSet<usize>,
     slots: Vec<Slot>,
     /// Per slot holding what arrived over an asynchronous edge, which of its source's values that
-    /// is ([`crate::DynNode::number`]).
+    /// is ([`crate::DynInstance::number`]).
     numbers: Vec<Option<(u64, u64)>>,
     /// The late slots no value came for before this run, until given what they start as
-    /// ([`Program::fit_late`]).
+    /// ([`CompiledPipeline::fit_late`]).
     starting: HashSet<usize>,
     /// The last run's slots: memory a value of the same size may take again this run when
     /// nothing else holds it (buffers, Rust values).
@@ -445,8 +456,8 @@ pub struct Program {
     /// Per slot, the words it was last read back into on the host (memory kept).
     scratch: Vec<Vec<u32>>,
     /// Per slot read back for an output or a producer, its writer's runs when it was read and
-    /// the run it was read in ([`Program::runs_begun`]) and the words read: given again in
-    /// that run and while no run wrote it ([`Program::output_words`]).
+    /// the run it was read in ([`CompiledPipeline::runs_begun`]) and the words read: given again in
+    /// that run and while no run wrote it ([`CompiledPipeline::output_words`]).
     read: HashMap<usize, (u64, u64, std::sync::Arc<[u32]>)>,
     /// How many values this run read back for its outputs and producers.
     outputs_read: usize,
@@ -454,19 +465,19 @@ pub struct Program {
     /// producers.
     words_copied: usize,
     /// Per output given in memory other processes open, by name, what was made for it, the last
-    /// given last ([`Program::share`]).
+    /// given last ([`CompiledPipeline::share`]).
     shares: HashMap<String, Vec<share::Kept>>,
-    /// The slots of outputs not given that no given output reads: a batch writing one does not
-    /// read it back at its end; asked for later, it is read then.
+    /// The slots of outputs not given that no given output reads: a run of calls writing one does
+    /// not read it back at its end; asked for later, it is read then.
     unwanted: HashSet<usize>,
-    /// Slots whose value the host reads (outputs, inputs of native calls): a batch writing one
-    /// reads it back in the wait that checks the batch's end.
+    /// Slots whose value the host reads (outputs, inputs of native calls): a run of calls writing
+    /// one reads it back in the wait that checks the run of calls' end.
     host_reads: HashSet<usize>,
     /// The system's outputs: name and slot.
     outputs: Vec<(String, usize)>,
-    /// The inputs (node, input) read over an asynchronous edge from this part itself.
+    /// The inputs (node instance, input) read over an asynchronous edge from this part itself.
     across: HashSet<(usize, usize)>,
-    /// The system's nodes handing their one input on as their one output (gates).
+    /// The system's node instances handing their one input on as their one output (gates).
     hands_on: HashSet<usize>,
     /// Observed edges carrying open functions: name, and the slot whose callable value is
     /// handed out, or why none can be.
@@ -474,21 +485,23 @@ pub struct Program {
     /// What it was compiled from.
     source: Source,
     built: HashMap<(usize, usize, usize), (Built, Vec<Bind>)>,
-    /// A number no other program has: what is built ahead for it is told by it ([`ahead`]).
+    /// A number no other compiled pipeline has: what is built ahead for it is told by it
+    /// ([`ahead`]).
     number: u64,
     /// The code built for knob values it does not run with yet.
     ahead: Vec<Ahead>,
     /// The builds under way for the first knob waiting.
     building: Option<ahead::Building>,
-    states: Vec<NodeState>,
+    states: Vec<InstanceState>,
     /// Per slot written by emission in an API that cannot allocate while it runs, and round of
     /// its block (0 outside rounds), the room its buffer is given (in items): what the last
     /// call in that round emitted, grown by readback when a call emits more.
     emit_room: HashMap<(usize, usize), usize>,
-    /// By name, what other sections all read on that back end alone ([`Program::hands_there`]).
+    /// By name, what other sections all read on that back end alone
+    /// ([`CompiledPipeline::hands_there`]).
     there: HashMap<String, Arc<dyn crate::Backend>>,
     /// Per slot handed other sections where it lives, the buffers of runs before they may still read
-    /// ([`Program::spare`]).
+    /// ([`CompiledPipeline::spare`]).
     lent: HashMap<usize, Vec<Held>>,
     /// The round of the block running in rounds now (from 0; 0 outside rounds).
     round: usize,
@@ -500,8 +513,8 @@ pub struct Program {
     downloaded: usize,
     /// How many rounds this run made, over every block run in rounds.
     rounds_run: usize,
-    /// How many batches this run made (one made again counted again).
-    batches_run: usize,
+    /// How many runs of calls this run made (one made again counted again).
+    runs_of_calls: usize,
     /// Per function called this run, in the order first called, its wall time summed over its runs
     /// (none: not measured); kept only with `Options::time_functions`.
     times: Vec<((usize, usize), Option<std::time::Duration>)>,
@@ -513,68 +526,69 @@ pub struct Program {
     /// Per words the host puts on a device and engine, the buffer last written and the words sent
     /// into it, kept across runs: the next write sends only the words differing from them.
     host_words: HashMap<(HostWords, usize), (Buf, Vec<u32>)>,
-    /// Every edge of the structure, in its order, and how it came out.
+    /// Every edge of the pipeline, in its order, and how it came out.
     edges: Vec<EdgeShown>,
-    /// Per shown edge, the index of the edge of the structure given it comes from (each edge of the
-    /// structure is shown at most once: none where a feature its view does not request left it
+    /// Per shown edge, the index of the edge of the pipeline given it comes from (each edge of the
+    /// pipeline is shown at most once: none where a feature its view does not request left it
     /// out).
     edge_of: Vec<usize>,
-    /// Its joining parts ([`crate::groups`]).
+    /// Its joining sections ([`crate::groups`]).
     joins: Vec<crate::groups::Join>,
     /// The options compiled with (those read while running: joining, writing).
     options: Options,
-    /// The calls running now (node, function), so a crash names them.
+    /// The calls running now (node instance, function), so a crash names them.
     running: Vec<(usize, usize)>,
     /// Per engine holding words, the calls submitted to its device since the last read of it,
     /// each once: what a device that does not finish is said not to have finished.
     submitted: Vec<(usize, Call)>,
-    /// The node the system is calling into now outside its functions (its words, growth),
+    /// The node instance the system is calling into now outside its functions (its words, growth),
     /// so a crash there names it.
     inside: Option<usize>,
     /// Why a run failed; every later run gives it again.
     failed: Option<Failure>,
-    /// The parts of the structure producing values for asynchronous edges, each a
-    /// task of the scheduler, at any depth: owned by the caller's program.
+    /// The parts of the pipeline producing values for asynchronous edges, each a
+    /// task of the scheduler, at any depth: owned by the caller's pipeline.
     producers: Vec<Producer>,
-    /// The producers whose values this program's arriving nodes hand on.
+    /// The producers whose values this pipeline's arriving node instances hand on.
     feeds: Vec<Feed>,
-    /// What the caller's part gives the producers reading it, and the slots of the outputs it
+    /// What the caller's section gives the producers reading it, and the slots of the outputs it
     /// gives.
     gives: Option<(asynchronous::Gives, Vec<(String, usize)>)>,
-    /// Per node of it giving them something, what the value given last was made by
-    /// ([`Program::made_by_counts`]), the switches it was made since and its labels.
+    /// Per node instance of it giving them something, what the value given last was made by
+    /// ([`CompiledPipeline::made_by_counts`]), the switches it was made since and its labels.
     gave: HashMap<String, (Vec<u64>, Since, asynchronous::OfPorts)>,
-    /// What its nodes say back over their edges ([`crate::asking`]): per end hearing it, the
-    /// output each says it by and its slot.
+    /// What its node instances say back over their edges ([`crate::asking`]): per end hearing it,
+    /// the output each says it by and its slot.
     back: Vec<(String, Vec<(String, usize)>)>,
-    /// Its input nodes by which a node of it hears what is asked of it
+    /// Its input nodes by which a node instance of it hears what is asked of it
     /// ([`crate::asking::asked_of`]).
     hears: Vec<String>,
-    /// The input nodes of its structure of which less than all is wanted: something is said back
+    /// The input nodes of its pipeline of which less than all is wanted: something is said back
     /// to them.
     less: Vec<String>,
     /// The switches its values, and those it reads, were made since ([`since`]).
     known: Known,
     /// The labels of its values, where any are asked for ([`labels`]).
     labels: Labels,
-    /// What its nodes keep on disk and are given back ([`kept_data`]).
+    /// What its node instances keep on disk and are given back ([`kept_data`]).
     keeping: Vec<kept_data::Keeping>,
     /// What the caller set and asked for.
     caller: CallerSet,
-    /// What is counted across the programs compiled from it.
+    /// What is counted across the pipelines compiled from it.
     counted: Counted,
     /// The library it was compiled with, for naming types.
     lib: Library,
     /// What need not run again ([`unchanged`]).
     unchanged: unchanged::Unchanged,
-    /// What its views and nodes ask of the system ([`crate::of_system`]), shared by its parts.
+    /// What its views and node instances ask of the system ([`crate::of_system`]), shared by its
+    /// parts.
     requests: Arc<crate::of_system::Requests>,
-    /// The switchable set its structure states, and what is compiled for it ([`switch`]); none
+    /// The switchable set its pipeline states, and what is compiled for it ([`switch`]); none
     /// where it states none.
     switch: Option<Box<switch::Switches>>,
     /// The outputs it computes, by name: all where none are named ([`asked`]).
     computes: asked::Asked,
-    /// The programs compiled for other outputs asked for ([`asked`]).
+    /// The pipelines compiled for other outputs asked for ([`asked`]).
     asking: asked::Asks,
     /// The far machines lost that it runs without ([`diverted`]).
     diverted: Vec<crate::far::Lost>,

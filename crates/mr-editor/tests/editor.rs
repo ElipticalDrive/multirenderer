@@ -1,11 +1,11 @@
-//! The editor without a window: every edit on every shipped program made, on a program's source
+//! The editor without a window: every edit on every shipped pipeline made, on a pipeline's source
 //! made and refused, undone and made again; a session through edits, knobs, failures and a restart; the
 //! script's text form; the UI drawn by a context of no surface, a tile flown by its keys; where
-//! reasons land, knobs typed beside a node's line; programs built from nothing by the menus'
-//! commands, pickers, components changed, copying;
+//! reasons land, knobs typed beside a node instance's line; pipelines built from nothing by the
+//! menus' commands, pickers, nodes changed, copying;
 //! panes moved, by commands and by the pointer; what is kept, drafts, the table of keys.
 use mr_testing::Scratch;
-use mr_testing::{unfed, edge_between, structure, rays, shown};
+use mr_testing::{unfed, edge_between, pipeline, rays, shown};
 use std::{
     collections::BTreeMap,
     fs,
@@ -14,7 +14,7 @@ use std::{
 };
 
 use mr_core::{
-    BuiltStructure, Need, Program, structure::{EdgeSpec, End, Settings},
+    BuiltPipeline, Need, CompiledPipeline, pipeline::{EdgeSpec, End, Settings},
 };
 use mr_editor::{command::Ask, editor::Editor};
 use mr_editor::session::Launch;
@@ -47,13 +47,13 @@ mr_core::roles! { in { colour, size } out { cells } }
 mr_core::parts! { Planted { Planted = "planted", Cells = "cells" } }
 
 
-/// [`mr_editor::doc::apply`], of a program defining nothing of its own.
+/// [`mr_editor::doc::apply`], of a pipeline defining nothing of its own.
 fn apply(content: &Content, edit: &Edit) -> Result<Content, String> {
     mr_editor::doc::apply(content, edit, &mr_parts::library())
 }
 
-fn end(node: &str, port: &str) -> End {
-    End { node: node.into(), port: port.into() }
+fn end(instance: &str, port: &str) -> End {
+    End { instance: instance.into(), port: port.into() }
 }
 
 fn id(e: &EdgeSpec) -> EdgeId {
@@ -61,20 +61,20 @@ fn id(e: &EdgeSpec) -> EdgeId {
 }
 
 /// Edits of every kind on `g`, each possible on it alone, and with what it needs before it.
-fn edits(g: &BuiltStructure) -> Vec<Vec<Edit>> {
+fn edits(g: &BuiltPipeline) -> Vec<Vec<Edit>> {
     let s = str::to_string;
-    let (node, edge) = (&g.nodes[0], &g.edges[0]);
-    let (n, e) = (node.id.clone(), id(edge));
+    let (instance, edge) = (&g.instances[0], &g.edges[0]);
+    let (n, e) = (instance.id.clone(), id(edge));
     let plain = id(g.edges.iter().find(|e| e.timing == Default::default()).unwrap());
     let (i, o) = (g.inputs[0].name.clone(), g.outputs[0].0.clone());
     let gate = Edit::AddGate { edge: e.clone() };
     let unit = Edit::AddUnit { name: s("kk"), devices: vec![s("a"), s("b")] };
     vec![
-        vec![Edit::AddNode { id: s("nn"), component: s("tone_curve") }],
-        vec![Edit::RemoveNode { id: n.clone() }],
-        vec![Edit::RenameNode { id: n.clone(), to: s("nn") }],
-        vec![Edit::DuplicateNode { id: n.clone(), to: s("nn") }],
-        vec![Edit::SetComponent { id: n.clone(), component: s("tone_curve") }],
+        vec![Edit::AddInstance { id: s("nn"), node: s("tone_curve") }],
+        vec![Edit::RemoveInstance { id: n.clone() }],
+        vec![Edit::RenameInstance { id: n.clone(), to: s("nn") }],
+        vec![Edit::DuplicateInstance { id: n.clone(), to: s("nn") }],
+        vec![Edit::SetNode { id: n.clone(), node: s("tone_curve") }],
         vec![Edit::SetUnit { id: n.clone(), unit: Some(s("kk")) }, Edit::SetUnit { id: n.clone(), unit: None }],
         vec![Edit::SetApi { id: n.clone(), api: Some(s("aa")) }, Edit::SetApi { id: n.clone(), api: None }],
         vec![Edit::SetDevices { id: n.clone(), on: vec![s("a"), s("b")] }, Edit::SetDevices { id: n.clone(), on: vec![] }],
@@ -118,15 +118,15 @@ fn edits(g: &BuiltStructure) -> Vec<Vec<Edit>> {
             s.output(nn.colour).named("oo");
         })))],
         vec![Edit::Describe(s("What it is.\n\nAnd more."))],
-        vec![Edit::Several(vec![Edit::AddNode { id: s("nn"), component: s("edge_outline") }, Edit::Bind(EdgeId { from: end("nn", "colour"), to: end(&n, "view") })])],
+        vec![Edit::Several(vec![Edit::AddInstance { id: s("nn"), node: s("edge_outline") }, Edit::Bind(EdgeId { from: end("nn", "colour"), to: end(&n, "view") })])],
     ]
 }
 
-/// Every edit on every shipped structure, applied as the editor applies it: each changes it.
+/// Every edit on every shipped pipeline, applied as the editor applies it: each changes it.
 #[test]
-fn every_edit_changes_every_shipped_structure() {
+fn every_edit_changes_every_shipped_pipeline() {
     for name in shipped() {
-        let content = Content { header: String::new(), graph: structure(name.to_str().unwrap()) };
+        let content = Content { header: String::new(), graph: pipeline(name.to_str().unwrap()) };
         for group in edits(&content.graph) {
             let mut c = content.clone();
             for e in &group {
@@ -138,7 +138,7 @@ fn every_edit_changes_every_shipped_structure() {
     }
 }
 
-/// On a program's source, every edit is made in the structure shown, as [`apply`] makes it,
+/// On a pipeline's source, every edit is made in the pipeline shown, as [`apply`] makes it,
 /// and in the source, or refused changing neither; undone and made again, both are exactly as
 /// they were.
 #[test]
@@ -165,7 +165,7 @@ fn every_edit_is_exact_and_undone() {
                 break;
             }
             taken += 1;
-            assert_eq!(Ok(doc.content()), apply(&before, e).as_ref(), "{e:?}: the structure is apply's");
+            assert_eq!(Ok(doc.content()), apply(&before, e).as_ref(), "{e:?}: the pipeline is apply's");
             let now = (doc.text(), doc.content().clone());
             assert_ne!(Some(&now), states.last(), "{e:?} changed nothing");
             states.push(now);
@@ -191,14 +191,14 @@ fn every_edit_is_exact_and_undone() {
 /// The bound of an asynchronous edge is its timing's: given another, the source says it no more.
 #[test]
 fn an_edge_no_longer_asynchronous_says_no_bound() {
-    let g = |mark: fn(mr_core::structure::Edge)| mr_testing::built(|s| {
+    let g = |mark: fn(mr_core::pipeline::Edge)| mr_testing::built(|s| {
         let (a, b) = (s.add(Tone::EdgeOutline).named("a"), s.add(Tone::EdgeOutline).named("b"));
-        mark(b.node().read(In::colour, a.colour));
+        mark(b.instance().read(In::colour, a.colour));
         s.output(b.colour).named("o");
     });
     let mut doc = made(&g(|e| _ = e.asynchronous().knob("waiting", 3)));
     let edge = id(&doc.graph().edges[0]);
-    for (timing, mark) in [(Timing::Late, (|e| _ = e.late()) as fn(mr_core::structure::Edge)), (Timing::InFrame, |_| {})] {
+    for (timing, mark) in [(Timing::Late, (|e| _ = e.late()) as fn(mr_core::pipeline::Edge)), (Timing::InFrame, |_| {})] {
         doc.edit(&Edit::SetTiming { edge: edge.clone(), timing }).unwrap();
         assert_eq!(doc.text(), made(&g(mark)).text());
     }
@@ -207,7 +207,7 @@ fn an_edge_no_longer_asynchronous_says_no_bound() {
 /// What an edit says, and nothing else.
 #[test]
 fn edits_drop_and_rename_only_what_they_say() {
-    // The structure whose node `a` is named so; without it where it has no name.
+    // The pipeline whose node instance `a` is named so; without it where it has no name.
     let stated = |a: Option<&str>| mr_testing::built(|s| {
         let k = s.unit(&["a"]).named("k");
         let i = s.input("T").named("i");
@@ -222,27 +222,27 @@ fn edits_drop_and_rename_only_what_they_say() {
             s.output(a.colour).named("p");
         }
     });
-    let content = Content { header: "# A program.\n".into(), graph: stated(Some("a")) };
+    let content = Content { header: "# A pipeline.\n".into(), graph: stated(Some("a")) };
     let after = |e: Edit| apply(&content, &e).map(|c| c.graph.to_string());
     let s = str::to_string;
-    assert_eq!(content.description(), "A program.");
+    assert_eq!(content.description(), "A pipeline.");
     // The output showing it stays, showing nothing.
     let mut without = stated(None);
     without.outputs.push((s("p"), end("a", "colour")));
-    assert_eq!(apply(&content, &Edit::RemoveNode { id: s("a") }).unwrap().graph, without);
-    assert_eq!(after(Edit::RenameNode { id: s("a"), to: s("n") }).unwrap(), stated(Some("n")).to_string());
+    assert_eq!(apply(&content, &Edit::RemoveInstance { id: s("a") }).unwrap().graph, without);
+    assert_eq!(after(Edit::RenameInstance { id: s("a"), to: s("n") }).unwrap(), stated(Some("n")).to_string());
     // Refused: nothing to make it on, a taken name.
     let edge = EdgeId { from: end("a", "colour"), to: end("b", "colour") };
     for refused in [
-        Edit::RemoveNode { id: s("z") },
-        Edit::RenameNode { id: s("a"), to: s("b") },
-        Edit::RenameNode { id: s("a"), to: s("i") },
+        Edit::RemoveInstance { id: s("z") },
+        Edit::RenameInstance { id: s("a"), to: s("b") },
+        Edit::RenameInstance { id: s("a"), to: s("i") },
         Edit::AddInput { name: s("a"), ty: s("T") },
         Edit::SetFusion { edge: edge.clone(), fuse: Some(true) },
         Edit::SetEdgeKnob { edge: edge.clone(), knob: s("waiting"), value: Some(3.0) },
         Edit::Bind(edge.clone()),
         Edit::RemoveGate { edge, gate: 0 },
-        Edit::Several(vec![Edit::RemoveNode { id: s("a") }, Edit::RemoveNode { id: s("a") }]),
+        Edit::Several(vec![Edit::RemoveInstance { id: s("a") }, Edit::RemoveInstance { id: s("a") }]),
     ] {
         assert!(after(refused.clone()).is_err(), "{refused:?}");
     }
@@ -255,16 +255,16 @@ fn another(s: &mut Session, drive: &Drive) {
     until(s, drive, "two more frames", |s| s.counts().1 >= n + 2);
 }
 
-fn edited(g: &BuiltStructure, e: &str) -> BuiltStructure {
+fn edited(g: &BuiltPipeline, e: &str) -> BuiltPipeline {
     let Command::Edit(_, e) = Command::parse(e).unwrap() else { panic!("{e} is no edit") };
     apply(&Content { header: String::new(), graph: g.clone() }, &e).unwrap().graph
 }
 
 #[test]
-fn a_session_follows_its_program() {
+fn a_session_follows_its_pipeline() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     // The rays into the open have a knob, and the picture shows it.
-    let g = structure("spine view.occlusion=1");
+    let g = pipeline("spine view.occlusion=1");
     let (prim, _, camera_edge, hits) = spine_ids();
     let mut s = Session::start("spine", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
@@ -274,7 +274,7 @@ fn a_session_follows_its_program() {
     assert!(matches!(s.state(), State::Runs { .. } | State::Building));
     another(&mut s, &drive);
 
-    // A knob set live: no new program, another frame.
+    // A knob set live: no new pipeline, another frame.
     let before = s.outputs()[0].words.clone();
     let near = edited(&g, "knob openness reach 1");
     s.follow(&near, &drive);
@@ -285,7 +285,7 @@ fn a_session_follows_its_program() {
     until(&mut s, &drive, "the default's frame", |s| s.outputs()[0].words == before);
     assert_eq!(s.counts().0, 1);
 
-    // An edit that does not compile: the old program goes on, the reasons are kept.
+    // An edit that does not compile: the old pipeline goes on, the reasons are kept.
     let broken = edited(&g, &format!("unbind {camera_edge}"));
     s.follow(&broken, &drive);
     assert_eq!(s.state(), State::Compiling { runs: true });
@@ -294,7 +294,7 @@ fn a_session_follows_its_program() {
     assert!(s.reasons().iter().any(|r| r.at.contains(&prim)), "{:?}", s.reasons());
     another(&mut s, &drive);
     assert_eq!((s.counts().0, &s.outputs()[0].words), (2, &before));
-    // A knob then compiles anew, what runs being another program's.
+    // A knob then compiles anew, what runs being another pipeline's.
     let broken = edited(&broken, "knob openness reach 5");
     s.follow(&broken, &drive);
     assert_eq!((s.counts().0, s.state()), (3, State::Compiling { runs: true }));
@@ -326,7 +326,7 @@ fn a_session_follows_its_program() {
 fn an_output_not_shown_keeps_its_last_value() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     let (prim, ..) = spine_ids();
-    let mut g = structure("plain prim=jittered_rays");
+    let mut g = pipeline("plain prim=jittered_rays");
     mr_testing::show(&mut g, "hits", &format!("{prim}.hits"));
     let mut s = Session::start("two", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
@@ -354,26 +354,26 @@ fn an_output_not_shown_keeps_its_last_value() {
 
 /// A session's chain of post effects runs on its frames' outputs, given the whole view: an
 /// effect refining the spine's colours and reading the frame's number, which no node of the spine
-/// reads (so the program's view does not hold it), is not refused; its output stands under the
+/// reads (so the pipeline's view does not hold it), is not refused; its output stands under the
 /// name of the output it refined, changing the pixels shown and again the next frame, and the
-/// bare output is beside it, as the program gives it.
+/// bare output is beside it, as the pipeline gives it.
 #[test]
 fn the_chain_refines_the_shown_output_reading_the_frame_number() {
     let lib = mr_testing::numbered::library();
-    let g = structure("spine");
+    let g = pipeline("spine");
     let shown = &g.outputs[0].0;
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
-    let numbers = mr_parts::frame_numbers();
+    let numbers = mr_parts::view_numbers();
     let numbered = |p: &mr_core::Port| numbers.iter().any(|f| f.ty == p.ty && p.reads.iter().any(|r| r.0 == f.part));
-    let reference = |c: &mr_core::Component| mr_core::meta::meaning(&lib, c) == Some(mr_core::Meaning::Reference);
+    let reference = |c: &mr_core::Node| mr_core::meta::meaning(&lib, c) == Some(mr_core::Meaning::Reference);
     let effect = mr_editor::chain::carriers(&lib).into_iter().find(|(n, t)| {
-        let c = lib.component(n).unwrap();
+        let c = lib.node(n).unwrap();
         *t == ty && !reference(&c) && c.inputs.iter().any(numbered)
     });
     let (effect, _) = effect.expect("a post effect reading the frame's number");
     // As compiled: an input of a type of members stands there as its members.
     let traced = mr_core::members::as_compiled(&g, &lib).unwrap_or_else(|_| panic!("the spine compiles"));
-    for i in &traced.structure.inputs {
+    for i in &traced.pipeline.inputs {
         let (element, port) = traced.input_held(&i.name).unwrap();
         let held = numbers.iter().filter(|f| f.ty == port.ty).any(|f| element.parts.iter().any(|p| p == f.part));
         assert!(!held, "the spine reads the frame's number at `{}`: the test shows nothing", i.name);
@@ -392,15 +392,15 @@ fn the_chain_refines_the_shown_output_reading_the_frame_number() {
     assert_ne!(first, first_bare, "{effect} changes no pixel shown");
     another(&mut s, &drive);
     assert_ne!(value(&s, shown).unwrap(), first, "{effect}: the next frame's number changes nothing");
-    assert_eq!(value(&s, &bare).unwrap(), first_bare, "the program's own output changed");
+    assert_eq!(value(&s, &bare).unwrap(), first_bare, "the pipeline's own output changed");
 }
 
 /// A post effect refining a `ty` that blends it with its own last output.
 fn with_a_history(lib: &mr_core::Library, ty: &String) -> &'static str {
     let history = |n: &str, t: &String| {
-        let c = lib.component(n).unwrap();
+        let c = lib.node(n).unwrap();
         let out = &c.outputs[0];
-        let numbered = mr_parts::frame_numbers().iter().any(|f| c.inputs.iter().any(|p| p.ty == f.ty && p.reads.iter().any(|r| r.0 == f.part)));
+        let numbered = mr_parts::view_numbers().iter().any(|f| c.inputs.iter().any(|p| p.ty == f.ty && p.reads.iter().any(|r| r.0 == f.part)));
         // Of the type that blends with its own last output: another effect taking a second field
         // (last colours moved to this frame's pixels) need not show a history of its own.
         let blends = mr_core::meta::type_of(lib, &c).is_some_and(|(n, _)| n == "colour_history");
@@ -414,7 +414,7 @@ fn with_a_history(lib: &mr_core::Library, ty: &String) -> &'static str {
 #[test]
 fn setting_the_camera_restarts_the_chains_histories() {
     let lib = mr_parts::library();
-    let g = structure("spine");
+    let g = pipeline("spine");
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
     let effect = with_a_history(&lib, &ty);
     let chain = mr_editor::chain::Setting { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
@@ -453,7 +453,7 @@ fn setting_the_camera_restarts_the_chains_histories() {
 #[test]
 fn switching_a_feature_restarts_the_chains_histories() {
     let lib = mr_parts::library();
-    let mut g = structure("spine");
+    let mut g = pipeline("spine");
     let view = g.inputs.iter_mut().find(|i| i.name == "view").unwrap();
     view.fields.push((format!("{}lighting", mr_core::compile::SWITCHABLE), 1.0));
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
@@ -486,23 +486,23 @@ fn at_rest(s: &mut Session, drive: &Drive) -> BTreeMap<String, Vec<u32>> {
 
 /// The spine, its edges carrying the world observed where `seen`, its lighting as said, in the
 /// switchable set.
-fn lit_spine(lighting: f64, seen: bool) -> BuiltStructure {
-    let mut g = structure("spine");
+fn lit_spine(lighting: f64, seen: bool) -> BuiltPipeline {
+    let mut g = pipeline("spine");
     mr_testing::set_field(&mut g, "view", "lighting", Some(lighting));
     mr_testing::set_field(&mut g, "view", &format!("{}lighting", mr_core::compile::SWITCHABLE), Some(1.0));
     let world = mr_testing::world(&g).to_string();
-    let of_world = g.edges.iter_mut().filter(|e| e.from.node == world).take(usize::from(seen));
+    let of_world = g.edges.iter_mut().filter(|e| e.from.instance == world).take(usize::from(seen));
     of_world.for_each(|e| e.observe = Some("seen".into()));
     g
 }
 
-/// A member of the world the program begins to hold while the session runs, as an edge begins to
+/// A member of the world the pipeline begins to hold while the session runs, as an edge begins to
 /// be observed or a feature is switched on, is fed as in a session begun so: every output ends
 /// the same.
 #[test]
 fn a_member_first_held_while_a_session_runs_is_fed() {
     let drive = Drive { held: true, launch: Launch::TestThread, ..Drive::default() };
-    let begun = |g: &BuiltStructure| {
+    let begun = |g: &BuiltPipeline| {
         let mut s = Session::start("spine", g, &chosen(g), &drive, Leaving::default());
         s.shown_at([64, 40]);
         until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());
@@ -567,27 +567,27 @@ fn a_paused_session_shows_what_a_moving_view_comes_to_want() {
     assert!((frames - before) as f64 <= 3.0 + 20.0 * began.elapsed().as_secs_f64(), "{} frames in {:?}", frames - before, began.elapsed());
 }
 
-/// The plain program with its picture gone into a history `trail`, shown as `image`, the picture
+/// The plain pipeline with its picture gone into a history `trail`, shown as `image`, the picture
 /// itself as `present`.
-fn trailing_spine() -> BuiltStructure {
-    let mut g = structure("plain prim=jittered_rays");
+fn trailing_spine() -> BuiltPipeline {
+    let mut g = pipeline("plain prim=jittered_rays");
     let picture = g.outputs[0].1.clone();
-    let mut trail = mr_testing::node_of("trail", "temporal_accumulate");
+    let mut trail = mr_testing::instance_of("trail", "temporal_accumulate");
     trail.knobs.push(("weight".into(), 0.01));
-    g.nodes.push(trail);
+    g.instances.push(trail);
     let mut last = mr_testing::link("trail.colour", "trail.last");
-    last.timing = mr_core::structure::Timing::Late;
+    last.timing = mr_core::pipeline::Timing::Late;
     g.edges.extend([mr_testing::link(&picture.to_string(), "trail.colour"), mr_testing::link("view", "trail.view"), last]);
     g.outputs = vec![("image".into(), end("trail", "colour")), ("present".into(), picture)];
     g
 }
 
-/// A chain of one effect of `component` refining `image`.
-fn chain_of(component: &str, knobs: &[(&str, f64)]) -> mr_editor::chain::Setting {
-    mr_editor::chain::Setting { effects: vec![mr_editor::chain::Effect::new(component, knobs)], refines: Some("image".into()), ..Default::default() }
+/// A chain of one effect of `node` refining `image`.
+fn chain_of(node: &str, knobs: &[(&str, f64)]) -> mr_editor::chain::Setting {
+    mr_editor::chain::Setting { effects: vec![mr_editor::chain::Effect::new(node, knobs)], refines: Some("image".into()), ..Default::default() }
 }
 
-/// An effect added to what runs keeps the program: no other is started, so the world is not fed
+/// An effect added to what runs keeps the pipeline: no other is started, so the world is not fed
 /// again, and the renderer's own history goes on; so it does when the effect goes, its bare value
 /// shown no more. A jump starts over the chain's history alone, an effect's knob nothing else.
 #[test]
@@ -612,7 +612,7 @@ fn an_effect_added_keeps_what_the_renderer_holds() {
     s.tick(&with, &mut vec![]);
     assert!(s.busy(), "the effect is taken though paused");
     until(&mut s, &with, "the effect", |s| value(s, "image bare").is_some() && !s.busy());
-    assert_eq!(s.counts().0, 1, "another program was started");
+    assert_eq!(s.counts().0, 1, "another pipeline was started");
     assert!(value(&s, "present") == present, "the world was fed again");
     assert!(value(&s, "image bare") != present, "the renderer's history started over");
     // Another picture, so the two histories differ from it, and from each other.
@@ -637,11 +637,11 @@ fn an_effect_added_keeps_what_the_renderer_holds() {
     assert_eq!(s.counts().0, 1);
 }
 
-/// An effect runs on the unit it is given; given one the program has not, or refining what it
-/// does not give, the program is shown without the chain, saying why once, and runs on.
+/// An effect runs on the unit it is given; given one the pipeline has not, or refining what it
+/// does not give, the pipeline is shown without the chain, saying why once, and runs on.
 #[test]
 fn an_effect_runs_on_the_unit_given_or_the_chain_is_not_shown() {
-    let mut g = structure("spine");
+    let mut g = pipeline("spine");
     g.topology.units.push(mr_core::UnitSpec::on("cores", &["cpu"]));
     let on = |unit: &str| {
         let mut chain = chain_of("temporal_accumulate", &[]);
@@ -657,7 +657,7 @@ fn an_effect_runs_on_the_unit_given_or_the_chain_is_not_shown() {
     let runs = |s: &Session| s.status().is_some_and(|s| s.placement.iter().any(|p| p.0 == "temporal_accumulate_1"));
     until(&mut s, &drive, "its placement", runs);
     let without = Drive { chain: &nowhere, ..drive };
-    let mut said = until(&mut s, &without, "the program without it", |s| !bare(s));
+    let mut said = until(&mut s, &without, "the pipeline without it", |s| !bare(s));
     another(&mut s, &without);
     s.tick(&without, &mut said);
     let why: Vec<_> = said.iter().filter(|w| w.text.contains("the chain of post effects")).map(|w| &w.text).collect();
@@ -665,11 +665,11 @@ fn an_effect_runs_on_the_unit_given_or_the_chain_is_not_shown() {
     assert!(s.reasons().is_empty() && s.counts().0 == 1, "{:?}", s.reasons());
 }
 
-/// A program making its picture for a view of half the size is shown at the view's, with no effect
+/// A pipeline making its picture for a view of half the size is shown at the view's, with no effect
 /// in the chain, and still where the chain's effects are refused.
 #[test]
 fn a_picture_of_another_size_is_shown_at_the_views() {
-    let (lib, g) = mr_testing::scaled::scaled(&structure("spine"), 0.5);
+    let (lib, g) = mr_testing::scaled::scaled(&pipeline("spine"), 0.5);
     let none = mr_editor::chain::Setting::default();
     let drive = Drive { chain: &none, launch: Launch::TestThread, ..Drive::default() };
     let mut s = Session::with_library("halved", &g, lib, &chosen(&g), &drive, Leaving::default());
@@ -686,11 +686,11 @@ fn a_picture_of_another_size_is_shown_at_the_views() {
     assert!(whole(&s), "the step went with the effects refused");
 }
 
-/// The headroom the user sets on the running program is the chain's too: a tone curve
+/// The headroom the user sets on the running pipeline is the chain's too: a tone curve
 /// bringing a dark colour to white gives colours above full white from then on.
 #[test]
 fn the_headroom_set_live_is_the_chains() {
-    let g = structure("spine");
+    let g = pipeline("spine");
     let curve = mr_editor::chain::Effect::new("tone_curve", &[("white", 0.1)]);
     let chain = mr_editor::chain::Setting { effects: vec![curve], ..Default::default() };
     let drive = Drive { chain: &chain, held: true, launch: Launch::TestThread, ..Drive::default() };
@@ -712,7 +712,7 @@ fn the_headroom_set_live_is_the_chains() {
 
 #[test]
 fn a_failure_is_kept_until_restart() {
-    let g = structure("plain");
+    let g = pipeline("plain");
     let near = mr_editor::boundary::pose(&g, &mr_parts::library()).unwrap();
     let drive = Drive { pose: Some(&near), launch: Launch::TestThread, ..Drive::default() };
     let mut s = Session::with_library("plain", &g, common::near_only(), &chosen(&g), &drive, Leaving::default());
@@ -798,7 +798,7 @@ fn the_ui_draws_and_flies_without_a_window() {
     let ctx = egui::Context::default();
     let spine = source("spine");
     let named = std::path::Path::new(&spine).file_stem().unwrap().to_string_lossy().into_owned();
-    let lines = format!("show text\nwait compiled\nadd-node extra tone_curve\nwait compiled\nopen reference\nselect {named}");
+    let lines = format!("show text\nwait compiled\nadd-instance extra tone_curve\nwait compiled\nopen reference\nselect {named}");
     let mut app = App::new(&[spine], Some(Script::new(script::parse(&lines).unwrap())), Launch::TestThread);
     let t = Instant::now();
     let mut time = 0.0;
@@ -808,14 +808,14 @@ fn the_ui_draws_and_flies_without_a_window() {
         drawn(app, &ctx, time, events)
     };
     // The spine runs as built, the edit shown and in its source (not saved, not built), the other
-    // program is beside it.
+    // pipeline is beside it.
     loop {
         assert!(t.elapsed() < Duration::from_secs(900)); // a guard against never ending, not a statement of speed
         let texts = frame(&mut app, vec![]);
         if app.editor.graphs.len() == 2 && app.editor.compiled() && texts.contains("reference (copy) · ") {
             assert!(texts.contains(&format!("{named} · image")), "{texts}");
             let spine = &app.editor.graphs[0].doc;
-            assert!(spine.graph().nodes.iter().any(|n| n.id == "extra" && n.component == "tone_curve"));
+            assert!(spine.graph().instances.iter().any(|n| n.id == "extra" && n.node == "tone_curve"));
             assert!(texts.contains("s.add(mr_parts::parts::Tone::ToneCurve).named(\"extra\")"), "{texts}");
             break;
         }
@@ -850,20 +850,20 @@ fn the_ui_draws_and_flies_without_a_window() {
 
 #[test]
 fn reasons_land_on_the_nodes_and_edges_at_fault() {
-    // Its many programs find the devices open.
+    // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let library = Described::new(&mr_parts::library());
     let lib = mr_parts::library();
     for path in shipped() {
         let g = Document::open(&path).unwrap().graph().clone();
-        let (node, kept) = (&g.nodes[0].id, &g.edges[0]);
+        let (instance, kept) = (&g.instances[0].id, &g.edges[0]);
         let other = g.edges.iter().find(|e| library.edge_type(&g, e) != library.edge_type(&g, kept)).unwrap();
         let wrong = Edit::Rebind { edge: id(kept), to: EdgeId { from: other.from.clone(), to: kept.to.clone() } };
         let mut broken: Vec<(Edit, Item)> = vec![
             (wrong, Item::Edge(EdgeId { from: other.from.clone(), to: kept.to.clone() })),
-            (Edit::SetUnit { id: node.clone(), unit: Some("nowhere".into()) }, Item::Node(node.clone())),
-            (Edit::SetComponent { id: node.clone(), component: "some_component".into() }, Item::Node(node.clone())),
-            (Edit::SetKnob { id: node.clone(), knob: "some_knob".into(), value: Some(1.0) }, Item::Node(node.clone())),
+            (Edit::SetUnit { id: instance.clone(), unit: Some("nowhere".into()) }, Item::NodeInstance(instance.clone())),
+            (Edit::SetNode { id: instance.clone(), node: "some_node".into() }, Item::NodeInstance(instance.clone())),
+            (Edit::SetKnob { id: instance.clone(), knob: "some_knob".into(), value: Some(1.0) }, Item::NodeInstance(instance.clone())),
             (
                 Edit::Several(vec![
                     Edit::SetTiming { edge: id(kept), timing: Timing::Async },
@@ -872,18 +872,18 @@ fn reasons_land_on_the_nodes_and_edges_at_fault() {
                 Item::Edge(id(kept)),
             ),
             (Edit::SetInputType { name: g.inputs[0].name.clone(), ty: "SomeType".into() }, Item::Input(g.inputs[0].name.clone())),
-            (Edit::SetOutputFrom { name: g.outputs[0].0.clone(), from: end(node, "nothing") }, Item::Node(node.clone())),
+            (Edit::SetOutputFrom { name: g.outputs[0].0.clone(), from: end(instance, "nothing") }, Item::NodeInstance(instance.clone())),
         ];
         // The first edge whose input must be bound, taken out.
         let needed = g.edges.iter().find(|e| {
-            let about = g.nodes.iter().find(|n| n.id == e.to.node).map(|n| library.node(&g, n));
+            let about = g.instances.iter().find(|n| n.id == e.to.instance).map(|n| library.instance(&g, n));
             let one = g.edges.iter().filter(|f| f.to == e.to).count() == 1;
             one && about.is_some_and(|a| a.inputs.iter().any(|p| p.name == e.to.port && p.need == Need::Always))
         });
-        broken.extend(needed.map(|e| (Edit::Unbind(id(e)), Item::Node(e.to.node.clone()))));
+        broken.extend(needed.map(|e| (Edit::Unbind(id(e)), Item::NodeInstance(e.to.instance.clone()))));
         for (edit, at) in broken {
             let broken = apply(&Content { header: String::new(), graph: g.clone() }, &edit).unwrap().graph;
-            let Err(reasons) = Program::compile(&broken, &lib) else { panic!("{}: {edit:?} compiles", path.display()) };
+            let Err(reasons) = CompiledPipeline::compile(&broken, &lib) else { panic!("{}: {edit:?} compiles", path.display()) };
             // Types are named as they are read, their paths and auto traits left out.
             assert!(!reasons.iter().any(|r| r.reason.contains("mismatched types") && (r.reason.contains("core::") || r.reason.contains("alloc::"))), "{reasons:?}");
             // Each has its place, and one is at the fault.
@@ -913,8 +913,8 @@ fn a_type_has_one_colour_and_types_have_different_ones() {
     assert_eq!(colours.len(), types.len());
 }
 
-/// The plain program's rays and camera and its edges between them, found by the program's shape:
-/// the rays' id and component, the camera's edge into them (as `unbind` and `pick-also` give it)
+/// The plain pipeline's rays and camera and its edges between them, found by the pipeline's shape:
+/// the rays' id and node, the camera's edge into them (as `unbind` and `pick-also` give it)
 /// and the rays' hits.
 /// [`common::shipped_lines`] as a script.
 fn world_lines(name: &str) -> String {
@@ -922,11 +922,11 @@ fn world_lines(name: &str) -> String {
 }
 
 fn spine_ids() -> (String, String, String, String) {
-    let g = structure("plain");
+    let g = pipeline("plain");
     let prim = rays(&g);
     let wire = edge_between(&g, &unfed(&g).id, &prim.id);
     let hits = edge_between(&g, &prim.id, &shown(&g).id);
-    (prim.id.clone(), prim.component.clone(), format!("{} {}", wire.from, wire.to), hits.from.to_string())
+    (prim.id.clone(), prim.node.clone(), format!("{} {}", wire.from, wire.to), hits.from.to_string())
 }
 
 /// Clicks, typed text and keys as a window gives them.
@@ -938,9 +938,9 @@ fn click(at: egui::Pos2, pressed: bool) -> egui::Event {
 fn a_knob_typed_beside_its_line_is_set_live_and_a_refused_one_shown() {
     let ctx = egui::Context::default();
     // One whose picture shows it: how far the rays into the open go, asked for.
-    let node = "openness";
-    let steps = script::parse(&format!("{}front status\npick node {node}\nwait compiled", world_lines("spine"))).unwrap();
-    let text = common::program_text("spine").replaced(".field(\"h\", 200)", ".field(\"h\", 200).field(\"occlusion\", 1)");
+    let instance = "openness";
+    let steps = script::parse(&format!("{}front status\npick instance {instance}\nwait compiled", world_lines("spine"))).unwrap();
+    let text = common::pipeline_text("spine").replaced(".field(\"h\", 200)", ".field(\"h\", 200).field(\"occlusion\", 1)");
     let mut app = App::new(&[common::shared("spine-occluded-", &text)], Some(Script::new(steps)), Launch::TestThread);
     let t = Instant::now();
     let mut frame = frames(&ctx);
@@ -960,7 +960,7 @@ fn a_knob_typed_beside_its_line_is_set_live_and_a_refused_one_shown() {
     let words = |app: &App| app.editor.shown().unwrap().session.outputs()[0].words.clone();
     let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
     let mut typed = |app: &mut App, text: &str, end: egui::Key| {
-        // Once two frames draw it at one place: what a program says of itself moves the lines.
+        // Once two frames draw it at one place: what a pipeline says of itself moves the lines.
         let mut was = None;
         let value = loop {
             let now = place(&frame(app, vec![]));
@@ -988,9 +988,9 @@ fn a_knob_typed_beside_its_line_is_set_live_and_a_refused_one_shown() {
     let texts = typed(&mut app, "far", egui::Key::Enter);
     assert!(texts.iter().any(|t| t.0 == "`far` is not a number"), "{texts:?}");
     assert_eq!(text(&app), was);
-    // Set: in the program's text, in the running frame, by the same program (the world chosen
+    // Set: in the pipeline's text, in the running frame, by the same pipeline (the world chosen
     // after opening made one more).
-    let programs = app.editor.shown().unwrap().session.counts().0;
+    let pipelines = app.editor.shown().unwrap().session.counts().0;
     typed(&mut app, "1", egui::Key::Enter);
     assert!(text(&app).contains("\"reach\", 1"), "{}", text(&app));
     while words(&app) == before {
@@ -998,9 +998,9 @@ fn a_knob_typed_beside_its_line_is_set_live_and_a_refused_one_shown() {
         std::thread::sleep(Duration::from_millis(1));
         assert!(t.elapsed() < Duration::from_secs(900)); // a guard against never ending, not a statement of speed
     }
-    assert_eq!(app.editor.shown().unwrap().session.counts().0, programs);
-    // One the program refuses: the reason beside its line, the program as typed.
-    app.editor.push(Command::parse(&format!("knob {node} some_knob 3")).unwrap());
+    assert_eq!(app.editor.shown().unwrap().session.counts().0, pipelines);
+    // One the pipeline refuses: the reason beside its line, the pipeline as typed.
+    app.editor.push(Command::parse(&format!("knob {instance} some_knob 3")).unwrap());
     let texts = loop {
         app.logic(&ctx);
         if app.editor.compiled() && !app.editor.shown().unwrap().session.reasons().is_empty() {
@@ -1022,25 +1022,25 @@ fn what_is_selected_is_renamed_and_removed() {
     };
     let lines = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
     let (id, _, wire, _) = spine_ids();
-    let walk = mr_testing::walk(&structure("plain")).id.clone();
-    assert!(run(&mut app, &lines(&[&format!("pick node {id}"), &format!("pick-also edge {wire}"), &format!("pick-also node {walk}"), &format!("pick-also node {walk}")])).is_empty());
+    let walk = mr_testing::walk(&pipeline("plain")).id.clone();
+    assert!(run(&mut app, &lines(&[&format!("pick instance {id}"), &format!("pick-also edge {wire}"), &format!("pick-also instance {walk}"), &format!("pick-also instance {walk}")])).is_empty());
     let open = |app: &App| app.editor.shown().unwrap().selected.clone();
     assert_eq!(open(&app).len(), 2);
     // Renamed, it stays selected.
-    assert!(run(&mut app, &lines(&[&format!("rename-node {id} first")])).is_empty());
-    let first = Item::Node("first".into());
+    assert!(run(&mut app, &lines(&[&format!("rename-instance {id} first")])).is_empty());
+    let first = Item::NodeInstance("first".into());
     assert!(open(&app).contains(&first));
     assert!(run(&mut app, &lines(&["undo"])).is_empty());
     // Removed as one edit.
     let text = app.editor.shown().unwrap().doc.text();
-    assert!(run(&mut app, &lines(&[&format!("pick node {id}"), &format!("pick-also edge {wire}"), "delete"])).is_empty());
+    assert!(run(&mut app, &lines(&[&format!("pick instance {id}"), &format!("pick-also edge {wire}"), "delete"])).is_empty());
     let g = app.editor.shown().unwrap().doc.graph().clone();
-    assert!(!g.nodes.iter().any(|n| n.id == id) && !g.edges.iter().any(|e| e.to.node == id));
+    assert!(!g.instances.iter().any(|n| n.id == id) && !g.edges.iter().any(|e| e.to.instance == id));
     assert!(open(&app).is_empty());
     assert!(run(&mut app, &lines(&["undo"])).is_empty());
     assert_eq!(app.editor.shown().unwrap().doc.text(), text);
-    // Refused: what the program has not.
-    assert_eq!(run(&mut app, &lines(&["pick node nothing", "remove-node nothing", "delete"])).len(), 3);
+    // Refused: what the pipeline has not.
+    assert_eq!(run(&mut app, &lines(&["pick instance nothing", "remove-instance nothing", "delete"])).len(), 3);
 }
 
 /// Makes the commands of `line`; every change it makes is undone by one step and made again.
@@ -1062,18 +1062,18 @@ fn step(app: &mut App, line: &str) {
 }
 
 /// `g` with its parts in an order of their own.
-fn sorted(g: &BuiltStructure) -> BuiltStructure {
+fn sorted(g: &BuiltPipeline) -> BuiltPipeline {
     let mut g = g.clone();
     g.topology.units.sort();
     g.inputs.sort_by_key(|i| i.name.clone());
-    g.nodes.sort_by_key(|n| n.id.clone());
+    g.instances.sort_by_key(|n| n.id.clone());
     g.edges.sort_by_key(|e| id(e).to_string());
     g.outputs.sort_by_key(|o| o.0.clone());
     g
 }
 
 /// Builds `g` from an empty graph by the commands of the menus.
-fn built(g: &BuiltStructure) -> BuiltStructure {
+fn built(g: &BuiltPipeline) -> BuiltPipeline {
     let mut app = App::new(&[], None, Launch::TestThread);
     let s = &mut |app: &mut App, line: String| step(app, &line);
     s(&mut app, "new".into());
@@ -1096,24 +1096,24 @@ fn built(g: &BuiltStructure) -> BuiltStructure {
         }
     }
     // A node is made bound to what is there, where one of its edges is from there.
-    let mut waiting: Vec<_> = g.nodes.iter().collect();
+    let mut waiting: Vec<_> = g.instances.iter().collect();
     while !waiting.is_empty() {
-        let has = |e: &End| now(&app).nodes.iter().any(|n| n.id == e.node) || now(&app).inputs.iter().any(|i| i.name == e.node);
-        let wired = |n: &&mr_core::structure::NodeSpec| g.edges.iter().any(|e| e.to.node == n.id && Timing::of(e) == Timing::InFrame && has(&e.from));
+        let has = |e: &End| now(&app).instances.iter().any(|n| n.id == e.instance) || now(&app).inputs.iter().any(|i| i.name == e.instance);
+        let wired = |n: &&mr_core::pipeline::InstanceSpec| g.edges.iter().any(|e| e.to.instance == n.id && Timing::of(e) == Timing::InFrame && has(&e.from));
         let at = waiting.iter().position(wired).unwrap_or(0);
         let n = waiting.remove(at);
-        let edge = g.edges.iter().find(|e| e.to.node == n.id && Timing::of(e) == Timing::InFrame && has(&e.from));
+        let edge = g.edges.iter().find(|e| e.to.instance == n.id && Timing::of(e) == Timing::InFrame && has(&e.from));
         match edge {
-            Some(e) => s(&mut app, format!("ask node from {}", e.from)),
-            None => s(&mut app, "ask node".into()),
+            Some(e) => s(&mut app, format!("ask instance from {}", e.from)),
+            None => s(&mut app, "ask instance".into()),
         }
-        s(&mut app, format!("choose {}", n.component));
-        let made = now(&app).nodes.last().unwrap().id.clone();
-        s(&mut app, format!("rename-node {made} {}", n.id));
+        s(&mut app, format!("choose {}", n.node));
+        let made = now(&app).instances.last().unwrap().id.clone();
+        s(&mut app, format!("rename-instance {made} {}", n.id));
         if let Some(e) = edge {
             // Bound by the first port that fits: to the one meant, if that is another.
             let bound = id(now(&app).edges.last().unwrap());
-            assert_eq!((&bound.from, &bound.to.node), (&e.from, &n.id));
+            assert_eq!((&bound.from, &bound.to.instance), (&e.from, &n.id));
             if bound != id(e) {
                 s(&mut app, format!("rewire {} {} {} {}", bound.from, bound.to, e.from, e.to));
             }
@@ -1149,7 +1149,7 @@ fn built(g: &BuiltStructure) -> BuiltStructure {
         let made = now(&app).outputs.last().unwrap().0.clone();
         s(&mut app, format!("rename-output {made} {name}"));
     }
-    // What the edits wrote into its source builds the structure shown, once.
+    // What the edits wrote into its source builds the pipeline shown, once.
     let open = app.editor.shown().unwrap();
     let (path, text) = (open.doc.path.clone().unwrap(), open.doc.code().unwrap().text.clone());
     app.editor.push(Command::Save);
@@ -1159,22 +1159,22 @@ fn built(g: &BuiltStructure) -> BuiltStructure {
         app.editor.frame();
     }
     let host = mr_parts::host::build(&path).unwrap_or_else(|d| panic!("{text}\n{d:?}"));
-    let mut reported = mr_parts::host::start(&host, &mr_core::Options::default()).structure().wait().unwrap().unwrap();
-    // The fields of its inputs are the editor's, beside the source, laid over its structure.
-    app.editor.shown().unwrap().doc.around().over(&mut reported.structure);
-    assert_eq!(sorted(&reported.structure), sorted(&now(&app)), "{text}");
+    let mut reported = mr_parts::host::start(&host, &mr_core::Options::default()).pipeline().wait().unwrap().unwrap();
+    // The fields of its inputs are the editor's, beside the source, laid over its pipeline.
+    app.editor.shown().unwrap().doc.around().over(&mut reported.pipeline);
+    assert_eq!(sorted(&reported.pipeline), sorted(&now(&app)), "{text}");
     now(&app)
 }
 
 #[test]
-fn programs_are_built_anew_from_nothing() {
-    let mut gated = structure("discover");
+fn pipelines_are_built_anew_from_nothing() {
+    let mut gated = pipeline("discover");
     let edge = gated.edges.iter().position(|e| Timing::of(e) == Timing::InFrame).unwrap();
-    gated.edges[edge].gates.push(mr_core::structure::GateSpec { knobs: vec![("latency".into(), 20.0)], ..Default::default() });
+    gated.edges[edge].gates.push(mr_core::pipeline::GateSpec { knobs: vec![("latency".into(), 20.0)], ..Default::default() });
     assert!(gated.edges.iter().any(|e| Timing::of(e) == Timing::Iterated));
-    let gpu = structure("spine walk.place=gpu prim.place=gpu shade.place=gpu");
+    let gpu = pipeline("spine walk.place=gpu prim.place=gpu shade.place=gpu");
     assert!(!gpu.topology.units.is_empty());
-    for g in [structure("spine"), gpu, gated] {
+    for g in [pipeline("spine"), gpu, gated] {
         assert_eq!(sorted(&built(&g)).to_string(), sorted(&g).to_string());
     }
 }
@@ -1182,20 +1182,20 @@ fn programs_are_built_anew_from_nothing() {
 #[test]
 fn the_picker_filters_and_lists_what_fits_first() {
     let library = Described::new(&mr_parts::library());
-    let g = structure("spine");
+    let g = pipeline("spine");
     let offer = Offer { library: &library, graph: &g, recent: &[], around: &Around::default(), asked: None, typed: "", heads: &Default::default(), open: &[], doc: None };
     let entries = |choice: &Choice| choose::groups(&offer, choice).into_iter().flat_map(|g| g.entries).collect::<Vec<_>>();
-    // Every component once, under its node type.
-    let all = entries(&Choice::Node { bound: None });
-    assert_eq!(all.len(), library.components().len());
+    // Every node once, under its node type.
+    let all = entries(&Choice::NodeInstance { bound: None });
+    assert_eq!(all.len(), library.nodes().len());
     assert!(all.iter().all(|e| e.no.is_none()));
-    for g in choose::groups(&offer, &Choice::Node { bound: None }) {
+    for g in choose::groups(&offer, &Choice::NodeInstance { bound: None }) {
         for e in &g.entries {
-            assert_eq!(library.component(&e.key).unwrap().node_type.map_or("no node type declared", |t| t.0), g.name);
-            assert!(!library.component(&e.key).unwrap().reference || !e.marks.is_empty());
+            assert_eq!(library.node(&e.key).unwrap().node_type.map_or("no node type declared", |t| t.0), g.name);
+            assert!(!library.node(&e.key).unwrap().reference || !e.marks.is_empty());
         }
     }
-    // From every output and into every input of the program: those with a port of its type, then
+    // From every output and into every input of the pipeline: those with a port of its type, then
     // the others with why.
     let ends = g.edges.iter().flat_map(|e| [Loose::From(e.from.clone()), Loose::Into(e.to.clone())]);
     for end in ends {
@@ -1203,18 +1203,18 @@ fn the_picker_filters_and_lists_what_fits_first() {
             Loose::From(e) => (library.carried(&g, e, true), true),
             Loose::Into(e) => (library.carried(&g, e, false), false),
         };
-        let list = entries(&Choice::Node { bound: Some(end) });
+        let list = entries(&Choice::NodeInstance { bound: Some(end) });
         assert_eq!(list.len(), all.len());
         let first = list.iter().position(|e| e.no.is_some()).unwrap();
         assert!(first > 0 && list[first..].iter().all(|e| e.no.is_some()));
         for e in &list {
-            let about = library.component(&e.key).unwrap();
+            let about = library.node(&e.key).unwrap();
             let ports = if output { &about.inputs } else { &about.outputs };
             assert_eq!(ports.iter().any(|p| p.ty == ty), e.no.is_none(), "{e:?}");
         }
     }
     // Words, each anywhere, in any case.
-    let groups = choose::groups(&offer, &Choice::Node { bound: None });
+    let groups = choose::groups(&offer, &Choice::NodeInstance { bound: None });
     let count = |f: &str| choose::filtered(&groups, f).iter().map(|g| g.entries.len()).sum::<usize>();
     assert_eq!((count(""), count("no such words in any")), (all.len(), 0));
     for e in &mr_testing::drawn::drawn("the_picker_filters_and_lists_what_fits_first", &all, FILTERED) {
@@ -1225,65 +1225,65 @@ fn the_picker_filters_and_lists_what_fits_first() {
         let doc = e.doc.split_whitespace().next_back().unwrap_or("");
         assert!((1..=all.len()).contains(&count(&format!("{} {doc}", e.text))), "{doc}");
     }
-    // Of another component: those of its node type, the one there marked.
-    for n in &g.nodes {
-        let of = library.component(&n.component).unwrap().node_type;
-        let list = entries(&Choice::Component { id: n.id.clone() });
-        assert!(list.iter().all(|e| e.no.is_none() == (library.component(&e.key).unwrap().node_type == of)));
-        assert_eq!(list.iter().filter(|e| e.now).map(|e| e.key.as_str()).collect::<Vec<_>>(), [n.component.as_str()]);
+    // Of another node: those of its node type, the one there marked.
+    for n in &g.instances {
+        let of = library.node(&n.node).unwrap().node_type;
+        let list = entries(&Choice::Node { id: n.id.clone() });
+        assert!(list.iter().all(|e| e.no.is_none() == (library.node(&e.key).unwrap().node_type == of)));
+        assert_eq!(list.iter().filter(|e| e.now).map(|e| e.key.as_str()).collect::<Vec<_>>(), [n.node.as_str()]);
     }
     // An id of one word, no one's yet.
-    for (name, _) in library.components() {
+    for (name, _) in library.nodes() {
         let new = gesture::new_id(&g, name);
-        assert!(!g.nodes.iter().any(|n| n.id == new) && !new.contains('_'), "{name}: {new}");
+        assert!(!g.instances.iter().any(|n| n.id == new) && !new.contains('_'), "{name}: {new}");
     }
 }
 
-/// How many entries of the picker are looked for, and how many components of other types stand
-/// in for a node, drawn per run.
+/// How many entries of the picker are looked for, and how many nodes of other types stand
+/// in for a node instance, drawn per run.
 const FILTERED: usize = 8;
 const OTHERS: usize = 8;
 
-/// One node of each node type the shipped programs hold, given every component of its type and
+/// One node instance of each node type the shipped pipelines hold, given every node of its type and
 /// [`OTHERS`] others drawn.
 #[test]
-fn a_component_changed_keeps_what_both_have() {
+fn a_node_changed_keeps_what_both_have() {
     let library = Described::new(&mr_parts::library());
     let mut met = std::collections::BTreeSet::new();
     let mut changed = 0;
     let mut dropped = 0;
     for path in shipped() {
         let mut g = Document::open(&path).unwrap().graph().clone();
-        for k in 0..g.nodes.len() {
-            let about = library.component(&g.nodes[k].component).unwrap().clone();
+        for k in 0..g.instances.len() {
+            let about = library.node(&g.instances[k].node).unwrap().clone();
             let ty = |a: &describe::About| a.node_type.map(|t| t.0);
             if !met.insert(ty(&about)) {
                 continue;
             }
-            g.nodes[k].knobs = about.knobs.iter().map(|d| (d.name.to_string(), d.default_value())).collect();
-            let n = g.nodes[k].clone();
-            let (same, others): (Vec<_>, Vec<_>) = library.components().into_iter().partition(|(_, to)| ty(to) == ty(&about));
+            g.instances[k].knobs = about.knobs.iter().map(|d| (d.name.to_string(), d.default_value())).collect();
+            let n = g.instances[k].clone();
+            let (same, others): (Vec<_>, Vec<_>) = library.nodes().into_iter().partition(|(_, to)| ty(to) == ty(&about));
             for (other, to) in same.into_iter().chain(mr_testing::drawn::drawn(&format!("{:?} given others", ty(&about)), &others, OTHERS)) {
-                let (edit, said) = gesture::change_component(&library, &g, &n.id, other);
+                let (edit, said) = gesture::change_node(&library, &g, &n.id, other);
                 let content = Content { header: String::new(), graph: g.clone() };
                 let now = apply(&content, &edit).unwrap().graph;
                 let kept: Vec<_> = n.knobs.iter().filter(|k| to.knobs.iter().any(|d| d.name == k.0)).cloned().collect();
-                let node = now.nodes.iter().find(|m| m.id == n.id).unwrap();
-                assert_eq!((node.component.as_str(), &node.knobs, &node.unit), (other, &kept, &n.unit));
+                let instance = now.instances.iter().find(|m| m.id == n.id).unwrap();
+                assert_eq!((instance.node.as_str(), &instance.knobs, &instance.unit), (other, &kept, &n.unit));
                 // By name (a list's member by the list's) and edge type.
                 let has = |was: &[describe::PortAbout], is: &[describe::PortAbout], e: &End| {
                     let ty = |list: &[describe::PortAbout]| list.iter().find(|p| p.takes(&e.port)).map(|p| p.ty.clone());
-                    e.node != n.id || ty(is).is_some_and(|is| Some(is) == ty(was))
+                    e.instance != n.id || ty(is).is_some_and(|is| Some(is) == ty(was))
                 };
-                // One the component there left unread is read by a new one having that input.
+                // One the node there left unread is read by a new one having that input.
                 let waited = |e: &End| {
-                    let was = library.unread(&n.component, &e.port).filter(|_| e.node == n.id);
+                    let was = library.unread(&n.node, &e.port).filter(|_| e.instance == n.id);
                     was.is_some_and(|was| to.inputs.iter().any(|p| p.takes(&e.port) && p.ty == was.ty))
                 };
                 // Into an optional input of its type the new one does without, it stands unread.
-                let unread = |e: &End| e.node == n.id && ty(to) == ty(&about) && library.unread(other, &e.port).is_some();
-                // From an output one of its type lacks it stays, for the program to be refused by.
-                let lacked = |e: &End| e.node == n.id && ty(to) == ty(&about) && !to.outputs.iter().any(|p| p.name == e.port);
+                let unread = |e: &End| e.instance == n.id && ty(to) == ty(&about) && library.unread(other, &e.port).is_some();
+                // From an output one of its type lacks it stays, for the pipeline to be refused by.
+                let lacked = |e: &End| e.instance == n.id && ty(to) == ty(&about) && !to.outputs.iter().any(|p| p.name == e.port);
                 let edges: Vec<_> = g.edges.iter().filter(|e| (has(&about.inputs, &to.inputs, &e.to) || waited(&e.to) || unread(&e.to)) && (has(&about.outputs, &to.outputs, &e.from) || lacked(&e.from))).cloned().collect();
                 assert_eq!((&now.edges, &now.outputs, &now.inputs), (&edges, &g.outputs, &g.inputs));
                 // Each thing not kept is said, and nothing else.
@@ -1293,18 +1293,18 @@ fn a_component_changed_keeps_what_both_have() {
             }
         }
     }
-    println!("{changed} components changed, {dropped} things dropped");
+    println!("{changed} nodes changed, {dropped} things dropped");
     assert!(changed > 100 && dropped > 100);
     // By the picker, said in the log.
     let mut app = App::new(&[source("spine")], None, Launch::TestThread);
     app.editor.frame();
-    let id = app.editor.shown().unwrap().doc.graph().nodes[0].clone();
-    let of = library.component(&id.component).unwrap().node_type;
-    let gone = |app: &App, to: &str| gesture::change_component(&library, app.editor.shown().unwrap().doc.graph(), &id.id, to).1;
-    let others: Vec<&str> = library.components().into_iter().filter(|(_, a)| a.node_type != of).map(|(n, _)| n).collect();
+    let id = app.editor.shown().unwrap().doc.graph().instances[0].clone();
+    let of = library.node(&id.node).unwrap().node_type;
+    let gone = |app: &App, to: &str| gesture::change_node(&library, app.editor.shown().unwrap().doc.graph(), &id.id, to).1;
+    let others: Vec<&str> = library.nodes().into_iter().filter(|(_, a)| a.node_type != of).map(|(n, _)| n).collect();
     let other = *others.iter().find(|n| !gone(&app, n).is_empty()).unwrap();
     let gone = gone(&app, other);
-    step(&mut app, &format!("ask component {}", id.id));
+    step(&mut app, &format!("ask node {}", id.id));
     app.editor.push(Command::Choose(other.into()));
     app.editor.frame();
     for g in &gone {
@@ -1315,11 +1315,11 @@ fn a_component_changed_keeps_what_both_have() {
 
 #[test]
 fn edges_give_way_or_become_the_start() {
-    let g = structure("discover");
+    let g = pipeline("discover");
     let iterated = g.edges.iter().find(|e| Timing::of(e) == Timing::Iterated).unwrap();
-    let first = g.edges.iter().find(|e| e.to.node == iterated.to.node && e.to.port == "first").unwrap();
+    let first = g.edges.iter().find(|e| e.to.instance == iterated.to.instance && e.to.port == "first").unwrap();
     let library = Described::new(&mr_parts::library());
-    let applied = |graph: &BuiltStructure, edit: &Edit| apply(&Content { header: String::new(), graph: graph.clone() }, edit).unwrap().graph;
+    let applied = |graph: &BuiltPipeline, edit: &Edit| apply(&Content { header: String::new(), graph: graph.clone() }, edit).unwrap().graph;
     // The one closing a cycle: what was bound there is then what the input starts as.
     let plain = EdgeId { from: first.from.clone(), to: iterated.to.clone() };
     let without = applied(&g, &Edit::Several(vec![Edit::Unbind(id(iterated)), Edit::Rebind { edge: id(first), to: plain.clone() }]));
@@ -1327,7 +1327,7 @@ fn edges_give_way_or_become_the_start() {
     let marked = applied(&both, &Edit::SetTiming { edge: id(iterated), timing: Timing::Iterated });
     assert_eq!(sorted(&marked), sorted(&g));
     // Any other takes its place, with the mark of one closing a cycle gone.
-    let other = End { node: g.inputs[0].name.clone(), port: mr_core::structure::INPUT_PORT.into() };
+    let other = End { instance: g.inputs[0].name.clone(), port: mr_core::pipeline::INPUT_PORT.into() };
     let to = EdgeId { from: other.clone(), to: first.to.clone() };
     assert_eq!(gesture::connect(&library, &g, to.clone()), Edit::Rebind { edge: id(first), to });
     let given = applied(&g, &gesture::connect(&library, &g, EdgeId { from: other, to: iterated.to.clone() }));
@@ -1344,41 +1344,41 @@ fn edges_give_way_or_become_the_start() {
 #[test]
 fn a_list_stands_as_its_members_and_one_more() {
     let mut lib = mr_parts::library();
-    let reader = lib.components().iter().map(|c| (c.0, c.1())).find(|(_, c)| c.inputs.len() == 1 && !c.inputs[0].has_members()).expect("a node reading one value");
+    let reader = lib.nodes().iter().map(|c| (c.0, c.1())).find(|(_, c)| c.inputs.len() == 1 && !c.inputs[0].has_members()).expect("a node instance reading one value");
     let list = reader.1.inputs[0].name;
-    lib.components_mut().push(("planted", mr_core::component_maker(move || {
+    lib.nodes_mut().push(("planted", mr_core::node_maker(move || {
         let mut c = reader.1.clone();
         c.inputs[0] = c.inputs[0].clone().list();
-        mr_core::Component { is: None, ..c }
+        mr_core::Node { is: None, ..c }
     })));
     let library = Described::new(&lib);
     let mut g = mr_testing::built(|s| _ = s.add(Planted::Planted).named("n"));
-    let ports = |g: &BuiltStructure| -> Vec<(String, Need)> { library.node(g, &g.nodes[0]).inputs.into_iter().map(|p| (p.name, p.need)).collect() };
+    let ports = |g: &BuiltPipeline| -> Vec<(String, Need)> { library.instance(g, &g.instances[0]).inputs.into_iter().map(|p| (p.name, p.need)).collect() };
     let member = |k: usize| format!("{list}.{k}");
     assert_eq!(ports(&g), [(member(0), Need::Always)]);
-    let edge = |from: &str, k: usize| EdgeId { from: End { node: from.into(), port: "out".into() }, to: End { node: "n".into(), port: member(k) } };
+    let edge = |from: &str, k: usize| EdgeId { from: End { instance: from.into(), port: "out".into() }, to: End { instance: "n".into(), port: member(k) } };
     for (from, k) in [("a", 0), ("b", 2)] {
         assert_eq!(gesture::connect(&library, &g, edge(from, k)), Edit::Bind(edge(from, k)));
         g.edges.push(mr_testing::link(&format!("{from}.out"), &format!("n.{}", member(k))));
     }
     assert_eq!(ports(&g), [0, 2, 3].map(|k| (member(k), Need::Optional)));
-    assert_eq!(library.carried(&g, &edge("a", 2).to, false), library.component("planted").expect("described").inputs[0].ty);
+    assert_eq!(library.carried(&g, &edge("a", 2).to, false), library.node("planted").expect("described").inputs[0].ty);
     assert_eq!(gesture::connect(&library, &g, edge("c", 2)), Edit::Rebind { edge: edge("b", 2), to: edge("c", 2) });
 }
 
 #[test]
 fn copied_nodes_are_their_source_lines() {
-    // Of a shipped program, what is copied is the lines of its source that made what is
+    // Of a shipped pipeline, what is copied is the lines of its source that made what is
     // selected.
     let mut e = Editor::launched(Launch::TestThread);
     make(&mut e, &["open spine"]);
     let g = e.shown().unwrap().doc.graph().clone();
-    let inside = g.edges.iter().find(|e| g.nodes.iter().any(|n| n.id == e.from.node) && g.nodes.iter().any(|n| n.id == e.to.node)).unwrap();
-    let nodes = [&inside.from.node, &inside.to.node];
-    make(&mut e, &[&format!("pick node {}", nodes[0]), &format!("pick-also node {}", nodes[1]), "copy"]);
-    let source = mr_parts::program("spine").unwrap().text;
-    let made = |id: &str| g.nodes.iter().find(|n| n.id == id).unwrap().places.made.unwrap().line as usize;
-    let mut lines: Vec<usize> = nodes.iter().map(|id| made(id)).collect();
+    let inside = g.edges.iter().find(|e| g.instances.iter().any(|n| n.id == e.from.instance) && g.instances.iter().any(|n| n.id == e.to.instance)).unwrap();
+    let instances = [&inside.from.instance, &inside.to.instance];
+    make(&mut e, &[&format!("pick instance {}", instances[0]), &format!("pick-also instance {}", instances[1]), "copy"]);
+    let source = mr_parts::pipeline("spine").unwrap().text;
+    let made = |id: &str| g.instances.iter().find(|n| n.id == id).unwrap().places.made.unwrap().line as usize;
+    let mut lines: Vec<usize> = instances.iter().map(|id| made(id)).collect();
     lines.sort_unstable();
     let want: Vec<&str> = lines.iter().map(|&l| source.lines().nth(l - 1).unwrap()).collect();
     assert_eq!(e.to_clipboard.take().unwrap(), want.join("\n"));
@@ -1428,7 +1428,7 @@ fn every_pane_goes_everywhere_and_is_in_one_place() {
         d.swap();
         sound(&d);
     }
-    // The program and the view change places, and back.
+    // The pipeline and the view change places, and back.
     let mut d = Docks::default();
     d.swap();
     assert_eq!((d.centre, d.place(Pane::TEXT)), (Some(Pane::VIEW), Place::Group(Group::Right)));
@@ -1466,7 +1466,7 @@ fn config(name: &str) -> Scratch {
 
 /// `app` killed: never told to leave. Its drafts' lock is free once the descriptor is closed,
 /// but a child process forked by another thread of this process (a build's compiler) holds a
-/// copy of it until it starts its program: waits for that, as a killed process's lock is free.
+/// copy of it until it starts its pipeline: waits for that, as a killed process's lock is free.
 fn killed(app: App, dir: &std::path::Path) {
     drop(app);
     let held = || {
@@ -1513,7 +1513,7 @@ fn what_is_kept_survives_and_what_does_not_read_is_ignored() {
     assert_eq!(e.recent.len(), 2);
     assert!(e.notice.is_none() && !e.graphs.iter().any(|o| o.doc.dirty()));
     drop(app);
-    // Programs named are those opened.
+    // Pipelines named are those opened.
     let app = back(&[spine]);
     assert_eq!(app.editor.graphs.len(), 1);
     drop(app);
@@ -1559,7 +1559,7 @@ fn what_is_kept_survives_and_what_does_not_read_is_ignored() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// The window closes though a program listed is still being read (its host built, say), which may
+/// The window closes though a pipeline listed is still being read (its host built, say), which may
 /// take as long as it likes; what the editor keeps is written all the same.
 #[test]
 fn leaving_waits_for_nothing_only_read() {
@@ -1586,12 +1586,12 @@ fn leaving_waits_for_nothing_only_read() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// What was kept while a program was drawn as a graph reads without a word: where its boxes were,
-/// that programs open as text, the pane of the drawing, in the centre or in a dock.
+/// What was kept while a pipeline was drawn as a graph reads without a word: where its boxes were,
+/// that pipelines open as text, the pane of the drawing, in the centre or in a dock.
 #[test]
 fn what_was_kept_of_the_graph_drawn_is_read() {
     let kept = |more: &str| Kept::parse(&format!("graph spine\ncopy\n{more}shown\n"));
-    assert_eq!(kept("at node prim 10.5 -20\nfolded node prim\nopened input view\n"), kept(""));
+    assert_eq!(kept("at instance prim 10.5 -20\nfolded instance prim\nopened input view\n"), kept(""));
     assert_eq!(kept("").unwrap().graphs.len(), 1);
     assert_eq!(Kept::parse("speed 7\nopen-as-text on\n"), Kept::parse("speed 7\n"));
     // As they started then: the drawing in the centre, the text a tab.
@@ -1609,7 +1609,7 @@ fn drafts_are_offered_after_an_improper_end_alone() {
     let dir = config("drafts");
     let file = dir.join("mine.rs");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(&file, common::keyed(common::program_text("plain").into())).unwrap();
+    fs::write(&file, common::keyed(common::pipeline_text("plain").into())).unwrap();
     let was = fs::read_to_string(&file).unwrap();
     let start = |paths: &[String]| {
         let mut app = App::kept(paths, None, dir.to_path_buf(), Launch::TestThread);
@@ -1620,8 +1620,8 @@ fn drafts_are_offered_after_an_improper_end_alone() {
     let mut app = start(&[file.to_string_lossy().into_owned()]);
     assert_eq!(drafts(), 0);
     let prim = spine_ids().0;
-    run(&mut app, &ctx, &[format!("knob {prim} seed 3").as_str(), "new", "add-node only tone_curve"]);
-    // A program's source is its text.
+    run(&mut app, &ctx, &[format!("knob {prim} seed 3").as_str(), "new", "add-instance only tone_curve"]);
+    // A pipeline's source is its text.
     let texts = |app: &App| app.editor.graphs.iter().map(|o| o.doc.code().map_or(o.doc.text(), |c| c.text.clone())).collect::<Vec<_>>();
     let edited = texts(&app);
     // While it runs, its drafts are nobody else's.
@@ -1645,7 +1645,7 @@ fn drafts_are_offered_after_an_improper_end_alone() {
     let mut app = start(&[]);
     assert_eq!(texts(&app), edited);
     assert_eq!(drafts(), 1);
-    // Leaving asks, as closing a program does; what is asked is answered.
+    // Leaving asks, as closing a pipeline does; what is asked is answered.
     app.editor.push(Command::Quit);
     app.logic(&ctx);
     assert_eq!((app.editor.asking, app.editor.leave), (Some(Asking::Quit), false));
@@ -1675,7 +1675,7 @@ fn drafts_are_offered_after_an_improper_end_alone() {
     app.logic(&ctx);
     drop(app);
     assert_eq!(drafts(), 0);
-    // The new program is a file of its own, opened again as it was saved.
+    // The new pipeline is a file of its own, opened again as it was saved.
     let app = start(&[]);
     assert!(app.editor.notice.is_none() && app.editor.graphs.iter().all(|o| !o.doc.dirty()));
     drop(app);
@@ -1700,7 +1700,7 @@ fn tabs_are_dragged_and_every_gesture_is_listed() {
         assert!(!g.by.is_empty() && !g.doc.is_empty() && !g.names().is_empty());
     }
     // A strip rested on shows its dock until the pointer leaves.
-    let shows = |texts: &[(String, egui::Rect)]| texts.iter().any(|t| t.0.starts_with("components (") && t.1.max.x < 400.0);
+    let shows = |texts: &[(String, egui::Rect)]| texts.iter().any(|t| t.0.starts_with("nodes (") && t.1.max.x < 400.0);
     assert!(!shows(&texts));
     frame(&mut app, vec![egui::Event::PointerMoved(egui::pos2(3.0, 300.0))]);
     let texts = (0..8).map(|_| frame(&mut app, vec![])).last().unwrap();
@@ -1750,7 +1750,7 @@ fn a_click_on_a_mark_switches_who_sets_a_field() {
     let flown = loop {
         let texts = frame(&mut app, vec![]);
         let flown = marks(&texts, "✈");
-        // Its code built: what is then said above the program's text, the features left out, takes
+        // Its code built: what is then said above the pipeline's text, the features left out, takes
         // more lines than what was said before, and moves the marks down.
         let built = texts.iter().any(|t| t.0.starts_with("runs; left out: "));
         if built && flown.len() == 6 && app.editor.compiled() && !app.editor.shown().unwrap().session.outputs().is_empty() {
@@ -1818,19 +1818,19 @@ fn the_document_names_every_pane_key_and_command() {
 /// command; one that is none of its modes is refused naming them.
 #[test]
 fn a_knob_takes_the_name_of_a_mode_as_well_as_its_number() {
-    let g = mr_testing::structure("faces.rs");
+    let g = mr_testing::pipeline("faces.rs");
     let by_number = edited(&g, "knob exposed update 0");
     assert_eq!(edited(&g, "knob exposed update rebuild"), by_number);
-    let program = by_number.to_string();
-    assert!(program.contains(r#"s.node("exposed_faces").named("exposed").knob("update", 0)"#), "{program}");
+    let pipeline_code = by_number.to_string();
+    assert!(pipeline_code.contains(r#"s.instance("exposed_faces").named("exposed").knob("update", 0)"#), "{pipeline_code}");
     let Command::Edit(_, e) = Command::parse("knob exposed update bogus").unwrap() else { panic!() };
     let said = apply(&Content { header: String::new(), graph: g }, &e).unwrap_err();
     assert!(said.contains("`bogus`") && said.contains("patch = 1") && said.contains("rebuild = 0"), "{said}");
 }
 
-/// The chooser lists the shipped programs wherever the editor runs (here: in its crate).
+/// The chooser lists the shipped pipelines wherever the editor runs (here: in its crate).
 #[test]
-fn the_shipped_programs_are_chosen_from_another_directory() {
+fn the_shipped_pipelines_are_chosen_from_another_directory() {
     let e = App::new(&[], None, Launch::TestThread).editor;
     let groups = choose::groups(&e.offer(""), &Choice::File { beside: false });
     let listed: Vec<String> = groups.into_iter().find(|g| g.name == "shipped").unwrap().entries.into_iter().map(|e| e.key).collect();
@@ -1847,9 +1847,9 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     use mr_core::source::Call as Api;
     use mr_editor::splice::{Refused, Source, Splice, Value, made};
     const TYPED: &str = r#"impl Build for Renderer {
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s.input("sight").named("view");
-        let cam = s.own_node("eye_maker", eye).named("cam");
+        let cam = s.own_instance("eye_maker", eye).named("cam");
         let prim = s.add(QueryHits::Primary).named("prim").view(view);
         let shade = s.add(Shading::FaceShade).named("shade")
             .hits(prim.hits.late())
@@ -1868,15 +1868,15 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     };
     let last = |line: &str| TYPED.replaced("    }\n}\n", &format!("        {line}\n    }}\n}}\n"));
     let change = |a: &str, b: &str| TYPED.replaced(a, b);
-    let [view, cam, prim, shade] = ["input(", "own_node(", "add(QueryHits::Primary", "add(Shading::FaceShade"].map(|n| at(TYPED, n, 0));
+    let [view, cam, prim, shade] = ["input(", "own_instance(", "add(QueryHits::Primary", "add(Shading::FaceShade"].map(|n| at(TYPED, n, 0));
     let [hits, camera, query] = ["hits(prim", "camera(", "query("].map(|n| at(TYPED, n, 0));
-    // Added as a value; where its component is none, refused.
-    assert_eq!(after(s.add_node("primary", None, "more")), last("let more = s.add(mr_parts::parts::QueryHits::Primary).named(\"more\");"));
-    assert!(s.add_node("tint_maker", None, "more").unwrap_err().1.contains("`tint_maker` is no node of the library"));
+    // Added as a value; where its node is none, refused.
+    assert_eq!(after(s.add_instance("primary", None, "more")), last("let more = s.add(mr_parts::parts::QueryHits::Primary).named(\"more\");"));
+    assert!(s.add_instance("tint_maker", None, "more").unwrap_err().1.contains("`tint_maker` is no node instance of the library"));
     // Bound: each end as its node was placed.
     assert_eq!(after(s.bind(shade, "materials", view, None)), last("shade.materials(view);"));
     assert_eq!(after(s.bind(shade, "hits", prim, Some("hits"))), last("shade.hits(prim.hits);"));
-    // An input its type does not name: refused. One of the program's own node: by its role.
+    // An input its type does not name: refused. One of the pipeline's own node: by its role.
     assert!(s.bind(shade, "own", prim, Some("hits")).unwrap_err().1.contains("names no `own`"));
     assert_eq!(after(s.bind(cam, "at", prim, Some("hits"))), last("cam.read(In::at, prim.hits);"));
     assert_eq!(after(s.add_output(prim, Some("hits"), "o")), last("s.output(prim.hits).named(\"o\");"));
@@ -1885,7 +1885,7 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     assert_eq!(s.set(hits, None, Api::Late, None, Some(&Value::Nothing)).unwrap(), vec![]);
     assert_eq!(after(s.set(hits, None, Api::Late, None, None)), change(".late()", ""));
     assert_eq!(after(s.set(hits, None, Api::Observe, None, Some(&Value::Word("o".into())))), change(".late()", ".late().observe(\"o\")"));
-    assert_eq!(after(s.add_gate(hits)), change(".late()", ".late().gate(mr_core::structure::Gate::default())"));
+    assert_eq!(after(s.add_gate(hits)), change(".late()", ".late().gate(mr_core::pipeline::Gate::default())"));
     // Unbound: the call alone, or the statement holding nothing else.
     assert_eq!(after(s.unbind(hits)), change("\n            .hits(prim.hits.late())", ""));
     assert_eq!(after(s.unbind(camera)), change(".camera(cam.out(Out::lens))", ""));
@@ -1893,13 +1893,13 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     let left = Source::read(&text).unwrap();
     let text = made(&text, left.unbind(at(&text, "query(", 0)).unwrap()).0;
     assert_eq!(text, change("        prim.camera(cam.out(Out::lens)).query(cam.out(Out::walk));\n", ""));
-    // Its component changed to another that is a value; to none, refused at its line.
+    // Its node changed to another that is a value; to none, refused at its line.
     assert_eq!(after(s.argument(prim, "pixel_rays")), change("add(QueryHits::Primary)", "add(mr_parts::parts::QueryHits::PixelRays)"));
     // To one of another node type: refused where it reads or gives what that has not, or is
     // handed on itself; done where all it does the other has too.
     assert_eq!(s.argument(prim, "face_shade").map_err(|r| (r.0, r.1.contains("`hits`"))), Err((7, true)));
     assert_eq!(s.argument(shade, "primary").map_err(|r| (r.0, r.1.contains("`hits`"))), Err((7, true)));
-    let few = |rest: &str| format!("fn f(s: &Structure) {{\n    let view = s.input(\"sight\");\n    let a = s.add(QueryHits::Primary).view(view);\n    {rest}\n}}\n");
+    let few = |rest: &str| format!("fn f(s: &Pipeline) {{\n    let view = s.input(\"sight\");\n    let a = s.add(QueryHits::Primary).view(view);\n    {rest}\n}}\n");
     let to = |text: &str| Source::read(text).unwrap().argument(at(text, "add(", 0), "face_shade");
     let plain = few("a.knob(\"some_knob\", 5);");
     assert_eq!(made(&plain, to(&plain).unwrap()).0, plain.replaced("add(QueryHits::Primary)", "add(mr_parts::parts::Shading::FaceShade)"));
@@ -1907,7 +1907,7 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
         assert_eq!(to(&few(handed)).unwrap_err().0, 4, "{handed}");
     }
     let (line, why) = s.argument(prim, "tint_maker").unwrap_err();
-    assert!(line == 5 && why.contains("`tint_maker` is no node of the library"), "{line}: {why}");
+    assert!(line == 5 && why.contains("`tint_maker` is no node instance of the library"), "{line}: {why}");
     // A knob on the node, not on what it reads.
     assert_eq!(after(s.set(prim, None, Api::Knob, Some("some_knob"), Some(&Value::Number(5.0)))), change(".view(view);", ".view(view).knob(\"some_knob\", 5);"));
     // Removed with its edges: its own statement, the statement of its reads, the call reading it.
@@ -1917,23 +1917,23 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     assert_eq!(after(s.remove(prim, &[own, hits, camera, query])), gone);
 }
 
-/// A program placing nodes as Rust values, edited by commands (a node added, its component
-/// changed, bound, an edge marked late, one unbound), builds the structure shown.
+/// A pipeline's code placing node instances as Rust values, edited by commands (a node instance
+/// added, its node changed, bound, an edge marked late, one unbound), builds the pipeline shown.
 #[test]
-fn a_program_of_typed_nodes_edited_builds_what_was_shown() {
+fn a_pipeline_of_typed_nodes_edited_builds_what_was_shown() {
     let dir = config("typed");
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("typed.rs");
-    fs::write(&file, common::program_text("plain")).unwrap();
+    fs::write(&file, common::pipeline_text("plain")).unwrap();
     let mut doc = Document::open(&file).unwrap();
     assert_eq!(doc.graph(), &mr_testing::unasked("plain"));
     let edge = |from: End, to: End| EdgeId { from, to };
-    let world = |port: &str| edge(end("world", mr_core::structure::INPUT_PORT), end("more", port));
+    let world = |port: &str| edge(end("world", mr_core::pipeline::INPUT_PORT), end("more", port));
     let hits = edge(end("prim", "hits"), end("more", "hits"));
-    let view = |node: &str| edge(end("view", mr_core::structure::INPUT_PORT), end(node, "view"));
+    let view = |instance: &str| edge(end("view", mr_core::pipeline::INPUT_PORT), end(instance, "view"));
     for e in [
-        Edit::AddNode { id: "more".into(), component: "primary".into() },
-        Edit::SetComponent { id: "more".into(), component: "face_shade".into() },
+        Edit::AddInstance { id: "more".into(), node: "primary".into() },
+        Edit::SetNode { id: "more".into(), node: "face_shade".into() },
         Edit::Bind(hits.clone()),
         Edit::Bind(world("materials")),
         Edit::Bind(world("lights")),
@@ -1941,7 +1941,7 @@ fn a_program_of_typed_nodes_edited_builds_what_was_shown() {
         Edit::Bind(view("more")),
         Edit::SetTiming { edge: hits, timing: Timing::Late },
         Edit::Unbind(view("shade")),
-        Edit::Unbind(edge(end("world", mr_core::structure::INPUT_PORT), end("shade", "materials"))),
+        Edit::Unbind(edge(end("world", mr_core::pipeline::INPUT_PORT), end("shade", "materials"))),
     ] {
         doc.edit(&e).unwrap_or_else(|why| panic!("{e:?}: {why}"));
     }
@@ -1950,12 +1950,12 @@ fn a_program_of_typed_nodes_edited_builds_what_was_shown() {
         assert!(text.contains(line), "{line}\n{text}");
     }
     assert!(!text.contains("shade.materials("), "{text}");
-    let of = |g: &BuiltStructure| {
-        let mut nodes: Vec<_> = g.nodes.iter().map(|n| (n.id.clone(), n.component.clone())).collect();
+    let of = |g: &BuiltPipeline| {
+        let mut instances: Vec<_> = g.instances.iter().map(|n| (n.id.clone(), n.node.clone())).collect();
         let mut edges: Vec<_> = g.edges.iter().map(|e| (e.to.to_string(), e.from.to_string(), Timing::of(e) == Timing::Late)).collect();
-        nodes.sort();
+        instances.sort();
         edges.sort();
-        (nodes, edges)
+        (instances, edges)
     };
     let shown = of(doc.graph());
     fs::write(&file, &text).unwrap();
@@ -1963,16 +1963,16 @@ fn a_program_of_typed_nodes_edited_builds_what_was_shown() {
     assert_eq!(of(built.graph()), shown, "{text}");
 }
 
-/// In a program placing nodes as Rust values, a node's component changed to one of another node
-/// type, by its command, keeps the calls of the inputs and outputs both types have, by name and
-/// edge type, and takes out the rest, each said in the log: the source made builds the structure
-/// the document shows. One that would not build is refused with the reason, the source as it was.
-/// Undone, the text is the one before.
+/// In a pipeline placing node instances as Rust values, a node instance's node changed to one of
+/// another node type, by its command, keeps the calls of the inputs and outputs both types have, by
+/// name and edge type, and takes out the rest, each said in the log: the source made builds the
+/// pipeline the document shows. One that would not build is refused with the reason, the source as
+/// it was. Undone, the text is the one before.
 #[test]
-fn a_component_of_another_node_type_leaves_a_source_that_builds() {
+fn a_node_of_another_node_type_leaves_a_source_that_builds() {
     let dir = config("other-type");
     fs::create_dir_all(&dir).unwrap();
-    let text = common::program_text("spine");
+    let text = common::pipeline_text("spine");
     let image = "        s.output(shade.colour).named(\"image\");\n";
     let more = [
         "        let dim = s.add(mr_parts::parts::Tone::Vignette).named(\"dim\").knob(\"strength\", 0.5);",
@@ -1997,15 +1997,15 @@ fn a_component_of_another_node_type_leaves_a_source_that_builds() {
 
     // Shown by an output: nothing carries `hits`, and an output is not taken out unasked.
     let before = shown(&app);
-    app.editor.push(Command::parse("component prim face_shade").unwrap());
+    app.editor.push(Command::parse("node prim face_shade").unwrap());
     let refused = app.editor.frame().join("\n");
     assert!(refused.contains(&format!("other.rs:{}: ", line("s.output(prim.hits)"))) && refused.contains("`hits`"), "{refused}");
     assert_eq!((texts(&app), shown(&app)), (text.clone(), before));
 
     // An output of the same name and another edge type: what reads it as the one it was is taken
     // out of its chain, what takes any stays. An input gone: its statement.
-    step(&mut app, "component dim dither");
-    step(&mut app, "component walk cell_walk");
+    step(&mut app, "node dim dither");
+    step(&mut app, "node walk cell_walk");
     let now = texts(&app);
     let made = text
         .replaced("s.add(mr_parts::parts::Tone::Vignette).named(\"dim\").knob(\"strength\", 0.5)", "s.add(mr_parts::parts::Quantised::Dither).named(\"dim\")")
@@ -2018,21 +2018,21 @@ fn a_component_of_another_node_type_leaves_a_source_that_builds() {
     }
     fs::write(&file, &now).unwrap();
     let built = Document::open(&file).unwrap_or_else(|why| panic!("{why}\n{now}"));
-    let of = |g: &BuiltStructure| {
+    let of = |g: &BuiltPipeline| {
         let g = sorted(g);
-        let nodes: Vec<_> = g.nodes.iter().map(|n| (n.id.clone(), n.component.clone(), n.knobs.clone())).collect();
+        let instances: Vec<_> = g.instances.iter().map(|n| (n.id.clone(), n.node.clone(), n.knobs.clone())).collect();
         let edges: Vec<_> = g.edges.iter().map(|e| (id(e).to_string(), Timing::of(e) == Timing::Late)).collect();
-        (nodes, edges, g.outputs)
+        (instances, edges, g.outputs)
     };
     assert_eq!(of(built.graph()), of(&shown(&app)), "{now}");
 }
 
-/// A component without an optional input its program connects, put there live by its command, leaves
-/// the edge in the structure and the source, whose text changes in the component's name alone, and
+/// A node without an optional input its pipeline's code connects, put there live by its command,
+/// leaves the edge in the pipeline and the source, whose text changes in the node's name alone, and
 /// builds; the edge is said to stand unread, as no fault, and what only it reads does not run. The
-/// component put back reads it again, its source the first byte for byte.
+/// node put back reads it again, its source the first byte for byte.
 #[test]
-fn an_edge_waits_unread_for_a_component_having_its_input() {
+fn an_edge_waits_unread_for_a_node_having_its_input() {
     let dir = config("unread");
     fs::create_dir_all(&dir).unwrap();
     let text = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../graphs/mesh-copies.rs")).unwrap();
@@ -2061,7 +2061,7 @@ fn an_edge_waits_unread_for_a_component_having_its_input() {
     run(&mut app);
     assert_eq!(look(&app), (text.clone(), true, false));
 
-    step(&mut app, "component tris triangle_query");
+    step(&mut app, "node tris triangle_query");
     step(&mut app, "save");
     run(&mut app);
     let (now, read, unread) = look(&app);
@@ -2069,12 +2069,12 @@ fn an_edge_waits_unread_for_a_component_having_its_input() {
     assert_eq!((read, unread), (false, true));
     assert!(!app.editor.log.iter().any(|l| l.text.contains("was not kept")));
     let open = app.editor.shown().unwrap();
-    let node = open.doc.graph().nodes.iter().find(|n| n.id == "tris").unwrap();
-    let about = app.editor.library.node(open.doc.graph(), node);
+    let instance = open.doc.graph().instances.iter().find(|n| n.id == "tris").unwrap();
+    let about = app.editor.library.instance(open.doc.graph(), instance);
     assert!(about.inputs.iter().any(|p| p.name == "instances" && p.declared), "no fault of the port");
     assert_eq!(fs::read_to_string(&file).unwrap(), now);
 
-    step(&mut app, "component tris triangle_bvh");
+    step(&mut app, "node tris triangle_bvh");
     step(&mut app, "save");
     run(&mut app);
     assert_eq!(look(&app), (text.clone(), true, false));
@@ -2082,28 +2082,28 @@ fn an_edge_waits_unread_for_a_component_having_its_input() {
 }
 
 /// A shipped renderer, a Rust program, is listed by its name and opens, by its name and by its
-/// program's file, as a copy of the structure it builds, its text the program's: saving never
+/// pipeline's file, as a copy of the pipeline it builds, its text the pipeline's: saving never
 /// writes it nor any Rust program, and asks for a file. One the editor was not built with
-/// opens through its host as the structure it builds.
+/// opens through its host as the pipeline it builds.
 #[test]
-fn a_rust_program_opens_as_the_structure_it_builds() {
+fn a_rust_pipeline_opens_as_the_pipeline_it_builds() {
     let ctx = egui::Context::default();
     let mut app = App::new(&[], None, Launch::TestThread);
     let choice = Choice::File { beside: false };
     let groups = choose::groups(&app.editor.offer(""), &choice);
     let listed = groups.into_iter().find(|g| g.name == "shipped").unwrap().entries;
-    assert_eq!(listed.len(), mr_parts::programs().len());
+    assert_eq!(listed.len(), mr_parts::pipelines().len());
     let entry = listed.iter().find(|e| e.text == "spine").unwrap();
     let picked = choose::pick(&app.editor.offer(""), &choice, &entry.key).unwrap();
     assert!(matches!(&picked.commands[..], [Command::OpenCopy(at)] if at == "spine"), "{}", entry.key);
-    let file = format!("{ROOT}/crates/mr-parts/programs/spine.rs");
+    let file = format!("{ROOT}/crates/mr-parts/pipelines/spine.rs");
     let before = fs::read_to_string(&file).unwrap();
     for (how, at) in [("open", "spine"), ("open-copy", "spine"), ("open", &file), ("open-copy", &file)] {
         run(&mut app, &ctx, &[&format!("{how} {at}")]);
         let doc = &app.editor.shown().unwrap().doc;
         assert_eq!((doc.graph(), doc.path.as_ref(), doc.dirty()), (&mr_testing::unasked("spine"), None, false), "{how} {at}");
         assert_eq!((doc.from.as_deref(), doc.name().as_str()), (Some(std::path::Path::new(at)), "spine (copy)"));
-        assert_eq!(doc.text(), common::program_text("spine"));
+        assert_eq!(doc.text(), common::pipeline_text("spine"));
         assert!(doc.content().description().starts_with("The spine: "));
         run(&mut app, &ctx, &["save"]);
         assert!(app.editor.refused.is_some());
@@ -2114,7 +2114,7 @@ fn a_rust_program_opens_as_the_structure_it_builds() {
     }
     assert_eq!(fs::read_to_string(&file).unwrap(), before);
     assert!(!std::path::Path::new("spine").exists());
-    let dir = config("program");
+    let dir = config("pipeline");
     fs::create_dir_all(&dir).unwrap();
     let other = dir.join("other.rs");
     fs::write(&other, before + "// changed\n").unwrap();
@@ -2123,7 +2123,7 @@ fn a_rust_program_opens_as_the_structure_it_builds() {
 }
 
 /// A shipped renderer opened is there again the next time, still a copy of it, and is saved as
-/// no file but a program's source (what an edit of it makes: the hosted tests).
+/// no file but a pipeline's source (what an edit of it makes: the hosted tests).
 #[test]
 fn a_shipped_renderer_opened_is_kept_as_a_copy() {
     let ctx = egui::Context::default();
@@ -2143,9 +2143,9 @@ fn a_shipped_renderer_opened_is_kept_as_a_copy() {
     assert!(!mine.exists());
 }
 
-/// A program opened as a copy has no file: `save` is refused, `save-as` onto the file read too
+/// A pipeline opened as a copy has no file: `save` is refused, `save-as` onto the file read too
 /// (the file stays as it was), another place is written and is its file from then on. In the
-/// chooser the shipped programs open as copies, every one listed; 📄 Copy opens any as one.
+/// chooser the shipped pipelines open as copies, every one listed; 📄 Copy opens any as one.
 #[test]
 fn a_copy_never_writes_the_file_it_was_read_from() {
     let ctx = egui::Context::default();
@@ -2158,7 +2158,7 @@ fn a_copy_never_writes_the_file_it_was_read_from() {
     let doc = &app.editor.shown().unwrap().doc;
     let name = format!("{} (copy)", file.file_stem().unwrap().to_string_lossy());
     assert_eq!((doc.path.as_ref(), doc.name()), (None, name));
-    run(&mut app, &ctx, &["add-node only tone_curve"]);
+    run(&mut app, &ctx, &["add-instance only tone_curve"]);
     run(&mut app, &ctx, &["save"]);
     assert!(app.editor.refused.is_some());
     run(&mut app, &ctx, &[&format!("save-as {}", file.display())]);
@@ -2192,7 +2192,7 @@ fn a_copy_of_ones_own_source_is_kept_as_a_copy() {
     let dir = config("own-copy");
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("mine.rs");
-    fs::write(&file, common::program_text("spine")).unwrap();
+    fs::write(&file, common::pipeline_text("spine")).unwrap();
     let before = fs::read_to_string(&file).unwrap();
     let start = || {
         let mut app = App::kept(&[], None, dir.join("config"), Launch::TestThread);
@@ -2232,32 +2232,32 @@ fn the_scores_recorded_are_read_from_another_directory() {
     let scores = mr_editor::catalogue::Scores::load();
     println!("scores read in {:?}", at.elapsed());
     let any = fs::read_dir(format!("{ROOT}/records/node-scores")).unwrap().flatten().find_map(|e| e.path().file_stem().map(|s| s.to_string_lossy().into_owned()));
-    let component = any.expect("a component scored");
-    assert!(scores.of(&component).is_ok_and(|s| !s.is_empty()), "{component}");
+    let node = any.expect("a node scored");
+    assert!(scores.of(&node).is_ok_and(|s| !s.is_empty()), "{node}");
 }
 
 #[test]
-fn a_component_the_library_refuses_says_why_in_the_chooser_and_at_its_node() {
-    // Another component of the node type of the spine's walk, its metadata fitting no form.
-    let g = structure("spine");
+fn a_node_the_library_refuses_says_why_in_the_chooser_and_at_its_node_instance() {
+    // Another node of the node type of the spine's walk, its metadata fitting no form.
+    let g = pipeline("spine");
     let walk = mr_testing::walk(&g).clone();
     let mut lib = mr_parts::library();
-    let of = |c: &str| mr_core::meta::type_of(&lib, &lib.component(c).unwrap()).map(|t| t.0);
-    let at = lib.components().iter().position(|c| c.0 != walk.component && of(c.0).is_some() && of(c.0) == of(&walk.component)).unwrap();
-    let (misfit, make) = lib.components()[at].clone();
-    lib.components_mut()[at].1 = mr_core::component_maker(move || mr_core::Component { meta: &[("no_such_field", "x")], ..make() });
-    let why = mr_core::meta::refusal(&lib, misfit, &lib.component(misfit).unwrap()).unwrap();
+    let of = |c: &str| mr_core::meta::type_of(&lib, &lib.node(c).unwrap()).map(|t| t.0);
+    let at = lib.nodes().iter().position(|c| c.0 != walk.node && of(c.0).is_some() && of(c.0) == of(&walk.node)).unwrap();
+    let (misfit, make) = lib.nodes()[at].clone();
+    lib.nodes_mut()[at].1 = mr_core::node_maker(move || mr_core::Node { meta: &[("no_such_field", "x")], ..make() });
+    let why = mr_core::meta::refusal(&lib, misfit, &lib.node(misfit).unwrap()).unwrap();
     let described = Described::new(&lib);
-    assert_eq!(described.component(misfit).unwrap().refused.as_ref(), Some(&why));
-    assert_eq!(described.component(&walk.component).unwrap().refused, None);
-    let entries: Vec<_> = choose::components(&described, None, &|_| None).into_iter().flat_map(|g| g.entries).collect();
+    assert_eq!(described.node(misfit).unwrap().refused.as_ref(), Some(&why));
+    assert_eq!(described.node(&walk.node).unwrap().refused, None);
+    let entries: Vec<_> = choose::nodes(&described, None, &|_| None).into_iter().flat_map(|g| g.entries).collect();
     assert_eq!(entries.iter().find(|e| e.key == misfit).unwrap().no.as_ref(), Some(&why));
-    assert!(entries.iter().find(|e| e.key == walk.component).unwrap().no.is_none());
+    assert!(entries.iter().find(|e| e.key == walk.node).unwrap().no.is_none());
     // A node of it: the reason is at the node, and at no other.
     let mut e = Editor::launched(Launch::TestThread);
     e.library = described;
-    common::make(&mut e, &["new", &format!("add-node odd {misfit}"), &format!("add-node plain {}", walk.component)]);
-    let at = |id: &str| mr_editor::explain::reasons(&e.library, e.shown().unwrap(), &Item::Node(id.into()));
+    common::make(&mut e, &["new", &format!("add-instance odd {misfit}"), &format!("add-instance plain {}", walk.node)]);
+    let at = |id: &str| mr_editor::explain::reasons(&e.library, e.shown().unwrap(), &Item::NodeInstance(id.into()));
     assert!(at("odd").contains(&why), "{:?}", at("odd"));
     assert!(!at("plain").contains(&why));
 }
@@ -2295,9 +2295,9 @@ fn the_window_opens_at_a_share_of_its_screen_unless_a_size_is_kept() {
     assert_eq!(sized(false), vec![]);
 }
 
-/// A program's source that does not build: its head comment read, no host made.
+/// A pipeline's source that does not build: its head comment read, no host made.
 #[cfg(unix)]
-const HELD: &str = "//! Held.\nnot a program\n";
+const HELD: &str = "//! Held.\nnot a pipeline\n";
 
 /// Not text: a file that does not read.
 #[cfg(unix)]
@@ -2370,7 +2370,7 @@ fn an_end_of_a_pipe_left_alone_fails_its_test_by_what_it_waited_for() {
 
 #[cfg(unix)]
 #[test]
-fn a_program_is_read_off_the_ui_thread_and_what_follows_waits_for_it() {
+fn a_pipeline_is_read_off_the_ui_thread_and_what_follows_waits_for_it() {
     let held = Pipe::new("held.rs");
     let mut e = Editor::launched(Launch::TestThread);
     for line in [format!("open {}", held.path().display()), "new".into()] {
@@ -2400,7 +2400,7 @@ fn a_program_is_read_off_the_ui_thread_and_what_follows_waits_for_it() {
 
 #[cfg(unix)]
 #[test]
-fn a_save_writes_the_program_as_asked_off_the_ui_thread_and_an_edit_meanwhile_stays_unsaved() {
+fn a_save_writes_the_pipeline_as_asked_off_the_ui_thread_and_an_edit_meanwhile_stays_unsaved() {
     let file = own_dir().file("saved.rs");
     let mut e = Editor::launched(Launch::TestThread);
     e.push(Command::parse(&format!("new {}", file.display())).unwrap());
@@ -2413,21 +2413,21 @@ fn a_save_writes_the_program_as_asked_off_the_ui_thread_and_an_edit_meanwhile_st
     }
     let asked = e.graphs[0].doc.text();
     // The file becomes a pipe: the save is held until the test reads it. The pipe takes the
-    // file's time and its place in one step: the program's watch, which goes by the time, would
+    // file's time and its place in one step: the pipeline's watch, which goes by the time, would
     // else read the pipe and build from it, taking what the save writes in the test's place.
     let held = Pipe::over(&file);
-    for line in ["add-node a tone_curve", "save"] {
+    for line in ["add-instance a tone_curve", "save"] {
         e.push(Command::parse(line).unwrap());
     }
     let first = e.frame();
     let saved_at = e.graphs[0].doc.text();
     // An edit while it is written is made at once; closing, which asks whether it is saved, waits.
-    for line in ["add-node b tone_curve", "close"] {
+    for line in ["add-instance b tone_curve", "close"] {
         e.push(Command::parse(line).unwrap());
     }
     let later: Vec<String> = (0..20).flat_map(|_| e.frame()).collect();
     let (edited, closed, words) = (e.graphs[0].doc.text(), e.asking.is_some() || e.graphs.len() != 1, e.files.words());
-    // The text written: the program as it was when the save was made, whole. Read before any
+    // The text written: the pipeline as it was when the save was made, whole. Read before any
     // assertion: one that fails with the save held ends only as the pipe gives up.
     let written = String::from_utf8(held.read()).unwrap();
     // The source saved is built: each read of it after is given what was written.
@@ -2439,7 +2439,7 @@ fn a_save_writes_the_program_as_asked_off_the_ui_thread_and_an_edit_meanwhile_st
     assert!(e.settle().is_empty());
     let doc = &e.graphs[0].doc;
     assert!(doc.text() == edited && doc.dirty(), "the edit made while saving is kept and unsaved");
-    assert!(matches!(e.asking, Some(Asking::Close(_))), "closing asks: the program has unsaved edits");
+    assert!(matches!(e.asking, Some(Asking::Close(_))), "closing asks: the pipeline has unsaved edits");
     assert!(e.log.iter().any(|l| l.text == format!("saved {}", file.display())));
     // A save that fails is refused once it failed.
     e.asking = None;
@@ -2555,20 +2555,20 @@ fn a_picture_is_encoded_and_written_off_the_ui_thread() {
     assert!(refused.len() == 1 && refused[0].contains("/proc/no/shot.png"), "{refused:?}");
 }
 
-/// The open picker says of each program what it is: its leading comment, else what it is made
-/// of (node types, components, inputs), read from the file; typed words narrow the list over
+/// The open picker says of each pipeline what it is: its leading comment, else what it is made
+/// of (node types, nodes, inputs), read from the file; typed words narrow the list over
 /// its path, what it says and what it is made of.
 #[test]
-fn the_open_picker_says_what_each_program_is_made_of() {
+fn the_open_picker_says_what_each_pipeline_is_made_of() {
     let library = Described::new(&mr_parts::library());
     let dir = config("library");
     fs::create_dir_all(&dir).unwrap();
-    let text = common::program_text("spine");
+    let text = common::pipeline_text("spine");
     let body: String = text.lines().skip_while(|l| l.trim().is_empty() || l.starts_with("//!")).map(|l| format!("{l}\n")).collect();
     let bare = PathBuf::from(common::shared("bare-", &body));
     let bare_name = bare.file_name().unwrap().to_string_lossy().into_owned();
     let recent = [bare.clone()];
-    let g = structure("spine");
+    let g = pipeline("spine");
     let none = Default::default();
     let unread = Offer { library: &library, graph: &g, recent: &recent, around: &Around::default(), asked: None, typed: "", heads: &none, open: &[], doc: None };
     let listed = choose::listed(&unread, &Choice::File { beside: false });
@@ -2579,21 +2579,21 @@ fn the_open_picker_says_what_each_program_is_made_of() {
     let graphs = mr_editor::graphs::set().graphs();
     assert_eq!(entries.len(), shipped().len() + graphs.len() + 1);
     let of = |key: &str| entries.iter().find(|e| e.key.ends_with(key)).unwrap();
-    // No comment: what it is made of comes first, each component and node type named.
+    // No comment: what it is made of comes first, each node and node type named.
     let doc = &of(&bare_name).doc;
     assert!(doc.starts_with("node types: "), "{doc}");
-    for n in &g.nodes {
-        let ty = library.component(&n.component).unwrap().node_type.unwrap().0;
-        assert!(doc.contains(&n.component) && doc.contains(ty), "{doc}");
+    for n in &g.instances {
+        let ty = library.node(&n.node).unwrap().node_type.unwrap().0;
+        assert!(doc.contains(&n.node) && doc.contains(ty), "{doc}");
     }
     // A comment comes first, what it is made of after.
     for e in entries.iter().filter(|e| !e.key.ends_with(&bare_name)) {
         let head = heads[std::path::Path::new(e.key.strip_prefix(choose::COPY).unwrap())].as_ref().unwrap();
         assert!(!head.description.is_empty() && e.doc.starts_with(&head.description), "{}", e.key);
         assert!(e.doc.ends_with(&head.made(&library).said()), "{}", e.key);
-        // A program's description is its source's head comment.
+        // A pipeline's description is its source's head comment.
         let key = e.key.strip_prefix(choose::COPY).unwrap();
-        let said = mr_parts::program(key).map_or_else(|| mr_parts::head_comment(&fs::read_to_string(key).unwrap()), |p| p.description());
+        let said = mr_parts::pipeline(key).map_or_else(|| mr_parts::head_comment(&fs::read_to_string(key).unwrap()), |p| p.description());
         let said: Vec<&str> = said.lines().map(str::trim).collect();
         assert_eq!(head.description, said.join("\n").trim(), "{}", e.key);
     }
@@ -2606,12 +2606,12 @@ fn the_open_picker_says_what_each_program_is_made_of() {
             assert!(kept.iter().flat_map(|g| &g.entries).any(|e| e.key.ends_with(&*path.to_string_lossy())), "{ty} {path:?}");
         }
     }
-    assert_eq!(count("no such words in any program"), 0);
+    assert_eq!(count("no such words in any pipeline"), 0);
     assert_eq!(count(&bare_name), 1);
 }
 
-/// The groups of the open picker over the programs shipped, every file read.
-fn open_picker(library: &Described, g: &BuiltStructure) -> (choose::Heads, Vec<choose::Group>) {
+/// The groups of the open picker over the pipelines shipped, every file read.
+fn open_picker(library: &Described, g: &BuiltPipeline) -> (choose::Heads, Vec<choose::Group>) {
     let none = Default::default();
     let choice = Choice::File { beside: false };
     let unread = Offer { library, graph: g, recent: &[], around: &Around::default(), asked: None, typed: "", heads: &none, open: &[], doc: None };
@@ -2623,7 +2623,7 @@ fn open_picker(library: &Described, g: &BuiltStructure) -> (choose::Heads, Vec<c
 #[test]
 fn the_open_pickers_chips_are_the_facts_values_counted_and_filter() {
     let library = Described::new(&mr_parts::library());
-    let g = structure("spine");
+    let g = pipeline("spine");
     let (heads, groups) = open_picker(&library, &g);
     let read: Vec<&choose::Head> = heads.values().filter_map(|h| h.as_ref().ok()).collect();
     let chips = choose::chips(&groups, &groups);
@@ -2660,16 +2660,16 @@ fn the_open_pickers_chips_are_the_facts_values_counted_and_filter() {
         assert_eq!(c.count, n);
     }
     assert!(left.iter().any(|c| c.count == 0));
-    let typed = choose::having(&choose::filtered(&groups, "no such words in any program"), &[one]);
+    let typed = choose::having(&choose::filtered(&groups, "no such words in any pipeline"), &[one]);
     assert!(choose::chips(&groups, &typed).iter().all(|c| c.count == 0));
     // A file of no fact (New) has no chip and is kept by none.
     assert!(!entries(&kept).contains(&"New".to_string()));
 }
 
 #[test]
-fn hovering_a_program_shows_a_card_of_its_description_and_facts() {
+fn hovering_a_pipeline_shows_a_card_of_its_description_and_facts() {
     let library = Described::new(&mr_parts::library());
-    let g = structure("spine");
+    let g = pipeline("spine");
     let (heads, groups) = open_picker(&library, &g);
     let mut described = 0;
     for e in groups.iter().flat_map(|g| &g.entries) {
@@ -2683,7 +2683,7 @@ fn hovering_a_program_shows_a_card_of_its_description_and_facts() {
         let wanted: Vec<(String, Vec<String>)> = head.made(&library).facets;
         assert_eq!(card.facets, wanted, "{}", e.key);
     }
-    assert!(described > 0, "some shipped program has a leading comment");
+    assert!(described > 0, "some shipped pipeline has a leading comment");
 }
 
 #[test]
@@ -2708,24 +2708,24 @@ fn the_open_picker_keeps_what_it_read_and_reads_again_only_a_changed_file() {
     let first = open(&mut e);
     let read = e.files.given;
     assert_eq!(read as usize, 2 + shipped().len() + mr_editor::graphs::set().graphs().len(), "every file listed is read once");
-    assert_eq!(e.heads[&changed].as_ref().unwrap().description, "A new program.");
+    assert_eq!(e.heads[&changed].as_ref().unwrap().description, "A new pipeline.");
     // Opened again: no file unchanged is read again, what was read is still there.
     let second = open(&mut e);
     assert_eq!(e.files.given, read);
     assert_eq!(e.heads.len(), 2 + shipped().len() + mr_editor::graphs::set().graphs().len());
-    eprintln!("opening the picker over the shipped programs: {first:?} first, {second:?} again");
+    eprintln!("opening the picker over the shipped pipelines: {first:?} first, {second:?} again");
     // A file changed (here its size) is read again, alone.
     fs::write(&changed, format!("//! Changed since.\n{spine}")).unwrap();
     open(&mut e);
     assert_eq!(e.files.given, read + 1);
     assert!(e.heads[&changed].as_ref().unwrap().description.starts_with("Changed since.\n"));
-    assert_eq!(e.heads[&kept].as_ref().unwrap().description, "A new program.");
+    assert_eq!(e.heads[&kept].as_ref().unwrap().description, "A new pipeline.");
 }
 
 #[test]
 fn the_open_pickers_chips_put_the_telling_facets_first_and_fold_a_long_one() {
     let library = Described::new(&mr_parts::library());
-    let g = structure("spine");
+    let g = pipeline("spine");
     let (_, groups) = open_picker(&library, &g);
     let chips = choose::chips(&groups, &groups);
     let n = groups.iter().flat_map(|g| &g.entries).filter(|e| !e.facts.is_empty()).count();
@@ -2889,7 +2889,7 @@ fn a_world_is_chosen_at_the_input_of_one_renderer_and_the_other_keeps_its_own() 
     assert_eq!(worlds(&h), [Some("textured".into()), Some("glass_shell".into())]);
     assert_eq!(image(&mut h, 1), second);
     assert_ne!(image(&mut h, 0), first);
-    // No tile has it: the key asks of the program shown.
+    // No tile has it: the key asks of the pipeline shown.
     h.run(&format!("select {}", h.app.editor.graphs[1].name(&h.app.editor.graphs)));
     h.frames(2);
     h.ctrl(egui::Key::E);
@@ -2898,9 +2898,9 @@ fn a_world_is_chosen_at_the_input_of_one_renderer_and_the_other_keeps_its_own() 
 }
 
 #[test]
-fn the_programs_shipped_classify_into_a_tree_of_kinds_no_branch_holding_all_and_search_narrows_it() {
+fn the_pipelines_shipped_classify_into_a_tree_of_kinds_no_branch_holding_all_and_search_narrows_it() {
     let library = Described::new(&mr_parts::library());
-    let g = structure("spine");
+    let g = pipeline("spine");
     let (_, groups) = open_picker(&library, &g);
     let files: Vec<&choose::Entry> = groups.iter().flat_map(|g| &g.entries).filter(|e| e.key != "New").collect();
     assert_eq!(files.len(), shipped().len() + mr_editor::graphs::set().graphs().len());
@@ -2939,19 +2939,19 @@ fn the_programs_shipped_classify_into_a_tree_of_kinds_no_branch_holding_all_and_
     assert!(some.iter().all(|t| !matches!(t, choose::Twig::Branch { open: false, .. })));
 }
 
-/// What the inspector says of a component's correctness names each corner case of its type that it
+/// What the inspector says of a node's correctness names each corner case of its type that it
 /// is not tested at, here of rays not saying what they give there; of one fully tested, nothing.
 #[test]
-fn a_components_correctness_names_the_corner_cases_it_is_not_tested_at() {
+fn a_nodes_correctness_names_the_corner_cases_it_is_not_tested_at() {
     let mut lib = mr_parts::library();
-    let unsaid = mr_core::Component { cases: Default::default(), ..lib.component("primary").unwrap() };
-    lib.components_mut().push(("unsaid_rays", mr_core::component_maker(move || unsaid.clone())));
+    let unsaid = mr_core::Node { cases: Default::default(), ..lib.node("primary").unwrap() };
+    lib.nodes_mut().push(("unsaid_rays", mr_core::node_maker(move || unsaid.clone())));
     let known = Described::new(&lib);
-    let said = known.component("unsaid_rays").unwrap().correctness();
-    assert_eq!(said.as_deref(), Some("not fully tested: case edge (it states no answer)"));
-    assert_eq!(known.component("primary").unwrap().correctness(), None);
-    for (name, about) in known.components() {
-        let mark = mr_core::check::not_fully_tested(&mr_core::check::untested(&lib, name, &lib.component(name).unwrap()));
+    let said = known.node("unsaid_rays").unwrap().correctness();
+    assert_eq!(said.as_deref(), Some("not fully tested: case ray_through_cell_edge (it states no answer)"));
+    assert_eq!(known.node("primary").unwrap().correctness(), None);
+    for (name, about) in known.nodes() {
+        let mark = mr_core::scoring::not_fully_tested(&mr_core::scoring::untested(&lib, name, &lib.node(name).unwrap()));
         assert_eq!(about.correctness(), if about.unchecked { Some("unchecked".into()) } else { mark }, "{name}");
     }
 }
@@ -2959,7 +2959,7 @@ fn a_components_correctness_names_the_corner_cases_it_is_not_tested_at() {
 #[test]
 fn the_inputs_pane_lists_the_inputs_and_sets_a_field_as_the_inspector_does() {
     let ctx = egui::Context::default();
-    // A world the program lacks nothing of, and a window as tall as every line needs, however many
+    // A world the pipeline lacks nothing of, and a window as tall as every line needs, however many
     // features a view may be asked for.
     let steps = script::parse("world forest\ndock inputs centre\nwait compiled").unwrap();
     let mut app = App::new(&[source("spine")], Some(Script::new(steps)), Launch::TestThread);
@@ -3009,7 +3009,7 @@ fn the_inputs_pane_lists_the_inputs_and_sets_a_field_as_the_inspector_does() {
     typed(&mut app, "45");
     let by_pane = fov(&app);
     assert_eq!((&by_pane.0, by_pane.2), (&was.0, Some(45.0)), "the editor's: the source as it was");
-    // Taken back: the program's value again.
+    // Taken back: the pipeline's value again.
     app.editor.push(Command::parse("input-field view fov -").unwrap());
     app.editor.settle();
     assert_eq!(fov(&app), was);
@@ -3021,17 +3021,17 @@ fn the_inputs_pane_lists_the_inputs_and_sets_a_field_as_the_inspector_does() {
     assert_eq!(fov(&app), by_pane);
 }
 
-/// The listed programs are ordered by name, last change or number of nodes, up or down, as the
+/// The listed pipelines are ordered by name, last change or number of nodes, up or down, as the
 /// script says it; what is not read goes last either way (an entry of no fact).
 #[test]
 fn the_open_pickers_list_is_ordered_by_name_change_or_nodes_up_or_down() {
     let dir = Scratch::new("picker-sorted");
     // Three files of different sizes, named against their order of change and of size.
-    let mut by_nodes: Vec<(usize, String)> = shipped().iter().filter_map(|p| Some((Document::open(p).ok()?.graph().nodes.len(), common::program_text(p.to_str()?).to_string()))).collect();
-    by_nodes.sort();
-    by_nodes.dedup_by_key(|b| b.0);
-    assert!(by_nodes.len() >= 3);
-    let picked = [&by_nodes[by_nodes.len() - 1], &by_nodes[0], &by_nodes[by_nodes.len() / 2]];
+    let mut by_instances: Vec<(usize, String)> = shipped().iter().filter_map(|p| Some((Document::open(p).ok()?.graph().instances.len(), common::pipeline_text(p.to_str()?).to_string()))).collect();
+    by_instances.sort();
+    by_instances.dedup_by_key(|b| b.0);
+    assert!(by_instances.len() >= 3);
+    let picked = [&by_instances[by_instances.len() - 1], &by_instances[0], &by_instances[by_instances.len() / 2]];
     let names = ["b.rs", "c.rs", "a.rs"];
     let epoch = std::time::SystemTime::UNIX_EPOCH;
     let mut paths = vec![];
@@ -3059,16 +3059,16 @@ fn the_open_pickers_list_is_ordered_by_name_change_or_nodes_up_or_down() {
     assert_eq!(sort(&mut e, "picker-sort changed up"), ["a.rs", "b.rs", "c.rs"]);
     assert_eq!(sort(&mut e, "picker-sort changed down"), ["c.rs", "b.rs", "a.rs"]);
     // By nodes: c has the fewest, b the most.
-    assert_eq!(sort(&mut e, "picker-sort nodes up"), ["c.rs", "a.rs", "b.rs"]);
-    assert_eq!(sort(&mut e, "picker-sort nodes down"), ["b.rs", "a.rs", "c.rs"]);
+    assert_eq!(sort(&mut e, "picker-sort node-instances up"), ["c.rs", "a.rs", "b.rs"]);
+    assert_eq!(sort(&mut e, "picker-sort node-instances down"), ["b.rs", "a.rs", "c.rs"]);
     // An entry without the fact (a file not read) is last whichever way, ties by name.
-    let entry = |text: &str, nodes| choose::Entry { text: text.into(), nodes, ..Default::default() };
+    let entry = |text: &str, instances| choose::Entry { text: text.into(), instances, ..Default::default() };
     let one = [choose::Group { entries: vec![entry("n", None), entry("b", Some(2)), entry("a", Some(2)), entry("c", Some(1))], ..Default::default() }];
     for (down, want) in [(false, ["c", "a", "b", "n"]), (true, ["a", "b", "c", "n"])] {
         let got = choose::sorted(&one, choose::Sort { by: choose::By::Nodes, down });
         assert_eq!(got[0].entries.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(), want);
     }
-    assert!(Command::parse("picker-sort size up").is_err() && Command::parse("picker-sort nodes sideways").is_err());
+    assert!(Command::parse("picker-sort size up").is_err() && Command::parse("picker-sort node-instances sideways").is_err());
     // A click on a header: the order, then its reverse; another header starts ascending.
     use choose::{By, Sort};
     let start = Sort::default();
@@ -3077,12 +3077,12 @@ fn the_open_pickers_list_is_ordered_by_name_change_or_nodes_up_or_down() {
     assert_eq!(start.clicked(By::Name), Sort { by: By::Name, down: true });
 }
 
-/// A program with a gate on an edge is filed under the variant `gated`, found by the edge's gates
-/// alone; the same program without it is not.
+/// A pipeline with a gate on an edge is filed under the variant `gated`, found by the edge's gates
+/// alone; the same pipeline without it is not.
 #[test]
-fn a_program_holding_a_gate_is_filed_under_the_variant_gated() {
+fn a_pipeline_holding_a_gate_is_filed_under_the_variant_gated() {
     let library = Described::new(&mr_parts::library());
-    let spine = Content { header: String::new(), graph: structure("spine") };
+    let spine = Content { header: String::new(), graph: pipeline("spine") };
     let variant = |c: &Content| choose::kinds(&library, &c.graph).pop().unwrap();
     assert!(!variant(&spine).contains("gated"), "{}", variant(&spine));
     let edge = EdgeId::of(spine.graph.edges.iter().find(|e| e.gates.is_empty() && e.observe.is_none()).unwrap());
@@ -3122,7 +3122,7 @@ fn every_tip_goes_through_one_place() {
 #[test]
 fn the_view_input_lists_its_knobs_with_their_hints() {
     let library = Described::new(&mr_parts::library());
-    let g = structure("plain");
+    let g = pipeline("plain");
     let view = g.inputs.iter().find(|i| i.name == "view").unwrap();
     let fields = library.fields(view);
     let level = fields.iter().find(|f| f.name == "level").expect("the knob `level`");
@@ -3149,11 +3149,11 @@ fn a_knob_stating_no_default_is_warned_of_in_the_log_once() {
     let lines = |e: &Editor| e.log.iter().map(|l| l.text.clone()).filter(|t| t.starts_with("warning")).collect::<Vec<_>>();
     assert_eq!(lines(&editor), Vec::<String>::new());
     let mut lib = mr_parts::library();
-    let mut c = lib.component("pinhole_camera").expect("a camera");
+    let mut c = lib.node("pinhole_camera").expect("a camera");
     c.knobs.push(mr_core::KnobDecl { name: "k", doc: "planted", ..Default::default() });
-    lib.components_mut().push(("planted", mr_core::component_maker(move || c.clone())));
+    lib.nodes_mut().push(("planted", mr_core::node_maker(move || c.clone())));
     (0..2).for_each(|_| editor.warn(mr_parts::warned(&lib, &[])));
-    assert_eq!(lines(&editor), ["warning: component `planted`: its knob `k` states no default, so it is 0"]);
+    assert_eq!(lines(&editor), ["warning: node `planted`: its knob `k` states no default, so it is 0"]);
 }
 
 /// The world input lists the day as its knobs (`hour`, `latitude`, `day`), each its default
@@ -3161,7 +3161,7 @@ fn a_knob_stating_no_default_is_warned_of_in_the_log_once() {
 #[test]
 fn the_world_input_lists_the_day_as_its_knobs_with_their_hints() {
     let library = Described::new(&mr_parts::library());
-    let g = structure("spine-lit-medium");
+    let g = pipeline("spine-lit-medium");
     let world = g.inputs.iter().find(|i| i.ty == "world").unwrap();
     let fields = library.fields(world);
     let port = mr_core::Port { name: "world", ..(mr_parts::worlds()[0].1.port)(mr_core::PortRole::UNNAMED) };
@@ -3181,19 +3181,19 @@ fn the_chain_is_the_editors_setting_changed_by_commands() {
     let all = mr_editor::chain::carriers(&lib);
     let offered = mr_editor::chain::offered(&all, app.editor.shown().unwrap().doc.graph(), &lib);
     // Some effect with a knob, and another.
-    let knobbed = offered.iter().find(|(n, _)| lib.component(n).is_some_and(|c| !c.knobs.is_empty())).expect("an effect with knobs").0;
+    let knobbed = offered.iter().find(|(n, _)| lib.node(n).is_some_and(|c| !c.knobs.is_empty())).expect("an effect with knobs").0;
     let other = offered.iter().find(|(n, _)| *n != knobbed).expect("a second effect").0;
-    let knob = lib.component(knobbed).unwrap().knobs[0].name;
+    let knob = lib.node(knobbed).unwrap().knobs[0].name;
     let graph = app.editor.shown().unwrap().doc.text();
     let run = |app: &mut App, lines: &[String]| -> Vec<String> {
         lines.iter().for_each(|l| app.editor.push(Command::parse(l).unwrap()));
         app.editor.frame()
     };
     run(&mut app, &[format!("chain-add {knobbed}"), format!("chain-add {other}"), format!("chain-knob 0 {knob} 0.25"), "chain-move 0 1".into()]);
-    let effects = |app: &App| app.editor.chain.effects.iter().map(|e| (e.component.clone(), e.knobs.clone())).collect::<Vec<_>>();
+    let effects = |app: &App| app.editor.chain.effects.iter().map(|e| (e.node.clone(), e.knobs.clone())).collect::<Vec<_>>();
     assert_eq!(effects(&app), [(other.to_string(), vec![]), (knobbed.to_string(), vec![(knob.to_string(), 0.25)])]);
-    // Refused changes leave it as it was; no program holds it.
-    run(&mut app, &["chain-remove 2".into(), "chain-move 0 5".into(), "chain-add no_such_component".into()]);
+    // Refused changes leave it as it was; no pipeline holds it.
+    run(&mut app, &["chain-remove 2".into(), "chain-move 0 5".into(), "chain-add no_such_node".into()]);
     assert_eq!(effects(&app).len(), 2);
     assert_eq!(app.editor.shown().unwrap().doc.text(), graph);
     run(&mut app, &[format!("chain-knob 1 {knob} -"), "chain-remove 0".into()]);
@@ -3232,7 +3232,7 @@ fn the_chain_is_the_editors_setting_changed_by_commands() {
 /// renamed or taken out, the group follows; beside the lines what reads it reads
 /// what gives each of its members; the report names the part joining them.
 #[test]
-fn a_group_stands_in_the_structure_and_the_report() {
+fn a_group_stands_in_the_pipeline_and_the_report() {
     let g = mr_testing::built(|s| {
         let a = s.input("world materials").named("a");
         let b = s.input("world lighting").named("b");
@@ -3243,18 +3243,18 @@ fn a_group_stands_in_the_structure_and_the_report() {
         r.materials(g.out("materials"));
         s.output(g).named("whole");
     });
-    let program = |e: Edit| apply(&Content { header: String::new(), graph: g.clone() }, &e).map(|c| c.graph.to_string());
-    let renamed = program(Edit::RenameInput { name: "a".into(), to: "c".into() }).unwrap();
+    let pipeline_code = |e: Edit| apply(&Content { header: String::new(), graph: g.clone() }, &e).map(|c| c.graph.to_string());
+    let renamed = pipeline_code(Edit::RenameInput { name: "a".into(), to: "c".into() }).unwrap();
     assert!(renamed.contains(r#"s.group("world").named("g").member("materials", c).member("lighting", b);"#), "{renamed}");
-    let removed = program(Edit::RemoveInput { name: "a".into() }).unwrap();
+    let removed = pipeline_code(Edit::RemoveInput { name: "a".into() }).unwrap();
     assert!(removed.contains(r#"s.group("world").named("g").member("lighting", b);"#), "{removed}");
-    assert!(program(Edit::AddInput { name: "g".into(), ty: "world".into() }).unwrap_err().contains("the name of a group"));
-    let items = [Item::Input("a".into()), Item::Input("b".into()), Item::Node("r".into())];
+    assert!(pipeline_code(Edit::AddInput { name: "g".into(), ty: "world".into() }).unwrap_err().contains("the name of a group"));
+    let items = [Item::Input("a".into()), Item::Input("b".into()), Item::NodeInstance("r".into())];
     let copied = gesture::fragment(&g, &items);
     assert_eq!((&copied.groups, copied.edges.len()), (&g.groups, 3));
     assert!(gesture::fragment(&g, &items[1..]).groups.is_empty());
     let (pasted, _) = gesture::paste(&g, &copied);
-    let twice = program(pasted).unwrap();
+    let twice = pipeline_code(pasted).unwrap();
     assert!(twice.contains(r#"s.group("world").named("g2").member("materials", a2).member("lighting", b2);"#), "{twice}");
     assert!(twice.contains(r#"r2.read("sky", g2);"#), "{twice}");
 
@@ -3267,7 +3267,7 @@ fn a_group_stands_in_the_structure_and_the_report() {
                  let b = s.input(\"world lighting\").named(\"b\");\n\
                  let g = s.group(\"world\").named(\"g\").member(\"materials\", a).member(\"lighting\", b);\n\
                  s.output(g).named(\"whole\");\n";
-    let text = mr_editor::doc::NEW.replaced("Structure) {\n", &format!("Structure) {{\n{build}"));
+    let text = mr_editor::doc::NEW.replaced("Pipeline) {\n", &format!("Pipeline) {{\n{build}"));
     let file = common::shared("group-", &text);
     let mut app = App::new(&[file], None, Launch::TestThread);
     let start = Instant::now();
@@ -3291,7 +3291,7 @@ fn a_unit_added_is_written_before_what_uses_it() {
     let dir = config("unit-first");
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("unit.rs");
-    fs::write(&file, common::program_text("plain")).unwrap();
+    fs::write(&file, common::pipeline_text("plain")).unwrap();
     let mut doc = Document::open(&file).unwrap();
     for e in [Edit::AddUnit { name: "kk".into(), devices: vec!["gpu".into()] }, Edit::SetUnit { id: "shade".into(), unit: Some("kk".into()) }] {
         doc.edit(&e).unwrap_or_else(|why| panic!("{e:?}: {why}"));
@@ -3299,15 +3299,15 @@ fn a_unit_added_is_written_before_what_uses_it() {
     let text = doc.text();
     fs::write(&file, &text).unwrap();
     let built = Document::open(&file).unwrap();
-    let unit = |g: &BuiltStructure| g.nodes.iter().find(|n| n.id == "shade").and_then(|n| n.unit.clone());
+    let unit = |g: &BuiltPipeline| g.instances.iter().find(|n| n.id == "shade").and_then(|n| n.unit.clone());
     assert_eq!(unit(built.graph()).as_deref(), Some("kk"), "{text}");
 }
 
-/// A feature of a structure the view does not request is said in the log.
+/// A feature of a pipeline the view does not request is said in the log.
 #[test]
 fn a_feature_no_view_requests_is_said_in_the_log() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
-    let g = structure("spine");
+    let g = pipeline("spine");
     let mut s = Session::start("unrequested", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([32, 20]);
     let said = until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());
@@ -3316,11 +3316,11 @@ fn a_feature_no_view_requests_is_said_in_the_log() {
     assert_eq!(texts.iter().filter(|t| told(t)).count(), 1, "{texts:#?}");
 }
 
-/// The line over a program's text says its state in one row, whatever it is: a list of features
+/// The line over a pipeline's text says its state in one row, whatever it is: a list of features
 /// left out longer than its room moves nothing under it when the builds end, and is there whole on
 /// hover.
 #[test]
-fn the_line_over_a_programs_text_is_one_row_whatever_it_says() {
+fn the_line_over_a_pipelines_text_is_one_row_whatever_it_says() {
     let ctx = egui::Context::default();
     let steps = script::parse(&world_lines("spine-lit-medium")).unwrap();
     let mut app = App::new(&[source("spine-lit-medium")], Some(Script::new(steps)), Launch::TestThread);
@@ -3353,7 +3353,7 @@ fn the_line_over_a_programs_text_is_one_row_whatever_it_says() {
 /// The cells of the grid its input states, each 1.
 struct Cells;
 
-impl mr_core::DynNode for Cells {
+impl mr_core::DynInstance for Cells {
     fn call(&mut self, _: usize, io: &mut mr_core::Io) {
         let cells: Vec<u32> = io.indices().map(|_| 1).collect();
         io.write(Out::cells, cells);
@@ -3361,11 +3361,11 @@ impl mr_core::DynNode for Cells {
 }
 
 /// An input no size was ever given, whose output is empty for it, is warned of in the log once, at
-/// that input, also when another program is made of the same. The input is of a type the editor sets
-/// no size of: a list, as many cells as it has words.
+/// that input, also when another pipeline is made of the same. The input is of a type the editor
+/// sets no size of: a list, as many cells as it has words.
 #[test]
 fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
-    use mr_core::{Component, Domain, FnDecl, InputRole, OutputRole, Port, Shape, Stored, Value};
+    use mr_core::{Node, Domain, FnDecl, InputRole, OutputRole, Port, Shape, Stored, Value};
     const EACH: Shape = Shape::new("each", |words| [words.len() as u32, 1]);
     let list = |name| {
         let upload = |v: &Value| v.downcast_ref::<Vec<u32>>().expect("a list").clone();
@@ -3373,7 +3373,7 @@ fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
         Port::of::<Vec<u32>>(name).stored(Stored::new(1, upload, download))
     };
     let mut lib = mr_parts::library();
-    let cells = Component {
+    let cells = Node {
         inputs: vec![list("size")],
         outputs: vec![list("cells")],
         functions: vec![FnDecl {
@@ -3381,10 +3381,11 @@ fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
             apis: vec!["scalar"],
             ..FnDecl::new("fill", Domain::Grid(In::size.extent(&EACH)))
         }],
-        ..Component::new("As many cells as its input has words.", mr_core::node_maker(|_| Box::new(Cells)))
+        doc: "As many cells as its input has words.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Cells)))
     };
-    lib.components_mut().push(("cells", mr_core::component_maker(move || cells.clone())));
-    let g = mr_testing::built(|s: &mr_core::structure::Structure| {
+    lib.nodes_mut().push(("cells", mr_core::node_maker(move || cells.clone())));
+    let g = mr_testing::built(|s: &mr_core::pipeline::Pipeline| {
         let made = s.add(Planted::Cells).named("made");
         made.read(In::size, s.input(&list("size").category_name()).named("many"));
         s.output(made.out(Out::cells)).named("out");
@@ -3400,16 +3401,16 @@ fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
     assert!(warned.len() == 1 && warned[0].at == "many" && warned[0].text.contains("never given a size"), "{said:#?}");
 }
 
-/// A component put where another of its type gave an output it lacks keeps the edge from it, so the
-/// program is refused by the output and its reader, and the one put back is read again.
+/// A node put where another of its type gave an output it lacks keeps the edge from it, so the
+/// pipeline is refused by the output and its reader, and the one put back is read again.
 #[test]
-fn an_edge_from_an_output_a_component_lacks_stays() {
+fn an_edge_from_an_output_a_node_lacks_stays() {
     let mut lib = mr_parts::library();
-    let giver = lib.components().iter().map(|c| c.1()).find(|c| c.inputs.is_empty() && c.outputs.len() == 1).expect("a source of one output");
+    let giver = lib.nodes().iter().map(|c| c.1()).find(|c| c.inputs.is_empty() && c.outputs.len() == 1).expect("a source of one output");
     let kept = giver.outputs[0].name;
     for (name, more) in [("planted", true), ("planted_one", false)] {
         let made = giver.clone();
-        lib.components_mut().push((name, mr_core::component_maker(move || {
+        lib.nodes_mut().push((name, mr_core::node_maker(move || {
             let mut c = made.clone();
             c.outputs.extend(more.then(|| mr_core::Port { name: "more", ..made.outputs[0].clone() }));
             c
@@ -3418,21 +3419,21 @@ fn an_edge_from_an_output_a_component_lacks_stays() {
     let library = Described::new(&lib);
     let mut g = mr_testing::built(|s| _ = s.add(Planted::Planted).named("n"));
     g.edges.extend([kept, "more"].map(|port| mr_testing::link(&format!("n.{port}"), &format!("reader.{port}"))));
-    let (edit, said) = gesture::change_component(&library, &g, "n", "planted_one");
+    let (edit, said) = gesture::change_node(&library, &g, "n", "planted_one");
     assert!(said.is_empty(), "{said:?}");
-    assert_eq!(edit, Edit::Several(vec![Edit::SetComponent { id: "n".into(), component: "planted_one".into() }]));
+    assert_eq!(edit, Edit::Several(vec![Edit::SetNode { id: "n".into(), node: "planted_one".into() }]));
 }
 
-/// A node taking one value of a role, put where a list of it stood: of the members bound one is read and
-/// the others stand unread, each said so, and the change of component keeps every edge.
+/// A node instance taking one value of a role, put where a list of it stood: of the members bound
+/// one is read and the others stand unread, each said so, and the change of node keeps every edge.
 #[test]
 fn members_stay_bound_at_a_node_taking_one_value() {
     let mut lib = mr_parts::library();
-    let reader = lib.components().iter().map(|c| c.1()).find(|c| c.inputs.len() == 1 && !c.inputs[0].has_members()).expect("a node reading one value");
+    let reader = lib.nodes().iter().map(|c| c.1()).find(|c| c.inputs.len() == 1 && !c.inputs[0].has_members()).expect("a node instance reading one value");
     let role = reader.inputs[0].name;
     for (name, list) in [("planted", true), ("planted_one", false)] {
         let made = reader.clone();
-        lib.components_mut().push((name, mr_core::component_maker(move || {
+        lib.nodes_mut().push((name, mr_core::node_maker(move || {
             let mut c = made.clone();
             if list {
                 c.inputs[0] = c.inputs[0].clone().list();
@@ -3444,11 +3445,11 @@ fn members_stay_bound_at_a_node_taking_one_value() {
     let mut g = mr_testing::built(|s| _ = s.add(Planted::Planted).named("n"));
     g.edges.extend([0, 2].map(|k| mr_testing::link(&format!("{}.out", ["a", "b", "c"][k]), &format!("n.{role}.{k}"))));
     assert_eq!(g.edges.iter().filter(|e| library.stands_unread(&g, e)).count(), 0);
-    let (_, said) = gesture::change_component(&library, &g, "n", "planted_one");
+    let (_, said) = gesture::change_node(&library, &g, "n", "planted_one");
     assert!(said.is_empty(), "{said:?}");
-    g.nodes[0].component = "planted_one".into();
+    g.instances[0].node = "planted_one".into();
     assert_eq!(g.edges.iter().filter(|e| library.stands_unread(&g, e)).count(), 1);
-    let about = library.node(&g, &g.nodes[0]).inputs;
+    let about = library.instance(&g, &g.instances[0]).inputs;
     assert!(about.len() == 3 && about.iter().all(|p| p.declared && p.need == Need::Optional), "{:?}", about.iter().map(|p| (&p.name, p.need)).collect::<Vec<_>>());
     assert_eq!(about.iter().filter(|p| p.notes == [mr_editor::describe::UNREAD]).count(), 1);
 }

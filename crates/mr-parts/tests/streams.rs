@@ -1,15 +1,16 @@
-//! A type's ways into a raw stream and back (`mr_core::Way`), and the generic nodes `write` and
-//! `read` calling them; and a way a program gives one of them (`mr_core::choice`): picked by a named
-//! setting as a stated one is, no other node nor the library changed by it.
+//! A type's ways into a raw stream and back (`mr_core::Way`), and the generic node instances
+//! `write` and
+//! `read` calling them; and a way a pipeline gives one of them (`mr_core::choice`): picked by a
+//! named setting as a stated one is, no other node nor the library changed by it.
 use std::ops::Range;
 use std::sync::Arc;
 
-use mr_core::structure::{Part as _, Settings};
+use mr_core::pipeline::{Part as _, Settings};
 use mr_core::{
-    BuiltStructure, Category, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Library,
-    Mode, Options, OutputRole, Port, Program, Stored, Structure, Way, Why,
+    BuiltPipeline, Category, Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Knobs, Library,
+    Mode, Options, OutputRole, Port, CompiledPipeline, Stored, Pipeline, Way, Why,
 };
-use mr_core::structure::generic::{Read, Write};
+use mr_core::pipeline::generic::{Read, Write};
 use mr_parts::parts::ChangesVolume;
 
 mr_core::roles! { out { numbers } }
@@ -71,7 +72,7 @@ fn numbers(name: &'static str) -> Port {
 
 struct Gives(Vec<u32>);
 
-impl DynNode for Gives {
+impl DynInstance for Gives {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.write(Out::numbers, Arc::new(self.0.clone()) as Numbers);
     }
@@ -83,16 +84,17 @@ const GIVEN: [u32; 4] = [3, 1, 4_000_000_000, 5];
 /// The library with a source of numbers whose type states the ways `port` does.
 fn library(port: fn(&'static str) -> Port) -> Library {
     let mut lib = mr_parts::library();
-    lib.components_mut().push((Planted::PlantedNumbers.name(), mr_core::component_maker(move || source(port))));
+    lib.nodes_mut().push((Planted::PlantedNumbers.name(), mr_core::node_maker(move || source(port))));
     lib
 }
 
 /// A source of numbers whose type states the ways `port` does.
-fn source(port: fn(&'static str) -> Port) -> Component {
-    Component {
+fn source(port: fn(&'static str) -> Port) -> Node {
+    Node {
         outputs: vec![port("numbers")],
         functions: vec![FnDecl { writes: vec![Out::numbers.write(mr_core::Out::One)], apis: vec!["scalar"], ..FnDecl::new("give", Domain::Once) }],
-        ..Component::new("Gives numbers.", mr_core::node_maker(|_| Box::new(Gives(GIVEN.to_vec()))))
+        doc: "Gives numbers.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Gives(GIVEN.to_vec()))))
     }
 }
 
@@ -102,7 +104,7 @@ fn both(name: &'static str) -> Port {
 
 #[test]
 fn every_way_of_every_type_gives_its_values_back() {
-    let all = mr_core::check::way_round_trips(&mr_parts::library());
+    let all = mr_core::scoring::way_round_trips(&mr_parts::library());
     let failed: Vec<_> = all.iter().filter(|(_, _, r)| !matches!(r, Ok(n) if *n > 0)).collect();
     assert!(all.len() > 1 && failed.is_empty(), "{} ways; failed: {failed:#?}", all.len());
     // A way a type states of its own is among them, beside the one its stored form gives.
@@ -111,7 +113,7 @@ fn every_way_of_every_type_gives_its_values_back() {
 
 #[test]
 fn a_way_breaking_a_value_is_caught_by_its_name() {
-    let tried = mr_core::check::way_round_trips(&library(both));
+    let tried = mr_core::scoring::way_round_trips(&library(both));
     let planted: Vec<_> = tried.iter().filter(|(ty, _, _)| ty == "planted numbers").collect();
     assert_eq!(planted.iter().map(|p| p.1).collect::<Vec<_>>(), ["stored", "shifted", "broken"]);
     let wrong: Vec<_> = tried.iter().filter(|(_, _, r)| r.is_err()).map(|(ty, way, r)| (ty.as_str(), *way, r.as_ref().unwrap_err())).collect();
@@ -158,8 +160,8 @@ fn a_stream_of_another_header_or_cut_short_is_refused_saying_which() {
 }
 
 /// Numbers written by `way` and read back by `back`, each a mode of the knob or its number.
-fn through(way: &str, back: &str) -> Structure {
-    let s = Structure::default();
+fn through(way: &str, back: &str) -> Pipeline {
+    let s = Pipeline::default();
     let source = s.add(Planted::PlantedNumbers).named("source");
     let written = s.add(Write).named("written").knob("way", way);
     written.value(source.out(Out::numbers));
@@ -169,11 +171,11 @@ fn through(way: &str, back: &str) -> Structure {
     s
 }
 
-fn compiled(g: &BuiltStructure, lib: &Library) -> Program {
-    Program::compile_with(g, lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}\n{g}"))
+fn compiled(g: &BuiltPipeline, lib: &Library) -> CompiledPipeline {
+    CompiledPipeline::compile_with(g, lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}\n{g}"))
 }
 
-fn run(p: &mut Program) -> Result<Vec<u32>, String> {
+fn run(p: &mut CompiledPipeline) -> Result<Vec<u32>, String> {
     p.next_stored().map(|mut o| o.remove(0).1.to_vec()).map_err(|f| f.to_string())
 }
 
@@ -187,9 +189,9 @@ fn a_generic_node_writes_and_reads_any_type_by_the_way_its_knob_names() {
     // A type stating more: they are modes of the knob, and their knobs the node's own.
     let lib = library(both);
     let g = through("shifted", "shifted").built_in(&lib).unwrap();
-    let node = |id: &str| mr_core::split::component_of(&g, &lib, id).unwrap();
+    let instance = |id: &str| mr_core::split::node_of(&g, &lib, id).unwrap();
     for id in ["written", "read"] {
-        let c = node(id);
+        let c = instance(id);
         assert_eq!(c.knobs.iter().map(|k| k.name).collect::<Vec<_>>(), ["way", "more", "low"]);
         assert_eq!(c.knobs[0].modes.iter().map(|m| m.name).collect::<Vec<_>>(), ["stored", "shifted", "broken"]);
     }
@@ -198,12 +200,12 @@ fn a_generic_node_writes_and_reads_any_type_by_the_way_its_knob_names() {
     // Set as any node's: before it is compiled by a setting's words, and live, on both.
     let mut set = g.clone();
     Settings::parse(["written.more=4", "read.more=4", "read.way=broken"]).unwrap().apply(&mut set, &lib, &[]).unwrap();
-    assert_eq!(set.nodes[2].knobs.iter().find(|k| k.0 == "way").unwrap().1, 2.0);
+    assert_eq!(set.instances[2].knobs.iter().find(|k| k.0 == "way").unwrap().1, 2.0);
     let unknown = Settings::parse(["read.axis=1"]).unwrap().apply(&mut set, &lib, &[]).unwrap_err();
     assert!(unknown.contains("has no knob `axis`"), "{unknown}");
-    for node in ["written", "read"] {
-        let way = p.knob_value(node, "way", "stored").unwrap();
-        p.set_knob(node, "way", way).unwrap();
+    for instance in ["written", "read"] {
+        let way = p.knob_value(instance, "way", "stored").unwrap();
+        p.set_knob(instance, "way", way).unwrap();
     }
     assert_eq!(run(&mut p).unwrap(), GIVEN);
     // Read by another way than it was written by: the run fails, saying which.
@@ -215,11 +217,11 @@ fn a_generic_node_writes_and_reads_any_type_by_the_way_its_knob_names() {
 #[test]
 fn a_generic_node_with_no_type_or_way_is_refused_by_name() {
     let lib = library(both);
-    let refused = |s: &Structure, why: Why, at: &str, named: &str| {
-        let all = Program::refused(&s.built().unwrap(), &lib, Options::default());
+    let refused = |s: &Pipeline, why: Why, at: &str, named: &str| {
+        let all = CompiledPipeline::refused(&s.built().unwrap(), &lib, Options::default());
         assert!(all.iter().any(|e| *e == (why, at) && e.reason.contains(named)), "{why:?} at {at}: {all:?}");
     };
-    let s = Structure::default();
+    let s = Pipeline::default();
     let source = s.add(Planted::PlantedNumbers).named("source");
     s.add(Write).named("unbound");
     let written = s.add(Write).named("written").of("planted numbers");
@@ -241,7 +243,7 @@ fn a_generic_node_with_no_type_or_way_is_refused_by_name() {
     refused(&s, Why::Part, "volume_written", "");
 }
 
-/// Numbers, the bits of each turned by `by`: a way of a program's own.
+/// Numbers, the bits of each turned by `by`: a way of a pipeline's own.
 struct Turned;
 
 impl Way for Turned {
@@ -259,8 +261,8 @@ impl Way for Turned {
 
 /// The source's numbers written and read back by nodes given the way [`Turned`], and what is read
 /// written once more by a node given none.
-fn turned() -> Structure {
-    let s = Structure::default();
+fn turned() -> Pipeline {
+    let s = Pipeline::default();
     let source = s.add(Planted::PlantedNumbers).named("source");
     let written = s.add(Write).named("written").choice(mr_core::way::<Turned>());
     written.value(source.out(Out::numbers));
@@ -275,18 +277,18 @@ fn turned() -> Structure {
 }
 
 #[test]
-fn a_programs_own_way_is_chosen_by_a_named_setting_and_read_back() {
+fn a_pipelines_own_way_is_chosen_by_a_named_setting_and_read_back() {
     let plain = library(both);
     let mut a = turned().assembled(plain.clone()).unwrap();
-    let outputs = |p: &mut Program| -> Vec<Vec<u32>> { p.next_stored().unwrap().into_iter().map(|o| o.1.to_vec()).collect() };
+    let outputs = |p: &mut CompiledPipeline| -> Vec<Vec<u32>> { p.next_stored().unwrap().into_iter().map(|o| o.1.to_vec()).collect() };
     // Given and not chosen: every value is what it is with the stated ways alone.
-    let stated = outputs(&mut compiled(&a.structure, &a.library));
+    let stated = outputs(&mut compiled(&a.pipeline, &a.library));
     assert_eq!(stated[0], GIVEN);
     assert_eq!(stated[1], stated[2]);
 
-    let set = |a: &mut mr_core::structure::Assembled, words: &[&str]| Settings::parse(words.iter().copied()).unwrap().apply(&mut a.structure, &a.library, &[]);
+    let set = |a: &mut mr_core::pipeline::Assembled, words: &[&str]| Settings::parse(words.iter().copied()).unwrap().apply(&mut a.pipeline, &a.library, &[]);
     set(&mut a, &["written.way=turned", "read.way=turned", "written.by=5", "read.by=5"]).unwrap();
-    let mut p = compiled(&a.structure, &a.library);
+    let mut p = compiled(&a.pipeline, &a.library);
     let own = outputs(&mut p);
     assert_eq!(own[0], GIVEN);
     assert!(own[1] != stated[1] && own[1].ends_with(&GIVEN.map(|n| n.rotate_left(5))), "{own:?}");
@@ -296,22 +298,22 @@ fn a_programs_own_way_is_chosen_by_a_named_setting_and_read_back() {
     assert!(why.contains("at `by` 5, and is to be read at `by` 6"), "{why}");
 
     // It is a mode of the nodes it is given, its knobs theirs; the node reading what one gives has
-    // the ways the type states, as every node of a program giving none.
-    let knobs = |g: &BuiltStructure, lib: &Library, id: &str| mr_core::split::component_of(g, lib, id).unwrap().knobs;
+    // the ways the type states, as every node of a pipeline giving none.
+    let knobs = |g: &BuiltPipeline, lib: &Library, id: &str| mr_core::split::node_of(g, lib, id).unwrap().knobs;
     for id in ["written", "read"] {
-        let k = knobs(&a.structure, &a.library, id);
+        let k = knobs(&a.pipeline, &a.library, id);
         assert_eq!(k.iter().map(|k| k.name).collect::<Vec<_>>(), ["way", "more", "low", "by"]);
         assert_eq!(k[0].modes.iter().map(|m| m.name).collect::<Vec<_>>(), ["stored", "shifted", "broken", "turned"]);
     }
     let without = through("stored", "stored").built_in(&plain).unwrap();
-    assert_eq!(knobs(&a.structure, &a.library, "again"), knobs(&without, &plain, "written"));
+    assert_eq!(knobs(&a.pipeline, &a.library, "again"), knobs(&without, &plain, "written"));
     let refused = set(&mut a, &["again.way=turned"]).unwrap_err();
     assert!(refused.contains("(stored = 0, shifted = 1, broken = 2)"), "{refused}");
 
     // The library's own parts and their code are what they were.
-    let names = |lib: &Library| lib.components().iter().map(|c| c.0).collect::<Vec<_>>();
+    let names = |lib: &Library| lib.nodes().iter().map(|c| c.0).collect::<Vec<_>>();
     assert_eq!(names(&a.library), names(&plain));
-    assert!(a.library.components().iter().zip(plain.components()).all(|(a, b)| Arc::ptr_eq(&a.1, &b.1)));
+    assert!(a.library.nodes().iter().zip(plain.nodes()).all(|(a, b)| Arc::ptr_eq(&a.1, &b.1)));
     assert_eq!(a.library.code(), plain.code());
 }
 
@@ -344,20 +346,20 @@ ways! {
 fn a_choice_that_cannot_be_given_is_refused_by_name() {
     let lib = library(both);
     let given = |choices: Vec<mr_core::Choice>, numbers: bool| {
-        let s = Structure::default();
+        let s = Pipeline::default();
         let source = s.add(Planted::PlantedNumbers).named("source");
         if numbers {
-            let node = s.add(Planted::PlantedNumbers).named("node");
-            choices.into_iter().for_each(|c| _ = node.choice(c));
-            s.output(node.out(Out::numbers)).named("o");
+            let instance = s.add(Planted::PlantedNumbers).named("instance");
+            choices.into_iter().for_each(|c| _ = instance.choice(c));
+            s.output(instance.out(Out::numbers)).named("o");
         } else {
-            let node = s.add(Write).named("node");
-            choices.into_iter().for_each(|c| _ = node.choice(c));
-            node.value(source.out(Out::numbers));
-            s.output(node.stream).named("o");
+            let instance = s.add(Write).named("instance");
+            choices.into_iter().for_each(|c| _ = instance.choice(c));
+            instance.value(source.out(Out::numbers));
+            s.output(instance.stream).named("o");
         }
         let a = s.assembled(lib.clone()).unwrap();
-        Program::refused(&a.structure, &a.library, Options::default())
+        CompiledPipeline::refused(&a.pipeline, &a.library, Options::default())
     };
     let way = mr_core::way::<Turned>;
     assert!(given(vec![way()], false).is_empty());
@@ -370,15 +372,16 @@ fn a_choice_that_cannot_be_given_is_refused_by_name() {
     ];
     for (choices, numbers, why, named) in cases {
         let all = given(choices, numbers);
-        assert!(all.len() == 1 && all[0] == (why, "node") && all[0].reason.contains(named), "{why:?}, {named}: {all:?}");
+        assert!(all.len() == 1 && all[0] == (why, "instance") && all[0].reason.contains(named), "{why:?}, {named}: {all:?}");
     }
     // Compiled with a library not holding it.
     let a = turned().assembled(lib.clone()).unwrap();
-    let all = Program::refused(&a.structure, &lib, Options::default());
+    let all = CompiledPipeline::refused(&a.pipeline, &lib, Options::default());
     assert!(all.iter().any(|e| *e == (Why::Unknown, "written") && e.reason.contains("`way turned`")), "{all:?}");
 }
 
-/// Numbers as their low bytes alone, saying it loses nothing: a program's own way that breaks a value.
+/// Numbers as their low bytes alone, saying it loses nothing: a pipeline's own way that breaks a
+/// value.
 struct Lossy;
 
 impl Way for Lossy {
@@ -392,17 +395,17 @@ impl Way for Lossy {
     }
 }
 
-/// The checks a program's host makes of what it defines hold a way it gives a node to what the way
+/// The checks a pipeline's host makes of what it defines hold a way it gives a node to what the way
 /// says of itself, picked by the node or not, and pass one that keeps it.
 #[test]
-fn a_programs_own_way_that_loses_what_it_says_it_keeps_is_caught_by_its_name() {
+fn a_pipelines_own_way_that_loses_what_it_says_it_keeps_is_caught_by_its_name() {
     let checked = |choice: mr_core::Choice| {
-        let s = Structure::default();
+        let s = Pipeline::default();
         let source = s.add(Planted::PlantedNumbers).named("source");
-        let node = s.add(Write).named("node").choice(choice);
-        node.value(source.out(Out::numbers));
-        s.output(node.stream).named("o");
-        mr_parts::host::checks(&s.assembled(library(both)).unwrap(), &mr_core::check::Sampling::default())
+        let instance = s.add(Write).named("instance").choice(choice);
+        instance.value(source.out(Out::numbers));
+        s.output(instance.stream).named("o");
+        mr_parts::host::checks(&s.assembled(library(both)).unwrap(), &mr_core::scoring::Sampling::default())
     };
     let lossy = checked(mr_core::way::<Lossy>());
     assert!(lossy.failures.len() == 1 && ["`way lossy`", "`planted numbers`", "loses nothing"].iter().all(|w| lossy.failures[0].contains(w)), "{lossy:?}");
@@ -413,15 +416,15 @@ fn a_programs_own_way_that_loses_what_it_says_it_keeps_is_caught_by_its_name() {
     assert!(other.failures.len() == 1 && other.failures[0].contains("`way of_text`"), "{other:?}");
 }
 
-/// The checks a program's host makes of what it defines hold the ways of an edge type that only its
-/// own component carries to what each says of itself, by their names, and pass those that keep it.
+/// The checks a pipeline's host makes of what it defines hold the ways of an edge type that only
+/// its own node carries to what each says of itself, by their names, and pass those that keep it.
 #[test]
-fn the_ways_of_an_edge_type_a_programs_own_component_carries_are_held_to_what_they_say() {
+fn the_ways_of_an_edge_type_a_pipelines_own_node_carries_are_held_to_what_they_say() {
     let checked = |port: fn(&'static str) -> Port| {
-        let s = Structure::default();
-        let own = s.own_node("own_numbers", move || source(port)).named("source");
+        let s = Pipeline::default();
+        let own = s.own_instance("own_numbers", move || source(port)).named("source");
         s.output(own.out(Out::numbers)).named("o");
-        let checked = mr_parts::host::checks(&s.assembled(mr_parts::library()).unwrap(), &mr_core::check::Sampling::default());
+        let checked = mr_parts::host::checks(&s.assembled(mr_parts::library()).unwrap(), &mr_core::scoring::Sampling::default());
         let of_the_type = |all: &[String]| all.iter().filter(|l| l.starts_with("`planted numbers`")).cloned().collect::<Vec<_>>();
         (of_the_type(&checked.failures), of_the_type(&checked.lines))
     };
@@ -432,23 +435,23 @@ fn the_ways_of_an_edge_type_a_programs_own_component_carries_are_held_to_what_th
     assert!(failures.is_empty() && lines.len() == 2, "{failures:?} {lines:?}");
 }
 
-/// A mode's name set on a node whose component is not known, by the program or by a named setting:
-/// the node is refused for that alone, whatever its knob is set to.
+/// A mode's name set on a node instance whose node is not known, by the pipeline or by a named
+/// setting: the node instance is refused for that alone, whatever its knob is set to.
 #[test]
 fn a_node_of_no_known_type_set_by_a_modes_name_is_refused_for_the_type_alone() {
     let lib = library(both);
-    let refused = |settings: &[&str], in_program: bool| {
-        let s = Structure::default();
+    let refused = |settings: &[&str], in_pipeline: bool| {
+        let s = Pipeline::default();
         let source = s.add(Planted::PlantedNumbers).named("source");
         let written = s.add(Write).named("written").knob("way", "shifted");
         written.value(source.out(Out::numbers));
         let read = s.add(Read).named("read").of("no such type");
-        let read = if in_program { read.knob("way", "shifted") } else { read };
+        let read = if in_pipeline { read.knob("way", "shifted") } else { read };
         read.stream(written.stream);
         s.output(read.value).named("o");
         let mut a = s.assembled(lib.clone()).unwrap_or_else(|e| panic!("{e}"));
-        Settings::parse(settings.iter().copied()).unwrap().apply(&mut a.structure, &a.library, &[]).unwrap_or_else(|e| panic!("{e}"));
-        Program::refused(&a.structure, &a.library, Options::default())
+        Settings::parse(settings.iter().copied()).unwrap().apply(&mut a.pipeline, &a.library, &[]).unwrap_or_else(|e| panic!("{e}"));
+        CompiledPipeline::refused(&a.pipeline, &a.library, Options::default())
     };
     assert_eq!(refused(&[], true), [(Why::Unknown, "read")]);
     assert_eq!(refused(&["read.way=shifted"], false), [(Why::Unknown, "read")]);
@@ -469,24 +472,24 @@ impl Way for TurnedBack {
     }
 }
 
-/// A program giving the way `turned` run again giving another declared alike: the node is another,
+/// A pipeline giving the way `turned` run again giving another declared alike: the node is another,
 /// and what runs is the way given last.
 #[test]
 fn a_node_given_another_way_of_the_same_name_is_made_anew() {
     let made = |choice: mr_core::Choice| {
-        let s = Structure::default();
+        let s = Pipeline::default();
         let source = s.add(Planted::PlantedNumbers).named("source");
-        let node = s.add(Write).named("node").choice(choice).knob("way", "turned");
-        node.value(source.out(Out::numbers));
-        s.output(node.stream).named("o");
+        let instance = s.add(Write).named("instance").choice(choice).knob("way", "turned");
+        instance.value(source.out(Out::numbers));
+        s.output(instance.stream).named("o");
         s.assembled(library(both)).unwrap()
     };
     let (one, other) = (made(mr_core::way::<Turned>()), made(mr_core::way::<TurnedBack>()));
-    let mut p = Program::compile_with(&one.structure, &one.library, Options::default()).unwrap();
+    let mut p = CompiledPipeline::compile_with(&one.pipeline, &one.library, Options::default()).unwrap();
     assert!(run(&mut p).unwrap().ends_with(&GIVEN.map(|n| n.rotate_left(1))));
-    p.take_structure_in(&other.structure, &other.library);
+    p.take_pipeline_in(&other.pipeline, &other.library);
     p.finish_builds();
     let taken = run(&mut p).unwrap();
-    assert_eq!(p.took_structure(), Some(Ok(())));
+    assert_eq!(p.took_pipeline(), Some(Ok(())));
     assert!(taken.ends_with(&GIVEN.map(|n| n.rotate_right(1))), "{taken:?}");
 }

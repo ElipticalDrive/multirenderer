@@ -3,7 +3,7 @@
 //! axis, and it starts across the view along the other two. Looking along an axis of the cells
 //! they are unit vectors exactly, on the CPU and on the GPU. And the views the view input makes
 //! level, by the rays a camera gives of them.
-use mr_core::{BuiltStructure, Options, Program};
+use mr_core::{BuiltPipeline, Options, CompiledPipeline};
 use mr_testing::{built, made, placed, stored_words};
 use mr_parts::parts::{CameraSamples, ViewCamera};
 
@@ -12,7 +12,7 @@ const SIDE: u32 = 5;
 
 /// The rays of an orthographic camera at `eye` looking at `target`, the camera aimed and asked on
 /// the GPU when `gpu`.
-fn rays(eye: [f32; 3], target: [f32; 3], gpu: bool) -> BuiltStructure {
+fn rays(eye: [f32; 3], target: [f32; 3], gpu: bool) -> BuiltPipeline {
     built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]));
         let pose = ["x", "y", "z", "tx", "ty", "tz"].into_iter().zip(eye.into_iter().chain(target));
@@ -34,7 +34,7 @@ fn given(eye: [f32; 3], target: [f32; 3], gpu: bool) -> Option<Vec<f32>> {
     Some(stored_words(&mut p)["rays"].iter().map(|&w| f32::from_bits(w)).collect())
 }
 
-/// Of a frame's diagonals, whose pixels are as far across as up: seen from the origin, every ray
+/// Of an image's diagonals, whose pixels are as far across as up: seen from the origin, every ray
 /// there starts as far along right as along up, as it does only with both of one length.
 #[test]
 fn looking_along_an_axis_the_axes_are_unit_vectors_exactly() {
@@ -83,7 +83,7 @@ fn the_view_inputs_level_knob_hands_on_level_views_of_arbitrary_views() {
         s.output(probe.rays);
         s.output(view).named("given");
     });
-    let mut p = Program::compile(&g, &mr_parts::library()).unwrap();
+    let mut p = CompiledPipeline::compile(&g, &mr_parts::library()).unwrap();
     let mut seed = 0x9e37_79b9_u32;
     let mut next = |lo: f64, hi: f64| {
         seed ^= seed << 13;

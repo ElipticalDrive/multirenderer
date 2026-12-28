@@ -1,21 +1,21 @@
-//! Knobs and inputs set on a running program.
+//! Knobs and inputs set on a running pipeline.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{asynchronous::{Begun, Feed, Crossing, Mark, Nodes, Words}, input::{GivenWhole, InputElement, InputSet}, label::Labelled, renderer::Knob};
+use crate::{asynchronous::{Begun, Feed, Crossing, Mark, NodeInstances, Words}, input::{GivenWhole, InputElement, InputSet}, label::Labelled, renderer::Knob};
 use super::{
-    Program, Slot, Source,
+    CompiledPipeline, Slot, Source,
     builds::Made,
     engines::Engine,
     failure::{Failure, Invalid, panic_text},
     gone_on::Began,
 };
 
-/// Nodes and the values of their knobs.
+/// Node instances and the values of their knobs.
 pub(super) type KnobsOf = Vec<(usize, Vec<f64>)>;
 
-/// A value set at an input node, as it is given and kept ([`Program::set_input`]).
+/// A value set at an input node, as it is given and kept ([`CompiledPipeline::set_input`]).
 struct Setting {
     name: String,
     element: InputElement,
@@ -28,151 +28,159 @@ struct Setting {
     label: Labelled,
 }
 
-/// Among the nodes changes are none for, before the id of a state: every state of a section not
-/// holding that one. So are changes a constant gives again, for state of one section that began again:
-/// all others that take them, however many sections on through nodes holding no state, took them.
+/// Among the node instances changes are none for, before the id of a state: every state of a
+/// section not holding that one. So are changes a constant gives again, for state of one section
+/// that began again: all others that take them, however many sections on through node instances
+/// holding no state, took them.
 const WITHIN: &str = "all but the section of ";
 
-impl Program {
-    /// The value `word` gives knob `knob` of node `node`: a number, or the name of one of the
-    /// modes the knob declares.
-    pub fn knob_value(&self, node: &str, knob: &str, word: &str) -> Result<f64, String> {
-        self.settable(node)?;
-        // One on a far machine is of a component the library here has too.
-        if let Source::BuiltStructure(s) = &self.source
-            && crate::far::run_with(s, node).is_some()
-            && let Some(c) = s.nodes.iter().find(|n| n.id == node).and_then(|n| self.lib.component(&n.component))
+impl CompiledPipeline {
+    /// The value `word` gives knob `knob` of node instance `instance`: a number, or the name of one
+    /// of the modes the knob declares.
+    pub fn knob_value(&self, instance: &str, knob: &str, word: &str) -> Result<f64, String> {
+        self.settable(instance)?;
+        // One on a far machine is of a node the library here has too.
+        if let Source::BuiltPipeline(s) = &self.source
+            && crate::far::run_with(s, instance).is_some()
+            && let Some(c) = s.instances.iter().find(|n| n.id == instance).and_then(|n| self.lib.node(&n.node))
         {
             return crate::model::knob_value(&c.knobs, knob, word);
         }
-        if let Some(c) = self.left_out_node(node) {
+        if let Some(c) = self.left_out_instance(instance) {
             return crate::model::knob_value(&c.knobs, knob, word);
         }
-        let n = self.plan.nodes.iter().find(|p| p.id == node).ok_or(format!("no node `{node}`"))?;
+        let n = self.plan.instances.iter().find(|p| p.id == instance).ok_or(format!("no node instance `{instance}`"))?;
         crate::model::knob_value(&n.decl.knobs, knob, word)
     }
 
-    /// Sets knob `knob` of node `node` to `value`, live: the node is made anew from its knobs
-    /// (its state starts over, as at the first run), its words are uploaded again where
-    /// used, and code holding knob values (by `Backend::bakes_knobs`) is rebuilt on its
-    /// engine. The nodes made again for its open functions (late, past a gate, arrived in
-    /// another program) take the value with the first state made with it, and have no knobs of
-    /// their own to set: refused, naming the node they are made again for. If that code does
-    /// not build with the new value, the change is refused and the program runs on as before. Such code is
-    /// built beside the runs, which go on with the value before until it is: the change is made then,
-    /// or refused ([`super::ahead`], [`Program::knobs_waiting`], [`Program::unbuilt`]). A crash while changing it fails the program
-    /// ([`Program::failure`]), as a crash in a run does; a failed program refuses changes. The
-    /// value is taken to the knob's steps first, as when compiled ([`crate::model::as_read`]).
+    /// Sets knob `knob` of node instance `instance` to `value`, live: the node instance is made
+    /// anew from its knobs (its state starts over, as at the first run), its words are uploaded
+    /// again where used, and code holding knob values (by `Backend::bakes_knobs`) is rebuilt on its
+    /// engine. The node instances made again for its open functions (late, past a gate, arrived in
+    /// another pipeline) take the value with the first state made with it, and have no knobs of
+    /// their own to set: refused, naming the node instance they are made again for. If that code
+    /// does not build with the new value, the change is refused and the pipeline runs on as before.
+    /// Such code is built beside the runs, which go on with the value before until it is: the
+    /// change is made then, or refused ([`super::ahead`], [`CompiledPipeline::knobs_waiting`],
+    /// [`CompiledPipeline::unbuilt`]). A crash while changing it fails the pipeline
+    /// ([`CompiledPipeline::failure`]), as a crash in a run does; a failed pipeline refuses
+    /// changes. The value is taken to the knob's steps first, as when compiled
+    /// ([`crate::model::as_read`]).
     ///
     /// A knob of a view input switching a feature of the switchable set ([`super::switch`])
-    /// remakes nothing: the program compiled for the combination it leads to takes over, at once
-    /// where it is ready, else from the first run after it is ([`Program::switching`]). Any
-    /// other knob of an input node is one of its fields, set as [`Program::set_input_field`]
-    /// sets it; a part it requests, or a knob it takes, is refused as a knob of no node is.
+    /// remakes nothing: the pipeline compiled for the combination it leads to takes over, at once
+    /// where it is ready, else from the first run after it is ([`CompiledPipeline::switching`]).
+    /// Any other knob of an input node is one of its fields, set as
+    /// [`CompiledPipeline::set_input_field`] sets it; a part it requests, or a knob it takes, is
+    /// refused as a knob of no node instance is.
     ///
     /// A view's knob of the system ([`crate::of_system`]) remakes and
     /// compiles nothing either: every part does as asked from its next run on. So does one the
-    /// system gives a node ([`crate::model::NODE_KNOBS`]): its state goes on.
+    /// system gives a node instance ([`crate::model::NODE_KNOBS`]): its state goes on.
     ///
-    /// One of a node on a far machine is set there, by the same rules ([`crate::far`]). One of a node
-    /// a feature turned off leaves out ([`crate::features`]) is kept, for a program that has it.
+    /// One of a node instance on a far machine is set there, by the same rules ([`crate::far`]).
+    /// One of a node instance a feature turned off leaves out ([`crate::features`]) is kept, for a
+    /// pipeline that has it.
     ///
-    /// A node's strategy picked, or a parameter of one set ([`crate::strategy`]), starts nothing over:
-    /// what the node wants from now on is said, the node going on as it is.
-    pub fn set_knob(&mut self, node: &str, knob: &str, value: f64) -> Result<(), String> {
-        self.with_none_lost(|p| p.set_knob_at(node, knob, value, true))
+    /// A node instance's strategy picked, or a parameter of one set ([`crate::strategy`]), starts
+    /// nothing over: what the node instance wants from now on is said, the node instance going on
+    /// as it is.
+    pub fn set_knob(&mut self, instance: &str, knob: &str, value: f64) -> Result<(), String> {
+        self.with_none_lost(|p| p.set_knob_at(instance, knob, value, true))
     }
 
-    /// [`Program::set_knob`], the far machines known to be lost run without; `waits`: where code is
-    /// to be built for it first, it waits for that ([`super::ahead`]).
-    pub(super) fn set_knob_at(&mut self, node: &str, knob: &str, value: f64, waits: bool) -> Result<(), String> {
-        if let Some(asked) = self.requests.set(node, knob, value) {
+    /// [`CompiledPipeline::set_knob`], the far machines known to be lost run without; `waits`:
+    /// where code is to be built for it first, it waits for that ([`super::ahead`]).
+    pub(super) fn set_knob_at(&mut self, instance: &str, knob: &str, value: f64, waits: bool) -> Result<(), String> {
+        if let Some(asked) = self.requests.set(instance, knob, value) {
             asked?;
-            self.keep_knob(node, knob, value);
+            self.keep_knob(instance, knob, value);
             return Ok(());
         }
-        if let Source::BuiltStructure(s) = &self.source
+        if let Source::BuiltPipeline(s) = &self.source
             && knob == crate::strategy::STRATEGY
-            && let Some(c) = crate::split::component_of(s, &self.lib, node).filter(|c| crate::strategy::is_of(c, knob))
+            && let Some(c) = crate::split::node_of(s, &self.lib, instance).filter(|c| crate::strategy::is_of(c, knob))
         {
-            let structure = s.clone();
-            return self.pick_strategy(&structure, &c, node, value);
+            let pipeline = s.clone();
+            return self.pick_strategy(&pipeline, &c, instance, value);
         }
-        let switched = match self.switch_knob(node, knob, value) {
+        let switched = match self.switch_knob(instance, knob, value) {
             Some(switched) => switched.map(|()| true)?,
-            None if self.giver(node).is_ok_and(|g| !crate::input::passed_over(&g.port, knob)) => {
-                self.keep_input_field(node, knob, value).map(|()| true)?
+            None if self.giver(instance).is_ok_and(|g| !crate::input::passed_over(&g.port, knob)) => {
+                self.keep_input_field(instance, knob, value).map(|()| true)?
             }
-            None => match self.unswitched(node, knob) {
+            None => match self.unswitched(instance, knob) {
                 Some(why) => return Err(why),
-                None if waits && self.waits_for_code(node, knob, value) => return Ok(()),
-                None => self.change_knob(node, knob, value).map(|()| false)?,
+                None if waits && self.waits_for_code(instance, knob, value) => return Ok(()),
+                None => self.change_knob(instance, knob, value).map(|()| false)?,
             },
         };
         self.unchanged.run_anew();
         self.news.given = true;
-        self.keep_knob(node, knob, value);
+        self.keep_knob(instance, knob, value);
         if !switched {
             self.knobs_changed();
         }
         Ok(())
     }
 
-    /// Node `node` of `structure`, this program's, of `c`, goes on with the strategy `value` picks
-    /// ([`crate::strategy`]), wherever it runs. Where that says or reads other edges than the one
-    /// before (one that asks, in the place of an idle one), the structure wired so takes over
-    /// ([`Program::take_structure`]), the node in it the same.
-    fn pick_strategy(&mut self, structure: &crate::BuiltStructure, c: &crate::Component, node: &str, value: f64) -> Result<(), String> {
+    /// Node instance `instance` of `pipeline`, this pipeline's, of `c`, goes on with the strategy
+    /// `value` picks ([`crate::strategy`]), wherever it runs. Where that says or reads other edges
+    /// than the one before (one that asks, in the place of an idle one), the pipeline wired so
+    /// takes over ([`CompiledPipeline::take_pipeline`]), the node instance in it the same.
+    fn pick_strategy(&mut self, pipeline: &crate::BuiltPipeline, c: &crate::Node, instance: &str, value: f64) -> Result<(), String> {
         let knob = crate::strategy::STRATEGY;
         let modes = c.knobs.iter().find(|k| k.name == knob).map_or(&[][..], |k| k.modes);
         if !modes.iter().any(|m| m.value == value) {
-            return Err(format!("knob `{knob}` of `{node}` refused: none of its {} strategies is numbered {value}", modes.len()));
+            return Err(format!("knob `{knob}` of `{instance}` refused: none of its {} strategies is numbered {value}", modes.len()));
         }
         let of = |all: &[(String, f64)]| all.iter().rev().find(|k| k.0 == knob).map(|k| k.1);
-        let set = self.caller.knobs.iter().find(|(n, k, _)| n == node && k == knob).map(|k| k.2);
-        let was = set.or_else(|| of(&structure.nodes.iter().find(|n| n.id == node)?.knobs)).unwrap_or(0.0);
-        self.change_knob(node, knob, value)?;
+        let set = self.caller.knobs.iter().find(|(n, k, _)| n == instance && k == knob).map(|k| k.2);
+        let was = set.or_else(|| of(&pipeline.instances.iter().find(|n| n.id == instance)?.knobs)).unwrap_or(0.0);
+        self.change_knob(instance, knob, value)?;
         let before = self.caller.knobs.clone();
-        self.keep_knob(node, knob, value);
-        // A far machine's part of a program is wired by both ends, whichever is picked.
-        if structure.given.is_some() || crate::strategy::wired_alike(c, was, value) {
+        self.keep_knob(instance, knob, value);
+        // A far machine's part of a pipeline is wired by both ends, whichever is picked.
+        if pipeline.given.is_some() || crate::strategy::wired_alike(c, was, value) {
             return Ok(());
         }
-        self.take_structure(structure);
-        // Where the program is deterministic it took over, or did not.
+        self.take_pipeline(pipeline);
+        // Where the pipeline is deterministic it took over, or did not.
         let took = self.caller.took.take().unwrap_or(Ok(()));
         if took.is_err() {
             self.caller.knobs = before;
-            self.change_knob(node, knob, was)?;
+            self.change_knob(instance, knob, was)?;
         }
         took
     }
 
-    /// The declaration of node `node` of the structure where a feature turned off leaves it out of
-    /// this program ([`crate::features`]).
-    fn left_out_node(&self, node: &str) -> Option<crate::Component> {
-        let Source::BuiltStructure(s) = &self.source else { return None };
-        let there = self.plan.nodes.iter().any(|n| n.id == node) || self.producers.iter().any(|p| p.has(node));
-        let spec = s.nodes.iter().find(|n| n.id == node).filter(|_| !there && !self.runs_far(node))?;
-        self.lib.component(&spec.component)
+    /// The declaration of node instance `instance` of the pipeline where a feature turned off
+    /// leaves it out of this compiled pipeline ([`crate::features`]).
+    fn left_out_instance(&self, instance: &str) -> Option<crate::Node> {
+        let Source::BuiltPipeline(s) = &self.source else { return None };
+        let there = self.plan.instances.iter().any(|n| n.id == instance) || self.producers.iter().any(|p| p.has(instance));
+        let spec = s.instances.iter().find(|n| n.id == instance).filter(|_| !there && !self.runs_far(instance))?;
+        self.lib.node(&spec.node)
     }
 
-    /// Whether node `node` runs on a far machine for this program or one of its producers.
-    pub(super) fn runs_far(&self, node: &str) -> bool {
-        self.far_runs().any(|r| r.has(node)) || self.producers.iter().flat_map(|p| p.far_runs()).any(|r| r.has(node))
+    /// Whether node instance `instance` runs on a far machine for this pipeline or one of its
+    /// producers.
+    pub(super) fn runs_far(&self, instance: &str) -> bool {
+        self.far_runs().any(|r| r.has(instance)) || self.producers.iter().flat_map(|p| p.far_runs()).any(|r| r.has(instance))
     }
 
-    /// Knob `knob` of `node` joins those set ([`Program::knobs_set`]) at `value`.
-    fn keep_knob(&mut self, node: &str, knob: &str, value: f64) {
-        self.caller.knobs.retain(|(n, k, _)| (n.as_str(), k.as_str()) != (node, knob));
-        self.caller.knobs.push((node.into(), knob.into(), value));
+    /// Knob `knob` of `instance` joins those set ([`CompiledPipeline::knobs_set`]) at `value`.
+    fn keep_knob(&mut self, instance: &str, knob: &str, value: f64) {
+        self.caller.knobs.retain(|(n, k, _)| (n.as_str(), k.as_str()) != (instance, knob));
+        self.caller.knobs.push((instance.into(), knob.into(), value));
     }
 
-    /// Names the outputs the runs from now on give and read back ([`Program::next_values`]): `None`
-    /// all, as a program starts. An output not named is not read back to the host, and once
-    /// asked for fewer long enough, not computed ([`Program::asking`]); named again later, a run
-    /// gives its value once a program computing it runs (the next, of a deterministic program).
-    /// A name of no output is refused, the outputs given as before.
+    /// Names the outputs the runs from now on give and read back
+    /// ([`CompiledPipeline::next_values`]): `None` all, as a pipeline starts. An output not named
+    /// is not read back to the host, and once asked for fewer long enough, not computed
+    /// ([`CompiledPipeline::asking`]); named again later, a run gives its value once a pipeline
+    /// computing it runs (the next, of a deterministic pipeline). A name of no output is refused,
+    /// the outputs given as before.
     pub fn want_outputs(&mut self, names: Option<&[&str]>) -> Result<(), String> {
         if let Some(names) = names {
             self.known_outputs(names)?;
@@ -193,15 +201,15 @@ impl Program {
         }
     }
 
-    /// Whether `name` names one of its outputs, or of the structure to take over from it
-    /// ([`Program::take_structure`]).
+    /// Whether `name` names one of its outputs, or of the pipeline to take over from it
+    /// ([`CompiledPipeline::take_pipeline`]).
     pub(crate) fn names_output(&self, name: &str) -> bool {
         self.outputs.iter().any(|o| o.0 == name) || self.awaits_output(name)
     }
 
-    /// Sets the slots a batch writing one does not read back at its end: those of outputs not
-    /// given as words, and of what other sections read where it lives ([`Program::hands_there`]), unless
-    /// an output given as words has the same slot.
+    /// Sets the slots a run of calls writing one does not read back at its end: those of outputs
+    /// not given as words, and of what other sections read where it lives
+    /// ([`CompiledPipeline::hands_there`]), unless an output given as words has the same slot.
     pub(super) fn not_read(&mut self) {
         let there = |name: &str| self.there.contains_key(name);
         let caller = self.gives.is_some();
@@ -222,7 +230,7 @@ impl Program {
         }
     }
 
-    /// Whether the runs give output `name` ([`Program::want_outputs`]).
+    /// Whether the runs give output `name` ([`CompiledPipeline::want_outputs`]).
     pub(super) fn wants(&self, name: &str) -> bool {
         self.caller.wanted.as_ref().is_none_or(|w| w.contains(name))
     }
@@ -234,44 +242,44 @@ impl Program {
         self.own_input(name).or_else(of_producer).ok_or(format!("no input node `{name}`"))
     }
 
-    /// What input node `name` holds in this program's own part, if it is there.
+    /// What input node `name` holds in this pipeline's own part, if it is there.
     pub(super) fn own_input(&self, name: &str) -> Option<&InputElement> {
-        let n = self.plan.nodes.iter().position(|p| p.id == name)?;
+        let n = self.plan.instances.iter().position(|p| p.id == name)?;
         self.dynamic[n].as_any().downcast_ref::<crate::input::Giver>().map(|g| &g.element)
     }
 
     /// Sets input node `name`'s value (in its type's stored form), made of `element`, from the
     /// next run on, until set again; one of a type of changes for the next run alone, which
-    /// receives it ([`Program::changes_received`]), joined with those set before it since the
-    /// last run, oldest first ([`crate::Port::changes`]), but the first after the input was
-    /// named as one to give whole ([`Program::restarted`]), which replaces them. A value the input
-    /// holds already, or changes holding none, is nothing new to who reads it, over whatever edge,
-    /// but to a reader owed it. Unlike a knob it remakes no node and builds nothing. A value holding parts besides those its readers read is taken without them
+    /// receives it ([`CompiledPipeline::changes_received`]), joined with those set before it since
+    /// the last run, oldest first ([`crate::Port::changes`]), but the first after the input was
+    /// named as one to give whole ([`CompiledPipeline::restarted`]), which replaces them. A value
+    /// the input holds already, or changes holding none, is nothing new to who reads it, over
+    /// whatever edge, but to a reader owed it. Unlike a knob it remakes no node instance and builds
+    /// nothing. A value holding parts besides those its readers read is taken without them
     /// ([`crate::input::narrowed`]). Refused, with nothing changed, when there is no such input
-    /// (one nothing reads is dropped), when it holds another element than `element` (but for
-    /// such parts besides, [`Program::input_element`]),
-    /// when the words are not whole elements, or when the program has failed. An input node
-    /// only another combination of the switchable set has keeps the value for when a switch
-    /// brings it ([`super::switch`]).
+    /// (one nothing reads is dropped), when it holds another element than `element` (but for such
+    /// parts besides, [`CompiledPipeline::input_element`]), when the words are not whole elements,
+    /// or when the pipeline has failed. An input node only another combination of the switchable
+    /// set has keeps the value for when a switch brings it ([`super::switch`]).
     ///
     /// What is said of a value of an input node by whatever gives it ([`crate::asking::told`]) is set
     /// before that value, and given with it: every part reading both takes them in one run.
     ///
     /// What is wrong in it, by its type's checks, is said for each of its readers as it is set
-    /// ([`Program::warned`]): where one cannot go on, the program has failed.
+    /// ([`CompiledPipeline::warned`]): where one cannot go on, the pipeline has failed.
     ///
-    /// The first value set for a run is set at the program that is to run it: one waiting to take
-    /// over does so before, or after that run ([`Program::restarted`]).
+    /// The first value set for a run is set at the pipeline that is to run it: one waiting to take
+    /// over does so before, or after that run ([`CompiledPipeline::restarted`]).
     ///
     /// Values enter in the order they are given in, whoever gives them: what the input node's source
-    /// ([`Program::source`]) gave before is set before this one.
+    /// ([`CompiledPipeline::source`]) gave before is set before this one.
     pub fn set_input(&mut self, name: &str, element: &InputElement, words: Vec<u32>) -> Result<(), String> {
         self.before_fed();
         self.take_answered(name);
         self.keep_input(name, element, words)
     }
 
-    /// [`Program::set_input`] at this program, whatever waits.
+    /// [`CompiledPipeline::set_input`] at this pipeline, whatever waits.
     pub(super) fn keep_input(&mut self, name: &str, element: &InputElement, words: Vec<u32>) -> Result<(), String> {
         if let Some(of) = crate::asking::told_of(name) {
             self.caller.telling.insert(of.into(), (element.clone(), words));
@@ -322,13 +330,14 @@ impl Program {
         own.or_else(|| self.producers.iter().find_map(|p| p.waiting(name)))
     }
 
-    /// [`Program::set_input`], without keeping what was set; `label`: that of what entered so far.
+    /// [`CompiledPipeline::set_input`], without keeping what was set; `label`: that of what entered
+    /// so far.
     pub(crate) fn give_input(&mut self, name: &str, element: &InputElement, words: Arc<[u32]>, label: Labelled) -> Result<(), String> {
         self.give_inputs(vec![(name, element, words, label)])
     }
 
-    /// [`Program::give_input`] of several, taken together by whatever part holds more of them than
-    /// one; where one is refused, none is given.
+    /// [`CompiledPipeline::give_input`] of several, taken together by whatever part holds more of
+    /// them than one; where one is refused, none is given.
     fn give_inputs(&mut self, sets: Vec<(&str, &InputElement, Arc<[u32]>, Labelled)>) -> Result<(), String> {
         if let Some(f) = &self.failed {
             return Err(f.to_string());
@@ -342,7 +351,7 @@ impl Program {
             let whole = self.caller.whole.get(*name).copied();
             for (p, sets) in self.producers.iter().zip(&mut theirs).filter(|(p, _)| p.has(name)) {
                 held = true;
-                sets.push(crate::asynchronous::Sets { node: name.to_string(), words: p.takes(name, element, words)?, whole, label: label.clone() });
+                sets.push(crate::asynchronous::Sets { instance: name.to_string(), words: p.takes(name, element, words)?, whole, label: label.clone() });
             }
             match self.giver(name) {
                 Ok(g) => mine.push((*name, crate::input::taken(&g.port, &g.element, name, element, words)?, whole, label.clone())),
@@ -354,8 +363,8 @@ impl Program {
             if self.caller.whole.remove(*name).is_some() {
                 // It takes the place of what the input still held, or comes after it, and is a
                 // change for whatever began before.
-                let nodes = &self.plan.nodes;
-                self.arrived_but.retain(|(n, _)| nodes[*n].id != *name);
+                let instances = &self.plan.instances;
+                self.arrived_but.retain(|(n, _)| instances[*n].id != *name);
                 self.gives.iter().for_each(|g| g.0.given_whole(name));
             }
         }
@@ -378,18 +387,19 @@ impl Program {
     /// The run just made received the changes set at its input nodes: each of a type of changes
     /// ([`crate::Port::changes`]) holds the empty change from now on, until set again, so that
     /// one left standing is taken in by no second run. A state it filled that starts over later
-    /// is given what is held then by the program around ([`Program::restarted`]). A far machine's
-    /// program keeps them until its next, as this one may be left yet ([`Program::leave_given`]).
+    /// is given what is held then by the pipeline around ([`CompiledPipeline::restarted`]). A far
+    /// machine's pipeline keeps them until its next, as this one may be left yet
+    /// ([`CompiledPipeline::leave_given`]).
     pub(super) fn changes_received(&mut self) {
         let (compared, left) = (self.unchanged.counts(), self.runs_for_a_caller());
-        for n in 0..self.plan.nodes.len() {
+        for n in 0..self.plan.instances.len() {
             let Some(giver) = self.dynamic[n].as_any_mut().downcast_mut::<crate::input::Giver>() else { continue };
             if giver.port.changes.is_none() || giver.value.as_ref().is_none_or(crate::input::SetWords::is_empty) {
                 continue;
             }
             let took = giver.value.as_ref().filter(|_| left).map(crate::input::SetWords::one);
             let changed = giver.set(Arc::from([]), compared, true).expect("no words are whole elements");
-            let name = self.plan.nodes[n].id.clone();
+            let name = self.plan.instances[n].id.clone();
             if let (Some(began), Some(words)) = (&mut self.began, took) {
                 began.entered.push((name.clone(), words));
             }
@@ -398,10 +408,10 @@ impl Program {
     }
 
     /// Sets field `field` of input node `name`'s value (in its first element) to `value`, the
-    /// rest as it was ([`crate::Field`]); refused as [`Program::set_input`] is, or when the
-    /// type has no such field. What is a knob of the input node and no field of its value (a feature
-    /// it requests, a view's knob of the system) is set as one, or refused as one
-    /// ([`Program::set_knob`]).
+    /// rest as it was ([`crate::Field`]); refused as [`CompiledPipeline::set_input`] is, or when
+    /// the type has no such field. What is a knob of the input node and no field of its value (a
+    /// feature it requests, a view's knob of the system) is set as one, or refused as one
+    /// ([`CompiledPipeline::set_knob`]).
     pub fn set_input_field(&mut self, name: &str, field: &str, value: f64) -> Result<(), String> {
         if self.knob_of_input(name, field) {
             return self.set_knob(name, field, value);
@@ -419,17 +429,17 @@ impl Program {
         member || self.giver(input).is_ok_and(|g| over(&g.port)) || self.producers.iter().any(|p| p.port_of_input(input).is_some_and(over))
     }
 
-    /// Why knob `knob` of input node `input` is not set while the program runs, where it requests a
-    /// feature outside the switchable set.
+    /// Why knob `knob` of input node `input` is not set while the pipeline runs, where it requests
+    /// a feature outside the switchable set.
     fn unswitched(&self, input: &str, knob: &str) -> Option<String> {
         let ty = &self.input_element(input).ok()?.ty;
         crate::features::stated_by(&self.lib, ty).contains(&knob).then(|| {
             let set = super::SWITCHABLE;
-            format!("`{knob}` of `{input}` requests a feature the program is compiled for: only one stated switchable (`{set}{knob}=1`) is switched while it runs")
+            format!("`{knob}` of `{input}` requests a feature the pipeline is compiled for: only one stated switchable (`{set}{knob}=1`) is switched while it runs")
         })
     }
 
-    /// [`Program::set_input_field`] at this program, whatever waits.
+    /// [`CompiledPipeline::set_input_field`] at this pipeline, whatever waits.
     fn keep_input_field(&mut self, name: &str, field: &str, value: f64) -> Result<(), String> {
         let (entered, label) = self.entering_field(name, field, value);
         if !self.switched_away(name) {
@@ -450,18 +460,18 @@ impl Program {
     }
 
     /// What the caller set at its input nodes since compilation, each once, in the order of
-    /// their latest change: what a program compiled anew needs to be given as this one is.
+    /// their latest change: what a pipeline compiled anew needs to be given as this one is.
     pub(crate) fn inputs_set(&self) -> &[InputSet] {
         &self.caller.inputs
     }
 
-    /// [`Program::set_input_field`], without keeping what was set; `label`: that of what entered
-    /// so far.
+    /// [`CompiledPipeline::set_input_field`], without keeping what was set; `label`: that of what
+    /// entered so far.
     pub(crate) fn give_input_field(&mut self, name: &str, field: &str, value: f64, label: Labelled) -> Result<(), String> {
         if let Some(f) = &self.failed {
             return Err(f.to_string());
         }
-        // In every part holding it ([`Program::give_input`]).
+        // In every part holding it ([`CompiledPipeline::give_input`]).
         let mut held = false;
         for p in self.producers.iter_mut().filter(|p| p.has(name)) {
             p.set_input_field(name, field, value, label.clone())?;
@@ -480,27 +490,29 @@ impl Program {
         Ok(())
     }
 
-    /// The node object of input node `name`.
+    /// The node instance object of input node `name`.
     pub(super) fn giver(&mut self, name: &str) -> Result<&mut crate::input::Giver, String> {
-        let n = self.plan.nodes.iter().position(|p| p.id == name);
+        let n = self.plan.instances.iter().position(|p| p.id == name);
         n.and_then(|n| self.dynamic[n].as_any_mut().downcast_mut::<crate::input::Giver>())
             .ok_or(format!("no input node `{name}`"))
     }
 
-    /// The input nodes read (at any depth) by a node [`Program::set_knob`] remade, or whose state
-    /// started over (a switch, a structure taken over, [`Program::start_over`]), since this was last asked, each once: their readers' state started
-    /// over, as at the first run, so the program around gives each what is held now: of a world's
-    /// changes, the whole world with every change since joined into it, which replaces what waits
-    /// there; what waited on the edges from there to that state alone is dropped. Asking takes them.
+    /// The input nodes read (at any depth) by a node instance [`CompiledPipeline::set_knob`]
+    /// remade, or whose state started over (a switch, a pipeline taken over,
+    /// [`CompiledPipeline::start_over`]), since this was last asked, each once: their readers'
+    /// state started over, as at the first run, so the pipeline around gives each what is held now:
+    /// of a world's changes, the whole world with every change since joined into it, which replaces
+    /// what waits there; what waited on the edges from there to that state alone is dropped. Asking
+    /// takes them.
     ///
-    /// They are what the next run is to be given anew: a program ready to take over from this one (a
-    /// switch waited for it, a structure handed, other outputs asked for) does so as this is asked,
-    /// or the first value set, and none does from there to that run. So what is made for the
-    /// program as it is then ([`Program::inputs`]) is run by it, wherever it is made and however
-    /// late it comes ([`crate::renderer::Shot::restarted`]).
+    /// They are what the next run is to be given anew: a compiled pipeline ready to take over from
+    /// this one (a switch waited for it, a pipeline handed, other outputs asked for) does so as
+    /// this is asked, or the first value set, and none does from there to that run. So what is made
+    /// for the pipeline as it is then ([`CompiledPipeline::inputs`]) is run by it, wherever it is
+    /// made and however late it comes ([`crate::renderer::Shot::restarted`]).
     ///
-    /// None is named that has a source ([`Program::source`]): the source is told, and gives what
-    /// holds now, taken after what waits there.
+    /// None is named that has a source ([`CompiledPipeline::source`]): the source is told, and
+    /// gives what holds now, taken after what waits there.
     pub fn restarted(&mut self) -> Vec<String> {
         self.gather_restarted();
         self.sources_anew();
@@ -509,14 +521,14 @@ impl Program {
         named
     }
 
-    /// Names every input node whose readers' state started over since [`Program::restarted`] was
-    /// last asked, wherever that was.
+    /// Names every input node whose readers' state started over since
+    /// [`CompiledPipeline::restarted`] was last asked, wherever that was.
     pub(super) fn gather_restarted(&mut self) {
         self.before_fed();
         // Those filling state a far machine started over, by the values entering it.
-        for n in 0..self.plan.nodes.len() {
+        for n in 0..self.plan.instances.len() {
             let Some(run) = self.far_run(n) else { continue };
-            let slots = run.restarted().into_iter().filter_map(|k| self.plan.nodes[n].bound[k]).collect();
+            let slots = run.restarted().into_iter().filter_map(|k| self.plan.instances[n].bound[k]).collect();
             self.inputs_behind(slots).into_iter().for_each(|i| self.restart(i));
         }
         // Those filling state a producer started over as a value arrived there.
@@ -525,7 +537,7 @@ impl Program {
         }
     }
 
-    /// Input node `input` is one of [`Program::restarted`], named once.
+    /// Input node `input` is one of [`CompiledPipeline::restarted`], named once.
     pub(super) fn restart(&mut self, input: String) {
         self.labels.lacks(&input);
         if !self.caller.restarted.contains(&input) {
@@ -533,93 +545,95 @@ impl Program {
         }
     }
 
-    /// The knobs [`Program::set_knob`] set since compilation, each once with its latest value,
-    /// in the order of their latest change: what a program compiled anew needs to be set as
+    /// The knobs [`CompiledPipeline::set_knob`] set since compilation, each once with its latest
+    /// value, in the order of their latest change: what a pipeline compiled anew needs to be set as
     /// this one is.
     pub fn knobs_set(&self) -> &[Knob] {
         &self.caller.knobs
     }
 
-    /// [`Program::set_knob`], without keeping what was set.
-    fn change_knob(&mut self, node: &str, knob: &str, value: f64) -> Result<(), String> {
+    /// [`CompiledPipeline::set_knob`], without keeping what was set.
+    fn change_knob(&mut self, instance: &str, knob: &str, value: f64) -> Result<(), String> {
         if let Some(f) = &self.failed {
             return Err(f.to_string());
         }
-        self.settable(node)?;
-        if let Some(c) = self.left_out_node(node) {
-            // The system's own of one on a far machine: held where the node runs.
+        self.settable(instance)?;
+        if let Some(c) = self.left_out_instance(instance) {
+            // The system's own of one on a far machine: held where the node instance runs.
             let systems = |name: &str| crate::model::NODE_KNOBS.iter().any(|k| k.name == name);
             if systems(knob) && self.lib.node_knobs(&c).iter().any(|k| k.name == knob) {
-                return crate::of_system::time_limit(node, value).map(|_| ());
+                return crate::of_system::time_limit(instance, value).map(|_| ());
             }
             let has = c.knobs.iter().any(|k| k.name == knob);
-            return if has { Ok(()) } else { Err(format!("`{node}` has no knob `{knob}`")) };
+            return if has { Ok(()) } else { Err(format!("`{instance}` has no knob `{knob}`")) };
         }
-        // The programs calling open functions over the node as they arrive are told first
+        // The pipelines calling open functions over the node instance as they arrive are told first
         // whether their code builds with the value: they take it with the state made with it.
-        for p in self.producers.iter().filter(|p| !p.has(node) || p.far_runs().any(|r| r.has(node))) {
-            p.try_knob(node, knob, value)?;
+        for p in self.producers.iter().filter(|p| !p.has(instance) || p.far_runs().any(|r| r.has(instance))) {
+            p.try_knob(instance, knob, value)?;
         }
-        // The part running a far machine's node is the one its run is of.
+        // The part running a far machine's node instance is the one its run is of.
         let run = match &self.source {
-            Source::BuiltStructure(s) => crate::far::run_with(s, node),
+            Source::BuiltPipeline(s) => crate::far::run_with(s, instance),
             Source::Part => None,
         };
-        // A node is one, with one set of knobs, in every part holding functions of it: the
+        // A node instance is one, with one set of knobs, in every part holding functions of it: the
         // part it is of first, then each holding functions that run apart from its others.
-        let apart: Vec<usize> = (0..self.producers.len()).filter(|&p| self.producers[p].holds_functions(node)).collect();
-        if let Some(p) = self.producers.iter().position(|p| p.has(run.as_deref().unwrap_or(node))) {
-            self.try_knob(node, knob, value)?;
+        let apart: Vec<usize> = (0..self.producers.len()).filter(|&p| self.producers[p].holds_functions(instance)).collect();
+        if let Some(p) = self.producers.iter().position(|p| p.has(run.as_deref().unwrap_or(instance))) {
+            self.try_knob(instance, knob, value)?;
             for p in std::iter::once(p).chain(apart) {
-                let restarted = self.producers[p].set_knob(node, knob, value)?;
+                let restarted = self.producers[p].set_knob(instance, knob, value)?;
                 restarted.into_iter().for_each(|i| self.restart(i));
             }
-            if self.holds_functions(node) {
-                self.knob_contained(node, knob, |p| p.set_knob_unguarded(node, knob, value))?;
+            if self.holds_functions(instance) {
+                self.knob_contained(instance, knob, |p| p.set_knob_unguarded(instance, knob, value))?;
             }
             return Ok(());
         }
-        if let Some(run) = (0..self.plan.nodes.len()).filter_map(|n| self.far_run(n)).find(|r| r.has(node)) {
-            return run.set_knob(node, knob, value);
+        if let Some(run) = (0..self.plan.instances.len()).filter_map(|n| self.far_run(n)).find(|r| r.has(instance)) {
+            return run.set_knob(instance, knob, value);
         }
-        self.knob_contained(node, knob, |p| p.set_knob_unguarded(node, knob, value))?;
+        self.knob_contained(instance, knob, |p| p.set_knob_unguarded(instance, knob, value))?;
         for p in apart {
-            let restarted = self.producers[p].set_knob(node, knob, value)?;
+            let restarted = self.producers[p].set_knob(instance, knob, value)?;
             restarted.into_iter().for_each(|i| self.restart(i));
         }
         Ok(())
     }
 
-    /// Whether this program holds functions of node `node` itself: it is a node of its own here,
-    /// not what arrives of another part's.
-    fn holds_functions(&self, node: &str) -> bool {
-        let n = self.plan.nodes.iter().position(|p| p.id == node);
-        n.is_some_and(|n| !self.plan.nodes[n].component.is_empty() && !self.known().arrives(n))
+    /// Whether this pipeline holds functions of node instance `instance` itself: it is a node
+    /// instance of its own here, not what arrives of another part's.
+    fn holds_functions(&self, instance: &str) -> bool {
+        let n = self.plan.instances.iter().position(|p| p.id == instance);
+        n.is_some_and(|n| !self.plan.instances[n].node.is_empty() && !self.known().arrives(n))
     }
 
-    /// Refuses knob `knob` of node `node` of another program at `value` where code of this one
-    /// calling open functions over it as they arrived would not build with it; changes nothing.
-    pub(crate) fn try_knob(&mut self, node: &str, knob: &str, value: f64) -> Result<(), String> {
+    /// Refuses knob `knob` of node instance `instance` of another pipeline at `value` where code of
+    /// this one calling open functions over it as they arrived would not build with it; changes
+    /// nothing.
+    pub(crate) fn try_knob(&mut self, instance: &str, knob: &str, value: f64) -> Result<(), String> {
         if let Some(f) = &self.failed {
             return Err(f.to_string());
         }
-        let arrived: Vec<usize> = self.arrived_of(node);
-        self.knob_contained(node, knob, |p| {
+        let arrived: Vec<usize> = self.arrived_of(instance);
+        self.knob_contained(instance, knob, |p| {
             let at = p.followers(&arrived).into_iter().chain(arrived).collect();
-            p.try_builds(p.with_knob(at, knob, value)).map_err(|e| format!("knob `{knob}` of `{node}` refused: {e}"))
+            p.try_builds(p.with_knob(at, knob, value)).map_err(|e| format!("knob `{knob}` of `{instance}` refused: {e}"))
         })
     }
 
-    /// Refuses a node made again, naming the node it is made again for.
-    pub(super) fn settable(&self, node: &str) -> Result<(), String> {
-        let n = self.plan.nodes.iter().position(|p| p.id == node);
+    /// Refuses a node instance made again, naming the node instance it is made again for.
+    pub(super) fn settable(&self, instance: &str) -> Result<(), String> {
+        let n = self.plan.instances.iter().position(|p| p.id == instance);
         match n.and_then(|n| self.made_again_for(n)) {
-            Some(of) => Err(format!("`{node}` is made again over the state of `{of}`, and takes the knobs of `{of}`: set them there")),
+            Some(of) => Err(format!("`{instance}` is made again over the state of `{of}`, and takes the knobs of `{of}`: set them there")),
             None => Ok(()),
         }
     }
 
-    /// The node as made of the structure that node `n` is made again for, at any depth, if it is.
+    /// The node instance as made of the pipeline that node instance `n` is made again for, at any
+    /// depth, if it is.
     pub(super) fn made_again_for(&self, n: usize) -> Option<&str> {
         let again = |m: usize| {
             let late = self.plan.shadow.get(&m).copied().filter(|&o| o != m);
@@ -631,50 +645,51 @@ impl Program {
             at = o;
         }
         let arrived = self.arriving.iter().find_map(|a| Some(&a.origins[a.shadows.iter().position(|&s| s == at)?]));
-        arrived.map(String::as_str).or_else(|| (at != n).then(|| self.plan.nodes[at].id.as_str()))
+        arrived.map(String::as_str).or_else(|| (at != n).then(|| self.plan.instances[at].id.as_str()))
     }
 
-    /// The nodes made again for node `node` of another program as it arrived.
-    fn arrived_of(&self, node: &str) -> Vec<usize> {
+    /// The node instances made again for node instance `instance` of another pipeline as it
+    /// arrived.
+    fn arrived_of(&self, instance: &str) -> Vec<usize> {
         let all = self.arriving.iter().flat_map(|a| a.shadows.iter().zip(&a.origins));
-        all.filter(|(_, o)| *o == node).map(|(&s, _)| s).collect()
+        all.filter(|(_, o)| *o == instance).map(|(&s, _)| s).collect()
     }
 
-    /// `change` of knob `knob` of node `node`, a crash in it failing the program.
-    fn knob_contained(&mut self, node: &str, knob: &str, change: impl FnOnce(&mut Program) -> Result<(), String>) -> Result<(), String> {
+    /// `change` of knob `knob` of node instance `instance`, a crash in it failing the pipeline.
+    fn knob_contained(&mut self, instance: &str, knob: &str, change: impl FnOnce(&mut CompiledPipeline) -> Result<(), String>) -> Result<(), String> {
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| change(self)));
         out.unwrap_or_else(|panic| {
-            let failure = Failure::new(node, format!("panicked while knob `{knob}` changed: {}", panic_text(&*panic)));
+            let failure = Failure::new(instance, format!("panicked while knob `{knob}` changed: {}", panic_text(&*panic)));
             let text = failure.to_string();
             self.failed = Some(failure);
             Err(text)
         })
     }
 
-    /// [`Program::set_knob`] on a node this program runs, a crash not contained.
-    fn set_knob_unguarded(&mut self, node: &str, knob: &str, value: f64) -> Result<(), String> {
+    /// [`CompiledPipeline::set_knob`] on a node instance this pipeline runs, a crash not contained.
+    fn set_knob_unguarded(&mut self, instance: &str, knob: &str, value: f64) -> Result<(), String> {
         let n = self
             .plan
-            .nodes
+            .instances
             .iter()
-            .position(|p| p.id == node)
-            .ok_or(format!("no node `{node}`"))?;
-        let k = self.plan.nodes[n]
+            .position(|p| p.id == instance)
+            .ok_or(format!("no node instance `{instance}`"))?;
+        let k = self.plan.instances[n]
             .knobs
             .values
             .iter()
             .position(|(name, _)| *name == knob)
-            .ok_or(format!("`{node}` has no knob `{knob}`"))?;
-        let value = crate::model::as_read(&self.plan.nodes[n].decl.knobs, knob, value);
-        if self.plan.nodes[n].knobs.values[k].1 == value {
+            .ok_or(format!("`{instance}` has no knob `{knob}`"))?;
+        let value = crate::model::as_read(&self.plan.instances[n].decl.knobs, knob, value);
+        if self.plan.instances[n].knobs.values[k].1 == value {
             return Ok(());
         }
-        if crate::strategy::is_of(&self.plan.nodes[n].decl, knob) {
-            self.plan.nodes[n].knobs.values[k].1 = value;
+        if crate::strategy::is_of(&self.plan.instances[n].decl, knob) {
+            self.plan.instances[n].knobs.values[k].1 = value;
             self.tell_strategy(n);
             return Ok(());
         }
-        let refused = |e| format!("knob `{knob}` of `{node}` refused: {e}");
+        let refused = |e| format!("knob `{knob}` of `{instance}` refused: {e}");
         let (now, later) = self.taking(n);
         if !later.is_empty() {
             self.try_builds(self.with_knob(now.iter().copied().chain(later).collect(), knob, value)).map_err(refused)?;
@@ -689,71 +704,72 @@ impl Program {
         Ok(())
     }
 
-    /// The nodes taking a knob of node `n`: those made again for it given its state, made with the
-    /// value, before anything calls them, and it, now; the others, once they are given state made
-    /// with it.
+    /// The node instances taking a knob of node instance `n`: those made again for it given its
+    /// state, made with the value, before anything calls them, and it, now; the others, once they
+    /// are given state made with it.
     fn taking(&self, n: usize) -> (Vec<usize>, Vec<usize>) {
         let now = self.given_next(n);
-        let arrived = self.arrived_of(&self.plan.nodes[n].id);
+        let arrived = self.arrived_of(&self.plan.instances[n].id);
         let mut later = self.followers(&[n]);
         later.extend(self.followers(&arrived).into_iter().chain(arrived));
         later.retain(|m| !now.contains(m));
         (now, later)
     }
 
-    /// The nodes whose knobs are set as one where knob `knob` of node `node` is set to `value`
-    /// ([`Program::set_knob_unguarded`], [`Program::try_knob`]), and those they have then.
-    pub(super) fn set_together(&self, node: &str, knob: &str, value: f64) -> Vec<KnobsOf> {
-        let sets = match self.plan.nodes.iter().position(|p| p.id == node && p.knobs.values.iter().any(|k| k.0 == knob)) {
-            Some(n) if crate::strategy::is_of(&self.plan.nodes[n].decl, knob) => return vec![],
+    /// The node instances whose knobs are set as one where knob `knob` of node instance `instance`
+    /// is set to `value` ([`CompiledPipeline::set_knob_unguarded`],
+    /// [`CompiledPipeline::try_knob`]), and those they have then.
+    pub(super) fn set_together(&self, instance: &str, knob: &str, value: f64) -> Vec<KnobsOf> {
+        let sets = match self.plan.instances.iter().position(|p| p.id == instance && p.knobs.values.iter().any(|k| k.0 == knob)) {
+            Some(n) if crate::strategy::is_of(&self.plan.instances[n].decl, knob) => return vec![],
             Some(n) => {
                 let (now, later) = self.taking(n);
                 let all = (!later.is_empty()).then(|| now.iter().copied().chain(later).collect());
                 all.into_iter().chain([now]).collect()
             }
             None => {
-                let arrived = self.arrived_of(node);
+                let arrived = self.arrived_of(instance);
                 vec![self.followers(&arrived).into_iter().chain(arrived).collect()]
             }
         };
         sets.into_iter().filter(|s: &Vec<usize>| !s.is_empty()).map(|s| self.with_knob(s, knob, value)).collect()
     }
 
-    /// Starts node `node` over, live: its state as at the first run (the input nodes filling it
-    /// named by [`Program::restarted`]) and what late edges carry of its outputs empty, each a
-    /// grid's of the size it has where it is read, as a switch starts over what it makes otherwise
-    /// ([`super::switch`]); nothing is compiled. A history the node reads of its own output starts
-    /// again, and no other does: what other nodes made of it before stays. A node on a far
-    /// machine starts over there ([`crate::far`]); one a feature turned off leaves out has no state,
-    /// and starts so when it is there again. Refused where there is
-    /// no such node, where it is the system's own (an input node, a gate) or made again for
-    /// another, and by a failed program.
-    pub fn start_over(&mut self, node: &str) -> Result<(), String> {
-        self.with_none_lost(|p| p.start_over_once(node))
+    /// Starts node instance `instance` over, live: its state as at the first run (the input nodes
+    /// filling it named by [`CompiledPipeline::restarted`]) and what late edges carry of its
+    /// outputs empty, each a grid's of the size it has where it is read, as a switch starts over
+    /// what it makes otherwise ([`super::switch`]); nothing is compiled. A history the node
+    /// instance reads of its own output starts again, and no other does: what other node instances
+    /// made of it before stays. A node instance on a far machine starts over there
+    /// ([`crate::far`]); one a feature turned off leaves out has no state, and starts so when it is
+    /// there again. Refused where there is no such node instance, where it is the system's own (an
+    /// input node, a gate) or made again for another, and by a failed pipeline.
+    pub fn start_over(&mut self, instance: &str) -> Result<(), String> {
+        self.with_none_lost(|p| p.start_over_once(instance))
     }
 
-    /// [`Program::start_over`], the far machines known to be lost run without.
-    fn start_over_once(&mut self, node: &str) -> Result<(), String> {
+    /// [`CompiledPipeline::start_over`], the far machines known to be lost run without.
+    fn start_over_once(&mut self, instance: &str) -> Result<(), String> {
         if let Some(f) = &self.failed {
             return Err(f.to_string());
         }
-        self.settable(node)?;
-        if self.left_out_node(node).is_some() {
+        self.settable(instance)?;
+        if self.left_out_instance(instance).is_some() {
             return Ok(());
         }
         self.news.given = true;
-        // The part running a far machine's node is the one its run is of.
+        // The part running a far machine's node instance is the one its run is of.
         let run = match &self.source {
-            Source::BuiltStructure(s) => crate::far::run_with(s, node),
+            Source::BuiltPipeline(s) => crate::far::run_with(s, instance),
             Source::Part => None,
         };
-        let held = |p: &crate::asynchronous::Producer| p.has(run.as_deref().unwrap_or(node));
-        // What it gives another part arrives there at a node of its name.
-        let here = self.plan.nodes.iter().position(|p| p.id == node);
-        // Every part holding functions of it starts over what it holds: the part the node is
-        // of, and each holding functions that run apart from its others.
-        let apart: Vec<usize> = (0..self.producers.len()).filter(|&p| self.producers[p].holds_functions(node)).collect();
-        let begin = |p: &mut Program, n: usize| {
+        let held = |p: &crate::asynchronous::Producer| p.has(run.as_deref().unwrap_or(instance));
+        // What it gives another part arrives there at a node instance of its name.
+        let here = self.plan.instances.iter().position(|p| p.id == instance);
+        // Every part holding functions of it starts over what it holds: the part the node instance
+        // is of, and each holding functions that run apart from its others.
+        let apart: Vec<usize> = (0..self.producers.len()).filter(|&p| self.producers[p].holds_functions(instance)).collect();
+        let begin = |p: &mut CompiledPipeline, n: usize| {
             p.contained(|p| {
                 let all = p.given_next(n);
                 all.iter().for_each(|&m| p.object_anew(m));
@@ -762,55 +778,55 @@ impl Program {
             })
             .map_err(|f| f.to_string())
         };
-        if let Some(p) = self.producers.iter().position(held).filter(|_| here.is_none_or(|n| self.known().arrives(n) || self.holds_functions(node))) {
+        if let Some(p) = self.producers.iter().position(held).filter(|_| here.is_none_or(|n| self.known().arrives(n) || self.holds_functions(instance))) {
             for p in std::iter::once(p).chain(apart) {
-                let restarted = self.producers[p].start_over(node)?;
+                let restarted = self.producers[p].start_over(instance)?;
                 restarted.into_iter().for_each(|i| self.restart(i));
             }
-            return match here.filter(|_| self.holds_functions(node)) {
+            return match here.filter(|_| self.holds_functions(instance)) {
                 Some(n) => begin(self, n),
                 None => Ok(()),
             };
         }
         // One on a far machine starts over there.
-        if let Some(run) = (0..self.plan.nodes.len()).filter_map(|n| self.far_run(n)).find(|r| r.has(node)) {
+        if let Some(run) = (0..self.plan.instances.len()).filter_map(|n| self.far_run(n)).find(|r| r.has(instance)) {
             self.hear_again(false);
-            return run.start_over(node);
+            return run.start_over(instance);
         }
-        let n = here.ok_or(format!("no node `{node}`"))?;
-        if self.plan.nodes[n].component.is_empty() {
-            return Err(format!("`{node}` is the system's own: it holds no state to start over"));
+        let n = here.ok_or(format!("no node instance `{instance}`"))?;
+        if self.plan.instances[n].node.is_empty() {
+            return Err(format!("`{instance}` is the system's own: it holds no state to start over"));
         }
         begin(self, n)?;
         for p in apart {
-            let restarted = self.producers[p].start_over(node)?;
+            let restarted = self.producers[p].start_over(instance)?;
             restarted.into_iter().for_each(|i| self.restart(i));
         }
         Ok(())
     }
 
-    /// The state of `nodes` is what their objects, just made, hold, the input nodes filling it
+    /// The state of `instances` is what their objects, just made, hold, the input nodes filling it
     /// named, and what late edges carry of their outputs empty.
-    pub(super) fn begin_again(&mut self, nodes: &[usize]) {
-        nodes.iter().for_each(|&m| self.state_from_object(m));
-        self.stand_no_more(nodes);
-        self.empty_values(nodes);
-        self.filled_again(nodes);
+    pub(super) fn begin_again(&mut self, instances: &[usize]) {
+        instances.iter().for_each(|&m| self.state_from_object(m));
+        self.stand_no_more(instances);
+        self.empty_values(instances);
+        self.filled_again(instances);
         self.unchanged.run_anew();
     }
 
-    /// The state of `nodes` started over: the input nodes filling it are named, to be given whole
-    /// ([`Program::restarted`]), and the changes of theirs that still wait for it, on late and
-    /// asynchronous edges however many edges back or at the input nodes themselves, are none for it,
-    /// being among what is given; so is a value just arrived, for state that starts over by it.
-    /// Another state, an output or another part takes them all the same; those made of more than
-    /// those inputs, which nothing gives again, it takes too.
-    pub(super) fn filled_again(&mut self, nodes: &[usize]) {
-        self.inputs_read(nodes).into_iter().for_each(|i| self.restart(i));
-        nodes.iter().for_each(|&n| self.labels.begins(&self.plan.nodes[n].id));
-        let filled: Vec<usize> = nodes.iter().copied().filter(|&n| self.holds_state(n)).collect();
+    /// The state of `instances` started over: the input nodes filling it are named, to be given
+    /// whole ([`CompiledPipeline::restarted`]), and the changes of theirs that still wait for it,
+    /// on late and asynchronous edges however many edges back or at the input nodes themselves, are
+    /// none for it, being among what is given; so is a value just arrived, for state that starts
+    /// over by it. Another state, an output or another part takes them all the same; those made of
+    /// more than those inputs, which nothing gives again, it takes too.
+    pub(super) fn filled_again(&mut self, instances: &[usize]) {
+        self.inputs_read(instances).into_iter().for_each(|i| self.restart(i));
+        instances.iter().for_each(|&n| self.labels.begins(&self.plan.instances[n].id));
+        let filled: Vec<usize> = instances.iter().copied().filter(|&n| self.holds_state(n)).collect();
         let slots = filled.iter().flat_map(|&n| self.slots_read(n)).collect();
-        let ids = filled.iter().map(|&n| self.plan.nodes[n].id.clone()).collect::<BTreeSet<_>>();
+        let ids = filled.iter().map(|&n| self.plan.instances[n].id.clone()).collect::<BTreeSet<_>>();
         self.leave_out(slots, &ids.into(), None);
     }
 
@@ -819,19 +835,21 @@ impl Program {
         self.caller.whole.extend(names);
     }
 
-    /// What the late edges on the way to node `began.node` hold, and the input nodes there not
-    /// given whole since, is none for the nodes whose state, in another part reading it, began again.
+    /// What the late edges on the way to node instance `began.instance` hold, and the input nodes
+    /// there not given whole since, is none for the node instances whose state, in another part
+    /// reading it, began again.
     pub(crate) fn leave_out_before(&mut self, began: &Begun) {
-        let node = self.plan.nodes.iter().find(|n| n.id == began.node);
-        self.leave_out(node.map_or(vec![], |n| n.slots.clone()), &began.nodes, Some(&began.given));
+        let instance = self.plan.instances.iter().find(|n| n.id == began.instance);
+        self.leave_out(instance.map_or(vec![], |n| n.slots.clone()), &began.instances, Some(&began.given));
     }
 
-    /// The changes that wait, on edges `slots` are made of through nodes holding no state, are none
-    /// for `nodes`: those late edges and input nodes hold, those nodes on the way are still to take,
-    /// and those of the producers read. `before`: said of a part before the one those nodes are in,
-    /// which told the producers, the input nodes there given whole since.
-    fn leave_out(&mut self, mut slots: Vec<usize>, nodes: &Nodes, before: Option<&BTreeSet<String>>) {
-        if nodes.is_empty() {
+    /// The changes that wait, on edges `slots` are made of through node instances holding no state,
+    /// are none for `instances`: those late edges and input nodes hold, those node instances on the
+    /// way are still to take, and those of the producers read. `before`: said of a part before the
+    /// one those node instances are in, which told the producers, the input nodes there given whole
+    /// since.
+    fn leave_out(&mut self, mut slots: Vec<usize>, instances: &NodeInstances, before: Option<&BTreeSet<String>>) {
+        if instances.is_empty() {
             return;
         }
         // The places those of the producers read wait at, and the first of what no input node makes.
@@ -843,26 +861,26 @@ impl Program {
             let Some(&(w, _)) = self.plan.writer.get(&slot) else { continue };
             let none = self.plan.ports[slot].changes.is_some() && self.given_again(slot);
             if let Some(&source) = self.plan.late.get(&slot).filter(|_| none) {
-                nodes.iter().for_each(|n| _ = self.left_out.entry(n.clone()).or_default().insert(source));
+                instances.iter().for_each(|n| _ = self.left_out.entry(n.clone()).or_default().insert(source));
             }
             if self.known.arrives(w) {
                 let more = |all: &mut Vec<Feed>, of: &[Feed]| of.iter().for_each(|f| if !all.contains(f) { all.push(f.clone()) });
                 if none && before.is_none() {
                     more(&mut way, self.known.way(w));
                     // Taken for the run beginning, it waits there no more.
-                    self.arrived_but.push((w, nodes.clone()));
+                    self.arrived_but.push((w, instances.clone()));
                 }
                 if self.plan.ports[slot].changes.is_some() && before.is_none() {
                     more(&mut constants, self.known.constants(w));
                 }
-            } else if self.own_input(&self.plan.nodes[w].id).is_some() {
-                if none && before.is_none_or(|given| !given.contains(&self.plan.nodes[w].id)) {
-                    self.arrived_but.push((w, nodes.clone()));
+            } else if self.own_input(&self.plan.instances[w].id).is_some() {
+                if none && before.is_none_or(|given| !given.contains(&self.plan.instances[w].id)) {
+                    self.arrived_but.push((w, instances.clone()));
                 }
             } else if !self.holds_state(w) {
                 if !self.turns.none() {
                     let mut turns = std::mem::take(&mut self.turns);
-                    turns.leave_out(&self.plan.nodes[w].id, nodes, |s| self.given_again(s));
+                    turns.leave_out(&self.plan.instances[w].id, instances, |s| self.given_again(s));
                     self.turns = turns;
                 }
                 slots.extend(self.slots_read(w).into_iter().filter(|s| !slots.contains(s)).collect::<Vec<_>>());
@@ -875,35 +893,37 @@ impl Program {
         // states here hold what they took, and those of every other section.
         let states = self.states();
         let within = states.first().map(|first| format!("{WITHIN}{first}"));
-        let others = states.difference(nodes).cloned().chain(within).collect::<BTreeSet<_>>().into();
-        Feed::begin_again_along(&way, &constants, nodes, &others);
+        let others = states.difference(instances).cloned().chain(within).collect::<BTreeSet<_>>().into();
+        Feed::begin_again_along(&way, &constants, instances, &others);
     }
 
-    /// The nodes holding state, by id.
+    /// The node instances holding state, by id.
     fn states(&self) -> BTreeSet<String> {
-        (0..self.plan.nodes.len()).filter(|&n| self.holds_state(n)).map(|n| self.plan.nodes[n].id.clone()).collect()
+        (0..self.plan.instances.len()).filter(|&n| self.holds_state(n)).map(|n| self.plan.instances[n].id.clone()).collect()
     }
 
     /// `but`, which changes arriving are none for, with every state here where they are given again
     /// for another section's alone ([`WITHIN`]).
-    pub(super) fn none_here(&self, but: &Nodes) -> Nodes {
-        let here = |id: &str| self.plan.nodes.iter().any(|n| n.id == id);
+    pub(super) fn none_here(&self, but: &NodeInstances) -> NodeInstances {
+        let here = |id: &str| self.plan.instances.iter().any(|n| n.id == id);
         match but.iter().filter_map(|b| b.strip_prefix(WITHIN)).all(here) {
             true => but.clone(),
             false => but.union(&self.states()).cloned().collect::<BTreeSet<_>>().into(),
         }
     }
 
-    /// The nodes the changes node `of` gave in the last run are none for ([`Program::left_out`]).
-    pub(crate) fn none_for(&self, of: &str) -> Nodes {
+    /// The node instances the changes node instance `of` gave in the last run are none for
+    /// ([`CompiledPipeline::left_out`]).
+    pub(crate) fn none_for(&self, of: &str) -> NodeInstances {
         let all = self.left_out.iter().filter(|(_, s)| !s.is_empty());
-        let slots = || self.plan.nodes.iter().filter(|n| n.id == of).flat_map(|n| &n.slots);
+        let slots = || self.plan.instances.iter().filter(|n| n.id == of).flat_map(|n| &n.slots);
         all.filter(|(_, s)| slots().any(|o| s.contains(o))).map(|(id, _)| id.clone()).collect::<BTreeSet<_>>().into()
     }
 
     /// As a run begins, its late slots given their values: which slots' changes are none for which
-    /// nodes ([`Program::filled_again`]) follows from those of the run before and from what arrived,
-    /// through late edges and nodes holding no state. A slot nothing else reads holds none at all.
+    /// node instances ([`CompiledPipeline::filled_again`]) follows from those of the run before and
+    /// from what arrived, through late edges and node instances holding no state. A slot nothing
+    /// else reads holds none at all.
     pub(super) fn follow_left_out(&mut self) {
         if self.may_be_left() {
             let (left_out, arrived_but) = (self.left_out.clone(), self.arrived_but.clone());
@@ -914,17 +934,17 @@ impl Program {
         if was.is_empty() && arrived.is_empty() && self.turns.none() && !self.stands.leaves_out() {
             return;
         }
-        let at = |p: &Program, ids: &[&String]| -> Vec<usize> { (0..p.plan.nodes.len()).filter(|&n| ids.contains(&&p.plan.nodes[n].id)).collect() };
-        let changes = |p: &Program, s: usize| p.plan.ports[s].changes.is_some();
+        let at = |p: &CompiledPipeline, ids: &[&String]| -> Vec<usize> { (0..p.plan.instances.len()).filter(|&n| ids.contains(&&p.plan.instances[n].id)).collect() };
+        let changes = |p: &CompiledPipeline, s: usize| p.plan.ports[s].changes.is_some();
         let mut now: HashMap<String, HashSet<usize>> = HashMap::new();
         for (l, source) in self.plan.late.clone() {
             let ids: Vec<&String> = was.iter().filter(|(_, s)| s.contains(&source)).map(|(id, _)| id).collect();
             if ids.is_empty() || !changes(self, l) {
                 continue;
             }
-            let nodes = at(self, &ids);
-            let readers = (0..self.plan.nodes.len()).filter(|&r| self.plan.nodes[r].bound.contains(&Some(l)));
-            if readers.collect::<Vec<_>>().into_iter().all(|r| self.fills_alone(r, &nodes)) {
+            let instances = at(self, &ids);
+            let readers = (0..self.plan.instances.len()).filter(|&r| self.plan.instances[r].bound.contains(&Some(l)));
+            if readers.collect::<Vec<_>>().into_iter().all(|r| self.fills_alone(r, &instances)) {
                 self.slots[l] = self.slot_of(l, &[]);
                 self.starting.insert(l);
                 continue;
@@ -932,17 +952,17 @@ impl Program {
             ids.into_iter().for_each(|id| _ = now.entry(id.clone()).or_default().insert(l));
         }
         for (w, but) in arrived {
-            let nodes = at(self, &but.iter().collect::<Vec<_>>());
-            if self.known.arrives(w) && self.fills_alone(w, &nodes) {
-                self.feeds.iter().for_each(|f| f.takes_no_change(&self.plan.nodes[w].id));
+            let instances = at(self, &but.iter().collect::<Vec<_>>());
+            if self.known.arrives(w) && self.fills_alone(w, &instances) {
+                self.feeds.iter().for_each(|f| f.takes_no_change(&self.plan.instances[w].id));
                 continue;
             }
-            let slots = self.plan.nodes[w].slots.iter().copied().filter(|&s| changes(self, s)).collect::<Vec<_>>();
+            let slots = self.plan.instances[w].slots.iter().copied().filter(|&s| changes(self, s)).collect::<Vec<_>>();
             but.iter().for_each(|id| now.entry(id.clone()).or_default().extend(slots.iter().copied()));
         }
-        // On through the nodes that hold no state, each after those it reads: what such a node reads
-        // that is none for others beside it, it takes by turns.
-        let mut todo: Vec<usize> = (0..self.plan.nodes.len()).filter(|&m| !self.holds_state(m) && !self.known.arrives(m) && self.far_run(m).is_none()).collect();
+        // On through the node instances that hold no state, each after those it reads: what such a
+        // node instance reads that is none for others beside it, it takes by turns.
+        let mut todo: Vec<usize> = (0..self.plan.instances.len()).filter(|&m| !self.holds_state(m) && !self.known.arrives(m) && self.far_run(m).is_none()).collect();
         while !todo.is_empty() {
             let waits = |m: &usize| self.slots_read(*m).iter().any(|s| self.plan.writer.get(s).is_some_and(|w| w.0 != *m && todo.contains(&w.0)));
             let (mut later, mut next): (Vec<usize>, Vec<usize>) = todo.iter().partition(|m| waits(m));
@@ -961,18 +981,18 @@ impl Program {
                 // What stands took what it did: what it gave is none for whom it was then too.
                 let stands = self.stands.has(m);
                 let mut none = match self.may_take_turns(m) && !stands {
-                    true => self.turns.reads((m, &self.plan.nodes[m].id), reads),
+                    true => self.turns.reads((m, &self.plan.instances[m].id), reads),
                     false => reads.iter().skip(1).fold(reads[0].1.clone(), |all, r| &all & &r.1),
                 };
-                let slots: Vec<usize> = self.plan.nodes[m].slots.iter().copied().filter(|&s| changes(self, s)).collect();
+                let slots: Vec<usize> = self.plan.instances[m].slots.iter().copied().filter(|&s| changes(self, s)).collect();
                 none.extend(self.stands.none_for(&slots).cloned());
                 none.into_iter().for_each(|id| now.entry(id).or_default().extend(slots.iter().copied()));
             }
             todo = later;
         }
-        // A node holding state takes by turns only what waited for it in another section.
-        for m in (0..self.plan.nodes.len()).filter(|&m| self.holds_state(m) && !self.stands.has(m)).collect::<Vec<_>>() {
-            let id = &self.plan.nodes[m].id;
+        // A node instance holding state takes by turns only what waited for it in another section.
+        for m in (0..self.plan.instances.len()).filter(|&m| self.holds_state(m) && !self.stands.has(m)).collect::<Vec<_>>() {
+            let id = &self.plan.instances[m].id;
             if self.turns.waits(id) && !self.plan.shadow.contains_key(&m) {
                 let read: BTreeSet<usize> = self.slots_read(m).into_iter().filter(|&s| changes(self, s)).collect();
                 let but = |s: usize| now.iter().filter(|(_, none)| none.contains(&s)).map(|(id, _)| id.clone()).collect();
@@ -982,22 +1002,23 @@ impl Program {
         self.left_out = now;
     }
 
-    /// What waited over an asynchronous edge from `node` to the nodes `readers` of another section,
-    /// now of this one with it, `places` the values waiting, oldest first, each of the outputs
+    /// What waited over an asynchronous edge from `instance` to the node instances `readers` of
+    /// another section, now of this one with it, `places` the values waiting, oldest first, each of
+    /// the outputs
     /// `ports`: the edge gives here what the last run made, so of changes those readers take what
     /// waited in its place. Of a whole state the last is the newest that waited.
-    pub(crate) fn takes_what_waited(&mut self, node: &str, ports: &[&str], readers: &BTreeSet<String>, places: &[(Vec<Words>, Mark)]) {
-        for r in 0..self.plan.nodes.len() {
-            if !readers.contains(&self.plan.nodes[r].id) || self.plan.shadow.contains_key(&r) {
+    pub(crate) fn takes_what_waited(&mut self, instance: &str, ports: &[&str], readers: &BTreeSet<String>, places: &[(Vec<Words>, Mark)]) {
+        for r in 0..self.plan.instances.len() {
+            if !readers.contains(&self.plan.instances[r].id) || self.plan.shadow.contains_key(&r) {
                 continue;
             }
-            for slot in self.plan.nodes[r].bound.iter().flatten().copied().collect::<BTreeSet<_>>() {
+            for slot in self.plan.instances[r].bound.iter().flatten().copied().collect::<BTreeSet<_>>() {
                 let source = self.plan.late_source(slot);
-                let Some(&(w, _)) = self.plan.writer.get(&source).filter(|w| self.plan.nodes[w.0].id == node) else { continue };
-                let Some(port) = self.plan.nodes[w].slots.iter().position(|&s| s == source) else { continue };
-                let name = self.plan.nodes[w].decl.outputs[port].name;
+                let Some(&(w, _)) = self.plan.writer.get(&source).filter(|w| self.plan.instances[w.0].id == instance) else { continue };
+                let Some(port) = self.plan.instances[w].slots.iter().position(|&s| s == source) else { continue };
+                let name = self.plan.instances[w].decl.outputs[port].name;
                 let Some(at) = ports.iter().position(|p| *p == name).filter(|_| self.plan.ports[slot].changes.is_some()) else { continue };
-                let id = self.plan.nodes[r].id.clone();
+                let id = self.plan.instances[r].id.clone();
                 if self.plan.late.contains_key(&slot) {
                     self.left_out.entry(id.clone()).or_default().insert(source);
                 }
@@ -1008,71 +1029,71 @@ impl Program {
         }
     }
 
-    /// What its last run made of the outputs `ports` of node `node`, which nodes of `readers` were
-    /// to take in the next over an asynchronous edge, these now of another section than it; none
-    /// where no such edge was, or it made none.
-    pub(crate) fn not_taken(&mut self, node: &str, ports: &[&str], readers: &BTreeSet<String>) -> Option<(Vec<Words>, Mark)> {
-        let w = self.plan.nodes.iter().position(|n| n.id == node && !n.component.is_empty())?;
-        let of = &self.plan.nodes[w];
+    /// What its last run made of the outputs `ports` of node instance `instance`, which node
+    /// instances of `readers` were to take in the next over an asynchronous edge, these now of
+    /// another section than it; none where no such edge was, or it made none.
+    pub(crate) fn not_taken(&mut self, instance: &str, ports: &[&str], readers: &BTreeSet<String>) -> Option<(Vec<Words>, Mark)> {
+        let w = self.plan.instances.iter().position(|n| n.id == instance && !n.node.is_empty())?;
+        let of = &self.plan.instances[w];
         let named = |p: &&str| of.decl.outputs.iter().position(|o| o.name == *p).map(|k| of.slots[k]);
         let slots = ports.iter().map(named).collect::<Option<Vec<usize>>>()?;
         let read = |&(r, k): &(usize, usize)| {
-            let reader = &self.plan.nodes[r];
+            let reader = &self.plan.instances[r];
             readers.contains(&reader.id) && reader.bound[k].is_some_and(|s| slots.contains(&self.plan.late_source(s)))
         };
         let made = |&s: &usize| self.plan.ports[s].stored.is_some() && (self.slots[s].native.is_some() || !self.slots[s].held.is_empty());
         if !self.across.iter().any(read) || !slots.iter().all(made) {
             return None;
         }
-        let mark = Mark { since: self.known.since(node), but: self.none_for(node), ..Mark::default() };
+        let mark = Mark { since: self.known.since(instance), but: self.none_for(instance), ..Mark::default() };
         Some((slots.into_iter().map(|s| (Crossing::Words(self.output_words(s)), self.slots[s].extent)).collect(), mark))
     }
 
     /// Per input node of changes, what no run took of it yet.
     pub(crate) fn not_run(&self) -> Vec<(String, Arc<[u32]>)> {
-        let givers = self.plan.nodes.iter().zip(&self.dynamic).filter_map(|(n, d)| Some((&n.id, d.as_any().downcast_ref::<crate::input::Giver>()?)));
+        let givers = self.plan.instances.iter().zip(&self.dynamic).filter_map(|(n, d)| Some((&n.id, d.as_any().downcast_ref::<crate::input::Giver>()?)));
         let of_changes = givers.filter(|(_, g)| g.port.changes.is_some());
         of_changes.map(|(id, g)| (id.clone(), g.value.as_ref().filter(|v| !v.is_empty()).map_or_else(|| Arc::from([]), |v| v.one()))).collect()
     }
 
-    /// The state input nodes `inputs` fill in the nodes `nodes` starts over, to be given whole: of
-    /// those inputs, nodes of several sections before had taken in different changes, and here one
-    /// value is for all.
-    pub(crate) fn fill_again(&mut self, nodes: &BTreeSet<String>, inputs: &[String]) {
-        let fills = |&n: &usize| self.holds_state(n) && nodes.contains(&self.plan.nodes[n].id) && self.inputs_read(&[n]).iter().any(|i| inputs.contains(i));
-        let over: Vec<usize> = (0..self.plan.nodes.len()).filter(fills).collect();
+    /// The state input nodes `inputs` fill in the node instances `instances` starts over, to be
+    /// given whole: of those inputs, node instances of several sections before had taken in
+    /// different changes, and here one value is for all.
+    pub(crate) fn fill_again(&mut self, instances: &BTreeSet<String>, inputs: &[String]) {
+        let fills = |&n: &usize| self.holds_state(n) && instances.contains(&self.plan.instances[n].id) && self.inputs_read(&[n]).iter().any(|i| inputs.contains(i));
+        let over: Vec<usize> = (0..self.plan.instances.len()).filter(fills).collect();
         if !over.is_empty() {
             over.iter().for_each(|&n| self.object_anew(n));
             self.begin_again(&over);
         }
     }
 
-    /// `run`, the calls of node `n` alone, the slots whose changes are none for it
-    /// ([`Program::left_out`]) holding none meanwhile.
-    pub(super) fn leaving_out(&mut self, n: usize, run: impl FnOnce(&mut Program)) {
-        let slots: Vec<usize> = self.left_out.get(&self.plan.nodes[n].id).into_iter().flatten().copied().collect();
+    /// `run`, the calls of node instance `n` alone, the slots whose changes are none for it
+    /// ([`CompiledPipeline::left_out`]) holding none meanwhile.
+    pub(super) fn leaving_out(&mut self, n: usize, run: impl FnOnce(&mut CompiledPipeline)) {
+        let slots: Vec<usize> = self.left_out.get(&self.plan.instances[n].id).into_iter().flatten().copied().collect();
         let none = slots.into_iter().map(|s| (s, self.slot_of(s, &[]))).collect();
         self.with_slots(none, run);
     }
 
-    /// Whether some slot holds changes that are none for node `n`: its state began again, or it
-    /// took them already in a section it came from.
+    /// Whether some slot holds changes that are none for node instance `n`: its state began again,
+    /// or it took them already in a section it came from.
     pub(super) fn leaves_out(&self, n: usize) -> bool {
-        !self.left_out.is_empty() && self.left_out.contains_key(&self.plan.nodes[n].id)
+        !self.left_out.is_empty() && self.left_out.contains_key(&self.plan.instances[n].id)
     }
 
-    /// Whether the value of `slot` is made of input nodes alone, through nodes holding no state,
-    /// and of what is always the same ([`crate::Component::always_the_same`]): given again, they
+    /// Whether the value of `slot` is made of input nodes alone, through node instances holding no
+    /// state, and of what is always the same ([`crate::Node::always_the_same`]): given again, they
     /// make all of it again.
     pub(super) fn given_again(&self, slot: usize) -> bool {
         let (mut slots, mut i) = (vec![slot], 0);
         while i < slots.len() {
             let Some(&(w, _)) = self.plan.writer.get(&slots[i]) else { return false };
             i += 1;
-            if self.caller.once.contains(&self.plan.nodes[w].id) {
+            if self.caller.once.contains(&self.plan.instances[w].id) {
                 return false;
             }
-            if self.own_input(&self.plan.nodes[w].id).is_some() || self.known.given_again(w) || self.plan.nodes[w].decl.always_the_same() {
+            if self.own_input(&self.plan.instances[w].id).is_some() || self.known.given_again(w) || self.plan.instances[w].decl.always_the_same() {
                 continue;
             }
             let read = self.slots_read(w);
@@ -1084,75 +1105,78 @@ impl Program {
         true
     }
 
-    /// Whether what node `n` reads goes into the state of `nodes` and nowhere else: into no other
-    /// state, no output and no other part.
-    fn fills_alone(&self, n: usize, nodes: &[usize]) -> bool {
+    /// Whether what node instance `n` reads goes into the state of `instances` and nowhere else:
+    /// into no other state, no output and no other part.
+    fn fills_alone(&self, n: usize, instances: &[usize]) -> bool {
         let given = self.gives.iter().flat_map(|g| &g.1);
         let shown: HashSet<usize> = self.outputs.iter().chain(given).map(|o| o.1).collect();
         let (mut made, mut i) = (vec![n], 0);
         while i < made.len() {
             let m = made[i];
             i += 1;
-            if self.holds_state(m) && nodes.contains(&m) {
+            if self.holds_state(m) && instances.contains(&m) {
                 continue;
             }
-            let slots = &self.plan.nodes[m].slots;
+            let slots = &self.plan.instances[m].slots;
             if self.holds_state(m) || self.far_run(m).is_some() || slots.iter().any(|s| shown.contains(s)) {
                 return false;
             }
-            let reads = |r: &usize| self.plan.nodes[*r].bound.iter().flatten().any(|&s| slots.contains(&self.plan.late_source(s)));
-            made.extend((0..self.plan.nodes.len()).filter(|r| reads(r) && !made.contains(r)).collect::<Vec<_>>());
+            let reads = |r: &usize| self.plan.instances[*r].bound.iter().flatten().any(|&s| slots.contains(&self.plan.late_source(s)));
+            made.extend((0..self.plan.instances.len()).filter(|r| reads(r) && !made.contains(r)).collect::<Vec<_>>());
         }
         true
     }
 
-    /// Empties what late edges carry of the outputs of `nodes`, which start over: what the next
-    /// run reads of them is what the first would ([`Program::carry_late`], [`Program::carry_open`]).
-    pub(super) fn empty_values(&mut self, nodes: &[usize]) {
-        let outputs: HashSet<usize> = nodes.iter().flat_map(|&n| self.plan.nodes[n].slots.iter().copied()).collect();
+    /// Empties what late edges carry of the outputs of `instances`, which start over: what the next
+    /// run reads of them is what the first would ([`CompiledPipeline::carry_late`],
+    /// [`CompiledPipeline::carry_open`]).
+    pub(super) fn empty_values(&mut self, instances: &[usize]) {
+        let outputs: HashSet<usize> = instances.iter().flat_map(|&n| self.plan.instances[n].slots.iter().copied()).collect();
         for s in (0..self.slots.len()).filter(|&s| outputs.contains(&self.plan.late_source(s))) {
             self.slots[s] = Slot::default();
         }
         self.empty_now.extend(outputs.into_iter().filter(|&s| self.plan.ports[s].stored.is_none()));
     }
 
-    /// Tells what runs the strategies of node `n`, if it was called yet, the node's knobs as they
-    /// are.
+    /// Tells what runs the strategies of node instance `n`, if it was called yet, the node
+    /// instance's knobs as they are.
     pub(super) fn tell_strategy(&mut self, n: usize) {
         if let Some(beside) = self.beside.get_mut(&n) {
-            beside.set_knobs(&self.plan.nodes[n].knobs);
+            beside.set_knobs(&self.plan.instances[n].knobs);
         }
     }
 
-    /// Makes the object of node `m` anew from its knobs, its state as at the first run.
+    /// Makes the object of node instance `m` anew from its knobs, its state as at the first run.
     pub(super) fn object_anew(&mut self, m: usize) {
-        let p = &self.plan.nodes[m];
+        let p = &self.plan.instances[m];
         self.dynamic[m] = (p.decl.new)(&p.knobs);
         self.mates.remove(&m);
         self.beside.remove(&m);
     }
 
-    /// Those of [`Program::state_inputs`], each to be given whole next, as those
-    /// [`Program::restarted`] names: of a program made anew, what was set before set again.
+    /// Those of [`CompiledPipeline::state_inputs`], each to be given whole next, as those
+    /// [`CompiledPipeline::restarted`] names: of a pipeline made anew, what was set before set
+    /// again.
     pub(crate) fn begun(&mut self) -> Vec<String> {
         let named = self.state_inputs();
         self.caller.whole.extend(named.iter().map(|i| (i.clone(), GivenWhole::Replaces)));
         named
     }
 
-    /// The state of node `n` is what its object, just made, holds: every copy is made of it again.
+    /// The state of node instance `n` is what its object, just made, holds: every copy is made of
+    /// it again.
     fn state_from_object(&mut self, n: usize) {
         self.states[n].copies.clear();
         self.states[n].stale = false;
     }
 
-    /// The input nodes filling the state of every node holding state: those a program made anew
-    /// is given what is held now of (of a world's changes: the whole world with every change
-    /// since joined into it), as at the first run their first value; what
-    /// [`Program::restarted`] names when every node is remade.
+    /// The input nodes filling the state of every node instance holding state: those a pipeline
+    /// made anew is given what is held now of (of a world's changes: the whole world with every
+    /// change since joined into it), as at the first run their first value; what
+    /// [`CompiledPipeline::restarted`] names when every node instance is remade.
     pub(crate) fn state_inputs(&self) -> Vec<String> {
-        let mut all = self.inputs_read(&(0..self.plan.nodes.len()).collect::<Vec<_>>());
-        let far = self.filling_there(0..self.plan.nodes.len());
+        let mut all = self.inputs_read(&(0..self.plan.instances.len()).collect::<Vec<_>>());
+        let far = self.filling_there(0..self.plan.instances.len());
         for i in far.iter().chain(self.producers.iter().flat_map(|p| &p.state_inputs)) {
             if !all.contains(i) {
                 all.push(i.clone());
@@ -1161,41 +1185,42 @@ impl Program {
         all
     }
 
-    /// The input nodes that may fill state of the far machines' runs among `nodes`: those of
+    /// The input nodes that may fill state of the far machines' runs among `instances`: those of
     /// whatever enters them.
-    pub(super) fn filling_there(&self, nodes: impl Iterator<Item = usize>) -> Vec<String> {
-        let far = nodes.filter(|&n| self.far_run(n).is_some());
-        self.inputs_behind(far.flat_map(|n| self.plan.nodes[n].bound.iter().copied().flatten()).collect())
+    pub(super) fn filling_there(&self, instances: impl Iterator<Item = usize>) -> Vec<String> {
+        let far = instances.filter(|&n| self.far_run(n).is_some());
+        self.inputs_behind(far.flat_map(|n| self.plan.instances[n].bound.iter().copied().flatten()).collect())
     }
 
-    /// The input nodes filling the state of those of `nodes` that hold state, as at the first
-    /// run: those the functions writing the state read, directly or through nodes holding no
-    /// state (whose outputs are made anew from their inputs each run). A node holding state
-    /// on the way keeps its outputs: nothing behind it is given again.
-    pub(super) fn inputs_read(&self, nodes: &[usize]) -> Vec<String> {
-        self.inputs_behind(nodes.iter().filter(|&&m| self.holds_state(m)).flat_map(|&m| self.slots_read(m)).collect())
+    /// The input nodes filling the state of those of `instances` that hold state, as at the first
+    /// run: those the functions writing the state read, directly or through node instances holding
+    /// no state (whose outputs are made anew from their inputs each run). A node instance holding
+    /// state on the way keeps its outputs: nothing behind it is given again.
+    pub(super) fn inputs_read(&self, instances: &[usize]) -> Vec<String> {
+        self.inputs_behind(instances.iter().filter(|&&m| self.holds_state(m)).flat_map(|&m| self.slots_read(m)).collect())
     }
 
-    /// Whether node `m` holds state.
+    /// Whether node instance `m` holds state.
     fn holds_state(&self, m: usize) -> bool {
         use crate::model::{Read, Write};
-        self.plan.nodes[m].decl.functions.iter().any(|f| f.writes.contains(&Write::State) || f.reads.contains(&Read::State))
+        self.plan.instances[m].decl.functions.iter().any(|f| f.writes.contains(&Write::State) || f.reads.contains(&Read::State))
     }
 
-    /// The slots node `m` reads: of a node holding state, those its state's writers read.
+    /// The slots node instance `m` reads: of a node instance holding state, those its state's
+    /// writers read.
     fn slots_read(&self, m: usize) -> Vec<usize> {
         use crate::model::{Read, Write};
-        let node = &self.plan.nodes[m];
-        let fns = node.decl.functions.iter().filter(|f| !self.holds_state(m) || f.writes.contains(&Write::State));
+        let instance = &self.plan.instances[m];
+        let fns = instance.decl.functions.iter().filter(|f| !self.holds_state(m) || f.writes.contains(&Write::State));
         let read = fns.flat_map(|f| f.reads.iter().filter_map(|r| match r {
             Read::Input { input, .. } => Some(*input),
             Read::State => None,
         }));
-        read.filter_map(|k| node.bound.get(k).copied().flatten()).collect()
+        read.filter_map(|k| instance.bound.get(k).copied().flatten()).collect()
     }
 
-    /// The input nodes the values of `slots` are made of, directly or through nodes holding no
-    /// state, those of other sections too ([`Program::inputs_read`]).
+    /// The input nodes the values of `slots` are made of, directly or through node instances
+    /// holding no state, those of other sections too ([`CompiledPipeline::inputs_read`]).
     fn inputs_behind(&self, mut slots: Vec<usize>) -> Vec<String> {
         let inputs: Vec<String> = self.inputs().into_iter().map(|i| i.0).collect();
         let (mut seen, mut found, mut i): (_, Vec<String>, _) = (vec![], vec![], 0);
@@ -1203,7 +1228,7 @@ impl Program {
             let writer = self.plan.writer.get(&slots[i]).map(|w| w.0);
             i += 1;
             let Some(w) = writer else { continue };
-            let id = &self.plan.nodes[w].id;
+            let id = &self.plan.instances[w].id;
             if let Some(fills) = self.known.fills(w) {
                 let more: Vec<String> = fills.iter().filter(|i| !found.contains(i)).cloned().collect();
                 found.extend(more);
@@ -1219,28 +1244,28 @@ impl Program {
         found
     }
 
-    /// The knobs of each of `nodes`, `knob` at `value`.
-    fn with_knob(&self, nodes: Vec<usize>, knob: &str, value: f64) -> KnobsOf {
-        let read = |m: usize| crate::model::as_read(&self.plan.nodes[m].decl.knobs, knob, value);
-        let of = |m: usize| self.plan.nodes[m].knobs.values.iter().map(|(name, v)| if *name == knob { read(m) } else { *v }).collect();
-        nodes.into_iter().map(|m| (m, of(m))).collect()
+    /// The knobs of each of `instances`, `knob` at `value`.
+    fn with_knob(&self, instances: Vec<usize>, knob: &str, value: f64) -> KnobsOf {
+        let read = |m: usize| crate::model::as_read(&self.plan.instances[m].decl.knobs, knob, value);
+        let of = |m: usize| self.plan.instances[m].knobs.values.iter().map(|(name, v)| if *name == knob { read(m) } else { *v }).collect();
+        instances.into_iter().map(|m| (m, of(m))).collect()
     }
 
-    /// The nodes made again given the state of one of `nodes`, at any depth: as it ended the
-    /// run before, past a gate.
-    fn followers(&self, nodes: &[usize]) -> Vec<usize> {
-        let mut all: Vec<usize> = nodes.to_vec();
+    /// The node instances made again given the state of one of `instances`, at any depth: as it
+    /// ended the run before, past a gate.
+    fn followers(&self, instances: &[usize]) -> Vec<usize> {
+        let mut all: Vec<usize> = instances.to_vec();
         let mut i = 0;
         while i < all.len() {
             let more: Vec<usize> = self.late_of(all[i]).chain(self.past_gates(all[i])).collect();
-            all.extend(more.into_iter().filter(|m| !nodes.contains(m)));
+            all.extend(more.into_iter().filter(|m| !instances.contains(m)));
             i += 1;
         }
-        all.split_off(nodes.len())
+        all.split_off(instances.len())
     }
 
-    /// Node `n`, and the nodes made again given its state as it stands now before anything
-    /// calls them: as the run before ended, and past gates.
+    /// Node instance `n`, and the node instances made again given its state as it stands now before
+    /// anything calls them: as the run before ended, and past gates.
     fn given_next(&self, n: usize) -> Vec<usize> {
         let mut all: Vec<usize> = std::iter::once(n).chain(self.late_of(n)).collect();
         let mut i = 0;
@@ -1252,30 +1277,30 @@ impl Program {
         all
     }
 
-    /// The node made again as node `n` ended the run before, if one is.
+    /// The node instance made again as node instance `n` ended the run before, if one is.
     fn late_of(&self, n: usize) -> impl Iterator<Item = usize> {
         self.plan.shadow.iter().filter(move |&(&s, &o)| o == n && s != n).map(|(&s, _)| s)
     }
 
-    /// The nodes made again for node `n` past the gates its state crosses.
+    /// The node instances made again for node instance `n` past the gates its state crosses.
     fn past_gates(&self, n: usize) -> impl Iterator<Item = usize> {
         self.over_gates.iter().flat_map(move |c| c.closure.iter().zip(&c.shadows).filter(move |(x, _)| **x == n).map(|(_, &s)| s))
     }
 
-    /// The knobs the state node `m` holds was made with: its own, or, of a node made again,
-    /// those its state was given with.
+    /// The knobs the state node instance `m` holds was made with: its own, or, of a node instance
+    /// made again, those its state was given with.
     pub(super) fn words_knobs(&self, m: usize) -> Vec<f64> {
-        let own = || self.plan.nodes[m].knobs.values.iter().map(|(_, v)| *v).collect();
+        let own = || self.plan.instances[m].knobs.values.iter().map(|(_, v)| *v).collect();
         self.given_knobs.get(&m).cloned().unwrap_or_else(own)
     }
 
-    /// Node `m`, made again, is given state made with `knobs`: remade with them if it was made
-    /// with others, its code rebuilt.
+    /// Node instance `m`, made again, is given state made with `knobs`: remade with them if it was
+    /// made with others, its code rebuilt.
     pub(super) fn give_knobs(&mut self, m: usize, knobs: Vec<f64>) {
         if knobs.is_empty() {
             return;
         }
-        if self.plan.nodes[m].knobs.values.iter().zip(&knobs).any(|((_, a), b)| a != b)
+        if self.plan.instances[m].knobs.values.iter().zip(&knobs).any(|((_, a), b)| a != b)
             && let Err(e) = self.make_anew(vec![(m, knobs.clone())])
         {
             panic!("with the knobs its state was made with: {e}");
@@ -1283,38 +1308,39 @@ impl Program {
         self.given_knobs.insert(m, knobs);
     }
 
-    /// Sets the knobs of each of `nodes`; returns those it had.
-    pub(super) fn put_knobs(&mut self, nodes: KnobsOf) -> KnobsOf {
+    /// Sets the knobs of each of `instances`; returns those it had.
+    pub(super) fn put_knobs(&mut self, instances: KnobsOf) -> KnobsOf {
         let mut had = vec![];
-        for (m, values) in nodes {
-            let knobs = self.plan.nodes[m].knobs.values.iter_mut();
+        for (m, values) in instances {
+            let knobs = self.plan.instances[m].knobs.values.iter_mut();
             had.push((m, knobs.zip(values).map(|((_, old), v)| std::mem::replace(old, v)).collect()));
         }
         had
     }
 
-    /// The nodes whose code function `f` of node `n` is compiled from: its own, that of the
-    /// writers its reads fuse, and that of the open functions any of them calls, the empty value's
-    /// a slot may hold instead among them.
+    /// The node instances whose code function `f` of node instance `n` is compiled from: its own,
+    /// that of the writers its reads fuse, and that of the open functions any of them calls, the
+    /// empty value's a slot may hold instead among them.
     pub(super) fn compiled_from(&self, n: usize, f: usize) -> Vec<usize> {
-        let mut nodes: Vec<usize> = self.compiled_together(n, f).into_iter().map(|(m, _)| m).collect();
+        let mut instances: Vec<usize> = self.compiled_together(n, f).into_iter().map(|(m, _)| m).collect();
         let mut k = 0;
-        while let Some(&m) = nodes.get(k) {
-            let open = self.plan.nodes[m].bound.iter().flatten().filter(|&&s| self.plan.ports[s].stored.is_none());
+        while let Some(&m) = instances.get(k) {
+            let open = self.plan.instances[m].bound.iter().flatten().filter(|&&s| self.plan.ports[s].stored.is_none());
             for s in open {
                 let given = self.plan.writer.get(s).map(|w| w.0).into_iter().chain(self.plan.empty.get(s).copied());
-                nodes.extend(given.filter(|m| !nodes.contains(m)).collect::<Vec<_>>());
+                instances.extend(given.filter(|m| !instances.contains(m)).collect::<Vec<_>>());
             }
             k += 1;
         }
-        nodes
+        instances
     }
 
-    /// Those of `keys` (node, function, engine) whose code holds knob values of any of `nodes`.
-    pub(super) fn holding(&self, keys: impl Iterator<Item = (usize, usize, usize)>, nodes: &[usize]) -> Vec<(usize, usize, usize)> {
-        // Per engine, those of `nodes` whose values its code holds.
+    /// Those of `keys` (node instance, function, engine) whose code holds knob values of any of
+    /// `instances`.
+    pub(super) fn holding(&self, keys: impl Iterator<Item = (usize, usize, usize)>, instances: &[usize]) -> Vec<(usize, usize, usize)> {
+        // Per engine, those of `instances` whose values its code holds.
         let bakes = |e: &Engine, m: usize| e.opened().is_some_and(|b| b.bakes_knobs(&self.plan, m));
-        let baked = |e: &Engine| nodes.iter().copied().filter(|&m| bakes(e, m)).collect();
+        let baked = |e: &Engine| instances.iter().copied().filter(|&m| bakes(e, m)).collect();
         let baked: Vec<Vec<usize>> = self.engines.iter().map(baked).collect();
         let holds = |&(m, f, e): &(usize, usize, usize)| {
             !baked[e].is_empty() && self.compiled_from(m, f).iter().any(|n| baked[e].contains(n))
@@ -1322,12 +1348,12 @@ impl Program {
         keys.filter(holds).collect()
     }
 
-    /// The code holding knob values of `nodes` (node, its knobs) built with them, where the
-    /// rest is as it stands; refused, nothing changed, if any does not build. `run`: it is to run,
-    /// else none is given.
-    fn builds_with(&mut self, nodes: &[(usize, Vec<f64>)], run: bool) -> Result<(Made, KnobsOf), Invalid> {
-        let had = self.put_knobs(nodes.to_vec());
-        let of: Vec<usize> = nodes.iter().map(|n| n.0).collect();
+    /// The code holding knob values of `instances` (node instance, its knobs) built with them,
+    /// where the rest is as it stands; refused, nothing changed, if any does not build. `run`: it
+    /// is to run, else none is given.
+    fn builds_with(&mut self, instances: &[(usize, Vec<f64>)], run: bool) -> Result<(Made, KnobsOf), Invalid> {
+        let had = self.put_knobs(instances.to_vec());
+        let of: Vec<usize> = instances.iter().map(|n| n.0).collect();
         let mut rebuild = self.holding(self.built.keys().copied(), &of);
         rebuild.sort();
         let mut made = vec![];
@@ -1343,24 +1369,24 @@ impl Program {
         Ok((made, had))
     }
 
-    /// Whether the code holding knob values of `nodes` builds with them; changes nothing.
-    fn try_builds(&mut self, nodes: KnobsOf) -> Result<(), Invalid> {
-        let (_, had) = self.builds_with(&nodes, false)?;
+    /// Whether the code holding knob values of `instances` builds with them; changes nothing.
+    fn try_builds(&mut self, instances: KnobsOf) -> Result<(), Invalid> {
+        let (_, had) = self.builds_with(&instances, false)?;
         self.put_knobs(had);
         Ok(())
     }
 
-    /// Makes `nodes` anew from the knobs given with each; code holding knob values is built
+    /// Makes `instances` anew from the knobs given with each; code holding knob values is built
     /// with them first: if any fails, nothing is changed.
-    fn make_anew(&mut self, nodes: KnobsOf) -> Result<(), Invalid> {
-        self.rebuild(&nodes)?;
-        nodes.into_iter().for_each(|(m, _)| self.object_anew(m));
+    fn make_anew(&mut self, instances: KnobsOf) -> Result<(), Invalid> {
+        self.rebuild(&instances)?;
+        instances.into_iter().for_each(|(m, _)| self.object_anew(m));
         Ok(())
     }
 
-    /// The code holding knob values of `nodes` built with those given and run from now on.
-    pub(super) fn rebuild(&mut self, nodes: &[(usize, Vec<f64>)]) -> Result<(), Invalid> {
-        let (remade, _) = self.builds_with(nodes, true)?;
+    /// The code holding knob values of `instances` built with those given and run from now on.
+    pub(super) fn rebuild(&mut self, instances: &[(usize, Vec<f64>)]) -> Result<(), Invalid> {
+        let (remade, _) = self.builds_with(instances, true)?;
         self.built.extend(remade);
         Ok(())
     }

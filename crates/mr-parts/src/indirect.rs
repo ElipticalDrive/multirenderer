@@ -1,7 +1,7 @@
-//! Calls of open functions through their values' dynamic form, counted where asked.
+//! Calls of open functions through their values' dynamic code, counted where asked.
 //!
 //! A provider hands its value of open functions as [`Indirect`]: its edge type's trait object
-//! calls through it, and each such call is counted in the [`OpenCalls`] of the program that
+//! calls through it, and each such call is counted in the [`OpenCalls`] of the pipeline that
 //! made the value, while that is counting. Code compiled together calls the provider's own
 //! value, never this one, so what it calls is not counted.
 use mr_core::OpenCalls;
@@ -13,7 +13,7 @@ use std::sync::Arc;
 pub(crate) struct Indirect<T>(pub T, pub Arc<OpenCalls>);
 
 impl<T> Indirect<T> {
-    /// Counts one call through this dynamic form.
+    /// Counts one call through this dynamic code.
     #[inline]
     pub fn tick(&self) {
         self.1.tick();

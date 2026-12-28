@@ -2,7 +2,7 @@
 //! their own, the shading reading the copies whose texels are as large as the pixel's footprint.
 //! Lossy: a texture seen at a slant is blurred along its long side unless more samples are asked
 //! for.
-use mr_core::structure::{Build, Structure};
+use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{ChangesVolume, PicturesLevels, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 /// The renderer.
@@ -11,7 +11,7 @@ pub struct Renderer;
 
 impl Build for Renderer {
     /// Builds it in `s`.
-    fn build(&self, s: &Structure) {
+    fn build(&self, s: &Pipeline) {
         let view = s
             .input("camera data")
             .named("view")

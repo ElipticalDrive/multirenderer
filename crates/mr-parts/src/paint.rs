@@ -134,7 +134,7 @@ pub trait Painter: Send + Sync {
 }
 
 /// Of `adapters`, those a window can be drawn by as `can` says, the one it is best drawn by:
-/// where programs run, so that their values are shown without passing through the host.
+/// where pipelines run, so that their values are shown without passing through the host.
 pub fn adapter(adapters: &[wgpu::Adapter], can: &Draws) -> Option<usize> {
     crate::paintings().iter().find_map(|(_, p)| (p.adapter)(adapters, can))
 }
@@ -203,7 +203,7 @@ impl Painters {
     }
 
     /// `output` with its words, read back from its shared memory by the window's device: what is
-    /// held, whatever its program does since. Or why they are not.
+    /// held, whatever its pipeline does since. Or why they are not.
     pub fn words(&self, output: &Output) -> Result<Output, String> {
         let (painter, shared) = self.of(output)?;
         Ok(Output { words: painter.words(shared)?.into(), ..output.clone() })
