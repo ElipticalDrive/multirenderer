@@ -5,8 +5,8 @@
 //! less a new run weighs in `kept`, the calmer), and a trail behind what moves.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ArrivingLights, ChangesVolume, ColourHistory, LightShares, LitShading, QueryHits, SkyOpennesses,
-    ViewCamera, VolumeQuery,
+    ArrivingLights, ChangesVolume, ColourHistory, DirectLights, LightShares, LitShading, QueryHits,
+    SideLights, SkyOpennesses, SurfaceColours, ViewCamera, VolumeQuery,
 };
 
 /// The renderer.
@@ -30,6 +30,9 @@ impl Build for Renderer {
         let rays = s.add(QueryHits::JitteredRays).named("rays");
         let share = s.add(LightShares::LightRays).named("share");
         let openness = s.add(SkyOpennesses::AmbientOcclusion).named("openness");
+        let surface = s.add(SurfaceColours::MaterialColour).named("surface");
+        let direct = s.add(DirectLights::LightsSummed).named("direct");
+        let side = s.add(SideLights::SkySide).named("side");
         let arriving = s.add(ArrivingLights::BounceRays).named("arriving");
         let shade = s.add(LitShading::LitShade).named("shade");
         let kept = s.add(ColourHistory::TemporalAccumulate).named("kept");
@@ -41,12 +44,20 @@ impl Build for Renderer {
         rays.view(view);
         openness.query(walk.query);
         openness.view(view);
-        arriving.materials(world);
+        surface.materials(world);
+        surface.view(view);
+        direct.lights(world);
+        direct.light_textures(world);
+        direct.share(share.share);
+        direct.view(view);
+        side.sky(world);
+        side.lights(world);
+        side.view(view);
         arriving.sky(world);
-        arriving.lights(world);
-        arriving.light_textures(world);
+        arriving.surface(surface.surface);
+        arriving.direct(direct.direct);
+        arriving.side(side.side);
         arriving.query(walk.query);
-        arriving.share(share.share);
         arriving.view(view);
         share.hits(rays.hits);
         share.camera(rays.camera);
@@ -54,12 +65,11 @@ impl Build for Renderer {
         share.query(walk.query);
         share.view(view);
         shade.hits(rays.hits);
-        shade.materials(world);
         shade.sky(world);
-        shade.lights(world);
-        shade.light_textures(world);
+        shade.surface(surface.surface);
+        shade.direct(direct.direct);
+        shade.side(side.side);
         shade.camera(rays.camera);
-        shade.share(share.share);
         shade.query(walk.query);
         shade.view(view);
         shade.openness(openness.openness);

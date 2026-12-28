@@ -11,23 +11,26 @@ use crate::edges::{
     surface_colour::{self, Surface},
     the_world::materials::{self, levels::{self, Levels}, pictures::{self, Shown}},
 };
-use crate::featured::{FRACTIONAL_COORDINATES, MIP_LEVELS};
+use crate::featured::{FRACTIONAL_COORDINATES, MESH_TEXTURES, MIP_LEVELS};
 use crate::nodes::surface_colours::{self, In, Out};
 use crate::spot::Spot;
 use mr_core::Node;
 
-/// The node: whether pictures are read at the coordinates stated, and the most samples a read takes.
+/// The node: whether pictures are read at the coordinates stated, whether at the place a mesh states,
+/// and the most samples a read takes.
 pub struct NodeInstance {
     fractional: bool,
+    mesh_textures: bool,
     most: i64,
 }
 
 /// The colours, asked where a ray met a surface.
-struct Stated {
+pub struct Stated {
     list: materials::Value,
     pictures: Option<pictures::Value>,
     levels: Option<levels::Value>,
     fractional: bool,
+    mesh_textures: bool,
     most: i64,
 }
 
@@ -67,7 +70,7 @@ impl Stated {
 
 impl Surface for Stated {
     fn colour(&self, at: &Spot) -> [f32; 3] {
-        self.shown(at).unwrap_or_else(|| materials::colour(&self.list, at.material))
+        self.shown(&surface_colours::met(at, self.mesh_textures)).unwrap_or_else(|| materials::colour(&self.list, at.material))
     }
 }
 
@@ -75,8 +78,8 @@ impl Surface for Stated {
 impl NodeInstance {
     /// The colours.
     #[function(gives = Out::surface)]
-    fn surface(&self, materials: &materials::Value, pictures: Option<&pictures::Value>, levels: Option<&levels::Value>) -> Stated {
-        Stated { list: materials.clone(), pictures: pictures.cloned(), levels: levels.cloned(), fractional: self.fractional, most: self.most }
+    pub fn surface(&self, materials: &materials::Value, pictures: Option<&pictures::Value>, levels: Option<&levels::Value>) -> Stated {
+        Stated { list: materials.clone(), pictures: pictures.cloned(), levels: levels.cloned(), fractional: self.fractional, mesh_textures: self.mesh_textures, most: self.most }
     }
 }
 
@@ -87,7 +90,7 @@ pub fn node() -> Node {
         known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| {
             let most = if k.with(MIP_LEVELS.name) { levels::most(k) } else { 1 };
-            Box::new(NodeInstance { fractional: k.with(FRACTIONAL_COORDINATES.name), most })
+            Box::new(NodeInstance { fractional: k.with(FRACTIONAL_COORDINATES.name), mesh_textures: k.with(MESH_TEXTURES.name), most })
         }))
     }))
 }

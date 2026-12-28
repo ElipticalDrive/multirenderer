@@ -40,7 +40,7 @@ hits are cut before the shading and the colours joined after it:
 -shade.hits(prim.hits);
 +cut.whole(prim.hits);
 +shade.hits(cut.pieces);
- shade.materials(world);
+ shade.sky(world);
 @@
  shade.view(view);
 -s.output(shade.colour).named("image");

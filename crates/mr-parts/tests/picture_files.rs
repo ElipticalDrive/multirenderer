@@ -134,6 +134,8 @@ fn scene(eye: [f32; 3], at: [f32; 3], reference: bool, gpu: bool) -> BuiltPipeli
             (placed(s.add(VolumeQuery::Dda).named("walk"), gpu), placed(s.add(QueryHits::Primary).named("prim"), gpu), placed(s.add(Shading::FaceShade).named("shade"), gpu))
         };
         spine(s, view, cells, (cam, store, walk, prim, shade));
+        shade.materials(cells);
+        shade.lights(cells);
         shade.pictures(cells);
     })
 }

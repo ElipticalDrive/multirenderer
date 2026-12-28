@@ -240,26 +240,34 @@ pub(crate) use unread_wgsl;
 /// (declared by the input of the pictures, [`pictures_port`]), whose material's colour is `c`,
 /// called only with textures. With mip levels, `$self.level_texel(m, side, place, t, dir, n, cone,
 /// c)` the texel of the level the footprint (`levels_footprint`, the levels port's) chooses;
-/// without, `$self.texel(m, side, place, c)` (`pictures::texel_wgsl!`). A spot stating its place in
-/// the map is read there: `$self.stated_texel(n, at, c)` (`pictures::stated_texel_wgsl!`), with mip
+/// without, `$self.texel(m, side, place, c)` (`pictures::texel_wgsl!`). With the feature
+/// `mesh_textures`, which the node declares, a spot stating its place in the map is read there: `$self.stated_texel(n, at, c)` (`pictures::stated_texel_wgsl!`), with mip
 /// levels `$self.stated_level_texel(n, at, stretch, steps, t, dir, n, cone, c)`.
 macro_rules! seen_wgsl {
     () => {
         concat!(
             "\n$with textures\n",
             $crate::edges::the_world::materials::pictures::texel_wgsl!(),
+            "$with mesh_textures\n",
             $crate::edges::the_world::materials::pictures::stated_texel_wgsl!(),
-            "$with mip_levels\n",
+            "$end\n$with mip_levels\n",
             $crate::edges::the_world::materials::level_texel_wgsl!(),
+            "$with mesh_textures\n",
             $crate::edges::the_world::materials::stated_level_texel_wgsl!(),
-            "$end
+            "$end\n$end
 fn $self.pictured(at: Spot, c: vec3<f32>) -> vec3<f32> {
+$with mesh_textures
     if (at.picture == 1u) { return c; }
+$end
 $with mip_levels
+$with mesh_textures
     if (at.picture > 1u) { return $self.stated_level_texel(at.picture - 2u, at.at, at.stretch, at.steps, at.t, at.dir, at.n, at.cone, c); }
+$end
     return $self.level_texel(at.material, at.side, at.place, at.t, at.dir, at.n, at.cone, c);
 $else
+$with mesh_textures
     if (at.picture > 1u) { return $self.stated_texel(at.picture - 2u, at.at, c); }
+$end
     return $self.texel(at.material, at.side, at.place, c);
 $end
 }
@@ -332,10 +340,12 @@ fn $self.averaged(m: u32, f: u32, id: u32, side: u32, middle: vec2<f32>, long: v
     return sum / f32(taps);
 }
 fn $self.sampled(m: u32, f: u32, id: u32, side: u32, place: vec2<f32>, l: u32, c: vec3<f32>) -> vec3<f32> {
+$with mesh_textures
     if (f == 0u) {
         if (l == 0u) { return $self.stated_texel(id - 1u, place, c); }
         return $self.nearest(id, l, $self.stated_held(place), c);
     }
+$end
     if (l == 0u) { return $self.texel(m, side, place, c); }
     return $self.nearest(id, l, $self.coordinates(f, side, place), c);
 }

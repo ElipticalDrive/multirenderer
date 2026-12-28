@@ -5,8 +5,8 @@
 //! them go on through surfaces letting light through.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ArrivingLights, ChangesVolume, LightShares, LitShading, QueryHits, SkyOpennesses, ViewCamera,
-    VolumeQuery,
+    ArrivingLights, ChangesVolume, DirectLights, LightShares, LitShading, QueryHits, SideLights,
+    SkyOpennesses, SurfaceColours, ViewCamera, VolumeQuery,
 };
 
 /// The renderer.
@@ -24,6 +24,9 @@ impl Build for Renderer {
         let prim = s.add(QueryHits::Primary).named("prim");
         let share = s.add(LightShares::LightRays).named("share");
         let openness = s.add(SkyOpennesses::AmbientOcclusion).named("openness");
+        let surface = s.add(SurfaceColours::MaterialColour).named("surface");
+        let direct = s.add(DirectLights::LightsSummed).named("direct");
+        let side = s.add(SideLights::SkySide).named("side");
         let arriving = s.add(ArrivingLights::BounceRays).named("arriving");
         let shade = s.add(LitShading::LitShade).named("shade");
         cam.view(view);
@@ -40,21 +43,28 @@ impl Build for Renderer {
         openness.query(walk.query);
         openness.transmission(world);
         openness.view(view);
-        arriving.materials(world);
+        surface.materials(world);
+        surface.view(view);
+        direct.lights(world);
+        direct.light_textures(world);
+        direct.share(share.share);
+        direct.view(view);
+        side.sky(world);
+        side.lights(world);
+        side.view(view);
         arriving.sky(world);
-        arriving.lights(world);
-        arriving.light_textures(world);
+        arriving.surface(surface.surface);
+        arriving.direct(direct.direct);
+        arriving.side(side.side);
         arriving.query(walk.query);
-        arriving.share(share.share);
         arriving.transmission(world);
         arriving.view(view);
         shade.hits(prim.hits);
-        shade.materials(world);
         shade.sky(world);
-        shade.lights(world);
-        shade.light_textures(world);
+        shade.surface(surface.surface);
+        shade.direct(direct.direct);
+        shade.side(side.side);
         shade.camera(cam.camera);
-        shade.share(share.share);
         shade.openness(openness.openness);
         shade.arriving(arriving.arriving);
         shade.query(walk.query);

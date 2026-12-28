@@ -565,14 +565,15 @@ fn the_look_the_world_feeds_shades_the_run() {
 }
 
 /// A world that offers no look leaves nothing to feed a shading node's inputs of it: the spine
-/// without those input nodes is refused, saying which inputs its shading node lacks.
+/// without those input nodes is refused, saying which inputs its shading and who says it a surface's
+/// colour lack.
 #[test]
 fn a_pipeline_without_the_look_cannot_shade() {
     let mut g = pipeline("spine");
-    g.edges.retain(|e| e.from.instance != "world" || e.to.instance != "shade");
+    g.edges.retain(|e| e.from.instance != "world" || !["shade", "surface"].contains(&e.to.instance.as_str()));
     let err = CompiledPipeline::compile(&g, &mr_parts::library()).err().expect("refused");
-    let missing = |input: &str| err.iter().any(|e| *e == (Why::MissingInput, "shade") && e.reason.contains(&format!("`{input}`")));
-    assert!(missing("materials") && missing("sky"), "{err:?}");
+    let missing = |instance: &str, input: &str| err.iter().any(|e| *e == (Why::MissingInput, instance) && e.reason.contains(&format!("`{input}`")));
+    assert!(missing("surface", "materials") && missing("shade", "sky"), "{err:?}");
 }
 
 /// One output named with several sinks goes to every one, by the pipeline run: here a words file

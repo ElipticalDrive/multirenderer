@@ -1,6 +1,7 @@
 //! The colour of a surface itself, whatever light falls on it, by whatever finds it: its
 //! material's, a picture's on it. An open function, asked with where a ray met the surface
-//! ([`Spot`], which a hit gives).
+//! ([`Spot`], which a hit gives); of a spot only its material is said without the feature `textures`
+//! ([`Spot::of`]).
 use crate::featured::SURFACE_COLOUR;
 use crate::spot::{self, Spot};
 use mr_core::{Category, Port, Role};

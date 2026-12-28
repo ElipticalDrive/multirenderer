@@ -16,7 +16,7 @@ pub struct NodeInstance {
 }
 
 /// The light, asked at any point.
-struct Stated {
+pub struct Stated {
     sky: Lights,
     lights: lights::Value,
     faintest: f32,
@@ -39,7 +39,7 @@ impl Side for Stated {
 impl NodeInstance {
     /// The light.
     #[function(gives = Out::side)]
-    fn side(&self, sky: &Lights, lights: &lights::Value) -> Stated {
+    pub fn side(&self, sky: &Lights, lights: &lights::Value) -> Stated {
         Stated { sky: *sky, lights: lights.clone(), faintest: self.faintest }
     }
 }

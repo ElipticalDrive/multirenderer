@@ -317,25 +317,37 @@ pub fn faintest(k: &mr_core::Knobs) -> f32 {
 #[inline]
 pub fn reaching<'a>(lights: impl Into<Lit<'a>>, p: Vec3, faintest: f32) -> impl Iterator<Item = (usize, &'a Light, Vec3)> {
     let Lit { list, textures } = lights.into();
-    list.iter().enumerate().map(move |(i, l)| (i, l, strength(l, p, textures))).filter(move |(_, _, s)| s.iter().any(|&c| c >= faintest))
+    counting(list.iter().enumerate(), textures, p, faintest)
+}
+
+/// Those of `lights`, each with its index in the list, that count at `p` ([`reaching`]).
+#[inline]
+fn counting<'a>(lights: impl Iterator<Item = (usize, &'a Light)>, textures: Option<&'a Textures>, p: Vec3, faintest: f32) -> impl Iterator<Item = (usize, &'a Light, Vec3)> {
+    lights.map(move |(i, l)| (i, l, strength(l, p, textures))).filter(move |(_, _, s)| s.iter().any(|&c| c >= faintest))
 }
 
 /// `first` plus, per light of `lights` counting at `p` ([`reaching`]), `weight` times its strength
 /// there times its `share(index, light)` (the index in `list`, for what is kept per light), per
 /// colour, each product an f32 one: the one statement of the sum over the lights, for whatever
 /// they shine on. All terms summed exactly and rounded once
-/// ([`crate::mean::Exact`]), so in any order; a light whose share is 0 adds nothing.
+/// ([`crate::mean::Sum`]), so in any order; a light whose share is 0 adds nothing.
 #[inline]
-pub fn summed<'a>(first: Vec3, weight: Vec3, lights: impl Into<Lit<'a>>, p: Vec3, faintest: f32, mut share: impl FnMut(usize, &Light) -> Vec3) -> Vec3 {
+pub fn summed<'a>(first: Vec3, weight: Vec3, lights: impl Into<Lit<'a>>, p: Vec3, faintest: f32, share: impl FnMut(usize, &Light) -> Vec3) -> Vec3 {
+    added(first, weight, reaching(lights, p, faintest), share)
+}
+
+/// [`summed`] over `lights`, each with its index and its strength.
+#[inline]
+fn added<'a>(first: Vec3, weight: Vec3, lights: impl Iterator<Item = (usize, &'a Light, Vec3)>, mut share: impl FnMut(usize, &Light) -> Vec3) -> Vec3 {
     let mut sums = first.map(|x| {
-        let mut sum = crate::mean::Exact::default();
-        sum.add(x, 1);
+        let mut sum = crate::mean::Sum::default();
+        sum.add(x);
         sum
     });
-    for (i, light, s) in reaching(lights, p, faintest) {
+    for (i, light, s) in lights {
         let share = share(i, light);
         if share != [0.0; 3] {
-            (0..3).for_each(|k| sums[k].add(weight[k] * s[k] * share[k], 1));
+            (0..3).for_each(|k| sums[k].add(weight[k] * s[k] * share[k]));
         }
     }
     sums.map(|sum| sum.sum())
@@ -345,11 +357,8 @@ pub fn summed<'a>(first: Vec3, weight: Vec3, lights: impl Into<Lit<'a>>, p: Vec3
 /// the light of the list a reader shows that asks no other node how much of a light is seen.
 #[inline]
 pub fn ambient(first: Vec3, weight: Vec3, list: &[Light], faintest: f32) -> Vec3 {
-    let mut out = first;
-    if list.iter().any(|l| !l.placed()) {
-        out = summed(first, weight, list, [0.0; 3], faintest, |_, l| if l.placed() { [0.0; 3] } else { [1.0; 3] });
-    }
-    out
+    let ambient = list.iter().enumerate().filter(|(_, l)| !l.placed());
+    added(first, weight, counting(ambient, None, [0.0; 3], faintest), |_, _| [1.0; 3])
 }
 
 /// The light as seen from `p`, in units of the direction toward it: the two vectors (u, v) a

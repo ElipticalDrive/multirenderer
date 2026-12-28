@@ -9,6 +9,11 @@
 #[path = "naming/mod.rs"] mod naming;
 #[path = "sources/planted_meshes.rs"] mod planted_meshes;
 
+/// Who says a surface's colour, the lights' light and the side's in the shipped pipelines, for
+/// `mr_testing::lit`.
+const LIT: (mr_parts::parts::SurfaceColours, mr_parts::parts::DirectLights, mr_parts::parts::SideLights) =
+    (mr_parts::parts::SurfaceColours::MaterialColour, mr_parts::parts::DirectLights::LightsSummed, mr_parts::parts::SideLights::SkySide);
+
 #[path = "added_parts.rs"] mod added_parts;
 #[path = "another_api.rs"] mod another_api;
 #[path = "anisotropic.rs"] mod anisotropic;

@@ -586,3 +586,40 @@ fn an_input_of_members_asked_by_its_written_name_names_its_members() {
     assert!(held("view").is_ok());
     assert_eq!(held("worl").unwrap_err(), "no input node `worl`");
 }
+
+/// The nodes shading is asked of are judged one by one against their references; that together they
+/// make the picture their references make together is seen here: in shipped pipelines, by the features
+/// asked of them, of a world of glass before what is not, every node instance from the shading back to the light on a surface in the
+/// place of whose node its reference can stand.
+#[test]
+fn a_shading_and_what_it_asks_give_the_picture_of_their_references() {
+    const SCREEN: [u32; 2] = [96, 60];
+    const SEEN: &str = "view.x=-5 view.y=11 view.z=-7 view.tx=4 view.ty=4 view.tz=4";
+    let _keep = mr_core::Keep::new();
+    let lib = mr_parts::library();
+    let picture = |g: &BuiltPipeline, what: &str| {
+        let made = mr_testing::compiled(g, &lib, Options::default()).expect("the CPU").unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        let mut p = mr_parts::Fed::with(made, "glass_shell").unwrap_or_else(|e| panic!("{what}: {e}"));
+        mr_parts::set_size(&mut p, SCREEN).unwrap();
+        let words = mr_testing::first_settled(&mut p).into_iter().find(|o| o.name == "image").expect("image").words.to_vec();
+        words.into_iter().map(f32::from_bits).collect::<Vec<_>>()
+    };
+    for asked in ["spine", "spine view.occlusion=1", "spine view.bounces=1", "spine view.bounces=1 view.transparency=1", "spine-transparency view.transparency=1 view.textures=1"] {
+        let g = mr_testing::pipeline(&format!("{asked} {SEEN}"));
+        let mut plain = g.clone();
+        let mut placed = 0;
+        for id in ["shade", "surface", "direct", "side", "arriving"] {
+            let Some(instance) = plain.instances.iter_mut().find(|n| n.id == id) else { continue };
+            let references = mr_core::scoring::references_of(&lib, &lib.node(&instance.node).expect("listed"));
+            let [reference] = references[..] else { panic!("one reference of `{}`: {references:?}", instance.node) };
+            instance.node = reference.into();
+            placed += 1;
+        }
+        assert!(placed >= 4, "{asked}: {placed} references placed");
+        let (got, want) = (picture(&g, asked), picture(&plain, asked));
+        assert!(got.iter().any(|c| *c != got[0]), "{asked}: one colour everywhere");
+        let off = got.iter().zip(&want).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        println!("{asked}: at most {off} off");
+        assert!(got.len() == want.len() && off < 1.0 / 4096.0, "{asked}: {off} off the references");
+    }
+}

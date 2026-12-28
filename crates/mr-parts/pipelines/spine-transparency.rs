@@ -2,7 +2,10 @@
 //! primary rays, the share of each light by rays through the panes, per colour, and shading front
 //! to back through surfaces letting light through, the walk asked again behind each.
 use mr_core::pipeline::{Build, Pipeline};
-use mr_parts::parts::{ChangesQuery, LightShares, LitShading, QueryHits, ViewCamera};
+use mr_parts::parts::{
+    ChangesQuery, DirectLights, LightShares, LitShading, QueryHits, SideLights, SurfaceColours,
+    ViewCamera,
+};
 
 /// The renderer.
 #[derive(Default)]
@@ -21,6 +24,9 @@ impl Build for Renderer {
         let cells = s.add(ChangesQuery::CellWalk).named("cells");
         let rays = s.add(QueryHits::Primary).named("rays");
         let share = s.add(LightShares::LightRays).named("share");
+        let surface = s.add(SurfaceColours::MaterialColour).named("surface");
+        let direct = s.add(DirectLights::LightsSummed).named("direct");
+        let side = s.add(SideLights::SkySide).named("side");
         let shade = s.add(LitShading::LitShade).named("shade");
         cam.view(view);
         cells.changes(world);
@@ -34,15 +40,24 @@ impl Build for Renderer {
         share.pictures(world);
         share.transmission(world);
         share.view(view);
+        surface.materials(world);
+        surface.pictures(world);
+        surface.view(view);
+        direct.lights(world);
+        direct.light_textures(world);
+        direct.share(share.share);
+        direct.view(view);
+        side.sky(world);
+        side.lights(world);
+        side.view(view);
         shade.hits(rays.hits);
-        shade.materials(world);
         shade.sky(world);
-        shade.lights(world);
-        shade.light_textures(world);
+        shade.surface(surface.surface);
+        shade.direct(direct.direct);
+        shade.side(side.side);
         shade.pictures(world);
         shade.transmission(world);
         shade.camera(cam.camera);
-        shade.share(share.share);
         shade.query(cells.query);
         shade.view(view);
         s.output(shade.colour).named("image");

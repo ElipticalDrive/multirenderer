@@ -8,18 +8,9 @@ use std::sync::Arc;
 use crate::featured::LIGHT_ARRIVING;
 use crate::indirect::Indirect;
 use mr_core::{
-    ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, OutputRole, Port, Role,
-    TypePart, math::rounding_steps,
+    ApiType, Category, Difference, Element, Field, Io, Number, OutputRole, Port, Role,
+    math::rounding_steps,
 };
-
-/// [`crate::featured::BOUNCES`] as a member of the set of features a node is made with.
-pub struct Bounced;
-
-impl ElementPart for Bounced {
-    const PART: TypePart = crate::featured::part(crate::featured::BOUNCES);
-    type Value = ();
-    const NONE: () = ();
-}
 
 crate::formed::closure! {
     /// What an edge of arriving light answers, as a provider writes it.

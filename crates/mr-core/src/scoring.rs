@@ -1593,8 +1593,9 @@ fn back(split: &crate::Splitting, stored: &Stored, words: &[u32]) -> Result<(), 
 }
 
 /// How many generators deep an input is made: what a chain of the types' lists needs (an open
-/// function asking another node's, made from a query, from a volume, from a world's changes).
-const DEPTH: usize = 5;
+/// function asking another node's, that one a third's, made from hits, from a query, from a volume,
+/// from a world's changes).
+const DEPTH: usize = 6;
 
 /// Every way of providing a value to input `port` inside each of `inside` to a node at `place`,
 /// what its generators are fed inside the regions of their types among `made`, in the order to

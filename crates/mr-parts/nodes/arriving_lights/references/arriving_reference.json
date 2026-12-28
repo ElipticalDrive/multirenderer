@@ -1,4 +1,4 @@
 {
-  "does": "Reference: along a direction drawn per pixel and run, turned to the surface's side, what the surface met gives back, each light by its share seen from there; the sky where nothing is met; with transparency the surfaces met through those letting light through composited back to front in f64; its truth the mean over every direction.",
+  "does": "Reference: along a direction drawn per pixel and run, turned to the surface's side, what the surface met gives back, its colour times the light of its side and of the lights, as the node instances giving them say, in f64; the sky where nothing is met; with transparency the surfaces met through those letting light through composited back to front; its truth the mean over every direction.",
   "procedure": "../tests/checked"
 }

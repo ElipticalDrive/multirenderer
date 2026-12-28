@@ -106,15 +106,15 @@ fn through(walk: &str, reads: Reads, gpu: bool, transparency: bool) -> BuiltPipe
         rays.query(cells.out(Out::query));
         rays.view(view);
         shade.hits(rays.hits);
-        shade.materials(world);
         shade.sky(world);
-        shade.lights(world);
         shade.pictures(world);
         shade.transmission(world);
         shade.camera(cam.camera);
         shade.query(cells.out(Out::query));
         shade.view(view);
-        let share = mr_testing::shared(s, LightShares::LightRays, None, view, world, (cam, cells, rays, shade));
+        let [surface, direct, _] = mr_testing::lit(s, crate::LIT, None, view, (world, world.into(), world.into()), &[shade.instance()]);
+        let share = mr_testing::shared(s, LightShares::LightRays, None, view, world, (cam, cells, rays, direct));
+        surface.read(In::pictures, world);
         share.read(In::pictures, world);
         share.read(In::transmission, world);
         s.output(shade.colour).named("image");

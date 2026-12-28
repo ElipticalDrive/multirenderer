@@ -29,12 +29,13 @@ $end
 pub struct Coloured {
     list: materials::Value,
     pictures: Kept,
+    mesh_textures: bool,
 }
 
 impl Surface for Coloured {
     #[inline]
     fn colour(&self, at: &Spot) -> [f32; 3] {
-        self.pictures.seen().surface(*at, &self.list)
+        self.pictures.seen().surface(surface_colours::met(at, self.mesh_textures), &self.list)
     }
 }
 
@@ -47,7 +48,7 @@ impl NodeInstance {
     #[function(gives = Out::surface)]
     #[inline]
     pub fn surface(&self, materials: &materials::Value, pictures: Option<&pictures::Value>, levels: Option<&levels::Value>) -> Coloured {
-        Coloured { list: materials.clone(), pictures: self.0.kept(pictures, levels) }
+        Coloured { list: materials.clone(), pictures: self.0.kept(pictures, levels), mesh_textures: self.0.mesh_textures }
     }
 }
 

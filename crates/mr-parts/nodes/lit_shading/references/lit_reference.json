@@ -1,4 +1,4 @@
 {
-  "does": "Reference: per surface the material's colour times the side's light, plus per light times its strength, n . toward and the share of it seen from the hit point, as the node instance giving the shares says, plus (with bounces) times the light arriving there from other surfaces, else (with occlusion) the side's light dimmed by how open the sky is there, as the node instances giving them say; sky on a miss; without lighting the material's colour, black on a miss; with transparency the surfaces met composited back to front in f64.",
+  "does": "Reference: per surface its colour times the light on it, that of its side (with occlusion as far as the sky is open there), of the lights and (with bounces) from other surfaces, each as the node instance giving it says, summed in f64; the sky on a miss; without lighting the colour as it is, black on a miss; with transparency the surfaces met composited back to front in f64.",
   "procedure": "../tests/checked"
 }

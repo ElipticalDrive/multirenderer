@@ -10,11 +10,11 @@ mesh-copies
   inputs: camera data, instances, triangles, world
 
 path-traced
-  source: 0bfe95216a9beb60
-  node instances: 9
+  source: 95f0d2d228a0a954
+  node instances: 12
   kinds: query_hits | dense_grid → dda | default unit | post, late
-  node types: arriving_lights, changes_volume, colour_history, light_shares, lit_shading, query_hits, sky_opennesses, view_camera, volume_query
-  nodes: ambient_occlusion, bounce_rays, dda, dense_grid, jittered_rays, light_rays, lit_shade, pinhole_camera, temporal_accumulate
+  node types: arriving_lights, changes_volume, colour_history, direct_lights, light_shares, lit_shading, query_hits, side_lights, sky_opennesses, surface_colours, view_camera, volume_query
+  nodes: ambient_occlusion, bounce_rays, dda, dense_grid, jittered_rays, light_rays, lights_summed, lit_shade, material_colour, pinhole_camera, sky_side, temporal_accumulate
   inputs: camera data, world
 
 rays-and-raster

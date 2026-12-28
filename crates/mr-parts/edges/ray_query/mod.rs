@@ -549,6 +549,14 @@ macro_rules! part_list {
 }
 pub(crate) use part_list;
 
+/// The parts' names in code, each its type's own, in order.
+macro_rules! part_names {
+    ([$(($x:ty, $n:literal, $id:ident)),*]) => {
+        &[$(stringify!($id)),*]
+    };
+}
+pub(crate) use part_names;
+
 /// The set of the parts every one held (`Has`) or none (`Not`).
 macro_rules! every {
     ([$(($x:ty, $n:literal, $id:ident)),*], $w:ident) => {
@@ -762,7 +770,7 @@ impl<S: mr_core::Members> From<&Hit<S>> for Spot {
 
 /// `spot_wgsl!("hits")`: the same of a hit of the port `hits` in WGSL, for `concat!` into its reader's:
 /// `fn $self.spot(h: $type.hits) -> Spot` (`crate::spot::WGSL`, declared by the port the spot goes to,
-/// as `ray_query_side` is); what a texture alone is read by only with the feature `textures` (with it
+/// as `ray_query_side` is); its material alone ([`Spot::of`]), what a texture is read by only with the feature `textures` (with it
 /// the hits hold their orientation and place), a part the hit does not hold at its value of none.
 macro_rules! spot_wgsl {
     ($hits:literal) => {
@@ -1176,7 +1184,8 @@ impl Family for Hits {
             ..Stored::new(w.fields.len(), upload_field, download_field)
         };
         let port = Port::of::<laid::Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back()
-            .code("scalar", concat!(module_path!(), "::laid::{view, at, len, collect, scattered, narrow, to, own}"))
+            .code("scalar", laid::read_by(held))
+            .code("scalar", concat!(module_path!(), "::laid::{len, collect, scattered, narrow, to, own}"))
             .code("wgsl", CELL_WGSL)
             .stored(stored)
             .splits::<laid::HitField>()

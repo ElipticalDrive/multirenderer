@@ -186,13 +186,18 @@ fn open(plan: &Plan, slot: usize) -> bool {
 /// asked for ([`mr_core::Knobs::asked`]) and those stated (features, on for it where
 /// held: [`mr_core::Parts::stated`]), all where it carries the value on. Code not
 /// asking takes the value as holding no part (an observed edge or another reader asks for more
-/// than the node reads), as its node's own code narrows it.
+/// than the node reads), as its node's own code narrows it; a node whose functions are read from
+/// their signatures ([`mr_core::Formed::by_path`]) asks for what its port says it reads, with the
+/// features it is made with.
 fn taken(instance: &mr_core::PlanInstance, input: usize) -> (mr_core::PartBits, mr_core::PartBits) {
     let port = &instance.decl.inputs[input];
     let Some(parts) = &port.parts else { return (0, 0) };
     let carried = instance.decl.outputs.iter().any(|o| o.carries.contains(&port.name));
     let held: Vec<&str> = instance.knobs.held_in.iter().filter(|&&(i, _)| i == input).map(|&(_, p)| p).collect();
-    let taken = held.iter().copied().filter(|p| carried || instance.knobs.asked(port.role(), p));
+    let formed = instance.decl.functions.iter().any(|f| f.formed.is_some_and(|f| f.by_path.is_some()));
+    let made_with = |f: &mr_core::Feature| !instance.knobs.without.contains(&f.name);
+    let declared = |p: &str| formed && port.reads.iter().any(|(part, f)| *part == p && f.as_ref().is_none_or(made_with));
+    let taken = held.iter().copied().filter(|p| carried || declared(p) || instance.knobs.asked(port.role(), p));
     let held = parts.bits(held.iter().copied());
     (held, parts.bits(taken) | held & parts.stated_bits())
 }
@@ -359,8 +364,8 @@ fn listed(inputs: &[mr_core::Port], args: Vec<(usize, String)>) -> Vec<String> {
 /// The call of `call`, the element function of function `f` of node instance `n`, with its node
 /// instance `me`, its index `index` (none: empty) and its arguments `args`. One written per index
 /// takes its choices, its node instance, its index and its arguments; one written in one of the
-/// two forms ([`mr_core::Signature`]) its node instance, its choices, the extent where it takes it
-/// and its arguments, and over a grid gives a closure, asked at the cell.
+/// two forms ([`mr_core::Signature`]) its node instance, its choices and the extent where it takes
+/// them and its arguments, and over a grid gives a closure, asked at the cell.
 fn called(plan: &Plan, n: usize, f: usize, call: &str, me: String, index: &str, args: Vec<String>) -> String {
     let decl = &plan.instances[n].decl.functions[f];
     let chosen = choices(plan, n);
@@ -373,7 +378,7 @@ fn called(plan: &Plan, n: usize, f: usize, call: &str, me: String, index: &str, 
         }
         Some(form) => {
             let extent = form.extent.then(|| "extent".to_string());
-            let args = [me].into_iter().chain(some(chosen)).chain(extent).chain(args).collect::<Vec<_>>().join(", ");
+            let args = [me].into_iter().chain(some(chosen).filter(|_| form.choices)).chain(extent).chain(args).collect::<Vec<_>>().join(", ");
             let at = if matches!(decl.domain, Domain::Grid(_)) { "(px)" } else { "" };
             format!("{call}({args}){at}")
         }
@@ -441,7 +446,9 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             let k = self.bound(Bind::Input(slot));
             let value = self.once(format!("v{k}_{taken}"), format!("g.value_if({k}).map(|v| {narrow}(v, {taken}))"));
             let down = "v.downcast_ref().expect(\"narrowed\")";
-            let down = port_fn(self.plan, slot, "view").map_or(down.to_string(), |view| format!("{view}({down})"));
+            // As the type holding the parts it was narrowed to.
+            let view = named_fn(&self.plan.ports[slot].holding(taken), "view");
+            let down = view.map_or(down.to_string(), |view| format!("{view}({down})"));
             let (form, got) = if optional { ("_if", "") } else { ("", ".expect(\"a value this run\")") };
             self.once(format!("n{k}_{taken}{form}"), format!("{value}.as_ref().map(|v| {down}){got}"))
         }

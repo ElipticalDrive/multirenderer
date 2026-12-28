@@ -28,7 +28,8 @@ use mr_editor::{
 };
 use mr_parts::image::Image;
 use mr_parts::parts::{
-    ChangesVolume, LightShares, LitShading, QueryHits, Shading, ViewCamera, VolumeQuery,
+    ChangesVolume, DirectLights, LightShares, LitShading, QueryHits, Shading, SideLights,
+    SurfaceColours, ViewCamera, VolumeQuery,
 };
 
 /// The plain pipeline's rays and its edges, found by the pipeline's shape: the rays' id, the
@@ -1190,9 +1191,14 @@ fn a_switch_that_waited_for_its_compile_is_given_the_world_again() {
         share.view(view);
         let shade = s.add(LitShading::LitShade).named("shade");
         shade.hits(prim.hits);
-        shade.materials(world).sky(world).lights(world).light_textures(world);
+        let surface = s.add(SurfaceColours::MaterialColour).named("surface");
+        surface.materials(world).view(view);
+        let direct = s.add(DirectLights::LightsSummed).named("direct");
+        direct.lights(world).light_textures(world).share(share.share).view(view);
+        let side = s.add(SideLights::SkySide).named("side");
+        side.sky(world).lights(world).view(view);
+        shade.surface(surface.surface).sky(world).direct(direct.direct).side(side.side);
         shade.camera(cam.camera);
-        shade.share(share.share);
         shade.query(lit);
         shade.view(view);
         s.output(shade.colour).named("image");

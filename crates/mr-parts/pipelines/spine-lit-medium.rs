@@ -3,8 +3,8 @@
 //! a medium sees is found by one node, by shadow rays through the same walk.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesVolume, LightShares, LitShading, Medium, MediumStretches, QueryHits, ViewCamera,
-    VolumeQuery,
+    ChangesVolume, DirectLights, LightShares, LitShading, Medium, MediumStretches, QueryHits,
+    SideLights, SurfaceColours, ViewCamera, VolumeQuery,
 };
 
 /// The renderer.
@@ -21,6 +21,9 @@ impl Build for Renderer {
         let walk = s.add(VolumeQuery::Dda).named("walk");
         let prim = s.add(QueryHits::Primary).named("prim");
         let share = s.add(LightShares::LightRays).named("share");
+        let surface = s.add(SurfaceColours::MaterialColour).named("surface");
+        let direct = s.add(DirectLights::LightsSummed).named("direct");
+        let side = s.add(SideLights::SkySide).named("side");
         let shade = s.add(LitShading::LitShade).named("shade");
         let shafts = s.add(MediumStretches::LitMedium).named("shafts");
         let seen = s.add(Medium::ThroughMedia).named("seen");
@@ -34,13 +37,21 @@ impl Build for Renderer {
         share.lights(world);
         share.query(walk.query);
         share.view(view);
+        surface.materials(world);
+        surface.view(view);
+        direct.lights(world);
+        direct.light_textures(world);
+        direct.share(share.share);
+        direct.view(view);
+        side.sky(world);
+        side.lights(world);
+        side.view(view);
         shade.hits(prim.hits);
-        shade.materials(world);
         shade.sky(world);
-        shade.lights(world);
-        shade.light_textures(world);
+        shade.surface(surface.surface);
+        shade.direct(direct.direct);
+        shade.side(side.side);
         shade.camera(cam.camera);
-        shade.share(share.share);
         prim.view(view);
         shade.view(view);
         shafts.media(world);

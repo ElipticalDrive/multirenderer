@@ -1,15 +1,9 @@
 {
-  "does": "The shaded colour of what a bounce ray drawn per pixel and run meets, the sky where it meets nothing, with transparency seen through the surfaces letting light through.",
+  "does": "What a bounce ray drawn per pixel and run meets gives back, its colour times the light on it, each asked of the node instance connected for it, the sky where it meets nothing, with transparency seen through the surfaces letting light through.",
   "reference": "references/arriving_reference",
   "procedure": "tests/checked",
-  "loss": { "why": "Of a ray through surfaces the colours composited front to back in f32: exact where every surface stops a ray.",
-            "rounding": { "cpu": 2 },
+  "loss": { "why": "The light on a surface met is a sum of two f32 times its colour, rounded twice, where the reference sums in f64; of a ray through surfaces the colours are composited front to back in f32, a rounding more.",
+            "rounding": { "cpu": 3 },
             "departs": [
-              { "without": "transparency", "rounding": { "cpu": 0 } },
-              { "without": "textures", "rounding": { "cpu": 3 } },
-              { "without": "fractional_coordinates", "rounding": { "cpu": 3 } },
-              { "knob": "reach", "at": 1, "rounding": { "cpu": 2 } },
-              { "knob": "reach", "at": 1024, "rounding": { "cpu": 3 } },
-              { "knob": "layers", "at": 1, "rounding": { "cpu": 1 } },
-              { "knob": "layers", "at": 64, "rounding": { "cpu": 2 } } ] }
+              { "without": "transparency", "rounding": { "cpu": 1 } } ] }
 }

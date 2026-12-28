@@ -21,7 +21,7 @@ pub struct NodeInstance {
 }
 
 /// The light, asked at any point.
-struct Stated<L> {
+pub struct Stated<L> {
     lights: lights::Value,
     textures: Option<pictures::Value>,
     share: L,
@@ -52,7 +52,7 @@ impl<L: Shares> Direct for Stated<L> {
 impl NodeInstance {
     /// The light.
     #[function(gives = Out::direct)]
-    fn direct<L: Shares>(&self, lights: &lights::Value, light_textures: Option<&pictures::Value>, share: L) -> Stated<L> {
+    pub fn direct<L: Shares>(&self, lights: &lights::Value, light_textures: Option<&pictures::Value>, share: L) -> Stated<L> {
         Stated { lights: lights.clone(), textures: light_textures.cloned(), share, faintest: self.faintest, coloured: self.coloured }
     }
 }

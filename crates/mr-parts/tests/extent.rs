@@ -37,7 +37,7 @@ fn sunlit(g: &BuiltPipeline) -> BuiltPipeline {
     let mut g = g.clone();
     let knobs = [("hour", 10.0), ("latitude", 45.0), ("sun_size", 0.3)].map(|(k, v)| (k.to_string(), v)).to_vec();
     g.instances.push(InstanceSpec { knobs, ..instance_of("sun", "day_light") });
-    for reader in ["share", "shade"] {
+    for reader in ["share", "direct", "side"] {
         edge_mut(&mut g, "world", &format!("{reader}.lights")).from = end("sun.lights");
     }
     g

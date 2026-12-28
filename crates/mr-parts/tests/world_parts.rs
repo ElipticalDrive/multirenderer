@@ -145,7 +145,7 @@ fn a_light_naming_a_texture_that_is_not_there_is_said() {
     assert_eq!(warned, []);
     let (run, warned) = shown(&g, LIGHTS, light(1000));
     assert_eq!(run, plain);
-    assert!(warned.iter().any(|(n, w)| n == "shade" && w.contains("names texture 999 of")), "{warned:?}");
+    assert!(warned.iter().any(|(n, w)| n == "direct" && w.contains("names texture 999 of")), "{warned:?}");
 }
 
 /// A world lacking what a requested feature needs is said by its reader, which goes on with what it

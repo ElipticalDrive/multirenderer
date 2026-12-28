@@ -28,11 +28,10 @@ fn at(hour: f64) -> Image {
         prim.camera(cam.camera);
         prim.query(walk.query);
         shade.hits(prim.hits);
-        shade.materials(world);
         shade.sky(sky.sky);
-        shade.lights(sun.lights);
         shade.camera(cam.camera);
-        mr_testing::shared(s, LightShares::LightRays, None, view, sun.lights, (cam, walk, prim, shade));
+        let [_, direct, _] = mr_testing::lit(s, crate::LIT, None, view, (world, sky.sky.into(), sun.lights.into()), &[shade.instance()]);
+        mr_testing::shared(s, LightShares::LightRays, None, view, sun.lights, (cam, walk, prim, direct));
         prim.view(view);
         shade.view(view);
         s.output(shade.colour).named("image");

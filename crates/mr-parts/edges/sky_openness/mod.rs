@@ -8,18 +8,9 @@ use crate::featured::SKY_SEEN;
 use crate::indirect::Indirect;
 use crate::passed;
 use mr_core::{
-    ApiType, Category, Difference, EdgeFn, Element, ElementPart, Field, Io, Number, OutputRole, Port, Role,
-    TypePart, math::rounding_steps,
+    ApiType, Category, Difference, EdgeFn, Element, Field, Io, Number, OutputRole, Port, Role,
+    math::rounding_steps,
 };
-
-/// [`crate::featured::OCCLUSION`] as a member of the set of features a node is made with.
-pub struct Occluded;
-
-impl ElementPart for Occluded {
-    const PART: TypePart = crate::featured::part(crate::featured::OCCLUSION);
-    type Value = ();
-    const NONE: () = ();
-}
 
 /// What an openness edge answers, as a provider writes it.
 pub trait Openness {

@@ -130,6 +130,38 @@ impl Exact {
     }
 }
 
+/// The sum of f32 values rounded once, as [`Exact::sum`] of each with weight 1 gives it: of up to two
+/// by one f32 addition, which is that sum, the digits made for the third.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Sum {
+    two: [f32; 2],
+    count: usize,
+    more: Option<Exact>,
+}
+
+impl Sum {
+    #[inline]
+    pub fn add(&mut self, x: f32) {
+        if let Some(two) = self.two.get_mut(self.count) {
+            (*two, self.count) = (x, self.count + 1);
+            return;
+        }
+        let two = self.two;
+        let more = self.more.get_or_insert_with(|| {
+            let mut e = Exact::default();
+            two.iter().for_each(|&x| e.add(x, 1));
+            e
+        });
+        more.add(x, 1);
+    }
+
+    /// The sum; an exact 0 is +0.
+    #[inline]
+    pub fn sum(&self) -> f32 {
+        self.more.as_ref().map_or_else(|| self.two[0] + self.two[1] + 0.0, Exact::sum)
+    }
+}
+
 /// `x` as two f32 of at most 12 significant bits each whose sum is `x` exactly: its bits with
 /// the lowest 12 cleared, and the rest (an exact difference).
 #[inline]
@@ -369,7 +401,7 @@ fn walk(above: &dyn Fn(f64) -> f64, guess: f64) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{grow, rounded, rounded_correctly, rounded_sum, sum, Exact, MOST_WEIGHT};
+    use super::{grow, rounded, rounded_correctly, rounded_sum, sum, Exact, Sum, MOST_WEIGHT};
     use crate::same_bits::Made;
 
     fn mean(values: &[(f32, i32)]) -> f32 {
@@ -477,6 +509,27 @@ mod tests {
         assert_eq!(rounded_sum(&[1.0, 2f64.powi(-24), 2f64.powi(-60)]), 1.0 + f32::EPSILON);
         assert_eq!(rounded_sum(&[1.0, -1.0]).to_bits(), 0);
         assert_eq!(rounded_sum(&[-1.0e-50]).to_bits(), (-0.0f32).to_bits());
+    }
+
+    /// A [`Sum`] of none to five values is the exact sum of them, bit for bit, cancelling to +0 too.
+    #[test]
+    fn a_sum_of_few_values_is_the_exact_one() {
+        let mut m = Made::new(17);
+        for round in 0..20000u32 {
+            let (mut sum, mut exact, mut last) = (Sum::default(), Exact::default(), 0.0);
+            for _ in 0..round % 6 {
+                let x = match m.below(5) {
+                    0 => -last,
+                    1 => m.tie(-1.0, 1.0),
+                    2 => [0.0, -0.0, 1.0e-45, -1.0e-40, 0.5][m.below(5) as usize],
+                    _ => f32::from_bits(0x3000_0000 + m.below(0x1e00_0000)) * if m.chance(1, 2) { -1.0 } else { 1.0 },
+                };
+                last = x;
+                sum.add(x);
+                exact.add(x, 1);
+            }
+            assert_eq!(sum.sum().to_bits(), exact.sum().to_bits(), "round {round}");
+        }
     }
 
     /// Known means: one value is itself, ties go to the even neighbour, the sum past the

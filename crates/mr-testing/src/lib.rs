@@ -29,8 +29,8 @@ use mr_core::{
 use mr_parts::{Fed, Feeder, image::Image};
 
 mr_core::roles! {
-    in { camera, changes, hits, lights, materials, query, share, sky, view, volume }
-    out { out, camera, colour, hits, query, share, volume }
+    in { camera, changes, direct, hits, lights, materials, query, share, side, sky, surface, view, volume }
+    out { out, camera, colour, direct, hits, query, share, side, surface, volume }
 }
 
 /// The pipelines the tests state for themselves, beside the shipped ones: [`plain`].
@@ -181,7 +181,8 @@ pub fn wired(instances: &[(&str, &str)], edges: &[(&str, &str)], more: impl FnOn
 }
 
 /// The stages of a spine, wired: `cam` sees from `view`, `store` holds the world `cells`,
-/// `walk` casts `prim`'s rays through it and `shade` colours their hits, shown as `image`.
+/// `walk` casts `prim`'s rays through it and `shade` colours their hits, shown as `image`; what it
+/// asks beside the sky is the caller's to wire (its materials and lights, or [`lit`]).
 pub fn spine<'s>(
     s: &'s Pipeline, view: Input<'s>, cells: Input<'s>,
     (cam, store, walk, prim, shade): (impl Placed<'s>, impl Placed<'s>, impl Placed<'s>, impl Placed<'s>, impl Placed<'s>),
@@ -194,27 +195,52 @@ pub fn spine<'s>(
     prim.read(In::query, walk.out(Out::query));
     prim.read(In::view, view);
     shade.read(In::hits, prim.out(Out::hits));
-    shade.read(In::materials, cells);
-    shade.read(In::lights, cells);
     shade.read(In::sky, cells);
     shade.read(In::view, view);
     s.output(shade.out(Out::colour)).named("image");
 }
 
-/// Hands the shading `shade` the share of each of `lights` seen from a point, as `node` (a
-/// node instance `share` in `unit`) finds them for the hits of `prim` among what `walk` answers.
+/// Adds to `s` who says the colour of a surface, the light the world's lights bring straight there and
+/// that of its side, as `parts` say them (node instances `surface`, `direct` and `side` in `unit`) of
+/// the materials, the sky and the lights of `world`, and hands them to each of `askers`. The share of
+/// each light is the caller's to hand to `direct` ([`shared`]).
+pub fn lit<'s>(
+    s: &'s Pipeline, parts: (impl Part, impl Part, impl Part), unit: Option<Unit<'s>>, view: Input<'s>,
+    world: (Input<'s>, mr_core::pipeline::Output<'s>, mr_core::pipeline::Output<'s>), askers: &[NodeInstance<'s>],
+) -> [NodeInstance<'s>; 3] {
+    let (materials, sky, lights) = world;
+    let surface = placed(s.add(parts.0).instance().named("surface"), unit);
+    let direct = placed(s.add(parts.1).instance().named("direct"), unit);
+    let side = placed(s.add(parts.2).instance().named("side"), unit);
+    surface.read(In::materials, materials);
+    direct.read(In::lights, lights.clone());
+    side.read(In::sky, sky);
+    side.read(In::lights, lights);
+    for instance in [surface, direct, side] {
+        instance.read(In::view, view);
+    }
+    for asker in askers {
+        asker.read(In::surface, surface.out(Out::surface));
+        asker.read(In::direct, direct.out(Out::direct));
+        asker.read(In::side, side.out(Out::side));
+    }
+    [surface, direct, side]
+}
+
+/// Hands `asker`, who sums the lights' light, the share of each of `lights` seen from a point, as `node`
+/// (a node instance `share` in `unit`) finds them for the hits of `prim` among what `walk` answers.
 pub fn shared<'s>(
     s: &'s Pipeline, node: impl Part, unit: Option<Unit<'s>>, view: Input<'s>, lights: impl Into<mr_core::pipeline::Output<'s>>,
-    (cam, walk, prim, shade): (impl Placed<'s>, impl Placed<'s>, impl Placed<'s>, impl Placed<'s>),
+    (cam, walk, prim, asker): (impl Placed<'s>, impl Placed<'s>, impl Placed<'s>, impl Placed<'s>),
 ) -> NodeInstance<'s> {
-    let (cam, walk, prim, shade) = (cam.instance(), walk.instance(), prim.instance(), shade.instance());
+    let (cam, walk, prim, asker) = (cam.instance(), walk.instance(), prim.instance(), asker.instance());
     let share = placed(s.add(node).instance().named("share"), unit);
     share.read(In::hits, prim.out(Out::hits));
     share.read(In::view, view);
     share.read(In::camera, cam.out(Out::camera));
     share.read(In::lights, lights);
     share.read(In::query, walk.out(Out::query));
-    shade.read(In::share, share.out(Out::share));
+    asker.read(In::share, share.out(Out::share));
     share
 }
 

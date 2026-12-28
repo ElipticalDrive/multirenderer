@@ -12,7 +12,7 @@ use mr_parts::parts::{
     TrianglesQuery, ViewCamera, VolumeQuery,
 };
 
-mr_core::roles! { in { camera, levels, pictures, query } }
+mr_core::roles! { in { camera, levels, lights, materials, pictures, query } }
 
 const SIDE: u32 = 33;
 
@@ -34,6 +34,8 @@ fn scene(asked: bool, levels: bool) -> BuiltPipeline {
         let prim = s.add(QueryHits::PixelRays).named("prim");
         let shade = s.add(Shading::MaterialShade).named("shade");
         spine(s, view, cells, (cam, store, walk, prim, shade));
+        shade.materials(cells);
+        shade.lights(cells);
         shade.pictures(cells);
         if levels {
             let lv = s.add(PicturesLevels::PictureLevels).named("lv");
@@ -114,13 +116,21 @@ fn shaded(shader: Nodes, asked: bool, gpu: bool) -> BuiltPipeline {
         if ports.contains(&"query") {
             shade.read(In::query, walk.query);
         }
-        if ports.contains(&"share") {
-            mr_testing::shared(s, LightShares::LightRays, unit, view, cells, (cam, walk, prim, shade));
+        // Who reads the levels: the shader itself, or who says a surface's colour to one asking it.
+        let mut reads = shade;
+        if ports.contains(&"surface") {
+            let [surface, direct, _] = mr_testing::lit(s, crate::LIT, unit, view, (cells, cells.into(), cells.into()), &[shade]);
+            mr_testing::shared(s, LightShares::LightRays, unit, view, cells, (cam, walk, prim, direct));
+            surface.read(In::pictures, cells);
+            reads = surface;
+        } else {
+            shade.read(In::materials, cells);
+            shade.read(In::lights, cells);
         }
         if asked {
             let lv = s.add(PicturesLevels::PictureLevels).named("lv");
             lv.pictures(cells);
-            shade.read(In::levels, lv.levels);
+            reads.read(In::levels, lv.levels);
         }
     })
 }

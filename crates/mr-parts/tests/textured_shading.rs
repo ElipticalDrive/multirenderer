@@ -10,11 +10,11 @@ use mr_core::{BuiltPipeline, CompiledPipeline};
 use mr_parts::{Fed, Feeder};
 use mr_testing::{built, placed, recorded, spine};
 use mr_parts::parts::{
-    ArrivingLights, ChangesVolume, LightShares, LitShading, MappedQuery, QueryHits, QueryPair,
-    TrianglesQuery, ViewCamera, VolumeQuery,
+    ArrivingLights, ChangesVolume, DirectLights, LightShares, LitShading, MappedQuery, QueryHits,
+    QueryPair, SideLights, SurfaceColours, TrianglesQuery, ViewCamera, VolumeQuery,
 };
 
-mr_core::roles! { in { transmission, query } out { share } }
+mr_core::roles! { in { direct, pictures, query, side, surface, transmission } out { direct, side, surface } }
 
 const SIDE: u32 = 33;
 const MIDDLE: usize = (SIDE / 2 * SIDE + SIDE / 2) as usize;
@@ -24,14 +24,18 @@ const STRENGTH: f32 = 0.4;
 /// The ambient light's, in each colour.
 const AMBIENT: f32 = 0.4;
 
-/// Of a way of showing it: its walk, rays, shares of the light and shading.
-type Parts = (VolumeQuery, QueryHits, LightShares, LitShading);
+/// Of a way of showing it: its walk, rays, shares of the light and shading, and who says a surface's
+/// colour, the lights' light and the side's.
+type Parts = (VolumeQuery, QueryHits, LightShares, LitShading, (SurfaceColours, DirectLights, SideLights));
+
+/// The references of those three.
+const REFERENCES: (SurfaceColours, DirectLights, SideLights) = (SurfaceColours::SurfaceReference, DirectLights::DirectReference, SideLights::SideReference);
 
 /// The ways of showing it: name, parts, whether on the GPU.
 const WAYS: [(&str, Parts, bool); 3] = [
-    ("reference", (VolumeQuery::BruteWalk, QueryHits::PixelRays, LightShares::ShareReference, LitShading::LitReference), false),
-    ("cpu", (VolumeQuery::Dda, QueryHits::Primary, LightShares::LightRays, LitShading::LitShade), false),
-    ("gpu", (VolumeQuery::Dda, QueryHits::Primary, LightShares::LightRays, LitShading::LitShade), true),
+    ("reference", (VolumeQuery::BruteWalk, QueryHits::PixelRays, LightShares::ShareReference, LitShading::LitReference, REFERENCES), false),
+    ("cpu", (VolumeQuery::Dda, QueryHits::Primary, LightShares::LightRays, LitShading::LitShade, crate::LIT), false),
+    ("gpu", (VolumeQuery::Dda, QueryHits::Primary, LightShares::LightRays, LitShading::LitShade, crate::LIT), true),
 ];
 
 /// The feed of the world whose pictures differ by side (blocks at x = 0, 2, 4 of materials 1, 2,
@@ -52,7 +56,7 @@ fn lit(path: &str) -> Option<mr_parts::NewFeed> {
 }
 
 /// The world of [`lit`] seen from `eye` looking at `at` by `parts` (a way's walk, rays,
-/// shares and shading), the view requesting textures where `textures`, pictures fed where `pictures`.
+/// shares, shading and light), the view requesting textures where `textures`, pictures fed where `pictures`.
 fn scene(eye: [f32; 3], at: [f32; 3], parts: Parts, gpu: bool, textures: bool, pictures: bool) -> BuiltPipeline {
     built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]));
@@ -69,8 +73,10 @@ fn scene(eye: [f32; 3], at: [f32; 3], parts: Parts, gpu: bool, textures: bool, p
         let (walk, prim, shade) = (placed(s.add(parts.0).named("walk"), unit), placed(s.add(parts.1).named("prim"), unit), placed(s.add(parts.3).named("shade"), unit));
         spine(s, view, cells, (cam, store, walk, prim, shade));
         shade.camera(cam.camera);
-        mr_testing::shared(s, parts.2, unit, view, cells, (cam, walk, prim, shade));
+        let [surface, direct, _] = mr_testing::lit(s, parts.4, unit, view, (cells, cells.into(), cells.into()), &[shade.instance()]);
+        mr_testing::shared(s, parts.2, unit, view, cells, (cam, walk, prim, direct));
         if pictures {
+            surface.read(In::pictures, cells);
             shade.pictures(cells);
         }
     })
@@ -220,13 +226,13 @@ impl Meshed<'_> {
             prim.query(join.query);
             prim.view(view);
             shade.hits(prim.hits);
-            shade.materials(cells);
             shade.sky(cells);
-            shade.lights(cells);
             shade.pictures(cells);
             shade.view(view);
             shade.camera(cam.camera);
-            let share = mr_testing::shared(s, parts.2, unit, view, cells, (cam, join, prim, shade));
+            let [surface, direct, side] = mr_testing::lit(s, parts.4, unit, view, (cells, cells.into(), cells.into()), &[shade.instance()]);
+            surface.read(In::pictures, cells);
+            let share = mr_testing::shared(s, parts.2, unit, view, cells, (cam, join, prim, direct));
             if self.also == "transparency" {
                 share.read(In::transmission, cells);
                 shade.transmission(cells);
@@ -234,13 +240,13 @@ impl Meshed<'_> {
             }
             if self.also == "bounces" {
                 let brought = s.add(BRINGING[way]).named("brought");
-                brought.materials(cells);
                 brought.sky(cells);
-                brought.lights(cells);
+                brought.instance().read(In::surface, surface.out(Out::surface));
+                brought.instance().read(In::direct, direct.out(Out::direct));
+                brought.instance().read(In::side, side.out(Out::side));
                 brought.pictures(cells);
                 brought.view(view);
                 brought.query(join.query);
-                brought.share(share.out(Out::share));
                 shade.arriving(brought.arriving);
             }
             s.output(shade.colour).named("image");
@@ -477,7 +483,7 @@ fn through_half_a_pane(x: f64, media: bool, [shade, seen]: [&str; 2], gpu: bool)
     let mut g = mr_testing::pipeline("spine-lit-medium view.transparency=1 view.textures=1 view.lighting=0");
     let pose = [("x", x), ("y", 0.5), ("z", -2.0), ("tx", x), ("ty", 0.5), ("tz", 0.5), ("shift", 0.0), ("media", f64::from(u8::from(media)))];
     pose.into_iter().for_each(|(f, v)| mr_testing::set_field(&mut g, "view", f, Some(v)));
-    let more = [("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "share.transmission"), ("world", "share.pictures")];
+    let more = [("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "surface.pictures"), ("world", "share.transmission"), ("world", "share.pictures")];
     g.edges.extend(more.map(|(from, to)| mr_testing::link(from, to)));
     mr_testing::instance_mut(&mut g, "shade").node = shade.into();
     mr_testing::instance_mut(&mut g, "seen").node = seen.into();

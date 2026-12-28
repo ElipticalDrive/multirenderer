@@ -3,7 +3,7 @@
 use crate::edges::{
     arriving_light::Arriving,
     camera_data::View,
-    light_share, ray_query,
+    ray_query,
 };
 use crate::light_at::{Told, told_wgsl};
 use crate::nodes::arriving_lights;
@@ -35,14 +35,10 @@ impl NodeInstance {
 }
 
 pub fn node() -> Node {
-    // It brings nothing with a feature: no pictures, no textures of the lights, no hit's place in
-    // the texture map, the shares one number.
+    // It brings nothing with a feature: no pictures, no hit's place in the texture map.
     let mut inputs = arriving_lights::ports();
-    inputs.retain(|p| ![In::pictures, In::transmission, In::light_textures].iter().any(|role| role.name() == p.name));
-    for plain in [ray_query::port(In::query), light_share::port(In::share)] {
-        let at = inputs.iter().position(|p| p.name == plain.name).expect("an input of every node of the type");
-        inputs[at] = plain;
-    }
+    inputs.retain(|p| ![In::pictures, In::transmission, In::query].iter().any(|role| role.name() == p.name));
+    inputs.push(ray_query::port(In::query));
     NodeInstance::node("scalar", Node {
         inputs,
         outputs: vec![arriving_lights::arriving()],

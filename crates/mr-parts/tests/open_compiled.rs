@@ -130,14 +130,13 @@ fn shadowed(query: &str) -> BuiltPipeline {
         prim.camera(cam.camera);
         prim.query(walk.query);
         shade.hits(prim.hits);
-        shade.materials(world);
         shade.sky(world);
-        shade.lights(light.lights);
         shade.camera(cam.camera);
         let caster = if query == "walk" { walk } else { plain };
         shade.query(caster.query);
         shade.transmission(world);
-        mr_testing::shared(s, LightShares::LightRays, None, view, light.lights, (cam, caster, prim, shade)).read(In::transmission, world);
+        let [_, direct, _] = mr_testing::lit(s, crate::LIT, None, view, (world, world.into(), light.lights.into()), &[shade.instance()]);
+        mr_testing::shared(s, LightShares::LightRays, None, view, light.lights, (cam, caster, prim, direct)).read(In::transmission, world);
         prim.view(view);
         shade.view(view);
         s.output(shade.colour).named("image");

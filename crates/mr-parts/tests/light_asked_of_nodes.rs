@@ -16,7 +16,7 @@ use mr_parts::parts::{
 
 mr_core::roles! {
     in {
-        camera, hits, lights, materials, query, share, sky, transmission, view, arriving, openness,
+        camera, hits, levels, lights, pictures, query, share, sky, transmission, view, arriving, openness,
     }
     out { samples, share, arriving, openness }
 }
@@ -167,7 +167,7 @@ fn what_a_provider_does_not_read_is_not_made() {
 }
 
 /// What feeds an input of a shading that exists only with a feature is not made without it: here
-/// the levels of pictures, on the CPU built together or not, the shading's shares found as before.
+/// the levels of pictures, asked by who says a surface's colour, on the CPU built together or not.
 #[test]
 fn what_feeds_a_shading_s_feature_is_not_made_without_it() {
     let lib = mr_parts::library();
@@ -182,10 +182,12 @@ fn what_feeds_a_shading_s_feature_is_not_made_without_it() {
             mr_testing::spine(s, view, world, (cam, store, walk, prim, shade));
             shade.camera(cam.camera);
             shade.pictures(world);
-            mr_testing::shared(s, LightShares::LightRays, None, view, world, (cam, walk, prim, shade));
+            let [surface, direct, _] = mr_testing::lit(s, crate::LIT, None, view, (world, world.into(), world.into()), &[shade.instance()]);
+            surface.read(In::pictures, world);
+            mr_testing::shared(s, LightShares::LightRays, None, view, world, (cam, walk, prim, direct));
             let levels = s.add(PicturesLevels::PictureLevels).named("levels");
             levels.pictures(world);
-            shade.levels(levels.levels);
+            surface.read(In::levels, levels.levels);
         })
     };
     for (on, fuse) in [(0, false), (0, true), (1, false), (1, true)] {
@@ -265,16 +267,15 @@ fn a_changed_reach_changes_a_technique_and_its_reference_alike() {
             asked.read(In::view, view);
             asked.read(In::query, walk.query);
             if given == Out::arriving {
-                asked.read(In::materials, world);
                 asked.read(In::sky, world);
-                asked.read(In::lights, world);
+                let [_, direct, _] = mr_testing::lit(s, crate::LIT, None, view, (world, world.into(), world.into()), &[asked]);
                 let share = s.add(LightShares::LightRays).named("share");
                 share.hits(prim.hits);
                 share.view(view);
                 share.camera(cam.camera);
                 share.lights(world);
                 share.query(walk.query);
-                asked.read(In::share, share.share);
+                direct.read(In::share, share.share);
             }
             let read = s.add(probe).named("read");
             read.read(taken, asked.out(given));

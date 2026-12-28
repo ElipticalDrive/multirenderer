@@ -34,6 +34,8 @@ fn scene(camera: ViewCamera, asked: &[&str], gpu: bool) -> BuiltPipeline {
         let prim = placed(s.add(QueryHits::Primary).named("prim"), unit);
         let shade = s.add(Shading::MaterialShade).named("shade");
         mr_testing::spine(s, view, cells, (cam, store, walk, prim, shade));
+        shade.materials(cells);
+        shade.lights(cells);
         shade.pictures(cells);
         if asked.contains(&"mip_levels") {
             let lv = s.add(PicturesLevels::PictureLevels).named("lv");

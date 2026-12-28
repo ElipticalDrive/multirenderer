@@ -287,7 +287,7 @@ pub fn of<S: Set>(hits: &[Hit<S>]) -> Value {
     Arc::new(HitField::of(S::BITS, hits))
 }
 
-/// The field `v` as built code reads it: its hits as `Hit<S>` ([`viewed`]).
+/// The field `v` as its hits, each a `Hit<S>` ([`viewed`]).
 pub fn view<S: Set>(v: &Value) -> &[Hit<S>] {
     match viewed::<S>(v.layout, Words::Shared(&v.words)) {
         Viewed::Shared(h) => h,
@@ -303,10 +303,42 @@ pub fn view_mut<S: Set>(f: &mut HitField) -> &mut [Hit<S>] {
     }
 }
 
-/// The hit at index `i` of a field as built code views it.
-#[inline]
-pub fn at<S>(v: &[Hit<S>], i: usize) -> &Hit<S> {
-    &v[i]
+/// How built code reads a field whose hits hold the parts of `S`, the set in the path itself
+/// ([`read_by`]): what reads hits of whatever set they are of ([`Each`]) says none itself.
+pub struct Of<S>(std::marker::PhantomData<S>);
+
+impl<S: Set> Of<S> {
+    /// The field `v` as built code reads it: its hits as `Hit<S>` ([`viewed`]).
+    pub fn view(v: &Value) -> &[Hit<S>] {
+        view(v)
+    }
+    /// The hit at index `i` of a field as built code views it.
+    #[inline]
+    pub fn at(v: &[Hit<S>], i: usize) -> &Hit<S> {
+        &v[i]
+    }
+}
+
+/// The parts hits declare, each by its type's own name, for the paths [`read_by`] writes.
+pub mod named {
+    super::super::declared!(holdings_names);
+}
+
+/// The code of the native API of a field whose hits hold the parts set in `bits`: how it is read,
+/// by the path of [`Of`] with that set, a part not held left unnamed (`Skip`). Written once per set.
+pub fn read_by(bits: mr_core::PartBits) -> &'static str {
+    static WRITTEN: OnceLock<Mutex<HashMap<mr_core::PartBits, &'static str>>> = OnceLock::new();
+    const NAMES: &[&str] = super::declared!(part_names);
+    let mut written = WRITTEN.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
+    written.entry(bits).or_insert_with(|| {
+        let set = NAMES.iter().enumerate().rev().fold("::mr_core::Nil".to_string(), |rest, (b, name)| {
+            match bits & 1 << b {
+                0 => format!("::{}::named::parts::Skip<{rest}>", module_path!()),
+                _ => format!("::mr_core::Has<::{}::named::parts::{name},{rest}>", module_path!()),
+            }
+        });
+        String::leak(format!("{}::Of::<{set}>::{{view, at}}", module_path!()))
+    })
 }
 
 /// Its number of hits.

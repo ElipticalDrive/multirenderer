@@ -64,6 +64,15 @@ pub struct Spot {
     pub steps: Strides,
 }
 
+impl Spot {
+    /// On a surface of `material`, nothing more of it said: all a surface is asked with where no
+    /// texture is asked for (the feature `textures`).
+    #[inline]
+    pub fn of(material: u16) -> Spot {
+        Spot { material, ..Spot::default() }
+    }
+}
+
 /// [`Spot`] in WGSL, its parts in one row: `cone` the footprint's width and spread, `picture` and `at` as
 /// [`InPicture`], `steps` along (xy) and across (zw).
 pub(crate) const WGSL: &str = "struct Spot { material: u32, side: u32, place: vec2<f32>, t: f32, dir: vec3<f32>, n: vec3<f32>, cone: vec2<f32>, picture: u32, at: vec2<f32>, stretch: vec2<f32>, steps: vec4<f32> }

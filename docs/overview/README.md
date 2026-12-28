@@ -17,8 +17,8 @@ This is a whole one, [`spine`](../../crates/mr-parts/pipelines/spine.rs):
 //! them go on through surfaces letting light through.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ArrivingLights, ChangesVolume, LightShares, LitShading, QueryHits, SkyOpennesses, ViewCamera,
-    VolumeQuery,
+    ArrivingLights, ChangesVolume, DirectLights, LightShares, LitShading, QueryHits, SideLights,
+    SkyOpennesses, SurfaceColours, ViewCamera, VolumeQuery,
 };
 
 /// The renderer.
@@ -36,6 +36,9 @@ impl Build for Renderer {
         let prim = s.add(QueryHits::Primary).named("prim");
         let share = s.add(LightShares::LightRays).named("share");
         let openness = s.add(SkyOpennesses::AmbientOcclusion).named("openness");
+        let surface = s.add(SurfaceColours::MaterialColour).named("surface");
+        let direct = s.add(DirectLights::LightsSummed).named("direct");
+        let side = s.add(SideLights::SkySide).named("side");
         let arriving = s.add(ArrivingLights::BounceRays).named("arriving");
         let shade = s.add(LitShading::LitShade).named("shade");
         cam.view(view);
@@ -52,21 +55,28 @@ impl Build for Renderer {
         openness.query(walk.query);
         openness.transmission(world);
         openness.view(view);
-        arriving.materials(world);
+        surface.materials(world);
+        surface.view(view);
+        direct.lights(world);
+        direct.light_textures(world);
+        direct.share(share.share);
+        direct.view(view);
+        side.sky(world);
+        side.lights(world);
+        side.view(view);
         arriving.sky(world);
-        arriving.lights(world);
-        arriving.light_textures(world);
+        arriving.surface(surface.surface);
+        arriving.direct(direct.direct);
+        arriving.side(side.side);
         arriving.query(walk.query);
-        arriving.share(share.share);
         arriving.transmission(world);
         arriving.view(view);
         shade.hits(prim.hits);
-        shade.materials(world);
         shade.sky(world);
-        shade.lights(world);
-        shade.light_textures(world);
+        shade.surface(surface.surface);
+        shade.direct(direct.direct);
+        shade.side(side.side);
         shade.camera(cam.camera);
-        shade.share(share.share);
         shade.openness(openness.openness);
         shade.arriving(arriving.arriving);
         shade.query(walk.query);
@@ -80,8 +90,9 @@ impl Build for Renderer {
 
 It places parts, hands each the values it reads, and says what comes out. `cam` turns the view into
 a camera, `store` keeps the world's cells, `walk` follows a ray through them, `prim` casts a ray for
-each pixel, `share` casts more from what those hit towards the lights, and `shade` colours it by the
-light that gets there. `openness` and `arriving` find light in other ways and
+each pixel, `share` casts more from what those hit towards the lights, and `shade` colours it: the
+surface's own colour, which `surface` says, times the light there, which `direct` sums of the lights
+and `side` says of the sky. `openness` and `arriving` find light in other ways and
 [run only when asked for](combinations.md#light-found-in-other-ways). Each part is a *node
 instance*; the technique it is made of is a *node*, a value of its type of node such as
 `VolumeQuery::Dda`, called `dda` outside the pipeline's code.

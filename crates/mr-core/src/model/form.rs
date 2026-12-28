@@ -57,6 +57,9 @@ pub struct Formed {
     pub choices: bool,
     /// Its node instance's timer.
     pub timer: bool,
+    /// The native API whose code of it is its path alone: its node instance, which chooses by its
+    /// knobs ([`Knobs::with`](fn@crate::Knobs::with)), whatever features it is made with.
+    pub by_path: Option<&'static str>,
 }
 
 /// The edge type of the input of role `ROLE` (the role as a number) of the roles it is
@@ -147,7 +150,7 @@ impl Node {
                 apis: apis.iter().copied().filter(|of| if form.timer { *of == api } else { !form.writes || has(of, name) }).collect(),
                 chooses: form.chooses,
                 pure: !form.timer,
-                formed: Some(Formed { extent: form.extent, choices: form.choices, timer: form.timer }),
+                formed: Some(Formed { extent: form.extent, choices: form.choices, timer: form.timer, by_path: code.map(|_| api) }),
                 ..FnDecl::new(name, domain)
             });
         }

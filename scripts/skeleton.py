@@ -267,9 +267,17 @@ def port(contract, side, role, carried, optional, has):
     return f"{maker}({side}::{role}){''.join(calls)}"
 
 
+def closure(module):
+    """The trait of the edge type of one closure whose module `module` is, all of it stated by `closure!`; else None."""
+    texts = (s.text for s in sources() if s.module == module)
+    return next((m[1] for t in texts for m in re.finditer(r"\bclosure! \{.*?\btrait (\w+)", t, re.S)), None)
+
+
 def called(carried):
     """Whether a value of `carried` is open functions, which its readers call."""
     module, _, name = carried.split("<")[0].rpartition("::")
+    if name == "Value" and closure(module):
+        return True
     return any(s.module == module and re.search(rf"\bpub type {name} = [^;]*\bdyn ", s.text) for s in sources())
 
 
@@ -278,6 +286,7 @@ def asked(carried, optional):
     else as its finished value."""
     module, _, name = carried.split("<")[0].rpartition("::")
     dyn = [m for s in sources() if s.module == module for m in re.findall(rf"\bcalled!\({name}, (\w+)\)", s.text)]
+    dyn += [t for t in [closure(module)] if t and name == "Value"]
     one = f"impl {module}::{dyn[0]}" if dyn else f"&{carried}"
     return f"Option<{one}>" if optional else one
 

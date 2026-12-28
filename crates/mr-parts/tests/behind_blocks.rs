@@ -79,13 +79,14 @@ fn picture(lib: &mr_core::Library, store: Option<Nodes>, (taken, given): (In, Ou
         }
         for instance in [share, shade] {
             instance.read(In::hits, prim.out(Out::hits));
-            instance.read(In::lights, world);
             instance.read(In::pictures, world);
             instance.read(In::transmission, world);
         }
-        shade.read(In::materials, world);
+        share.read(In::lights, world);
         shade.read(In::sky, world);
-        shade.read(In::share, share.out(Out::share));
+        let [surface, direct, _] = mr_testing::lit(s, crate::LIT, None, view, (world, world.into(), world.into()), &[shade]);
+        surface.read(In::pictures, world);
+        direct.read(In::share, share.out(Out::share));
         s.output(shade.out(Out::colour)).named("image");
     });
     let mut all = mr_parts::worlds();
@@ -175,10 +176,9 @@ fn asked(technique: Nodes, (probe, taken, given): (Nodes, In, Out), feed: fn(&st
         share.read(In::transmission, world);
         found.read(In::transmission, world);
         if given == Out::arriving {
-            found.read(In::materials, world);
             found.read(In::sky, world);
-            found.read(In::lights, world);
-            found.read(In::share, share.out(Out::share));
+            let [_, direct, _] = mr_testing::lit(s, crate::LIT, None, view, (world, world.into(), world.into()), &[found]);
+            direct.read(In::share, share.out(Out::share));
         }
         read.read(taken, found.out(given));
         read.read(In::view, view);

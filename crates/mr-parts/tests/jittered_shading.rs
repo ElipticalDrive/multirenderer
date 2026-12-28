@@ -6,7 +6,7 @@ use mr_testing::{built, fed, run_stored, words};
 use std::collections::BTreeMap;
 use mr_parts::parts::{ChangesVolume, LightShares, LitShading, QueryHits, ViewCamera, VolumeQuery};
 
-mr_core::roles! { in { camera, query, view } out { hits, camera } }
+mr_core::roles! { in { camera, query, share, view } out { hits, camera } }
 
 const SCREEN: [u32; 2] = [256, 160];
 
@@ -43,11 +43,10 @@ fn lit(cast: Rays, points: &str) -> BuiltPipeline {
         let shade = s.add(LitShading::LitShade).named("shade");
         shade.hits(rays.out(Out::hits));
         shade.view(view);
-        shade.materials(world);
         shade.sky(world);
-        shade.lights(world);
         shade.camera(seen_by());
-        shade.share(share.share);
+        let [_, direct, _] = mr_testing::lit(s, crate::LIT, None, view, (world, world.into(), world.into()), &[shade.instance()]);
+        direct.read(In::share, share.share);
         s.output(shade.colour).named("image");
     })
 }

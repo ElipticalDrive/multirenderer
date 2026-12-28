@@ -42,16 +42,17 @@ target/release/multirenderer run toned --world=forest \
 
 ## Light found in other ways
 
-What `shade` adds up is found by nodes of their own, so each part is exchanged alone. `share` says
-how much of each light a point sees. Two more are asked only when the view requests their [feature](features.md): `openness` says how much of the
+What `shade` adds up is found by nodes of their own, so each part is exchanged alone. `surface` says
+the colour a surface has itself, `side` the light of the side it looks to, and `direct` what the
+lights bring straight there, by how much of each `share` says a point sees. Two more are asked only when the view requests their [feature](features.md): `openness` says how much of the
 sky the surfaces near a point leave open, and `arriving` what light other surfaces send there.
 
 | `view.occlusion=1` | `view.bounces=1` |
 |---|---|
 | ![The forest with its corners and crevices darkened](pictures/ambient-occlusion.webp) | ![The forest brightened by light bounced between its surfaces](pictures/bounced-light.webp) |
 
-The light arriving is itself lit by the shares of `share`: another technique put there lights the
-bounces too, though neither is written with the other in mind. With both
+The light arriving is itself found by `surface`, `side` and `direct`: another technique put in the
+place of one of them serves the bounces too, though neither is written with the other in mind. With both
 features asked, only the bounces are done, as occlusion is an approximation of them. With
 `view.transparency=1` both go on through what lets light through, as the shares do: the bed of a
 lake is open to the sky as far as the water lets its light through.

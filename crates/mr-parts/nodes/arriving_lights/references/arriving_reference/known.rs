@@ -1,20 +1,23 @@
 //! Known answers, derived by hand from a look given here (not any world's): a query answering only
 //! bounce rays (t up to 8) from points at x < 1, each with a hit at t = 0 on cell (0, 0, 3)'s +z, so
 //! the bounce brings the same whatever direction is drawn, in every run, and its hit point is where
-//! the bounce leaves; one light towards +z of strength (0.5, 0.25, 1), its share told by the point.
+//! the bounce leaves; what the lights bring there told by the point.
 //! Factors are powers of two and their sums, so every product is exact.
 use std::sync::Arc;
 
 use crate::edges::{
     arriving_light::Value,
     camera_data::View,
-    light_share::{self, Shares},
+    direct_light::{self, Direct},
     ray_query::{self, Exit, Full, Hit, RayQuery, Reach},
+    side_light::{self, Side},
+    surface_colour::{self, Surface},
     the_world::{
-        lighting::{lights::{self, Light}, sky::Lights},
-        materials::{self, Material, pictures::{self, Textures}, transmission::{self, Transmission}},
+        lighting::sky::Lights,
+        materials::{pictures::{self, Textures}, transmission::{self, Transmission}},
     },
 };
+use crate::spot::Spot;
 use mr_core::Ray;
 use mr_core::known::{Expect, KnownRun, Known, given};
 
@@ -34,18 +37,35 @@ impl RayQuery<Full> for Floor {
     }
 }
 
-/// The share of the light at the points a bounce may meet something at: y tells them apart.
+/// The colour of each material: 1 letting no light through, 2 (water, white) half of it.
+struct Coloured;
+
+impl Surface for Coloured {
+    fn colour(&self, at: &Spot) -> [f32; 3] {
+        [[0.5, 0.25, 1.0], [1.0; 3]][usize::from(at.material) - 1]
+    }
+}
+
+/// The light of the side looked to: [`SKY`]'s.
+struct Falls;
+
+impl Side for Falls {
+    fn side(&self, _: [f32; 3], n: [f32; 3], _: [u32; 2]) -> [f32; 3] {
+        [SKY.side(n); 3]
+    }
+}
+
+/// What the lights bring to the points a bounce may meet something at: y tells them apart.
 struct Told;
 
-impl Shares for Told {
-    fn share<const N: usize>(&self, p: [f32; 3], which: usize, _: [u32; 2]) -> [f32; N] {
-        let met = which == 0 && (p[2] == 4.0 || p[2] == 4.0 + 1.0 / 1024.0);
-        light_share::numbers(if !met { [1024.0; 3] } else if p[1] == 0.5 { [0.0; 3] } else { [0.5, 0.25, 0.75] })
+impl Direct for Told {
+    fn direct(&self, p: [f32; 3], n: [f32; 3], _: [u32; 2]) -> [f32; 3] {
+        let met = n == [0.0, 0.0, 1.0] && (p[2] == 4.0 || p[2] == 4.0 + 1.0 / 1024.0);
+        if !met { [1024.0; 3] } else if p[1] == 0.5 { [0.0; 3] } else { [0.25, 0.0625, 0.75] }
     }
 }
 
 const SKY: Lights = Lights { sky: [0.5, 0.25, 0.125], sides: [0.5, 0.25, 1.0, 0.125, 0.75, 0.375] };
-const LIGHT: Light = Light::direction([0.0, 0.0, 1.0], [0.5, 0.25, 1.0], 1.0, 0.0);
 
 /// What is met by the rays asked for the truth: nothing; all heading to +x, a wall facing -x; all
 /// heading up, a lid 100 away, past the reach of the one ray drawn, facing down.
@@ -80,18 +100,28 @@ impl RayQuery<Full> for Shape {
     }
 }
 
-/// The materials: 1 letting no light through, 2 (water, white) half of it.
-fn list() -> materials::Value {
-    Arc::new([[0.5, 0.25, 1.0], [1.0; 3]].map(|colour| Material { colour }).to_vec())
+/// Half of a light shining straight up of strength (0.5, 0.25, 1), wherever asked: what looks down
+/// takes it.
+struct FromBelow;
+
+impl Direct for FromBelow {
+    fn direct(&self, _: [f32; 3], n: [f32; 3], _: [u32; 2]) -> [f32; 3] {
+        [0.25, 0.125, 0.5].map(|c| c * (-n[1]).max(0.0))
+    }
 }
 
-/// Half of every light, wherever asked.
-struct Half;
-
-impl Shares for Half {
-    fn share<const N: usize>(&self, _: [f32; 3], _: usize, _: [u32; 2]) -> [f32; N] {
-        [0.5; N]
-    }
+/// The inputs: what the lights bring and what a ray meets, the same in every case beside them.
+fn inputs(direct: direct_light::Value, query: ray_query::Value) -> Vec<Option<mr_core::Value>> {
+    vec![
+        given(View::EMPTY),
+        given(SKY),
+        given(Arc::new(Coloured) as surface_colour::Value),
+        given(direct),
+        given(Arc::new(Falls) as side_light::Value),
+        given(query),
+        given(Arc::new(Textures::default()) as pictures::Value),
+        given(Arc::new([0.0, 0.5].map(|share| Transmission { share }).to_vec()) as transmission::Value),
+    ]
 }
 
 /// The one direction's light under the low lid: its mean over 4096 pixels is, within four
@@ -117,17 +147,7 @@ fn low(up: [f32; 3], [lid, sky]: [[f32; 3]; 2]) -> Known {
 /// whatever the pixel and in each of three runs.
 fn truly(name: &'static str, shape: fn() -> Shape, asked: Vec<([f32; 3], [f32; 3])>) -> Known {
     let run = |asked: Vec<([f32; 3], [f32; 3])>| KnownRun {
-        inputs: vec![
-            given(View::EMPTY),
-            given(list()),
-            given(SKY),
-            given(Arc::new(vec![Light::direction([0.0, -1.0, 0.0], [0.5, 0.25, 1.0], 1.0, 0.0)]) as lights::Value),
-            None,
-            given(Arc::new(ray_query::Kept(shape())) as ray_query::Value),
-            given(Arc::new(Half) as light_share::Value),
-            given(Arc::new(Textures::default()) as pictures::Value),
-            given(Arc::new([0.0, 0.5].map(|share| Transmission { share }).to_vec()) as transmission::Value),
-        ],
+        inputs: inputs(Arc::new(FromBelow), Arc::new(ray_query::Kept(shape()))),
         expect: vec![None, Some(Expect::asked(move |v: &Value| {
             let wrong = |&(n, want): &([f32; 3], [f32; 3])| {
                 let got = v.arriving([0.0; 3], n, [3, 5]);
@@ -161,15 +181,13 @@ fn beds() -> [Known; 2] {
     ]
 }
 
-/// The answers, a light's share seen per colour where `coloured`.
-fn answers_of(coloured: bool) -> Vec<Known> {
+pub fn answers() -> Vec<Known> {
     let before = 4.0 - 1.0 / 1024.0;
     // The bounce leaves from z 4 - 1/1024 and meets cell (0, 0, 3) there, oriented +z: its side's
-    // 0.75, so its colour (0.5, 0.25, 1) times that; of the light nothing at y 0.5; at y 0.25 its
-    // colour times the strength (0.25, 0.0625, 1) times the share,
-    // (0.125, 0.015625, 0.75), or by its one number 0.5 (0.125, 0.03125, 0.5).
+    // 0.75, so its colour (0.5, 0.25, 1) times that; of the lights nothing at y 0.5; at y 0.25
+    // its colour times (0.25, 0.0625, 0.75), (0.125, 0.015625, 0.75).
     let dark = [0.375, 0.1875, 0.75];
-    let lit = if coloured { [0.5, 0.203125, 1.5] } else { [0.5, 0.21875, 1.25] };
+    let lit = [0.5, 0.203125, 1.5];
     // Of no orientation the direction is not turned: the bounce leaves from z 4 itself, what
     // it meets oriented +z again.
     let asked = move |v: &Value, [first, second]: [[f32; 3]; 2]| {
@@ -185,17 +203,7 @@ fn answers_of(coloured: bool) -> Vec<Known> {
         asked.iter().filter_map(wrong).collect()
     };
     let run = |there: bool, wants: [[f32; 3]; 2]| KnownRun {
-        inputs: vec![
-            given(View::EMPTY),
-            given(list()),
-            given(SKY),
-            given(Arc::new(vec![LIGHT]) as lights::Value),
-            None,
-            given(Arc::new(ray_query::Kept(Floor { there })) as ray_query::Value),
-            given(Arc::new(Told) as light_share::Value),
-            given(Arc::new(Textures::default()) as pictures::Value),
-            given(Arc::new([0.0, 0.5].map(|share| Transmission { share }).to_vec()) as transmission::Value),
-        ],
+        inputs: inputs(Arc::new(Told), Arc::new(ray_query::Kept(Floor { there }))),
         expect: vec![Some(Expect::asked(move |v| asked(v, wants)))],
     };
     let (up, none) = ([0.0, 1.0, 0.0], [0.0; 3]);
@@ -214,15 +222,4 @@ fn answers_of(coloured: bool) -> Vec<Known> {
         self::lid(true),
         low(up, [LID, SKY.sky]),
     ]
-}
-
-/// The answers of a node made with every feature.
-pub fn answers() -> Vec<Known> {
-    answers_of(true)
-}
-
-/// Those of a node made without coloured shadows: a share is one number.
-#[cfg(test)]
-pub fn grey() -> Vec<Known> {
-    answers_of(false)
 }

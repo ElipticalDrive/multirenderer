@@ -563,10 +563,14 @@ impl Node {
     /// have, by name, in their declared order: read from its code text there, which has a
     /// feature where a line chooses by it (`$with FEATURE`) or by a part read only with it
     /// (`$holds PORT.PART`, the port reading the part only with the feature). Code choosing by
-    /// neither is the same with the feature on and off. None where it gives no text there: a
+    /// neither is the same with the feature on and off. None where it gives no text there, or one that
+    /// is the paths of its functions alone ([`Formed::by_path`](field@crate::Formed::by_path)): a
     /// native API's code is then the node's object, which chooses by [`Knobs::with`].
     pub fn lacks(&self, api: &str) -> Vec<&'static str> {
         let Some(text) = self.code(api) else { return vec![] };
+        if self.functions.iter().any(|f| f.formed.is_some_and(|f| f.by_path == Some(api))) {
+            return vec![];
+        }
         let port = |name: &str| self.inputs.iter().chain(&self.outputs).find(|p| p.name == name);
         let mut had: Vec<&str> = vec![];
         for line in text.lines().map(str::trim) {
@@ -671,6 +675,29 @@ mod tests {
 
     fn maker() -> MakeInstance {
         instance_maker(|_| unreachable!())
+    }
+
+    /// A node whose native code is its functions' paths has there every feature its ports declare, as
+    /// the object those are of chooses by its knobs; its code as text elsewhere has those it names, and
+    /// so does native code it writes itself.
+    #[test]
+    fn functions_by_their_paths_lack_no_feature() {
+        const ON: crate::Feature = crate::Feature { name: "on", doc: "", concerns: &[] };
+        let form = || crate::Signature {
+            name: "f", called: Called::Plain, takes: vec![], gives: Some("o"), writes: false, afresh: false, chooses: None,
+            extent: false, choices: false, timer: false,
+        };
+        let ports = || Node {
+            inputs: vec![Port::of::<u32>("i").only_with(ON).optional()],
+            outputs: vec![Port::of::<u32>("o")],
+            code: vec![("text", "fn f() {}")],
+            ..Node::new(maker())
+        };
+        let by_path = ports().formed(vec![form()], "native", Some("own::f"));
+        assert_eq!((by_path.lacks("native"), by_path.lacks("text")), (vec![], vec!["on"]));
+        let mut written = ports();
+        written.code.push(("native", "own::f"));
+        assert_eq!(written.formed(vec![form()], "native", None).lacks("native"), ["on"]);
     }
 
     /// What the JSON beside a node's code says is stated there alone: each of it in the code is refused

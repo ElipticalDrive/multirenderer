@@ -63,6 +63,8 @@ fn scene(shader: Shading, levels: bool, asked: &[&str], most: Option<i32>, gpu: 
         let prim = placed(s.add(QueryHits::Primary).named("prim"), unit);
         let shade = placed(s.add(shader).named("shade"), unit);
         spine(s, view, cells, (cam, store, walk, prim, shade));
+        shade.materials(cells);
+        shade.lights(cells);
         shade.pictures(cells);
         if levels {
             let lv = s.add(PicturesLevels::PictureLevels).named("lv");

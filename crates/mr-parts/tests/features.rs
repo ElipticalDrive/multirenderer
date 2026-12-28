@@ -144,12 +144,9 @@ fn the_spine_lit_and_unlit_are_alike_on_cpu_and_gpu() {
     let (lit_without, unlit_without) = (&lit_p.features()[0].left_out, &unlit_p.features()[0].left_out);
     assert_eq!(lit_without, &SPINES.into_iter().filter(|f| *f != "lighting").collect::<Vec<_>>());
     assert_eq!(unlit_without, &SPINES);
-    // The code built names the set of features it is made with, `Has` lighting where lit.
-    let named = |s: &String, how: &str| s.split(how).skip(1).any(|t| t.split(['>', ',']).next().is_some_and(|p| p.ends_with("::features::lighting")));
-    assert!(lit_src.iter().any(|s| named(s, "Has<")), "the lit code built: {lit_src:?}");
-    // Beside the set naming lighting not held, nothing names the lights.
-    let unlit_only = |s: &String| !named(s, "Has<") && !s.split("::features::lighting").collect::<String>().contains("ights");
-    assert!(!unlit_src.is_empty() && unlit_src.iter().all(unlit_only), "{unlit_src:?}");
+    // The code built asks who sums the lights where lit, and names no light where not.
+    assert!(lit_src.iter().any(|s| names_a_light(s)), "the lit code built: {lit_src:?}");
+    assert!(!unlit_src.is_empty() && !unlit_src.iter().any(|s| names_a_light(s)), "{unlit_src:?}");
     let Some((gpu_lit, gpu_lit_src, _)) = rendered("spine walk.place=gpu prim.place=gpu shade.place=gpu", None) else { return };
     let (gpu_unlit, gpu_unlit_src, _) = rendered("spine walk.place=gpu prim.place=gpu shade.place=gpu", Some(0.0)).unwrap();
     assert_eq!((gpu_lit, gpu_unlit), (lit, unlit), "GPU = CPU");
@@ -171,8 +168,8 @@ fn done(p: &CompiledPipeline) -> [Vec<String>; 3] {
 
 /// Lit by the world's lights only where the view asks for lighting: without it the spine with
 /// shadow rays, bounces and occlusion gives the picture of the plain pipeline, unlit as
-/// well, to the bit, calls the same functions (none handing it the lights) and stores the same
-/// values; no source built for it names a light. On the CPU and on the GPU.
+/// well, to the bit, calls the same functions (none handing it the lights), beside them who says a
+/// surface's colour, and stores the same values; no source built for it names a light. On the CPU and on the GPU.
 #[test]
 fn unlit_the_world_s_lights_leave_no_trace() {
     for places in ["", " walk.place=gpu prim.place=gpu shade.place=gpu"] {
@@ -180,7 +177,11 @@ fn unlit_the_world_s_lights_leave_no_trace() {
             let lit = format!("spine{asked}{places}");
             let Some((image, sources, p)) = rendered(&lit, Some(0.0)) else { continue };
             let (want, _, plain) = rendered(&format!("plain{places}"), Some(0.0)).expect("a device opened just now");
-            assert_eq!(done(&p), done(&plain), "{lit}: functions called, run, values stored");
+            let mut ours = done(&p);
+            for of in &mut ours {
+                of.retain(|s| s != "surface.surface" && !s.contains(" -> surface."));
+            }
+            assert_eq!(ours, done(&plain), "{lit}: functions called, run, values stored");
             assert!(image == want, "{lit}: the picture is not the plain pipeline's");
             assert!(!sources.is_empty() && !sources.iter().any(|s| names_a_light(s)), "{lit}: {sources:?}");
         }
@@ -1066,7 +1067,7 @@ fn the_media_need_the_textures_only_where_these_refine_what_they_see_through() {
     let asking = |of: [bool; 4]| {
         let mut g = mr_testing::pipeline("spine-lit-medium");
         let more = [
-            ("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("shafts.stretch", "shade.stretch"),
+            ("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "surface.pictures"), ("shafts.stretch", "shade.stretch"),
             ("world", "share.transmission"), ("world", "share.pictures"),
         ];
         g.edges.extend(more.map(|(from, to)| mr_testing::link(from, to)));

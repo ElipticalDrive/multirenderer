@@ -119,7 +119,7 @@ fn run(g: &BuiltPipeline, lib: &Library, options: Options) -> Option<Ran> {
 
 /// The nodes of the library whose functions are written in the two forms, each with the call of
 /// its function as built code writes it.
-const FORMED: [(&str, &str); 3] = [("tone_curve", "NodeInstance::toned("), ("dda", "NodeInstance::cast("), ("lit_shade", "::colour(")];
+const FORMED: [(&str, &str); 3] = [("tone_curve", "NodeInstance::toned("), ("dda", "NodeInstance::cast("), ("lit_shade", "NodeInstance::colour(")];
 
 /// The shipped pipeline walking by `dda` and shading by `lit_shade`, two of `tone_curve` behind it: run
 /// stand-alone and built together it gives the same picture, and the builds it then runs call
@@ -169,7 +169,7 @@ fn sources(dir: &std::path::Path, into: &mut Vec<std::path::PathBuf>) {
 /// How many stand-alone forms the library's own code writes by hand: an `impl` of
 /// `DynInstance`. The attribute writes those of the functions it reads. What a node type's
 /// `tests/` plant is no node of the library.
-const BY_HAND: usize = 65;
+const BY_HAND: usize = 61;
 
 #[test]
 fn the_stand_alone_forms_written_by_hand_only_become_fewer() {

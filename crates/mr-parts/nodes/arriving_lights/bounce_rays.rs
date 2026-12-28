@@ -1,122 +1,120 @@
 //! The light arriving from other surfaces by one bounce ray: it leaves the point along a direction
 //! drawn per pixel and run from `seed`, as densely as the cosine of its angle to the surface's
-//! orientation (`arriving_lights::drawn`), as far as the knob `reach` says, and brings the shaded colour of what it meets:
-//! the sky on a miss, else the material's colour times the light on the face's side plus, per light,
-//! times its strength, n . toward and the share of it seen from there, asked of the node giving the
-//! shares. What it meets is oriented as the hit states: a cell's face, a triangle's plane. With the
-//! feature `textures` (pictures fed on the port `pictures`) the material's colour is the texel at the
-//! place on the side hit where it has a picture there (its place: where the bounce ray meets the
-//! face, `ray_query::place`), with the feature `mesh_textures` a triangle's at the place the hit states.
-//! With the feature `transparency` the ray goes on through the surfaces it meets that let light
-//! through, up to `layers` of them (a knob), as the camera's does (`ray_query::panes`): each brings
-//! its shaded colour, a miss the sky's, times the share it does not let through itself and the
-//! shares the ones before it do, nearest first, each step an f32 one. Without it every surface
-//! stops the ray.
-
+//! orientation (`arriving_lights::drawn`), as far as the knob `reach` says, and brings what it meets
+//! gives back: the sky's light on a miss, else the surface's colour times the light on it, the side's
+//! plus the lights', each asked of the node instance connected for it (the colour at the place the ray
+//! met the face or the hit states, `ray_query::spot_on`). With the feature `transparency` the ray
+//! goes on through the surfaces it meets that let light through, up to `layers` of them (a knob), as
+//! the camera's does (`ray_query::panes`): each brings its shaded colour, a miss the sky's, times the
+//! share it does not let through itself and the shares the ones before it do, nearest first, each step
+//! an f32 one. Without it every surface stops the ray.
 use crate::edges::{
     arriving_light::Arriving,
-    light_share::{self, Coloured, Shares},
-    ray_query::{self, Finds, Hit, MeshTextured, Orientation, panes::{layers, layers_knob}},
-    the_world::{lighting::{lights, sky::{direct, knobs, Lights}}, materials::{self, Kept, pictures, transmission::{self, Transparent}}},
+    direct_light::Direct,
+    medium_stretch::Gathered,
+    ray_query::{Behind, Finds, Hit, Orientation, Placed, RayQuery, Reach, panes::{Panes, Way, layers, layers_knob}},
+    side_light::Side,
+    surface_colour::Surface,
+    the_world::{lighting::sky::{Lights, direct::{at, point}, knobs}, materials::{Kept, pictures, transmission}},
 };
-use crate::image::Rgb;
-use crate::nodes::arriving_lights::{self, Around};
-use crate::nodes::arriving_lights::Out;
-use mr_core::{Node, DynInstance, Io, Members, Ray};
+use crate::featured::FRACTIONAL_COORDINATES;
+use crate::nodes::arriving_lights::{self, Asking, In, Out};
+use mr_core::{Members, Node, Ray};
 
 /// The node: its seed, how far its rays go, the most surfaces met along one, the view's number
-/// (how many runs `advance` began), how strong a light counts (`lights::faintest`) and the
-/// features it is made with.
+/// (how many runs `advance` began), what surfaces are asked by
+/// and whether pictures are read at the coordinates stated.
 pub struct NodeInstance {
     seed: u32,
     reach: f32,
     layers: u32,
     run: u32,
-    faintest: f32,
-    features: mr_core::Chosen<holds::Features>,
-}
-
-/// A new run begins: its bounces drawn anew.
-#[inline]
-pub fn advance(instance: &mut NodeInstance) {
-    instance.run = instance.run.wrapping_add(1);
+    asking: Asking,
+    fractional: bool,
 }
 
 /// The light one bounce of the run brings, asked at any point.
-pub struct Bounce<Q, L, F> {
-    around: Around<Q, L, F>,
+pub struct Bounce<C, D, S, Q> {
+    sky: [f32; 3],
+    surface: C,
+    direct: D,
+    side: S,
+    query: Q,
+    asking: Asking,
+    pictures: Kept,
+    transmission: Option<transmission::Value>,
     seed: u32,
     reach: f32,
+    layers: u32,
     run: u32,
-    faintest: f32,
 }
 
-impl<Q: Finds, L: Shares, F: Members> Bounce<Q, L, F> {
-    /// The light the surface met by `ray` as `b` gives back, its lights' shares for pixel `px`.
+impl<C: Surface, D: Direct, S: Side, Q: Finds> Bounce<C, D, S, Q> {
+    /// The light what `ray` met as `h` gives back, for pixel `px`: a miss the sky's.
     #[inline]
-    fn given<S: Members>(&self, b: &Hit<S>, ray: &Ray, px: [u32; 2]) -> Rgb {
-        let a = &self.around;
-        let at = direct::at(ray, b.t);
-        let m = b.part::<Orientation>();
-        // Along a bounce ray no camera made: read at a point.
-        let spot = ray_query::spot_on(b, ray, m);
-        let (c, from, coloured) = (a.pictures.seen().surface(spot, &a.list), direct::point(at, m), a.features.holds::<Coloured>());
-        direct::lit(c, m, &a.sky, 1.0, a.lights.lit(), from, self.faintest, |which, _, _| light_share::per_colour(&a.share, coloured, from, which, px))
+    fn given<O: Members>(&self, h: &Hit<O>, ray: &Ray, px: [u32; 2]) -> [f32; 3] {
+        if h.material == 0 {
+            return self.sky;
+        }
+        let m = h.part::<Orientation>();
+        let c = self.surface.colour(&self.asking.spot(h, ray, m));
+        let from = point(at(ray, h.t), m);
+        let (side, straight) = (self.side.side(from, m, px), self.direct.direct(from, m, px));
+        [0, 1, 2].map(|k| c[k] * (side[k] + straight[k]))
     }
 }
 
-impl<Q: Finds, L: Shares, F: Members> Arriving for Bounce<Q, L, F> {
+impl<C: Surface, D: Direct, S: Side, Q: Finds> Arriving for Bounce<C, D, S, Q> {
     #[inline]
     fn arriving(&self, p: [f32; 3], n: [f32; 3], px: [u32; 2]) -> [f32; 3] {
-        let a = &self.around;
         let ray = Ray { origin: p, dir: arriving_lights::drawn(self.seed, px, self.run, n) };
-        if let Some(panes) = a.panes() {
-            let gives = |h: &Hit<_>| if h.material == 0 { Rgb(a.sky.sky) } else { self.given(h, &ray, px) };
-            return a.through(&panes, &ray, self.reach, gives);
-        }
-        a.met(&ray, self.reach).map_or(a.sky.sky, |b| self.given(&b, &ray, px).0)
+        let Some(list) = &self.transmission else {
+            let met: Option<Hit<Placed>> = self.query.cast(&ray, Reach::to(self.reach));
+            return met.map_or(self.sky, |h| self.given(&h, &ray, px));
+        };
+        let panes = Panes::new(&self.query, self.layers, transmission::lets(list, self.pictures.seen().textures()));
+        let mut light = Gathered::EYE;
+        panes.each::<Behind>(&ray, Way::first(panes.met::<Behind>(&ray, Reach::to(self.reach))), self.reach, |way, surface| {
+            if surface {
+                light.surface(self.given(&way.h, &ray, px), panes.share(&way.h));
+            }
+            light.left != [0.0; 3]
+        });
+        light.out
     }
 }
 
-/// Its light, for scalar code built together (the query and the shares compiled in where the build
-/// gives them as their providers' own values) and its node's own `call` alike.
-#[allow(clippy::too_many_arguments)]
-#[inline]
-pub fn arriving<Q: Finds, L: Shares, F: Members>(
-    instance: &NodeInstance, list: &materials::Value, sky: &Lights, lights: &lights::Value, cast: Option<&pictures::Value>, query: Q, share: L, features: F, pictures: Kept,
-    transmission: Option<&transmission::Value>,
-) -> Bounce<Q, L, F> {
-    let around = Around { list: list.clone(), sky: *sky, lights: lights::Kept::of(lights, cast), query, share, features, pictures, transmission: transmission.cloned(), layers: instance.layers };
-    Bounce { around, seed: instance.seed, reach: instance.reach, run: instance.run, faintest: instance.faintest }
-}
-materials::kept_featured!(arriving<Q: Finds, L: Shares>(instance: &NodeInstance, list: &materials::Value, sky: &Lights, lights: &lights::Value, cast: Option<&pictures::Value>, query: Q, share: L) -> Bounce<Q, L, F>;
-    []; [coloured_shadows: Coloured, light_textures: lights::Cast, mesh_textures: MeshTextured, transparency: Transparent => ref transmission: &transmission::Value]);
+#[mr_macros::functions]
+impl NodeInstance {
+    /// A new run begins: its bounces drawn anew.
+    #[function]
+    #[inline]
+    pub fn advance(&mut self) {
+        self.run = self.run.wrapping_add(1);
+    }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        if f == 0 {
-            return advance(self);
+    /// Its light.
+    #[function(gives = Out::arriving)]
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    pub fn arriving<C: Surface, D: Direct, S: Side, Q: Finds>(
+        &self, sky: &Lights, surface: C, direct: D, side: S, query: Q, pictures: Option<&pictures::Value>, transmission: Option<&transmission::Value>,
+    ) -> Bounce<C, D, S, Q> {
+        Bounce {
+            sky: sky.sky, surface, direct, side, query,
+            asking: self.asking, pictures: Kept::of(pictures, self.fractional), transmission: transmission.cloned(),
+            seed: self.seed, reach: self.reach, layers: self.layers, run: self.run,
         }
-        arriving_lights::run(io, Out::arriving, self.features, |list, sky, ls, cast, query, share, pics, through| arriving(self, list, sky, ls, cast, query, share, self.features, pics, through));
     }
 }
 
 pub fn node() -> Node {
-    crate::featured::by_view(Node {
+    crate::featured::by_view(NodeInstance::node("scalar", Node {
         inputs: arriving_lights::ports(),
         outputs: vec![arriving_lights::arriving()],
         knobs: vec![knobs::bounces::seed(1.0), knobs::bounces::reach(8.0), layers_knob(8.0)],
-        functions: arriving_lights::functions(vec!["scalar"]),
-        code: vec![("scalar", materials::kept_code!("arriving, advance"; []; [coloured_shadows, light_textures, mesh_textures, transparency]))],
         ..Node::new(mr_core::instance_maker(|k| {
-            Box::new(NodeInstance {
-                seed: k.get("seed") as u32,
-                reach: k.get("reach") as f32,
-                layers: layers(k),
-                run: 0,
-                faintest: lights::faintest(k),
-                features: mr_core::made_with::<holds::Features>(k),
-            })
+            Box::new(NodeInstance { seed: k.get("seed") as u32, reach: k.get("reach") as f32, layers: layers(k), run: 0, asking: Asking::of(k), fractional: k.with(FRACTIONAL_COORDINATES.name) })
         }))
-    })
+    }))
 }
