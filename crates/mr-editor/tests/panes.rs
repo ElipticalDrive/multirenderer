@@ -129,18 +129,16 @@ fn a_node_given_two_storages_is_told_of_and_nothing_is_wrong() {
 }
 
 #[test]
-fn builds_and_swap_checks_appear_as_they_finish() {
-    let mut e = editor("spine", &["option swap_checks 2"]);
-    until_shown(&mut e, SIZE, "a build and its swap check", |e| {
-        open(e).session.status().is_some_and(|s| s.building.is_empty() && !s.builds.is_empty() && !s.swap_checks.is_empty()) && !said(e, Kind::Swap).is_empty()
+fn builds_appear_once_made() {
+    let mut e = editor("spine", &[]);
+    until_shown(&mut e, SIZE, "a build", |e| {
+        open(e).session.status().is_some_and(|s| !s.builds.is_empty()) && !said(e, Kind::Build).is_empty()
     });
     let status = open(&e).session.status().unwrap().clone();
     assert_eq!(rows(&e, "builds").len(), status.builds.len());
-    assert_eq!(rows(&e, "swaps").len(), status.swap_checks.len());
-    assert!(rows(&e, "builds").iter().chain(&rows(&e, "swaps")).all(|r| r[0].item.is_some()));
+    assert!(rows(&e, "builds").iter().all(|r| r[0].item.is_some()));
     // Each is said once, with where it is.
     assert_eq!(said(&e, Kind::Build).len(), status.builds.len(), "{:?}", said(&e, Kind::Build));
-    assert_eq!(said(&e, Kind::Swap).len(), status.swap_checks.len());
     let built = e.log.iter().find(|l| l.kind == Kind::Build).unwrap();
     assert_eq!(built.place, status.builds[0].function);
 }

@@ -29,7 +29,7 @@ shot target/editor/i-output.png
 dismiss
 goes image view
 input-field view view_reach 40
-option swap_checks 2
+option kept_paths 3
 wait compiled
 pick -
 split 0.45

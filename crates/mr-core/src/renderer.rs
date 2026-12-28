@@ -27,7 +27,7 @@ use std::{
 use crate::{
     asking::{Answer, Request},
     compile::{
-        BuildCost, EdgeShown, Failure, Format, Invalid, Keeps, Output, Program, SwapCheck, panic_text,
+        BuildCost, EdgeShown, Failure, Format, Invalid, Keeps, Output, Program, panic_text,
     },
     features::Supported,
     input::{InputElement, InputSet},
@@ -151,8 +151,6 @@ crate::wire::wired! {
         pub builds: Vec<BuildCost>,
         /// The functions being built for a knob that waits for them ([`Program::building`]).
         pub building: Vec<String>,
-        /// How the fused functions compared with the dynamic form before the swap.
-        pub swap_checks: Vec<SwapCheck>,
         /// Per output node, the features it supports.
         pub features: Vec<Supported>,
         /// Per node, where it runs (`API on DEVICE`, several when split).
@@ -236,7 +234,6 @@ impl Status {
             made_from: program.made_from(),
             builds: program.builds().to_vec(),
             building: program.building(),
-            swap_checks: program.swap_checks().to_vec(),
             features: program.features().to_vec(),
             placement: program.placement(),
             device_names: program.device_names(),
@@ -309,7 +306,6 @@ impl Status {
             made_from: vec![],
             builds: vec![],
             building: vec![],
-            swap_checks: vec![],
             features: vec![],
             placement: vec![],
             device_names: vec![],

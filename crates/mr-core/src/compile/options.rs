@@ -114,13 +114,6 @@ options! {
         /// stored, whatever the structure's edges ask.
         fuse: bool = 1.0, words "fuse", says ["fused", "unfused"],
             doc "apply the fusion rules; off, every function runs with its outputs stored, whatever the structure's edges ask";
-        /// On how many runs built code is run beside the dynamic form it replaces and their
-        /// outputs compared (`Program::swap_checks`): built before the first run (from it), rebuilt
-        /// for a knob change (from the next run).
-        /// 0: none, at no cost. A difference is shown, not refused.
-        swap_checks: u32 = 1.0, words "swap checks", says ["", ""],
-            doc "on how many runs built code is run beside the dynamic form it replaces and their outputs compared; 0: none",
-            range Some((0.0, 64.0)), step 1.0;
         /// Build for the machine the program runs on, with its own instruction set (on by
         /// default). Off, an API that chooses an instruction set builds for any machine of this
         /// one's architecture. Every valid structure runs either way.

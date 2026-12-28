@@ -9,7 +9,7 @@ interval); `counts` (device waits, functions run and batches run in the last fra
 on and pieces dropped by gates); `asynchronous values` (arrived and replaced); `devices`; `placement` (each node's
 component, unit and what it runs in); `builds` (function, API, when, seconds, size, how;
 failures, each by the first error of the compiler or the linker and on hover all they said is wrong,
-and those under way); `swap checks`; `inputs of different data` (each node two of whose
+and those under way); `inputs of different data` (each node two of whose
 inputs are expected to be of the same data and not known to be, what each is of and where they
 part; where there are any);
 `joining parts` (of the program's groups, where there are any); `features` (per output: supported, left out,
@@ -24,7 +24,7 @@ on demand, the fields it states); edge types; APIs (with the device slots reache
 each, the device's name); worlds (what they feed, their settings).
 
 **Log.** Every event with its time in seconds, program, kind and text, newest at the bottom.
-The kinds are `compiled`, `reasons`, `refused`, `failures`, `restarts`, `builds`, `swaps`,
+The kinds are `compiled`, `reasons`, `refused`, `failures`, `restarts`, `builds`,
 `files`, `commands` and `other`, each with a tick to show or hide it. `copy` puts the
 lines shown on the clipboard. A line that names a node or edge, a click selects it
 (showing its program). An output empty because no size was ever given to an input node is a line

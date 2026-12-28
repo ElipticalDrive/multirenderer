@@ -5,12 +5,11 @@ use std::sync::Arc;
 
 use crate::{asynchronous::{Begun, Feed, Crossing, Mark, Nodes, Words}, input::{GivenWhole, InputElement, InputSet}, label::Labelled, renderer::Knob};
 use super::{
-    Program, Slot, Source, each_once,
-    builds::{BuildWhen, Made},
+    Program, Slot, Source,
+    builds::Made,
     engines::Engine,
     failure::{Failure, Invalid, panic_text},
     gone_on::Began,
-    swap_checks::Checking,
 };
 
 /// Nodes and the values of their knobs.
@@ -1362,21 +1361,7 @@ impl Program {
     /// The code holding knob values of `nodes` built with those given and run from now on.
     pub(super) fn rebuild(&mut self, nodes: &[(usize, Vec<f64>)]) -> Result<(), Invalid> {
         let (remade, _) = self.builds_with(nodes, true)?;
-        // Built code rebuilt (a function with fused reads) is compared with the dynamic form of
-        // the remade node.
-        let mut functions: Vec<(usize, usize)> = remade
-            .iter()
-            .map(|&((m, f, _), _)| (m, f))
-            .filter(|&(m, f)| self.plan.inline.iter().any(|&(a, b, _)| (a, b) == (m, f)))
-            .collect();
         self.built.extend(remade);
-        if let Some(Checking { functions: before, .. }) = self.checking.take() {
-            functions.extend(before);
-        }
-        let functions = each_once(functions);
-        if self.swap_checks > 0 && !functions.is_empty() {
-            self.check_beside(functions, BuildWhen::Knob);
-        }
         Ok(())
     }
 }

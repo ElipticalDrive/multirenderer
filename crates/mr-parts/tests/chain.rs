@@ -343,7 +343,7 @@ fn behind(g: &BuiltStructure, lib: &mr_core::Library, effects: &[Effect]) -> Bui
 
 /// Options fusing and building nothing: many programs are compiled for a frame or two.
 fn unbuilt() -> Options {
-    Options { fuse: false, swap_checks: 0, ..Options::default() }
+    Options { fuse: false, ..Options::default() }
 }
 
 /// `frames` frames of `g` at [`SIZE`] given the whole view of the frame numbered `frame`, each

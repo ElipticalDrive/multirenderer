@@ -34,7 +34,6 @@ kinds! {
     Failure "failures" "a program that failed while running",
     Restart "restarts" "a renderer started again",
     Build "builds" "a build finished or failed, kept builds or data removed",
-    Swap "swaps" "a program swapped in for the one running",
     File "files" "a file written or not",
     Command "commands" "a command that could not be made",
     Other "other" "anything else",

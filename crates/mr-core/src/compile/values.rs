@@ -22,21 +22,6 @@ impl Program {
         }
     }
 
-    /// Makes node `n`'s state `words` (as [`Program::state_words`] gave them).
-    pub(super) fn set_state(&mut self, n: usize, words: Vec<Vec<u32>>) {
-        match self.states[n].owner {
-            Some(o) => {
-                let buffers = self.upload_all(o, &words);
-                let copy = self.states[n].copies.entry(o).or_default();
-                copy.buffers = buffers;
-                copy.sent.clear();
-                self.states[n].stale = true;
-                self.states[n].changes += 1;
-            }
-            None => self.with_node(n, |d| d.take_words(words)),
-        }
-    }
-
     /// Slot `slot`'s value this run in its stored form (read back from a device if held
     /// there only).
     pub(super) fn words_of(&mut self, slot: usize) -> Vec<u32> {

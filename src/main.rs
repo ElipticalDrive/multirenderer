@@ -1068,19 +1068,6 @@ fn run(args: &[String]) -> Result<(), String> {
                 program.ran().join(" ")
             );
             builds(&program, "  ");
-            for c in program.swap_checks() {
-                match &c.equal {
-                    Ok(share) => println!(
-                        "  fused {} against unfused before the swap: {:.4} % equal ({} runs)",
-                        c.function,
-                        share * 100.0,
-                        c.runs
-                    ),
-                    Err(why) => {
-                        println!("  fused {} not compared before the swap: {why}", c.function)
-                    }
-                }
-            }
             if let Some(record) = paced::judging() {
                 // Each option says what it has, those named only when changed last, so runs with
                 // them at their defaults are compared with those recorded before they were options.

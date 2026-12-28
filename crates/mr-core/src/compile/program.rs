@@ -15,11 +15,11 @@ use crate::{
     scheduler::{Placed, Scheduler},
 };
 use super::{
-    Call, CallerSet, Counted, Node, NodeState, Program, Slot, Source, each_once,
+    Call, CallerSet, Counted, Node, NodeState, Program, Slot, Source,
     asked::Asked,
     arrived::{Arriving, arrived_shadows, far_after, far_open, sized_after},
     bind::{Edges, Slots, bind_edges, observed, offers, outputs, slots},
-    builds::{BuildWhen, Form, build_now, to_build, unfit, unfit_why},
+    builds::{Form, build_now, to_build, unfit, unfit_why},
     edges::{EdgeHow, EdgeShown, bound, check_marks, edge_report},
     engines::Engine,
     failure::{Invalid, Refusals, Why, panic_text},
@@ -968,8 +968,6 @@ impl Program {
                 plan.inline = form.inline.clone();
                 // A back end's own failure to build.
                 let keys = to_build(&plan, &exec, &engines, &form);
-                let mut fused_keys = keys.clone();
-                fused_keys.retain(|&(n, f, _)| form.inline.iter().any(|&(m, g, _)| (m, g) == (n, f)));
                 let (built, build_costs) = build_now(&plan, &engines, keys)?;
                 // A node made by other than its component's code: wrapped, substituted.
                 let unfit = unfit(&engines, &mut dynamic, &built);
@@ -979,7 +977,7 @@ impl Program {
                     return Err(unfit.into_iter().map(|m| Invalid::new(Why::Part, &plan.nodes[m].id, unfit_why())).collect());
                 }
                 let known = super::Known::of(&plan, arrivals);
-                let mut program = Program {
+                let program = Program {
                     plan,
                     dynamic,
                     exec,
@@ -1056,11 +1054,7 @@ impl Program {
                     shot: None,
                     host_words: HashMap::new(),
                     edges,
-                    checking: None,
-                    swap_checks: options.swap_checks,
                     options,
-                    checks: vec![],
-                    starts: HashMap::new(),
                     running: vec![],
                     submitted: vec![],
                     inside: None,
@@ -1086,10 +1080,6 @@ impl Program {
                     diverted: vec![],
                     diverting: None,
                 };
-                if program.swap_checks > 0 {
-                    let functions = each_once(fused_keys.iter().map(|&(n, f, _)| (n, f)));
-                    program.check_beside(functions, BuildWhen::Compile);
-                }
                 Ok(program)
             };
             Ok(Checked { engines: opened, make: Box::new(make) })

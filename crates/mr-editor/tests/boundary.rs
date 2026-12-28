@@ -802,7 +802,7 @@ fn alike(s: &Status) -> Status {
     let (ran, batches) = (vec![], 0);
     let asking = mr_core::Asking { compiles: vec![], ..s.asking.clone() };
     let arrived = s.arrived.iter().map(|(source, _)| (source.clone(), 0)).collect();
-    Status { asking, arrived, builds: vec![], swap_checks: vec![], waits: 0, relayed: 0, dropped: 0, ran, batches, settled: true, holds_all: true, ..s.clone() }
+    Status { asking, arrived, builds: vec![], waits: 0, relayed: 0, dropped: 0, ran, batches, settled: true, holds_all: true, ..s.clone() }
 }
 
 /// A storage a knob remakes is filled again from the world through the session, as at the first

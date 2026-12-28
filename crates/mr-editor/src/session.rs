@@ -51,7 +51,7 @@ use std::{
 };
 
 use mr_core::of_system::OF_SYSTEM;
-use mr_core::{Failure, BuiltStructure, Invalid, Isolated, Knob, Library, Options, Program, Renderer, Shot, Status, SwapCheck, Why, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, structure::{EdgeSpec, End, InputSpec, NodeSpec, Said as Setting, Settings}};
+use mr_core::{Failure, BuiltStructure, Invalid, Isolated, Knob, Library, Options, Program, Renderer, Shot, Status, Why, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, structure::{EdgeSpec, End, InputSpec, NodeSpec, Said as Setting, Settings}};
 use mr_parts::{
     chain::{Effect, appended},
     flown::Pose,
@@ -574,16 +574,6 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
     }
 }
 
-/// How a swap check came out.
-pub(crate) fn swapped(c: &SwapCheck) -> String {
-    let frames = if c.runs == 1 { "1 frame".to_string() } else { format!("{} frames", c.runs) };
-    match &c.equal {
-        Ok(share) if *share >= 1.0 => format!("100 % equal over {frames}"),
-        Ok(share) => format!("{:.2} % equal in the worst of {frames}", (share * 1e4).floor() / 100.0),
-        Err(why) => format!("not compared: {why}"),
-    }
-}
-
 /// Writes `output` to every file of `to`; what is said of it, or, once all were tried, why one
 /// or more were not written.
 fn write(output: &Output, to: &[Sink], size: Option<[u32; 2]>) -> Result<String, String> {
@@ -683,7 +673,6 @@ struct Begun {
 #[derive(Default)]
 struct Told {
     builds: usize,
-    swaps: Vec<SwapCheck>,
     features: Vec<String>,
     apart: Vec<mr_core::identity::Apart>,
     sizeless: Vec<String>,
@@ -857,7 +846,7 @@ impl Run {
         refused
     }
 
-    /// Says what its status tells of builds and swap checks for the first time, `laid` over its
+    /// Says what its status tells of builds for the first time, `laid` over its
     /// structure.
     fn news(&mut self, laid: &Laid, say: &mut Vec<Said>) {
         let (Some(s), told) = (&self.status, &mut self.told) else { return };
@@ -887,10 +876,6 @@ impl Run {
             say.push(Said::new(Kind::Other, node.clone(), format!("warning: {warning}")));
         }
         told.warned.clone_from(&s.warned);
-        for c in s.swap_checks.iter().filter(|c| !told.swaps.contains(c)) {
-            say.push(Said::new(Kind::Swap, c.function.clone(), format!("swap check of {}: {}", c.function, swapped(c))));
-        }
-        told.swaps.clone_from(&s.swap_checks);
     }
 
     /// Whether its program was never made.

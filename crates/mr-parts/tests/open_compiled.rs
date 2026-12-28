@@ -26,9 +26,8 @@ mr_core::parts! { Planted { Table = "table", Maybe = "maybe" } }
 
 const SCREEN: [u32; 2] = [64, 40];
 
-/// The images of the third frame of `g` (each taken settled, the world in it; the third runs after
-/// any frame that checks a build), and the calls made through dynamic forms in it; `None` where
-/// its devices cannot be opened here.
+/// The images of the third frame of `g` (each taken settled, the world in it), and the calls made
+/// through dynamic forms in it; `None` where its devices cannot be opened here.
 fn counted(g: &Generated, options: Options) -> Option<(Vec<(String, Image)>, u64)> {
     let mut p = match Program::compile_fed(g, &mr_parts::library(), options) {
         Err(e) if mr_testing::unopened(&e) => return None,
@@ -62,7 +61,7 @@ fn native_callers_make_no_indirect_call_of_open_functions_compiled_in() {
             continue;
         }
         seen += 1;
-        let built = Options { swap_checks: 0, ..Options::default() };
+        let built = Options::default();
         let (compiled, left) = counted(&g, built).expect("opened above");
         eprintln!("{name}: {through} calls through dynamic forms unfused, {left} built");
         assert_eq!(left, 0, "{name}: calls through dynamic forms in the built form");
@@ -161,7 +160,7 @@ fn a_caller_of_a_query_holding_fewer_parts_than_its_hits_is_built() {
         let g = lit(&shadowed(query));
         let (dynamic, through) = counted(&g, Options { fuse: false, ..Options::default() }).expect("on the CPU");
         assert!(through > 0, "{query}: the shading calls its query through its dynamic form");
-        let built = Options { swap_checks: 0, ..Options::default() };
+        let built = Options::default();
         let (compiled, left) = counted(&g, built).expect("opened above");
         assert_eq!(left, 0, "{query}: calls through dynamic forms in the built form");
         assert!(dynamic == compiled, "{query}: the built form gives the dynamic form's image");
@@ -231,7 +230,7 @@ fn a_caller_of_open_functions_that_may_be_missing_is_built_with_and_without_them
             s.output(m.out(Out::out)).named("out");
         });
         for fuse in [false, true] {
-            let options = Options { fuse, swap_checks: 0, ..Options::default() };
+            let options = Options { fuse, ..Options::default() };
             let mut p = Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
             let open = p.open_calls();
             open.counting(true);

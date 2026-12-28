@@ -52,7 +52,7 @@ pub use backend::{
     ApiDecl, ApiFacts, Backend, OpenApi, opener, Join, Tie, Bind, Buf, Built, Calls, Plan, PlanNode, Reach,
     nearest_key,
 };
-pub use compile::{Asking, BuildCost, BuildWhen, EdgeHow, EdgeShown, FnGiven, Failure, Given, Invalid, Keep, Merge, Options, Program, REPLACES, SwapCheck, Why, refuse, unfinished};
+pub use compile::{Asking, BuildCost, BuildWhen, EdgeHow, EdgeShown, FnGiven, Failure, Given, Invalid, Keep, Merge, Options, Program, REPLACES, Why, refuse, unfinished};
 pub use on_disk::{BUILDS_LIMIT, Cache, DATA_LIMIT, Kept, KeptFile, Removal, kept_limit, remove_kept, trim_kept};
 pub use open_calls::OpenCalls;
 pub use split::{Across, Cells, Joins, Split, Splitting, joining};

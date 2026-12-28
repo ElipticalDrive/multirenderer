@@ -75,7 +75,7 @@ fn shares(lib: &mr_core::Library, technique: Nodes, way: Way, reach: f64, gpu: b
     if gpu {
         on_gpu(&mut g, |n| ["walk", "share", "read"].contains(&n.id.as_str()));
     }
-    let options = Options { swap_checks: 0, ..Options::default() };
+    let options = Options::default();
     let p = match Program::compile_with(&g, lib, options) {
         // A storage read by the CPU alone.
         Err(e) if unopened(&e) || gpu && e.iter().any(|e| e.why == mr_core::Why::Unfit) => return None,
@@ -184,7 +184,7 @@ fn picture(name: &str, fields: &[(&str, f64)], parts: &[(&str, &str)], gpu: bool
     if gpu {
         all_on_gpu(&mut g);
     }
-    let options = Options { swap_checks: 0, ..Options::default() };
+    let options = Options::default();
     let p = compiled(&g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{name} {parts:?}: {e:?}"));
     let mut p = fed(p, panes);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
@@ -247,7 +247,7 @@ fn along_x(g: &mr_core::BuiltStructure, reach: f64, feed: fn(&str) -> Option<mr_
     for (field, value) in [("x", 0.0), ("y", 0.5), ("z", 0.5), ("tx", 1200.0), ("ty", 0.5), ("tz", 0.5), ("fov", 1.0), ("shift", 0.0), ("view_reach", reach)] {
         set_field(&mut g, "view", field, Some(value));
     }
-    let options = Options { swap_checks: 0, ..Options::default() };
+    let options = Options::default();
     let p = compiled(&g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
     let mut p = fed(p, feed);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;

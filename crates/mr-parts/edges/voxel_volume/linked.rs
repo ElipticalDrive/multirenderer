@@ -332,7 +332,7 @@ fn an_adapter_is_compiled_into_the_code_of_its_reader() {
                 s.output(r.out(Out::out)).named(reader.name());
             }
         });
-        let options = Options { fuse, swap_checks: 0, ..Options::default() };
+        let options = Options { fuse, ..Options::default() };
         let p = mr_core::Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         let shown = |edge: &str| p.edges().iter().find(|e| e.edge == edge).expect("the edge").clone();
         let how = |edge: &str| shown(edge).how.to_string();

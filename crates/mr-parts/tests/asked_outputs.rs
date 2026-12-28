@@ -66,15 +66,9 @@ fn outputs(view: bool) -> BuiltStructure {
     g
 }
 
-/// The structure compiled and fed with the tests' world, its built code compared with the dynamic
-/// form only where `compared` (a comparison reads every value it compares); `None` where no
-/// device opens.
-fn program(g: &BuiltStructure, compared: bool) -> Option<mr_parts::Fed> {
-    let mut wait = Options::default();
-    if !compared {
-        wait.swap_checks = 0;
-    }
-    compiled(g, wait)
+/// The structure compiled and fed with the tests' world; `None` where no device opens.
+fn program(g: &BuiltStructure) -> Option<mr_parts::Fed> {
+    compiled(g, Options::default())
 }
 
 /// The structure compiled with `options` and fed with the tests' world; `None` where no device
@@ -119,7 +113,7 @@ fn output<'a>(o: &'a [Output], name: &str) -> &'a Output {
 #[test]
 fn an_output_not_asked_for_is_not_read_back_from_the_device() {
     let g = outputs(false);
-    let (Some(mut all), Some(mut one)) = (program(&g, true), program(&g, true)) else { return };
+    let (Some(mut all), Some(mut one)) = (program(&g), program(&g)) else { return };
     let names = |o: &[(String, Vec<u32>)]| o.iter().map(|o| o.0.clone()).collect::<Vec<_>>();
     // (1) Both asked for (as a program starts): both read back.
     let first = frame(&mut all, None);
@@ -159,7 +153,7 @@ fn an_output_not_asked_for_is_not_read_back_from_the_device() {
 #[test]
 fn an_output_asked_for_where_it_lives_is_not_read_back() {
     let g = outputs(true);
-    let (Some(mut words), Some(mut lives)) = (program(&g, false), program(&g, false)) else { return };
+    let (Some(mut words), Some(mut lives)) = (program(&g), program(&g)) else { return };
     assert!(lives.program().give_as(&[(SHOWN, Format::Here), ("none", Format::Here)]).unwrap_err().contains("none"));
     lives.program().give_as(&[(SHOWN, Format::Here), (VIEW, Format::Here)]).unwrap();
     for s in [None, Some(-0.6), None, Some(-0.4)] {
@@ -193,7 +187,7 @@ fn an_output_asked_for_where_it_lives_is_not_read_back() {
 #[test]
 fn an_output_asked_for_shared_is_not_read_back() {
     let g = outputs(true);
-    let (Some(mut words), Some(mut shared)) = (program(&g, false), program(&g, false)) else { return };
+    let (Some(mut words), Some(mut shared)) = (program(&g), program(&g)) else { return };
     shared.program().give_as(&[(SHOWN, Format::Shared), (VIEW, Format::Shared)]).unwrap();
     let mut before: Option<(Shared, Vec<u32>)> = None;
     for s in [None, Some(-0.6), None, Some(-0.4)] {
@@ -223,7 +217,7 @@ fn an_output_asked_for_shared_is_not_read_back() {
 /// in shared memory, after its words, it is given so though nothing runs anew.
 #[test]
 fn an_output_read_back_before_is_given_where_it_lives_though_nothing_changed() {
-    let Some(mut p) = program(&outputs(false), false) else { return };
+    let Some(mut p) = program(&outputs(false)) else { return };
     for format in [Format::Here, Format::Shared] {
         p.program().give_as(&[]).unwrap();
         let words = output(&outputs_of(&mut p, None).0, SHOWN).words.to_vec();
@@ -242,8 +236,8 @@ fn an_output_read_back_before_is_given_where_it_lives_though_nothing_changed() {
 #[test]
 fn an_output_not_asked_for_is_not_computed() {
     let g = outputs(false);
-    let background = Options { narrow_after: 0, swap_checks: 0, ..Options::default() };
-    let (Some(mut all), Some(mut one)) = (program(&g, false), compiled(&g, background)) else {
+    let background = Options { narrow_after: 0, ..Options::default() };
+    let (Some(mut all), Some(mut one)) = (program(&g), compiled(&g, background)) else {
         return;
     };
     let before = one.program().calls();

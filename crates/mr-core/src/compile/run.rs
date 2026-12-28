@@ -751,9 +751,6 @@ impl Program {
                 }
             }
         }
-        if self.checking.is_some() {
-            self.part("compare built code", Program::check_built);
-        }
     }
 
     /// Runs the functions of `span` of the schedule once, in order: those of a node some of what it
@@ -805,7 +802,6 @@ impl Program {
                 for &(m, g) in &calls {
                     self.fit_late(m, g);
                 }
-                self.keep_starts(&calls);
                 self.running = calls.clone();
                 self.placed(self.lead(&calls), calls.len(), |p| p.batch(e, &calls, None));
                 if self.options.time_functions {
@@ -813,7 +809,7 @@ impl Program {
                     calls.iter().for_each(|&c| self.add_time(c, None));
                 }
             } else if self.plan.nodes[n].decl.functions[f].domain == Domain::Open {
-                self.open_call(n, f, true);
+                self.open_call(n, f);
             } else if let [e] = self.exec[n][..]
                 && !(0..self.plan.nodes[n].bound.len()).any(|i| self.of_split_type(n, i) || self.given_pieces(n, i).is_some())
             {
@@ -821,7 +817,6 @@ impl Program {
                     continue;
                 }
                 self.fit_late(n, f);
-                self.keep_starts(&[(n, f)]);
                 self.running = vec![(n, f)];
                 let native = self.engines[e].facts.native;
                 self.placed(n, 1, |p| p.timed((n, f), native, |p| match p.over_gates.iter().position(|c| c.gate == n) {
@@ -891,16 +886,15 @@ impl Program {
     /// Makes the value of open function `f` of node `n` for its native callers, if one reads it
     /// at run time: holding its type's empty value (or made for what arrived, none having
     /// arrived), it is not called.
-    pub(super) fn open_call(&mut self, n: usize, f: usize, kept: bool) {
+    pub(super) fn open_call(&mut self, n: usize, f: usize) {
         let empty = self.arrived_root.get(&n).is_some_and(|r| self.empty_now.contains(r))
             || self.plan.nodes[n].slots.iter().any(|s| self.empty_now.contains(s));
         if let Some(&caller) = self.native_open.get(&(n, f)).filter(|_| !empty)
-            && (!kept || self.runs_now(n, f))
+            && self.runs_now(n, f)
         {
             self.running = vec![(n, f)];
             self.take_back(n);
-            // Called from the run's schedule (`kept`), not from a swap check's second run.
-            self.timed((n, f), kept, |p| p.native_call(n, f, caller, None));
+            self.timed((n, f), true, |p| p.native_call(n, f, caller, None));
         }
     }
 

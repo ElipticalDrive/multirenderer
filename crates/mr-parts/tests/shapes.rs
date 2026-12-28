@@ -10,7 +10,7 @@
 //! The same kinds of readers fed through a pure writer of one value over the same grid (the
 //! node objects and their scalar code planted in the library, `mr_parts::planted`), the edge
 //! marked `fuse`: compiled fused and built by the scalar API, every output they write equal to
-//! the structure's with the edges marked `apart`, a planted mismatch caught, a swap check passing.
+//! the structure's with the edges marked `apart`, a planted mismatch caught.
 //! The grid reader and its writer also in wgsl on the GPU: fused, equal to apart and the CPU.
 //! A reader refusing a value it reads (`mr_core::refuse`) fails the frame alike fused into the
 //! build and apart: naming it, `refused: REASON`, the program staying failed.
@@ -1037,46 +1037,10 @@ fn every_reader_of_a_fused_writer_builds_as_it_runs_apart() {
     // A planted mismatch: the element function of `skewed` differs from its node's object.
     let err = fused_against_apart(&lib, Planted::Skewed).expect_err("the mismatch is caught");
     assert!(err.contains("`lo`"), "{err}");
-    // Built before the first frame: the dynamic form runs beside on the first frame, the
-    // state-writing reader among the compared; the planted mismatch shown as different, the
-    // program running on.
-    for (split, differs) in [(Planted::Split, false), (Planted::Skewed, true)] {
-        let options = Options::default();
-        let mut p = Program::compile_with(&fused_structure(true, split, Planted::Tally), &lib, options).unwrap();
-        outputs(&mut p);
-        outputs(&mut p);
-        let checks: Vec<_> = p.swap_checks().iter().map(|c| (c.function.clone(), c.runs, c.equal.clone())).collect();
-        assert_eq!(checks.len(), 3, "{checks:?}");
-        for (f, frames, equal) in checks {
-            assert_eq!(frames, 1, "{f}");
-            match equal {
-                Ok(e) if differs && f == "sp.split" => assert!(e < 1.0, "{f}: {e}"),
-                Ok(e) => assert_eq!(e, 1.0, "{f}"),
-                Err(why) => panic!("{f} not compared: {why}"),
-            }
-        }
-    }
-}
-
-/// Built code of a function whose node's state another function writes too in the run is shown as not
-/// compared, and why: the state it left is not there to compare. The others are compared.
-#[test]
-fn a_state_two_functions_write_is_not_compared() {
-    let options = Options { swap_checks: 1, ..Options::default() };
-    let mut p = Program::compile_with(&fused_structure(true, Planted::Split, Planted::TallyReset), &library(), options).unwrap();
-    outputs(&mut p);
-    let checks: Vec<_> = p.swap_checks().iter().map(|c| (c.function.as_str(), c.equal.clone())).collect();
-    assert_eq!(checks.len(), 3, "{checks:?}");
-    for (f, equal) in &checks {
-        match equal {
-            Err(why) => assert!(*f == "t.tally" && why.contains("writes its state in the same run"), "{f}: {why}"),
-            Ok(share) => assert!(*f != "t.tally" && *share == 1.0, "{f}: {share}"),
-        }
-    }
 }
 
 /// A pure writer's reader refusing a value it reads, the edge marked `fuse` (its function
-/// built by the scalar API, no swap check running its own object beside) and `apart`: the frame
+/// built by the scalar API) and `apart`: the frame
 /// fails alike, naming the reader's calls and the reason as `refused: REASON`, and so does
 /// every later frame.
 #[test]
@@ -1098,7 +1062,7 @@ fn a_refusal_inside_a_fused_build_fails_the_frame_as_apart() {
     };
     let mut seen = vec![];
     for mark in ["fuse", "apart"] {
-        let options = Options { swap_checks: 0, ..Options::default() };
+        let options = Options::default();
         let mut p = Program::compile_with(&structure(mark), &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
         let built: Vec<&str> = p.builds().iter().map(|b| b.function.as_str()).collect();
         assert_eq!(built, if mark == "fuse" { vec!["k.picky"] } else { vec![] }, "{mark}");
@@ -1495,8 +1459,7 @@ fn an_output_read_alone_is_what_it_is_beside_the_others_and_the_only_one_bound()
 }
 
 /// The readers of fused writers built by the scalar API, each output read alone: what it is with
-/// every edge apart and all read, the built code storing that value and no other, equal to the
-/// dynamic form run beside it; each scatter over its own grid, the one before it unread.
+/// every edge apart and all read, the built code storing that value and no other; each scatter over its own grid, the one before it unread.
 #[test]
 fn an_output_read_alone_is_the_only_one_built_code_stores() {
     let mut apart = Program::compile(&fused_structure(false, Planted::Split, Planted::Tally), &library()).unwrap_or_else(|e| panic!("{e:?}"));
@@ -1512,14 +1475,12 @@ fn an_output_read_alone_is_the_only_one_built_code_stores() {
         let of = g.outputs[0].1.node.clone();
         g.nodes.retain(|n| n.id == of || !["sp", "t", "d"].contains(&n.id.as_str()));
         g.edges.retain(|e| e.to.node == of || !["sp", "t", "d"].contains(&e.to.node.as_str()));
-        let options = Options { swap_checks: 2, ..Options::default() };
+        let options = Options::default();
         let mut p = Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         for want in &all {
             let got = outputs(&mut p);
             assert_eq!(got[0].1, want.iter().find(|o| o.0 == name).expect("given").1, "{name}");
         }
-        let checks: Vec<_> = p.swap_checks().iter().map(|c| c.equal.clone()).collect();
-        assert_eq!(checks, [Ok(1.0)], "{name}");
         let built = sources.lock().unwrap().clone();
         assert_eq!(built.len(), 1, "{name}: one function built");
         // The total is another function's: the one built, kept for its state, stores nothing.

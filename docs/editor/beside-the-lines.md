@@ -71,8 +71,7 @@ knobs, the renderer's frame, files written, the status asked), the frames per se
 last second and the share of the frame its rows hold. Its rows, largest first: each function
 the frame ran (its milliseconds, its share as a bar, how many times it ran, its node's sum); each
 part of the frame outside the functions, each measured: in the program, `set knobs and inputs`,
-`feed the producers`, `carry values over`, `compare built code` (swap
-checks), `give to the producers`, `read the outputs back` (an output whose writer did not run
+`feed the producers`, `carry values over`, `give to the producers`, `read the outputs back` (an output whose writer did not run
 since it was last read is handed the words read then, not read again; an output nobody shows,
 saves or writes every frame is not read back, its last value kept); in the driver, `inputs:
 the worlds' and the driven values`, `set changed knobs`, `write outputs to files`, `ask the renderer's

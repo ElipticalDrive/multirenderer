@@ -139,7 +139,6 @@ impl Program {
         let decl = &self.plan.nodes[n].decl.functions[f];
         let free = decl.pure
             && !self.unchanged.all
-            && self.checking.is_none()
             && self.exec[n].len() == 1
             && !self.over_gates.iter().any(|c| c.gate == n)
             && self.made_by_its_own_runs(n)

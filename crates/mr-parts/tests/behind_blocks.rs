@@ -91,7 +91,7 @@ fn picture(lib: &mr_core::Library, store: Option<Nodes>, (taken, given): (In, Ou
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::pictured_by_side());
     all[0].1.feed = if blocks { feed::<true> } else { feed::<false> };
-    let options = Options { swap_checks: 0, ..Options::default() };
+    let options = Options::default();
     let p = Program::compile_with(&g, lib, options).unwrap_or_else(|e| panic!("{store:?} {parts:?}: {e:?}"));
     let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
     let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
@@ -191,7 +191,7 @@ fn asked(technique: Nodes, (probe, taken, given): (Nodes, In, Out), feed: fn(&st
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::tests_world());
     all[0].1.feed = feed;
-    let options = Options { swap_checks: 0, ..Options::default() };
+    let options = Options::default();
     let sources = recorded::Sources::default();
     let p = match Program::compile_with(&g, &recorded::library(&sources), options) {
         Err(e) if gpu && unopened(&e) => return None,

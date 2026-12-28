@@ -9,7 +9,7 @@ use crate::{
     doc::Item,
     editor::Open,
     kept::{Disk, Keeps, size},
-    session::{SEEN, swapped},
+    session::SEEN,
 };
 
 /// How a cell is to be seen.
@@ -159,7 +159,6 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
         made_from,
         builds,
         building,
-        swap_checks,
         features,
         placement,
         device_names,
@@ -279,15 +278,6 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
     }
     const BUILDS: &[Column] = &[("function", false), ("API", false), ("when", false), ("seconds", true), ("size", true), ("how", false)];
     out.push(Group::new("builds", "builds", BUILDS, rows).said(said.join(", ")));
-
-    let rows = swap_checks.iter().map(|c| {
-        let tone = match &c.equal {
-            Ok(share) if *share >= 1.0 => Tone::Good,
-            _ => Tone::Bad,
-        };
-        vec![Cell::at(graph, &c.function), Cell { tone, ..Cell::new(swapped(c)) }]
-    });
-    out.push(Group::new("swaps", "swap checks", &[("function", false), ("how it compared", false)], rows.collect()));
 
     let rows = features
         .iter()

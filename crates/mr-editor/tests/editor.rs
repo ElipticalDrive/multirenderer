@@ -1535,7 +1535,7 @@ fn what_is_kept_survives_and_what_does_not_read_is_ignored() {
     let mut around = Around::default();
     let changes = [
         "lock i x", "world some_world", "setting some_world size 0.1", "goes o file /some where/o.ppm", "goes-also o view", "goes-also o file /some where/o", "goes p nowhere", "goes q view",
-        "option fuse 0", "option swap_checks 3",
+        "option fuse 0", "option kept_paths 3",
     ];
     for c in changes {
         let Command::Around(_, c) = Command::parse(c).unwrap() else { panic!("{c}") };

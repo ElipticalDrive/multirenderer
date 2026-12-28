@@ -220,9 +220,7 @@ fn a_knob_builds_only_the_code_holding_it() {
         s.output(second.out(Out::out)).named("fused");
         s.output(apart.out(Out::out)).named("apart");
     });
-    // No checks, whose dynamic forms are builds of their own.
-    let options = Options { swap_checks: 0, ..options(true) };
-    let Some(mut p) = mr_testing::made(&g, &adding(), options) else {
+    let Some(mut p) = mr_testing::made(&g, &adding(), options(true)) else {
         eprintln!("no device: skipped");
         return;
     };

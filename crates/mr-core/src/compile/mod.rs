@@ -118,7 +118,6 @@ mod share;
 mod shown;
 mod entered;
 mod sizeless;
-mod swap_checks;
 mod switch;
 mod system;
 mod since;
@@ -160,7 +159,6 @@ use self::{
     arrived::Arriving,
     over_gates::OverGate,
     rounds::{Keys, Rounds},
-    swap_checks::Checking,
 };
 
 pub use asked::Asking;
@@ -172,7 +170,6 @@ pub(crate) use keep::Keeps;
 pub use options::{Merge, OptionDecl, Options};
 pub use run::{Lives, Output, StoredOutput};
 pub use share::{Format, Shared};
-pub use swap_checks::SwapCheck;
 pub use switch::{Combination, Member, SWITCHABLE, Switching};
 pub use unchanged::SKIP_UNCHANGED;
 pub(crate) use ahead::{Ahead, Wanted};
@@ -524,15 +521,8 @@ pub struct Program {
     edge_of: Vec<usize>,
     /// Its joining parts ([`crate::groups`]).
     joins: Vec<crate::groups::Join>,
-    /// Built code being compared with the dynamic form it replaces.
-    checking: Option<Checking>,
-    swap_checks: u32,
     /// The options compiled with (those read while running: joining, writing).
     options: Options,
-    checks: Vec<SwapCheck>,
-    /// While checking: the state each compared state-writing function's node had before it
-    /// ran this run (or why it could not be copied).
-    starts: HashMap<usize, Result<Vec<Vec<u32>>, String>>,
     /// The calls running now (node, function), so a crash names them.
     running: Vec<(usize, usize)>,
     /// Per engine holding words, the calls submitted to its device since the last read of it,

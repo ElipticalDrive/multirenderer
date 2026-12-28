@@ -1795,9 +1795,9 @@ fn run(said: &str, fed: &Generated, lib: &Library, options: mr_core::Options, la
     Some((p, frames))
 }
 
-/// Every function running apart, nothing compared.
+/// Every function running apart.
 fn unfused() -> mr_core::Options {
-    mr_core::Options { fuse: false, swap_checks: 0, ..mr_core::Options::default() }
+    mr_core::Options { fuse: false, ..mr_core::Options::default() }
 }
 
 /// A function that does not declare that it writes its node's state changes none: every
@@ -1855,26 +1855,23 @@ fn a_function_changes_no_state_it_does_not_declare() {
 }
 
 /// Code built together changes no state its functions do not declare: every component of the
-/// library, in every structure of [`settings`] sharing values so that reads are fused, its built
-/// code run again in its unfused form after every frame, on the same nodes
-/// ([`mr_core::SwapCheck`]): the outputs of both are equal, and every frame is as it is where
-/// nothing runs again. Not seen: a function built nowhere; built code beside which nothing can run
-/// (said); state a call again does not change.
+/// library, in every structure of [`settings`] sharing values so that reads are fused, gives in
+/// every frame what it gives with every function apart, whose own undeclared states the test before
+/// this one finds. Not seen: a function built nowhere; state changed that no frame shows.
 #[test]
 fn built_code_changes_no_state_its_functions_do_not_declare() {
     let lib = mr_parts::library();
     let parts = mr_core::meta::meanings(&lib);
     let at = places(&lib, true);
-    let (mut failed, mut built) = (vec![], BTreeSet::new());
-    let (mut fused, mut beside) = (BTreeSet::new(), BTreeSet::new());
+    let (mut failed, mut built, mut fused) = (vec![], BTreeSet::new(), BTreeSet::new());
     for (name, c, _) in &parts {
         let (made, not) = settings(&lib, &parts, (name, c), &at, true);
         not.iter().for_each(|n| println!("{n} (natively)"));
         for (said, fed) in made {
             let structure = fed.joined();
-            let options = |swap_checks| mr_core::Options { fuse: true, swap_checks, ..unfused() };
-            let (p, again) = run(&said, &fed, &lib, options(FRAMES as u32), &Last::default()).expect("native");
-            if p.swap_checks().is_empty() {
+            let together = mr_core::Options { fuse: true, ..unfused() };
+            let (p, frames) = run(&said, &fed, &lib, together, &Last::default()).expect("native");
+            if p.builds().is_empty() {
                 continue;
             }
             // `node.port` with the node's component (a node made per feature: `node with ..`).
@@ -1887,23 +1884,14 @@ fn built_code_changes_no_state_its_functions_do_not_declare() {
             for e in p.edges().iter().filter(|e| e.how == mr_core::EdgeHow::Fused) {
                 fused.insert(named(e.edge.split_once(" -> ").expect("an edge").0));
             }
-            for s in p.swap_checks() {
-                let function = named(&s.function);
-                match &s.equal {
-                    Ok(_) if s.runs == 0 => {}
-                    Ok(1.0) => _ = built.insert(function),
-                    Ok(x) => failed.push(format!("{said}: {} built gives {x} of what it gives unfused\n{structure}", s.function)),
-                    Err(why) => _ = beside.insert(format!("{function}: {why}")),
-                }
-            }
-            let (_, once) = run(&said, &fed, &lib, options(0), &Last::default()).expect("native");
-            if once != again {
-                failed.push(format!("{said}: running its built functions again changed later frames\n{structure}"));
+            built.extend(p.builds().iter().map(|b| named(&b.function)));
+            let (_, apart) = run(&said, &fed, &lib, unfused(), &Last::default()).expect("native");
+            if frames != apart {
+                failed.push(format!("{said}: its functions built together give other frames than apart\n{structure}"));
             }
         }
     }
-    println!("built and run again: {built:?}, with the writers of {fused:?} computed in them");
-    println!("not run again: {beside:#?}");
+    println!("built: {built:?}, with the writers of {fused:?} computed in them");
     assert!(!built.is_empty());
     assert!(failed.is_empty(), "{failed:#?}");
 }

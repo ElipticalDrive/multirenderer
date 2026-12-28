@@ -78,7 +78,7 @@ struct Said {
 
 /// `g` [`compiled`] and run; none where a device it asks for cannot be opened here.
 fn said(g: &BuiltStructure, lib: &Library, fuse: bool) -> Option<Said> {
-    let options = Options { fuse, swap_checks: 0, ..Options::default() };
+    let options = Options { fuse, ..Options::default() };
     // Every function in every frame: nothing changes before the second.
     let g = &mr_testing::without(g, lib, mr_core::compile::SKIP_UNCHANGED.name);
     let p = match compiled(g, lib, options) {
@@ -195,7 +195,7 @@ fn what_feeds_a_shading_s_feature_is_not_made_without_it() {
         })
     };
     for (on, fuse) in [(0, false), (0, true), (1, false), (1, true)] {
-        let options = Options { fuse, swap_checks: 0, ..Options::default() };
+        let options = Options { fuse, ..Options::default() };
         let made = Program::compile_with(&shading(on), &lib, options);
         let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
         frame_stored(&mut p, SCREEN).unwrap();
@@ -242,7 +242,7 @@ fn a_technique_goes_with_what_stands_for_the_rest_of_the_light() {
         let picture = |feature: &str| {
             let mut g = mr_testing::structure(&format!("spine {feature}"));
             mr_testing::node_mut(&mut g, id).component = name.into();
-            let made = Program::compile_with(&g, &lib, Options { swap_checks: 0, ..Options::default() });
+            let made = Program::compile_with(&g, &lib, Options::default());
             let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{name} {feature}: {e:?}"));
             let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
             let ran = p.program.ran();
@@ -336,7 +336,7 @@ fn a_shadow_technique_reaches_the_points_of_a_medium() {
             g.edges.extend([link("none.changes", "empty.changes"), link("empty.volume", "past.volume")]);
             edge_mut(&mut g, "walk.query", "beams.query").from = end("past.query");
         }
-        let options = Options { fuse: false, swap_checks: 0, ..Options::default() };
+        let options = Options { fuse: false, ..Options::default() };
         let mut p = Program::compile_with(&g, &lib, options).map(mr_testing::fed).unwrap_or_else(|e| panic!("{technique}: {e:?}"));
         frame_stored(&mut p, SCREEN).unwrap();
         let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
@@ -418,7 +418,7 @@ fn media_between_surfaces_are_asked_of_the_same_node() {
         g.edges.extend(told.then(|| link("shafts.stretch", "shade.stretch")));
         mr_testing::node_mut(&mut g, "shade").component = shade.into();
         mr_testing::node_mut(&mut g, "seen").component = seen.into();
-        Program::compile_with(&g, &lib, Options { fuse: false, swap_checks: 0, ..Options::default() })
+        Program::compile_with(&g, &lib, Options { fuse: false, ..Options::default() })
     };
     let picture = |between, media, parts| {
         let p = made(between, media, parts, true).unwrap_or_else(|e| panic!("{parts:?}: {e:?}"));

@@ -39,7 +39,7 @@ fn kept(technique: &str, steps: u32, gpu: bool) -> Option<Vec<[f32; 3]>> {
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::tests_world());
     all[0].1.feed = feed;
-    let options = Options { swap_checks: 0, ..Options::default() };
+    let options = Options::default();
     let p = match Program::compile_with(&g, &mr_parts::library(), options) {
         Err(e) if unopened(&e) => return None,
         made => made.unwrap_or_else(|e| panic!("{technique}: {e:?}")),
