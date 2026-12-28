@@ -2271,12 +2271,14 @@ fn the_scores_recorded_are_read_from_another_directory() {
 
 #[test]
 fn a_node_the_library_refuses_says_why_in_the_chooser_and_at_its_node_instance() {
-    // Another node of the node type of the spine's walk, its metadata fitting no form.
+    // Another node of the node type of the spine's walk, its metadata fitting no form; not the
+    // walk's reference, without which the walk is refused too.
     let g = pipeline_fed("spine");
     let walk = mr_testing::walk(&g).clone();
     let mut lib = mr_parts::library();
     let of = |c: &str| mr_core::meta::type_of(&lib, &lib.node(c).unwrap()).map(|t| t.0);
-    let at = lib.nodes().iter().position(|c| c.0 != walk.node && of(c.0).is_some() && of(c.0) == of(&walk.node)).unwrap();
+    let reference = lib.node(&walk.node).unwrap().tested;
+    let at = lib.nodes().iter().position(|c| c.0 != walk.node && Some(c.0) != reference && of(c.0).is_some() && of(c.0) == of(&walk.node)).unwrap();
     let (misfit, make) = lib.nodes()[at].clone();
     lib.nodes_mut()[at].1 = mr_core::node_maker(move || mr_core::Node { meta: &[("no_such_field", "x")], ..make() });
     let why = mr_core::meta::refusal(&lib, misfit, &lib.node(misfit).unwrap()).unwrap();
