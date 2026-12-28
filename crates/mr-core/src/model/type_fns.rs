@@ -12,30 +12,19 @@ pub struct TypeFn {
     pub name: &'static str,
     /// Per API whose code is text, the type's default in place of a provider's own: a
     /// function written as the provider's (`$self.PORT.NAME`, `PORT` standing for the port's
-    /// name). For a native API the default is the type's own code (a trait's default method).
+    /// name). For a native API the default is the type's own code (a trait's default method),
+    /// stated by stating any here. Empty: it has no default, and a reader requiring it of a
+    /// provider lacking it is refused.
     pub default: &'static [(&'static str, &'static str)],
-    /// Per API whose code is text, the adapter: code giving the function from the type's other
-    /// functions, which works for every provider but slower; compiled in for a reader that
-    /// requires the function where its provider lacks it. Text as for `default`. A reader
-    /// requiring it of a provider lacking it is refused in an API with no adapter. Of a native API
-    /// that builds code together, the item of its code making what `native` makes, for the build
-    /// to compile in (scalar: `MODULE::{giving_NAME}`); with none here such a reader is not
-    /// built and is given `native`'s value.
-    pub adapter: &'static [(&'static str, &'static str)],
-    /// The adapter for native APIs, as `adapter`: a value of the type giving the function so, every
-    /// other function being that of the value taken (of several functions lacking, one's
-    /// adapter is put around another's). Given to the reader requiring the function alone: the
-    /// provider's other readers call its own value.
-    pub native: Option<fn(&Value) -> Value>,
     /// What a provider offering it writes and a reader calls ([`EdgeFn`]): the function itself, or
     /// the several an optional ability brings.
     pub functions: &'static [EdgeFn],
 }
 
 impl TypeFn {
-    /// An optional function stating nothing: no name, no default, no adapter (a declaration
+    /// An optional function stating nothing: no name, no default (a declaration
     /// states what differs: `..TypeFn::NONE`, or `..Default::default()` outside a constant).
-    pub const NONE: TypeFn = TypeFn { name: "", default: &[], adapter: &[], native: None, functions: &[] };
+    pub const NONE: TypeFn = TypeFn { name: "", default: &[], functions: &[] };
 }
 
 impl Default for TypeFn {
@@ -51,8 +40,9 @@ pub enum Use {
     /// time from whether the input offers it (text code: lines `$if INPUT.NAME`, `$else`,
     /// `$end`, see [`chosen_code`]; a native node object: [`Knobs::offers`]).
     Chooses,
-    /// It needs the function: the provider's own where offered, else the type's adapter
-    /// ([`TypeFn::adapter`]), chosen at compile time.
+    /// It needs the function: the provider's own where offered, else the type's default
+    /// ([`TypeFn::default`](field@TypeFn::default)), chosen at compile time; refused where there
+    /// is none.
     Requires,
 }
 

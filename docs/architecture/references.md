@@ -17,8 +17,8 @@
 - A role is one specific use of what comes in or goes out, as fine as background against foreground:
   the edge type says what the data is, the role how it is used. The contract gives each role a name,
   a unique value and one edge type, the same in every node; data of another type reaches it
-  through an adapter. A node describes each of its inputs and outputs by a role, never by a
-  name or a number of its own; a role that does not exist does not compile. Its inputs are told
+  through a node instance between them. A node describes each of its inputs and outputs by a role, never
+  by a name or a number of its own; a role that does not exist does not compile. Its inputs are told
   apart by role, never by their place among all of them: an edge is connected by the role, and a
   node instance's code reads by it (architect, 2026-12-27).
 - A node may have any number of inputs of one role. They are a list, in the order the pipeline

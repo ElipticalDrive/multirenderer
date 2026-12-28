@@ -94,7 +94,7 @@
 //!   list input `LIST`, `#` in them the member's number: `$any.LIST.#(k)` reads the member,
 //!   `$count.LIST.#` counts it, `v#: $type.LIST.#,` takes it as an argument. Where a node calls
 //!   `$PORT.NAME` of an optional function its provider does not offer, the type's default is
-//!   compiled in as the provider's (its adapter where the node requires the function).
+//!   compiled in as the provider's.
 //!   Where the type gives parts of what a provider's function answers itself
 //!   ([`mr_core::Follows`]: parts that follow which the provider does not give), the node calls
 //!   the type's code around it, `$self.PORT.given_NAME`, compiled in as the provider's.
@@ -159,7 +159,7 @@ use std::time::Duration;
 use gpu::{Binding, Geometry, Gpu, Groups, Held, Instances, GpuPipeline};
 use mr_core::{
     Access, ApiDecl, ApiFacts, Backend, Bind, Buf, Built, Cache, Calls, Combine, Domain, Invalid, Join, Out,
-    Plan, Port, Reach, Read, Tie, Use, Write, chosen, Why,
+    Plan, Port, Reach, Read, Tie, Write, chosen, Why,
 };
 
 /// This API's name, as nodes name it.
@@ -757,28 +757,25 @@ fn ident(port: &str) -> String {
 }
 
 /// The type's code in place of each optional function called whose provider does not offer
-/// it (`lacking`: provider, output, name, whether the caller requires it): its adapter where
-/// a caller requires it, else its default, compiled in as the provider's.
-fn stand_ins(plan: &Plan, lacking: &[(usize, usize, &str, bool)]) -> Result<String, Invalid> {
+/// it (`lacking`: provider, output, name): its default, compiled in as the provider's.
+fn stand_ins(plan: &Plan, lacking: &[(usize, usize, &str)]) -> Result<String, Invalid> {
     let mut code = String::new();
     let mut done = HashSet::new();
-    for &(p, out, name, _) in lacking {
+    for &(p, out, name) in lacking {
         if !done.insert((p, out, name)) {
             continue;
         }
         let port = &plan.instances[p].decl.outputs[out];
         let f = port.type_fn_named(name).expect("recorded as the type's");
-        let required = lacking.iter().any(|&(q, o, n, r)| (q, o, n) == (p, out, name) && r);
-        let (what, given) = if required { ("adapter", f.adapter) } else { ("default", f.default) };
-        let text = given.iter().find(|(a, _)| *a == API).map(|(_, t)| *t).ok_or_else(|| {
-            Invalid::new(Why::TypeMismatch, &plan.instances[p].id, format!("its output `{}` does not offer `{name}`, and its type has no {what} for it in WGSL", port.name))
+        let text = f.default.iter().find(|(a, _)| *a == API).map(|(_, t)| *t).ok_or_else(|| {
+            Invalid::new(Why::TypeMismatch, &plan.instances[p].id, format!("its output `{}` does not offer `{name}`, and its type has no default for it in WGSL", port.name))
         })?;
         let text = text.replace("$self.PORT.", &format!("$self.{}.", port.name));
         let text = gpu::rewrite(&text, &dotted([port]), |head, n, sub| match (head, sub) {
             ("self", Some(sub)) => Ok((format!("n{p}_{}__{sub}", ident(n)), true)),
-            _ => Err(format!("`${head}.{n}`: a type's {what} calls only the type's functions (`$self.PORT.NAME`)")),
+            _ => Err(format!("`${head}.{n}`: a type's default calls only the type's functions (`$self.PORT.NAME`)")),
         })
-        .map_err(|e| Invalid::new(Why::Build, &plan.instances[p].id, format!("its type's {what} of `{name}`: {e}")))?;
+        .map_err(|e| Invalid::new(Why::Build, &plan.instances[p].id, format!("its type's default of `{name}`: {e}")))?;
         code += &text;
         code.push('\n');
     }
@@ -842,8 +839,8 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     // Every (node, input) whose `$any.PORT` or `$count.PORT` some included code names.
     let mut any_names: Vec<(usize, usize)> = vec![];
     // Every optional function some included code calls whose provider does not offer it:
-    // (provider, output, name, whether the caller requires it).
-    let mut lacking: Vec<(usize, usize, &str, bool)> = vec![];
+    // (provider, output, name).
+    let mut lacking: Vec<(usize, usize, &str)> = vec![];
     // Every function called through a slot holding its type's empty value in some runs:
     // (slot, function name, the writer's function, the empty value's).
     let mut picks: Vec<(usize, String, String, String)> = vec![];
@@ -1056,8 +1053,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                     if let Some(f) = given.type_fn_named(name)
                         && !given.offers.contains(&f.name)
                     {
-                        let requires = instance.decl.inputs[i].uses.contains(&(f.name, Use::Requires));
-                        lacking.push((q, o, f.name, requires));
+                        lacking.push((q, o, f.name));
                     }
                 };
                 lacks(p, out);

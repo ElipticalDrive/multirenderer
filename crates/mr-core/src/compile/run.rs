@@ -5,7 +5,7 @@
 use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 use crate::{Backend, Cells, DynInstance, Io, Value, asynchronous, model::{Access, Combine, Domain, Out, Read, Write}, scheduler::{self, Placed}};
-use super::{CompiledPipeline, Slot, Source, bind::written, failure::Failure, native::{give_adapted, io_of}, share::{Format, Shared}};
+use super::{CompiledPipeline, Slot, Source, bind::written, failure::Failure, native::io_of, share::{Format, Shared}};
 
 /// What a share of a split call wrote, in the order of the outputs, and by slot the keys of its
 /// nearest-wins scatters.
@@ -1165,11 +1165,8 @@ impl CompiledPipeline {
             }
             ios.push(io);
         }
-        // Around what each member is given: the whole value or its piece.
-        let adapted: Vec<Vec<(usize, Value)>> = ios.iter().map(|io| self.adapted((n, f), io)).collect();
         let mut calls = vec![];
-        for (k, ((mate, member), mut io)) in mates.iter_mut().zip(members).zip(ios).enumerate() {
-            give_adapted(&mut io, instance, &adapted[k]);
+        for (k, ((mate, member), io)) in mates.iter_mut().zip(members).zip(ios).enumerate() {
             calls.push((member.share().clone(), (member, &**self.engines[self.exec[n][k]].backend(), mate, io)));
         }
         let run = |(member, backend, mate, mut io): (&Placed, &dyn Backend, &mut Box<dyn DynInstance>, Io)| {

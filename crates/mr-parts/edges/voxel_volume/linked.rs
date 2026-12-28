@@ -1,7 +1,7 @@
 //! The calls of a volume, counted: a planted pass-through between the spine's storage and its
 //! walk counts each call of the volume (its port the storage's own, so it offers what the
 //! storage offers and the walk picks the same code) and changes no hit. Parts are found by the
-//! spine's shape and their ports' types, never by name. And the type's adapter of `empty` in a
+//! spine's shape and their ports' types, never by name. And the type's default of `empty` in a
 //! reader requiring it ([`planted`]). Linked against the library as other
 //! crates link it (`tests/linked.rs`): it reaches mr-testing, which the unit tests may not
 //! (`tests/one_library.rs`).
@@ -25,7 +25,7 @@ mr_core::roles! { in { r#in, v, volume, size, changes } out { out, v, size, volu
 mr_core::parts! {
     Planted {
         Size = "size", Ramp = "ramp", Cells = "cells", CalledCells = "called_cells",
-        Boxes = "boxes", Every = "every",
+        Boxes = "boxes",
     }
 }
 
@@ -256,28 +256,10 @@ fn the_counted_volume_answers_as_the_volume() {
     assert!(direct.iter().any(|&w| w != 0) && direct == through, "the same hits");
 }
 
-/// Per index `k`: twice the word there, and 1 more if every cell of box `k` is of material 0,
-/// each asked its own.
-struct EveryCell;
-
-impl DynInstance for EveryCell {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let (v, volume): (&Vec<u32>, &Value) = (io.read(In::v), io.read(In::volume));
-        let empty = |k: u32| {
-            let (lo, hi) = planted::of(k);
-            let row = |y, z| (lo[0]..hi[0]).all(|x| volume.material([x, y, z]) == 0);
-            (lo[2]..hi[2]).all(|z| (lo[1]..hi[1]).all(|y| row(y, z)))
-        };
-        let out: Vec<u32> = io.places().map(|px| 2 * v[px[0] as usize] + empty(px[0]) as u32).collect();
-        io.write(Out::out, out);
-    }
-}
-
 /// A reader stating scalar code, requiring `empty` of a storage offering none, is given the
-/// type's adapter: compiled in, around a storage compiled in or one called, or called; each gives
-/// what every cell asked gives.
+/// type's default, which says no box is empty: of a storage compiled in, or one called.
 #[test]
-fn an_adapter_is_compiled_into_the_code_of_its_reader() {
+fn a_reader_is_given_the_default_of_what_it_requires() {
     use mr_testing::FedRuns;
     let _keep = mr_core::Keep::new();
     let mut lib = mr_parts::library();
@@ -305,14 +287,12 @@ fn an_adapter_is_compiled_into_the_code_of_its_reader() {
         let inputs = vec![list("size"), list("v"), port(In::volume).requires("empty")];
         part(inputs, list("out"), over("boxes", Out::out, both()), |_| Box::new(planted::Boxes), Some(planted::BOXES))
     };
-    let every = move || part(vec![list("size"), list("v"), port(In::volume)], list("out"), over("every", Out::out, both()), |_| Box::new(EveryCell), None);
     // The storage with no code to build: called at run time.
     let called = || Node { code: vec![], ..cells_volume::reference() };
     lib.nodes_mut().extend([
         (Planted::Size.name(), mr_core::node_maker(move || shapes::size(&BOXES, apis))),
         (Planted::Ramp.name(), mr_core::node_maker(ramp)),
         (Planted::Boxes.name(), mr_core::node_maker(boxes)),
-        (Planted::Every.name(), mr_core::node_maker(every)),
         (Planted::Cells.name(), mr_core::node_maker(cells_volume::reference)),
         (Planted::CalledCells.name(), mr_core::node_maker(called)),
     ]);
@@ -324,30 +304,25 @@ fn an_adapter_is_compiled_into_the_code_of_its_reader() {
             store.read(In::changes, s.input("world").named("world"));
             let ramp = s.add(Planted::Ramp).named("ramp");
             ramp.read(In::size, n.out(Out::size));
-            for reader in [Planted::Boxes, Planted::Every] {
-                let r = s.add(reader).named(reader.name());
-                r.read(In::size, n.out(Out::size));
-                r.read(In::v, ramp.out(Out::v));
-                r.read(In::volume, store.out(Out::volume));
-                s.output(r.out(Out::out)).named(reader.name());
-            }
+            let boxes = s.add(Planted::Boxes).named("boxes");
+            boxes.read(In::size, n.out(Out::size));
+            boxes.read(In::v, ramp.out(Out::v));
+            boxes.read(In::volume, store.out(Out::volume));
+            s.output(boxes.out(Out::out)).named("boxes");
         });
         let options = Options { fuse, ..Options::default() };
         let p = mr_core::CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         let shown = |edge: &str| p.edges().iter().find(|e| e.edge == edge).expect("the edge").clone();
         let how = |edge: &str| shown(edge).how.to_string();
-        let given = vec![mr_core::FnGiven { name: "empty", how: mr_core::Given::Adapter }];
+        let given = vec![mr_core::FnGiven { name: "empty", how: mr_core::Given::Default }];
         assert_eq!(shown("store.volume -> boxes.volume").functions, given, "{what}");
         assert_eq!(how("store.volume -> boxes.volume") == "compiled into its caller", fuse && storage == Planted::Cells, "{what}: {}", how("store.volume -> boxes.volume"));
         assert_eq!(how("ramp.v -> boxes.v") == "fused", fuse, "{what}: {}", how("ramp.v -> boxes.v"));
         let mut p = mr_testing::fed(p);
-        let mut told = false;
         for run in 0..4 {
             let out: std::collections::HashMap<String, Vec<u32>> = p.stored().unwrap_or_else(|f| panic!("{what}: {f}")).into_iter().map(|o| (o.0.clone(), o.1.to_vec())).collect();
-            assert_eq!(out["boxes"], out["every"], "{what}, run {run}");
-            let says = |bit| out["every"].iter().any(|v| v % 2 == bit);
-            told |= says(0) && says(1);
+            assert!(out["boxes"].iter().all(|v| v % 2 == 0), "{what}, run {run}: a box said empty");
+            assert!(out["boxes"].iter().any(|&v| v != 0), "{what}, run {run}: the words beside are read");
         }
-        assert!(told, "{what}: some box is empty and some is not");
     }
 }

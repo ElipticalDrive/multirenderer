@@ -424,9 +424,6 @@ fn function(f: &TypeFn) -> String {
     if !f.default.is_empty() {
         out += &format!("; default in {}", apis(f.default));
     }
-    if !f.adapter.is_empty() {
-        out += &format!("; adapter in {}", apis(f.adapter));
-    }
     out
 }
 

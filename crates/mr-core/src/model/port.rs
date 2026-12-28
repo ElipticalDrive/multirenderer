@@ -81,7 +81,7 @@ pub struct Port {
     /// the edge type; with those of the optional ones, [`Port::called`].
     pub functions: &'static [EdgeFn],
     /// For an output: the optional functions of its type its node gives itself (the others
-    /// are its type's default or adapter where a reader calls them).
+    /// are its type's default where a reader calls them).
     pub offers: Vec<&'static str>,
     /// For an input: the optional functions of its type its node's code depends on, and how
     /// ([`Use`]).

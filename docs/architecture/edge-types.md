@@ -80,17 +80,17 @@ far.
 
 ## What crosses an edge
 
-### T12, T13 Layouts and adapters
+### T12, T13 Layouts and converters
 
 - A node's state layout is private. A layout crosses an edge only where a type's function is stored,
   taken from the type's element declaration, or where the type offers an optional function giving a
   raw layout, which a consumer may use when it is present.
-- The mechanisms below (adapters, optional functions chosen at compile time, cursors), with
+- The mechanisms below (optional functions chosen at compile time, cursors), with
   observing any edge, the cap on the pace of output and the judgements against a requested speed,
   and meshes, are all proven while the foundation is built, before scaling (owner, 2026-11-30).
-- A node can be given a feature it lacks by an *adapter*, compile-time code that works even if
-  slower: good pairings are fast and poor ones still work. An adapter is never a fallback chosen
-  while running, and stands only where the pipeline puts it: the system inserts none ([G9]).
+- A converter is an ordinary node, of a node type that changes the form or the edge type of data and
+  not its information; one that adds a choice (colours from hits) is of another node type. It stands
+  only where the pipeline puts it: the system inserts none ([G9]) (architect, 2026-12-27).
 
 ### T14 Optional functions, parts and identity
 
@@ -98,8 +98,9 @@ far.
   function of its type, with a default; the consumer's code is chosen at compile time from what its
   input offers. It is not a type of its own.
 - An edge type may state a capability function that not every provider gives. A consumer states that
-  it requires it; a pipeline binding it to a provider without it, and without an adapter giving it,
-  is refused with the reason (owner, 2026-12-01).
+  it requires it; bound to a provider without it, it is given the type's default, and where the type
+  has none the pipeline is refused, naming both nodes and the function (owner, 2026-12-01;
+  architect, 2026-12-27).
 - What a type tells that some providers must do extra work to give (the real orientation of the
   surface a ray hit, for one) is paid for only where a consumer uses it: the work and what carries
   it are removed at compilation from every pipeline that does not (owner, 2026-12-01).

@@ -267,7 +267,7 @@ fn late_slots(m: &mut Making, stored: &[((usize, usize), LateOf)], iterated: &[I
 
 /// Gives each node instance what its inputs' providers offer of their types' optional functions;
 /// its object, made from its knobs once the pipeline is checked, chooses its code by them. Whether
-/// a function required and not offered is given by the type's adapter is asked where the code runs
+/// a function required and not offered has a default of its type is asked where the code runs
 /// ([`super::place::place`]). An input among `unoffered` is given none, as if its provider
 /// offered none.
 pub(super) fn offers(m: &mut Making, ports: &[Port], unoffered: &[crate::pipeline::End]) {

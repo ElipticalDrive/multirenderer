@@ -1784,8 +1784,8 @@ fn a_state_read_by_a_feature_switched_off_is_not_kept_up_and_returns_as_held_now
     assert_eq!(KEPT.load(Ordering::SeqCst), took + 2);
 }
 
-/// A store read only through nodes nobody reads takes nothing in, however the chain ends: at an
-/// adapter of its open functions, at a second one behind it, or at a node reading its own value of
+/// A store read only through nodes nobody reads takes nothing in, however the chain ends: at a
+/// node passing its open functions on, at a second one behind it, or at a node reading its own value of
 /// the run before. Read again it starts over, the input filling it named to be given what is held
 /// now, and gives what one never left out does.
 #[test]

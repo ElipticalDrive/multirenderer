@@ -37,10 +37,10 @@ the sources give) runs to check them.
 
 A query that only makes a pipeline faster is an optional function of its type
 (`mr_core::TypeFn`, stated on its ports by `Port::type_fn`, such as `voxel_volume::EMPTY`): a
-default that is always right, and perhaps an adapter giving it from the type's other functions
-(slower). A provider offers it (`Port::offers`); a reader has code with it and code without
-(`Port::chooses`, chosen at compile time from what its input offers) or requires it
-(`Port::requires`: the provider's own, else the adapter). `show` says per edge which came.
+default that is always right. A provider offers it (`Port::offers`); a reader has code with it and
+code without (`Port::chooses`, chosen at compile time from what its input offers) or requires it
+(`Port::requires`: the provider's own, else the default; refused where the type has none). `show`
+says per edge which came.
 
 A type whose values can be worked on in pieces states how, once (`mr_core::Split`, on its port by
 `Port::splits`): how a value divides among the members of a work group, how the pieces join back,

@@ -77,9 +77,8 @@ pub enum Given {
     Own,
     /// The provider does not offer it: the reader's code without it.
     Without,
-    /// The provider does not offer it and the reader requires it: the type's adapter, built
-    /// from the type's other functions, which costs (slower than a provider's own).
-    Adapter,
+    /// The provider does not offer it and the reader requires it: the type's default.
+    Default,
 }
 
 impl std::fmt::Display for FnGiven {
@@ -88,10 +87,7 @@ impl std::fmt::Display for FnGiven {
         match self.how {
             Given::Own => write!(f, "`{name}` offered: the provider's own, the reader's code using it"),
             Given::Without => write!(f, "`{name}` not offered: the reader's code without it"),
-            Given::Adapter => write!(
-                f,
-                "`{name}` not offered, required: its type's adapter, from the type's other functions (slower than a provider's own)"
-            ),
+            Given::Default => write!(f, "`{name}` not offered, required: its type's default"),
         }
     }
 }
@@ -242,7 +238,7 @@ pub(super) fn edge_report(
                     how: match how {
                         _ if offered(name) => Given::Own,
                         crate::Use::Chooses => Given::Without,
-                        crate::Use::Requires => Given::Adapter,
+                        crate::Use::Requires => Given::Default,
                     },
                 })
                 .collect();

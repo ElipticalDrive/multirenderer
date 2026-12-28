@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::{Access, Cells, DynInstance, GridSize, Group, Io, Read, Value, backend::{Bind, Plan}, model::Bound};
+use crate::{Cells, DynInstance, GridSize, Group, Io, Value, backend::{Bind, Plan}, model::Bound};
 use super::{Call, CompiledPipeline, Slot, rounds::Keys};
 
 impl CompiledPipeline {
@@ -93,12 +93,9 @@ impl CompiledPipeline {
     pub(super) fn native_call(&mut self, n: usize, f: usize, e: usize, cells: Option<&Cells>) {
         let extent = self.known_extent(n, f);
         let fitted = self.fitted(n, f, extent);
-        let adapted;
         let mut io = io_of(&self.plan, &self.slots, (n, f), (extent, cells), &fitted, (&self.counted.open_calls, &self.feeds, &self.numbers));
         io.keys_wanted = self.keys_wanted((n, f));
         let instance = &self.plan.instances[n];
-        adapted = self.adapted((n, f), &io);
-        give_adapted(&mut io, instance, &adapted);
         let own = self.own_fn.get(&(n, f)).copied().unwrap_or(f);
         let (object, own) = match &instance.decl.beside {
             Some((first, new)) if own >= *first => (self.beside.entry(n).or_insert_with(|| new(&instance.knobs)), own - first),
@@ -124,27 +121,6 @@ impl CompiledPipeline {
             }
         }
         self.hold_arrived(n);
-    }
-
-    /// The values given function `f` of node instance `n` in `io` for the inputs it calls requiring
-    /// optional functions they do not offer ([`Plan::adapted`]), each giving them by its type's
-    /// adapters, one around another ([`crate::TypeFn::native`]): (input, value).
-    pub(super) fn adapted(&self, (n, f): Call, io: &Io) -> Vec<(usize, Value)> {
-        let instance = &self.plan.instances[n];
-        let calls = instance.decl.functions[f].reads.iter().filter_map(|r| match *r {
-            Read::Input { input, how: Access::Calls } => Some(input),
-            _ => None,
-        });
-        let giving = |i: usize| {
-            let empty = instance.bound[i].is_some_and(|s| self.empty_now.contains(&s));
-            let mut value: Option<Value> = None;
-            for f in self.plan.adapted(n, i, empty) {
-                let native = f.native.expect("refused where it is placed: no native adapter");
-                value = Some(native(value.as_ref().or(io.inputs[i])?));
-            }
-            Some((i, value?))
-        };
-        calls.filter_map(giving).collect()
     }
 
     /// `v`, what function `f` of node instance `n` put on output `p` in native engine `e`: of the
@@ -176,17 +152,6 @@ impl CompiledPipeline {
         match out.follows.map(|f| (f, instance.knobs.given_out(out))) {
             Some((follows, bits)) if bits != 0 => (follows.native)(&v, bits),
             _ => v,
-        }
-    }
-}
-
-/// Gives a call of `instance` the values `adapted` (input, value: [`CompiledPipeline::adapted`]) in
-/// place of those in `io`, and to the ports standing as such an input.
-pub(super) fn give_adapted<'a>(io: &mut Io<'a>, instance: &crate::PlanInstance, adapted: &'a [(usize, Value)]) {
-    for (i, v) in adapted {
-        io.inputs[*i] = Some(v);
-        for (port, _) in crate::members::standing(&instance.knobs.members_in).into_iter().filter(|s| s.1 == *i) {
-            io.inputs[port] = Some(v);
         }
     }
 }

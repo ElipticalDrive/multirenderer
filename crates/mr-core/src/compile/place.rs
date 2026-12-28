@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::{DynInstance, backend::Plan, model::{Access, Domain, Read, Write}};
+use crate::{DynInstance, backend::Plan, model::{Access, Domain, Read, Use, Write}};
 use super::{
     Call, NodeInstance, InstanceState,
     bind::open_function,
@@ -30,7 +30,7 @@ pub(super) fn words_refused(wanted: Vec<(usize, Invalid)>, objects: &mut [Object
 
 /// Checks that every function of `used` (what nothing reads never runs: [`super::fuse::used`]) has
 /// code for the engine it runs on, that the engine offers what it does, that every optional function
-/// required is offered or given by an adapter there, and that every value read on another engine can
+/// required is offered or has a default there, and that every value read on another engine can
 /// cross; returns the open functions whose callable value a native caller reads, with that caller's
 /// engine, and the engines shadows are called on, and what it refuses, each with its node instance.
 /// Where only a node instance's object can say whether it takes words, placement goes on as if it
@@ -74,22 +74,27 @@ pub(super) fn place(
         }
     }
     given_along(plan, &mut p.shadow_engines);
-    p.errors.extend(unadapted(plan, engines, exec, &seen, used));
+    p.errors.extend(ungiven(plan, engines, exec, &seen, used));
     ((p.native_open, p.shadow_engines, p.words), p.errors)
 }
 
 /// Refuses each input requiring an optional function its provider (or its type's empty value,
 /// where it holds that in some runs) lacks where its type states no
-/// adapter in an API the code calling it runs in, the first such API named: open functions run
+/// default in an API the code calling it runs in, the first such API named: open functions run
 /// where their callers run, whatever unit their own node instance is in (`placed`: each function
 /// placed, with its engine); of an input no function placed calls, the APIs of its node instance's
 /// own unit; of a node instance not `used`, which runs nowhere, any API at all.
-fn unadapted(plan: &Plan, engines: &[Engine], exec: &[Vec<usize>], placed: &HashSet<(usize, usize, usize)>, used: &HashSet<Call>) -> Vec<(usize, Invalid)> {
+fn ungiven(plan: &Plan, engines: &[Engine], exec: &[Vec<usize>], placed: &HashSet<(usize, usize, usize)>, used: &HashSet<Call>) -> Vec<(usize, Invalid)> {
     let mut refused = vec![];
     for (n, instance) in plan.instances.iter().enumerate() {
         let runs = used.iter().any(|c| c.0 == n);
         for (i, inp) in instance.decl.inputs.iter().enumerate() {
-            let required = plan.adapted(n, i, true);
+            let Some(slot) = instance.bound[i] else { continue };
+            let empty = plan.empty.get(&slot).map(|&z| &plan.instances[z].decl.outputs[0].offers);
+            let offered = |name: &'static str| instance.knobs.offered.contains(&(i, name));
+            let lacks = |name: &'static str| !offered(name) || empty.is_some_and(|held| !held.contains(&name));
+            let required = inp.uses.iter().filter(|(name, how)| *how == Use::Requires && lacks(name));
+            let required: Vec<_> = required.filter_map(|(name, _)| inp.type_fn_named(name)).collect();
             if required.is_empty() {
                 continue;
             }
@@ -99,25 +104,22 @@ fn unadapted(plan: &Plan, engines: &[Engine], exec: &[Vec<usize>], placed: &Hash
                 on.extend(&exec[n]);
             }
             for f in required {
-                let lacks = |e: &&usize| {
-                    let engine = &engines[**e];
-                    match engine.facts.native {
-                        _ if !runs => f.native.is_none() && f.adapter.is_empty(),
-                        true => f.native.is_none(),
-                        false => !f.adapter.iter().any(|(a, _)| *a == engine.api),
-                    }
+                let without = |e: &&usize| match &engines[**e] {
+                    engine if runs && !engine.facts.native => !f.default.iter().any(|(a, _)| *a == engine.api),
+                    _ => f.default.is_empty(),
                 };
-                if let Some(&e) = on.iter().find(lacks) {
+                if let Some(&e) = on.iter().find(without) {
                     let (name, id) = (f.name, &instance.id);
-                    let who = match instance.knobs.offered.contains(&(i, name)) {
-                        true => "its type's empty value, held until a value comes,",
-                        false => "its provider",
+                    let provider = plan.writer.get(&plan.late_source(slot)).map_or(String::new(), |w| format!(" `{}`", plan.instances[w.0].id));
+                    let who = match offered(name) {
+                        true => format!("its type's empty value, held until a value of its provider{provider} comes,"),
+                        false => format!("its provider{provider}"),
                     };
                     refused.push((n, Invalid::new(
                         Why::TypeMismatch,
                         id,
                         format!(
-                            "requires `{name}` of {id}.{}, which {who} does not offer and its type has no adapter for in {}",
+                            "requires `{name}` of {id}.{}, which {who} does not offer and its type has no default for in {}",
                             inp.name, engines[e].api
                         ),
                     )));

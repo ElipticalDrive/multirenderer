@@ -802,7 +802,7 @@ impl Wire for Given {
         Ok(match m.u32()? {
             0 => Given::Own,
             1 => Given::Without,
-            2 => Given::Adapter,
+            2 => Given::Default,
             _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "how a function is given")),
         })
     }

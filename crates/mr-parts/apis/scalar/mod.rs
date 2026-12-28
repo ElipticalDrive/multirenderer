@@ -72,11 +72,7 @@
 //!   made in place is passed by reference); one stating parts that follow
 //!   ([`mr_core::Follows`]): `given(T, bits) -> U`, a provider's own value made in place given
 //!   those of them its output holds and it does not give (the bits), its calls compiled in
-//!   alike;
-//! - an optional function of an open edge type with an adapter ([`mr_core::TypeFn`]), as that
-//!   function's code: `giving_NAME(T) -> U`, a value giving it from the type's other functions,
-//!   put around the value called (made in place, or its dynamic code) for a reader requiring
-//!   the function of a provider lacking it.
+//!   alike.
 #[cfg(test)]
 mod tests;
 pub mod extension;
@@ -155,14 +151,6 @@ fn named_fn(port: &mr_core::Port, name: &str) -> Result<String, String> {
     found.ok_or(format!("type `{}` states no scalar `{name}`", port.category_name()))
 }
 
-/// The item of the adapter of `f`, an optional function of `port`'s type
-/// ([`mr_core::TypeFn::adapter`]): `giving_NAME`.
-fn giving(port: &mr_core::Port, f: &mr_core::TypeFn) -> Result<String, String> {
-    let code = f.adapter.iter().find(|(a, _)| *a == "scalar").map(|(_, c)| *c);
-    let missing = || format!("type `{}` states no scalar adapter of `{}`, which is called at run time", port.category_name(), f.name);
-    item(code, &format!("giving_{}", f.name)).ok_or_else(missing)
-}
-
 /// Of open function `f` of node instance `n`: its type's `given` and the bits of the parts it gives
 /// itself on the output `f` writes ([`mr_core::Follows`]), where it gives any there.
 fn given(plan: &Plan, n: usize, f: usize) -> Result<Option<(String, mr_core::PartBits)>, String> {
@@ -235,20 +223,6 @@ fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>
         let (held, taken) = taken(instance, input);
         if held != taken {
             port_fn(plan, slot, "narrow")?;
-        }
-        if how == Access::Calls {
-            let given = plan.adapted(n, input, false);
-            for f in &given {
-                giving(&instance.decl.inputs[input], f)?;
-            }
-            // Whether the value is the empty one is known as it runs: its adapter goes around it then.
-            if let Some(f) = plan.adapted(n, input, true).iter().find(|f| given.iter().all(|g| g.name != f.name)) {
-                let port = instance.decl.inputs[input].name;
-                return Err(format!(
-                    "`{}` requires `{}` of its input `{port}`, whose type's empty value, held until a value comes, does not offer it",
-                    instance.id, f.name
-                ));
-            }
         }
         if plan.inline.contains(&(n, f, input)) || fused == Some(slot) {
             continue;
@@ -457,25 +431,6 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                 }
             }
         }
-        /// The local, made before the loop, holding `value` (an `Option` where `optional`), what input
-        /// `input` of node instance `n` calls, giving the functions the input requires and is not
-        /// offered by its type's adapters, one around another; none where it lacks none.
-        fn adapted(&mut self, n: usize, input: usize, value: &str, optional: bool) -> Result<Option<String>, String> {
-            let plan = self.plan;
-            let lacking = plan.adapted(n, input, false);
-            if lacking.is_empty() {
-                return Ok(None);
-            }
-            let mut made = value.to_string();
-            for f in lacking {
-                let giving = giving(&plan.instances[n].decl.inputs[input], f)?;
-                made = if optional { format!("{made}.map({giving})") } else { format!("{giving}({made})") };
-            }
-            let k = self.locals;
-            self.locals += 1;
-            writeln!(self.pre, "    let a{k} = {made};").unwrap();
-            Ok(Some(format!("a{k}")))
-        }
         /// The arguments of function `f` of node instance `n` after its node and index, one per
         /// input it reads, in the order of its reads, a list's members one ([`listed`]); a fused
         /// read's value made by a statement pushed onto `body` first.
@@ -518,7 +473,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                     // Open functions are made whole before the loop and answer whatever set of
                     // parts is asked; an element is made in it, holding what its slot holds.
                     let value = match plan.instances[p].decl.functions[g].domain == Domain::Open {
-                        true => self.adapted(n, input, &format!("&{value}"), false)?.unwrap_or(value),
+                        true => value,
                         false => self.taken(slot, get, (held, took), optional, Some((&value, &mut *body)))?,
                     };
                     if optional { format!("Some(&{value})") } else { format!("&{value}") }
@@ -534,15 +489,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                     // of the open type holding the parts taken.
                     let dynamic = named_fn(&plan.ports[slot].holding(took), "open")?;
                     let v = self.taken(slot, get, (held, took), optional, None)?;
-                    let called = match optional {
-                        true => format!("{v}.map({dynamic})"),
-                        false => format!("{dynamic}({v})"),
-                    };
-                    match self.adapted(n, input, &called, optional)? {
-                        Some(a) if optional => format!("{a}.as_ref()"),
-                        Some(a) => format!("&{a}"),
-                        None => called,
-                    }
+                    if optional { format!("{v}.map({dynamic})") } else { format!("{dynamic}({v})") }
                 } else {
                     self.taken(slot, get, (held, took), optional, None)?
                 };

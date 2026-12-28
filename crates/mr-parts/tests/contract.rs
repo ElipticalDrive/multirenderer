@@ -523,7 +523,7 @@ const EDGE_TYPE: ThingKind = ThingKind {
         }),
         says("a value written by a way it states and read back is that value, or within what the way states it loses", Author, Test("streams::every_way_of_every_type_gives_its_values_back")),
         says("having parts, it states how a value and an element are narrowed to some of them", Author, Test("declarations::a_type_with_parts_without_narrow_or_to_is_refused_with_its_name")),
-        says("an optional function of it a node requires is given, or adapted from what is, else refused", Core, Test("optional::a_required_function_without_adapter_is_refused")),
+        says("an optional function of it a node requires is given, or its default is, else refused", Core, Test("optional::a_required_function_without_default_is_refused")),
         says("its empty value offers what it says one offers", Author, Test("optional::an_empty_value_offers_what_its_type_says")),
         rule("T11", Core, Test("joints::each_edge_type_travels_each_way_it_can_as_it_does_plainly")),
         rule("Q18", Core, Test("joints::each_edge_type_travels_each_way_it_can_as_it_does_plainly")),

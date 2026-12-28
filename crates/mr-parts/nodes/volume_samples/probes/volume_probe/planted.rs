@@ -29,7 +29,7 @@ impl VoxelVolume for Lying {
         self.inner.material(cell)
     }
     fn empty(&self, lo: [i32; 3], hi: [i32; 3]) -> bool {
-        self.empty || voxel_volume::empty_adapted(&*self.inner, lo, hi)
+        self.empty || self.inner.empty(lo, hi)
     }
     fn material_at(&self, cell: [i32; 3], _: &mut Cursor) -> u16 {
         match self.inner.material(cell) {
