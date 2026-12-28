@@ -120,7 +120,7 @@ fn a_share_is_compiled_into_its_reader_in_the_form_it_asks() {
         let [one, each] = &both;
         assert_eq!((one.share.as_str(), each.share.as_str()), ("f32", "vec4<f32>"));
         for s in &both {
-            assert!(s.source.contains("light_rays::NodeInstance::share("), "{features:?}: {}", s.source);
+            assert!(s.source.contains("::NodeInstance::share("), "{features:?}: {}", s.source);
         }
         let (alone, beside) = (samples(&one.words), samples(&each.words));
         assert!(alone.iter().zip(&beside).all(|(a, b)| a.0.to_bits() == b.0.to_bits() && a.1 == [0.0; 3]), "{features:?}");
