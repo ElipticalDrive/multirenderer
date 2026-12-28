@@ -681,6 +681,9 @@ fn a_new_job_arrives_with_its_reference() {
     planted.nodes_mut().insert(0, ("reference_b", stating(&r, field, NEW)));
     let c = mr_core::Node { tested: Some("reference_b"), ..p.node.clone() };
     planted.nodes_mut().push(("technique_b", mr_core::node_maker(move || c.clone())));
+    // What a node is checked with stands beside the library by its name, so a copy is given it anew.
+    let known = lib.known(reference);
+    planted = planted.owning("technique_b", lib.own(p.name).to_vec()).knowing("reference_b", move || known());
     assert_eq!(mr_core::meta::job(&planted.made(), &planted.node("technique_b").unwrap()), [(field, NEW)]);
     let types = |l: &Bench| l.types().iter().map(|(n, f)| (*n, *f as usize)).collect::<Vec<_>>();
     assert_eq!(types(&planted), types(&lib), "no node type changed");

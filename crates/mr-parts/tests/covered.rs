@@ -141,7 +141,7 @@ fn the_library_shows_every_way_a_part_may_be() {
 /// them, one of its nodes has.
 #[test]
 fn each_port_a_node_type_names_is_had_by_a_node_of_it() {
-    let made = mr_parts::library().made();
+    let made = mr_testing::library().made();
     let mut had_by_none = vec![];
     for (name, ty) in &made.types {
         let of: Vec<&Node> = made.of_type(name).map(|p| &p.node).collect();
