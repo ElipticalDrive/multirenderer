@@ -20,6 +20,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PARTS = ROOT / "crates/mr-parts"
 PATH = re.compile(r"(?<![\w:.\"$])[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*")
 MAKER = re.compile(r"\bfn (\w+)(?:<[^>]*>)?\(role: impl Role\) -> Port\b")
+# An edge type of one held number, whose macro writes its trait, its `Value` and its `port`.
+HELD = re.compile(r"\bheld::edge! \{")
 MADE = re.compile(r"((?:\w+::)+(\w+))(::<[\w:]+>)?\((In|Out)::(\w+)\)")
 SIDES = {"In": ("takes", "input"), "Out": ("gives", "output")}
 
@@ -177,7 +179,7 @@ def declaring(text, side, roles):
 def edges():
     """The Rust type each edge type carries, by the edge type's name."""
     types = {t for c in contracts().values() for of in (c.takes, c.in_roles, c.gives, c.out_roles) for t in of.values()}
-    types |= {f"{s.module}::Value" for s in sources() if "port" in MAKER.findall(s.text) and "pub type Value = " in s.text}
+    types |= {f"{s.module}::Value" for s in sources() if HELD.search(s.text) or "port" in MAKER.findall(s.text) and "pub type Value = " in s.text}
 
     def forms(t):
         outer, _, element = t.rstrip(">").partition("<")
@@ -205,7 +207,7 @@ def edge(asked):
 @functools.cache
 def makers():
     """Every function making a port of a role, by its path."""
-    return {f"{s.module}::{n}" for s in sources() for n in MAKER.findall(s.text)}
+    return {f"{s.module}::{n}" for s in sources() for n in MAKER.findall(s.text) + ["port"] * bool(HELD.search(s.text))}
 
 
 def seen(code):
@@ -268,9 +270,9 @@ def port(contract, side, role, carried, optional, has):
 
 
 def closure(module):
-    """The trait of the edge type of one closure whose module `module` is, all of it stated by `closure!`; else None."""
+    """The trait of the edge type of one closure whose module `module` is, all of it stated by `closure!` or `held::edge!`; else None."""
     texts = (s.text for s in sources() if s.module == module)
-    return next((m[1] for t in texts for m in re.finditer(r"\bclosure! \{.*?\btrait (\w+)", t, re.S)), None)
+    return next((m[1] for t in texts for m in re.finditer(r"\b(?:closure|held::edge)! \{.*?\btrait (\w+)", t, re.S)), None)
 
 
 def called(carried):

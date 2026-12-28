@@ -61,6 +61,8 @@ PAGES = {"node": "add-node", "nodes": "add-node-type", "worlds": "add-world", "p
 # the generator, below it.
 CALL = re.compile(r"pub fn node\(\) -> (?:mr_core::)?Node \{\n    crate::nodes::([\w:]+)::(\w+)\(\)\n\}\n")
 DOC = r"(?:///.*\n)*"
+# What declares a node: its function, or the macro writing it for a node holding one number.
+DECLARES = re.compile(r"pub fn node\(\)|\bheld::node! \{")
 GENERATOR = re.compile(DOC + r"pub fn node\(\) -> Node \{\n    (\w+)\(\)\n\}\n")
 
 
@@ -136,7 +138,7 @@ def self_check():
         text = found[0].read_text()
         text = alone(text, found[1]) if found[1] else text
         made = technique(text) if is_ == "reference" else text
-        if CALL.search(made) or made.count("pub fn node()") != 1 or is_ == "reference" and "known_maker" in made:
+        if CALL.search(made) or len(DECLARES.findall(made)) != 1 or is_ == "reference" and "known_maker" in made:
             bad.append(n)
         # A reference's copy names it, and is one no more.
         at, says = said(n, "copied")
