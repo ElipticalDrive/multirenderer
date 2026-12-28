@@ -45,8 +45,8 @@ impl Build for Renderer {
         mapped.inner(tris.query);
         mapped.triangles(mesh);
         mapped.view(view);
-        join.first(walk.query);
-        join.second(mapped.query);
+        join.query(walk.query.numbered(0));
+        join.query(mapped.query.numbered(1));
         prim.camera(cam.camera);
         prim.query(join.query);
         shade.hits(prim.hits);

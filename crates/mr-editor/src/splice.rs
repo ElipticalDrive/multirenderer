@@ -159,7 +159,7 @@ const GIVE_ANOTHER: [&str; 3] = ["out", "read", "another"];
 const MAKES: [&str; 7] = ["own_node", "add", "input", "unit", "work_group", "output", "group"];
 
 /// The methods saying how an edge is read.
-const SAYS_HOW: [&str; 8] = ["fuse", "apart", "iterated", "late", "asynchronous", "knob", "observe", "gate"];
+const SAYS_HOW: [&str; 9] = ["numbered", "fuse", "apart", "iterated", "late", "asynchronous", "knob", "observe", "gate"];
 
 /// Whether `call`, one that made something, made an edge as an input's method of a node placed as
 /// a Rust value.
@@ -554,14 +554,18 @@ impl<'t> Source<'t> {
 
     /// How the call binding port `port` of the node made at `to` begins, up to the value read.
     pub fn reading(&self, to: usize, port: &str) -> Result<String, Refused> {
-        Ok(if self.names(to, port, |t| &t.inputs)? { format!("{}(", word(port)) } else { format!("read({}, ", self.role(to, "In", port)?) })
+        let of = mr_core::lists::member(port).map_or(port, |m| m.0);
+        Ok(if self.names(to, of, |t| &t.inputs)? { format!("{}(", word(of)) } else { format!("read({}, ", self.role(to, "In", port)?) })
     }
 
     /// The splices binding port `port` of the node made at `to` to what the call at `from`
     /// made (a node's output `out`, or an input's value where `out` is `None`).
     pub fn bind(&self, to: usize, port: &str, from: usize, out: Option<&str>) -> Result<Vec<Splice>, Refused> {
         let (target, _) = self.binding(to)?;
-        self.add(&format!("{target}.{}{});", self.reading(to, port)?, self.value(from, out)?))
+        // A member of a list an input's method hands over says its number on the value read.
+        let number = mr_core::lists::member(port).filter(|m| self.names(to, m.0, |t| &t.inputs) == Ok(true));
+        let number = number.map_or(String::new(), |m| format!(".numbered({})", m.1));
+        self.add(&format!("{target}.{}{}{number});", self.reading(to, port)?, self.value(from, out)?))
     }
 
     /// What the call at `made` made, as a value read: a node's output `out`, or an input's
@@ -1123,6 +1127,8 @@ mod tests {
         assert!(s.bind(nodes[1], "view", view, None).unwrap_err().1.contains("names no role `In::view`"));
         let text = after(s.bind(nodes[2], "stream", nodes[0], Some("stream")).unwrap());
         assert_eq!(text, last("levels.stream(cam.stream);"));
+        let text = after(s.bind(nodes[2], "stream.1", view, None).unwrap());
+        assert_eq!(text, last("levels.stream(view.numbered(1));"));
         assert!(s.bind(nodes[2], "colour", nodes[0], Some("stream")).unwrap_err().1.contains("`read` names no `colour`"));
         let text = after(s.unbind(edges[0]).unwrap());
         assert_eq!(text, PROGRAM.replacen("        raster.read(In::lens, cam.stream);\n", "", 1));

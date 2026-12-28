@@ -155,19 +155,13 @@ fn listed(c: &Component, sets: &[Vec<Option<&Value>>]) -> Result<Component, Stri
 /// The values `given` for the declared inputs of a component, as the inputs of `c` (made by
 /// [`whole_made`]) take them: one given by its members ([`by_member`]) gives each its value, and
 /// a port of members standing as one member has that member's; or the member `c` does not hold.
-/// `mirrored`: a list not read in order is given its members from the last to the first.
-fn spread<'a>(c: &Component, knobs: &Knobs, given: &[Option<&'a Value>], mirrored: bool) -> Result<Vec<Option<&'a Value>>, String> {
+fn spread<'a>(c: &Component, knobs: &Knobs, given: &[Option<&'a Value>]) -> Result<Vec<Option<&'a Value>>, String> {
     let mut inputs: Vec<Option<&Value>> = (0..c.inputs.len()).map(|i| given.get(i).copied().flatten()).collect();
     for i in 0..given.len() {
         let Some(ByMember(members)) = inputs[i].and_then(|v| v.downcast_ref()) else { continue };
         inputs[i] = None;
         for (part, v) in members {
-            let of = |part| crate::members::name(c.inputs[i].name, part);
-            let name = match part.split_once('.').map_or((*part, None), |(k, rest)| (k, Some(rest))) {
-                _ if !mirrored || !c.inputs[i].list || c.inputs[i].ordered => of(part),
-                (k, None) => crate::lists::mirrored(&c.inputs, of(k)),
-                (k, Some(rest)) => crate::members::name(crate::lists::mirrored(&c.inputs, of(k)), rest),
-            };
+            let name = crate::members::name(c.inputs[i].name, part);
             let m = c.inputs.iter().position(|p| p.name == name);
             inputs[m.ok_or_else(|| format!("input `{}` holds no member `{part}`", c.inputs[i].name))?] = v.as_ref();
         }
@@ -213,22 +207,13 @@ fn set(c: &Component, known: &Known) -> Result<Component, String> {
 }
 
 /// Runs one case on a node of `c` at the settings it states: what differed from the expected
-/// outputs, or that the node failed, else nothing. The members of its lists are given in another order
-/// too, but of one it states it goes by the order of ([`crate::Port::ordered_list`]).
+/// outputs, or that the node failed, else nothing.
 pub fn run(c: &Component, known: &Known) -> Result<(), String> {
-    let c = set(c, known)?;
-    run_as_set(&c, known, false)?;
-    if !c.inputs.iter().any(|p| p.list && !p.ordered) {
-        return Ok(());
-    }
-    run_as_set(&c, known, true).map_err(|why| {
-        format!("{why}: with the members of its list in another order, which it does not state it goes by (`Port::ordered_list`)")
-    })
+    run_as_set(&set(c, known)?, known)
 }
 
-/// [`run`] on `c` with its knobs' defaults as they are, whatever `known` states; `mirrored`: as
-/// [`spread`] says.
-fn run_as_set(c: &Component, known: &Known, mirrored: bool) -> Result<(), String> {
+/// [`run`] on `c` with its knobs' defaults as they are, whatever `known` states.
+fn run_as_set(c: &Component, known: &Known) -> Result<(), String> {
     let declared = (c.inputs.len(), c.outputs.len());
     // A frame may leave out the outputs giving another's truth ([`crate::Port::truth_of`](field@crate::Port::truth_of)):
     // its expectations are then of the others, in their order.
@@ -244,7 +229,7 @@ fn run_as_set(c: &Component, known: &Known, mirrored: bool) -> Result<(), String
         if frame.inputs.len() != declared.0 || frame.expect.len() != ports.len() {
             return Err(at(format!("{} inputs and {} outputs given, the node has {} and {}", frame.inputs.len(), frame.expect.len(), declared.0, declared.1)));
         }
-        let inputs = spread(c, knobs, &sets[k], mirrored).map_err(at)?;
+        let inputs = spread(c, knobs, &sets[k]).map_err(at)?;
         let outputs = call_all((c, knobs), &mut *node, &order, &inputs).map_err(at)?;
         for (&p, expect) in ports.iter().zip(&frame.expect) {
             let Some(expect) = expect else { continue };
@@ -307,7 +292,7 @@ pub fn call(c: &Component, inputs: &[Option<&Value>]) -> Result<Vec<Option<Value
     let mut order: Vec<usize> = (0..c.functions.len()).collect();
     order.sort_by_key(|&f| !c.functions[f].writes_state());
     let mut node = catch_unwind(AssertUnwindSafe(|| (c.new)(knobs))).map_err(|p| format!("making the node panicked: {}", said(&p)))?;
-    call_all((c, knobs), &mut *node, &order, &spread(c, knobs, inputs, false)?)
+    call_all((c, knobs), &mut *node, &order, &spread(c, knobs, inputs)?)
 }
 
 /// What the check of undeclared state reads ([`undeclared_state_reads`]) made of a component
@@ -409,7 +394,7 @@ pub fn undeclared_state_reads(lib: &crate::Library, c: &Component, reads: &[Vec<
         let from = if writes { "run again on the same reads from another state" } else { "run on the same reads from another state" };
         let unsaid = |what: String| format!("`{}` reads its node's state without declaring Read::State: {from}, {what}", c.functions[f].name);
         for given in &sets {
-            let inputs = match spread(c, knobs, given, false) {
+            let inputs = match spread(c, knobs, given) {
                 Ok(inputs) => inputs,
                 Err(e) => {
                     failed = Some(e);
@@ -485,7 +470,7 @@ pub fn given_back(lib: &crate::Library, c: &Component, frames: &[Vec<Option<Valu
         }
     };
     let run = |node: &mut dyn crate::DynNode, k: usize, given: Option<(usize, &Value)>| {
-        let mut inputs = spread(c, knobs, &sets[k], false)?;
+        let mut inputs = spread(c, knobs, &sets[k])?;
         // The empty value where nothing is given back, as the system gives it.
         let none = |p: &crate::Port| p.kept_as.and(p.stored).map(|s| (s.download)(&[], None, s.held));
         let empty: Vec<Option<Value>> = c.inputs.iter().map(none).collect();
@@ -609,7 +594,7 @@ fn covered(c: &Component, all: &[Known], k: usize, mode: crate::Mode, modes: &[c
             1 => known.at.iter().any(|(knob, _)| *knob == c.knobs[k].name),
             _ => modes.iter().filter(|o| o.value != mode.value).any(|other| {
                 own.knobs[k].default = Some(other.value);
-                run_as_set(&own, known, false).is_err()
+                run_as_set(&own, known).is_err()
             }),
         };
         if met {

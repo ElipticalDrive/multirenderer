@@ -177,11 +177,11 @@ fn an_open_read_called_at_run_time_by_a_fusing_caller_says_why() {
     let into = edge_mut(&mut g, "walk.query", "prim.query");
     (into.from, into.observe) = (end("join.query"), Some("joined".into()));
     let at = g.edges.iter().position(|e| e.from == end("join.query")).unwrap();
-    let joined = [link("walk.query", "join.first"), link("plain.query", "join.second")];
+    let joined = [link("walk.query", "join.query.0"), link("plain.query", "join.query.1")];
     g.edges.splice(at..at, joined);
     let p = Program::compile_fed(&lit(&g), &mr_parts::library(), Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let called: Vec<_> = p.edges().iter().filter(|e| matches!(e.how, mr_core::EdgeHow::Called(_))).collect();
-    let joined = called.iter().find(|e| e.edge == "walk.query -> join.first").expect("the join's call of the walk at run time");
+    let joined = called.iter().find(|e| e.edge == "walk.query -> join.query.0").expect("the join's call of the walk at run time");
     assert!(joined.to_string().contains("made at run time"), "{joined}");
     for e in called {
         assert!(matches!(&e.how, mr_core::EdgeHow::Called(Some(_))), "called without its reason: {e}");

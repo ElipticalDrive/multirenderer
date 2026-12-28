@@ -14,6 +14,8 @@ use mr_core::{BuiltStructure, Invalid, Program, Ray};
 use mr_testing::{built, fed_by, placed};
 use mr_parts::parts::{QueryHits, QueryPair, QuerySamples, TrianglesQuery, ViewCamera};
 
+mr_core::roles! { in { query } out {} }
+
 const SCREEN: [u32; 2] = [160, 100];
 /// The material of the test's meshes, which the world (materials 1 to 5) never has.
 const MESH: u32 = 7;
@@ -273,8 +275,7 @@ fn joined_meshes_differ_between_apis_only_where_their_triangles_are_met_at_one_d
                 q
             });
             let j = placed(s.add(QueryPair::QueryJoin).named("j"), gpu);
-            j.first(q[0].query);
-            j.second(q[1].query);
+            j.node().read_each(In::query, q.map(|q| q.query));
             for (n, q) in [q[0].query, q[1].query, j.query].into_iter().enumerate() {
                 let p = placed(s.add(QuerySamples::QueryProbe).named(&format!("p{n}")), gpu).knob("seed", f64::from(seed));
                 p.query(q);

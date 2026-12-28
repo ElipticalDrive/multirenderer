@@ -1,10 +1,10 @@
 //! Known answers, derived by hand: two planted queries, each answering one fixed hit (or none)
-//! for every ray whose reach holds it; the join answers the smaller t, the first's of equal ones.
+//! for every ray whose reach holds it; the join answers the smaller t.
 use std::sync::Arc;
 
 use crate::edges::ray_query::{self, Hit, Full, RayQuery, Reach};
 use mr_core::Ray;
-use mr_core::known::{Frame, Known, given};
+use mr_core::known::{Frame, Known, by_member, given};
 
 /// Answers its hit to every ray whose reach holds it.
 struct Fixed(Option<Hit<Full>>);
@@ -29,7 +29,7 @@ fn case(first: Option<Hit<Full>>, second: Option<Hit<Full>>, reach: Reach, want:
         dir: [0.0, 0.0, 1.0],
     };
     Frame {
-        inputs: vec![given(q(first)), given(q(second))],
+        inputs: vec![by_member(vec![("0", given(q(first))), ("1", given(q(second)))])],
         expect: vec![Some(ray_query::answers(vec![(ray, reach, want)]))],
     }
 }
@@ -61,12 +61,12 @@ pub fn answers() -> Vec<Known> {
             ],
         },
         joined("first", 1),
-        joined("second", 2),
+        joined("last", 2),
     ]
 }
 
 /// What mode `mode` of the case `join` decides: of hits at the same t the one it names (`kept`:
-/// material 1 the first's, 2 the second's) is kept; where t differs, or one query misses (or
+/// material 1 the first's, 2 the last's) is kept; where t differs, or one query misses (or
 /// lies past the reach), the mode decides nothing.
 fn joined(mode: &'static str, kept: u16) -> Known {
     Known {

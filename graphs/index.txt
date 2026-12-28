@@ -2,7 +2,7 @@
 # Written by `multirenderer graphs index`, never by hand.
 
 mesh-copies
-  source: 835a2628d05684bb
+  source: 243a680f6ec441ba
   nodes: 7
   kinds: query_pair | dense_grid → dda | default unit | post
   node types: changes_volume, query_hits, query_pair, shading, triangles_query, view_camera, volume_query

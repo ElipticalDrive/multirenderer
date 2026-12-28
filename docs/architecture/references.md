@@ -18,15 +18,13 @@
   the edge type says what the data is, the role how it is used. The contract gives each role a name,
   a unique value and one edge type, the same in every component; data of another type reaches it
   through an adapter. A component describes each of its inputs and outputs by a role, never by a
-  name or a number of its own; a role that does not exist does not compile. Its inputs are a set
-  keyed by role, not a list: an edge is connected by the role, and a node's code reads by it
-  (architect, 2026-12-27).
-- A component may have any number of inputs of one role. They are a set with no order: which of them
-  is which makes no difference, and a component reading fewer of them than are connected may read
-  any. Where an order decides something, a tie say, a component may go by the order the structure
-  gives them if it states that it does; otherwise any of the tied is right ([Q15]) (architect,
-  2026-12-27). **◇** The check feeds a component not stating it the same set in another order than
-  its reference.
+  name or a number of its own; a role that does not exist does not compile. Its inputs are told
+  apart by role, never by their place among all of them: an edge is connected by the role, and a
+  node's code reads by it (architect, 2026-12-27).
+- A component may have any number of inputs of one role. They are a list, in the order the structure
+  gives them, and that order is the one a component and its reference go by where one decides
+  something. A component reading fewer of them than are connected reads the first of the list; the
+  others keep their places, stand unread and are said to.
 - An input the contract does not require is its component's own: the component takes the role and
   may declare the input optional, meaning that unconnected is no fault; it may as well require it.
   An output not every component gives is its component's own in the same way (owner, 2026-12-27).

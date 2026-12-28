@@ -68,9 +68,6 @@ pub struct Port {
     pub reads_own: Option<&'static str>,
     /// For an input: whether it is a list ([`Port::list`](fn@Port::list)).
     pub list: bool,
-    /// For a list: whether its node goes by the order of its members
-    /// ([`Port::ordered_list`]).
-    pub ordered: bool,
     /// Regions of its type's values ([`Region`]): on an input, the node accepts only values
     /// inside each region whose knob setting it is made with; on an output, it gives only
     /// values inside each region whose knob setting it is made with.
@@ -357,7 +354,6 @@ impl Port {
             kept_as: None,
             reads_own: None,
             list: false,
-            ordered: false,
             within: vec![],
             on_broken: vec![],
             type_fns: vec![],
@@ -400,7 +396,7 @@ impl Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
             numbered, one_input, generators, follows, modes,
             // Its node's.
-            name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, ordered: _, within: _, on_broken: _, offers: _, uses: _,
+            name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, within: _, on_broken: _, offers: _, uses: _,
             only_with: _, carries: _, reads: _, only_while: _, needed_while: _, gives: _, truth_of: _, towards: _, labelled: _, receiver: _,
             says: _, hears: _, holds_asked: _, handed_on: _,
         } = self.clone();
@@ -897,17 +893,11 @@ impl Port {
     }
     /// An input taking several edges, each a member of its own (`PORT.0`, `PORT.1`, ...) with its
     /// own timing, all of this port's type and as this port states ([`crate::lists`]). Its need
-    /// is of the list as a whole, connected where it has a member. The members are a set: which of them
-    /// is which makes no difference to its node, whose check feeds them to it in another order than to
-    /// its reference. One going by their order states [`Port::ordered_list`].
+    /// is of the list as a whole, connected where it has a member. The members are in the order of
+    /// their numbers.
     pub fn list(mut self) -> Port {
         self.list = true;
         self
-    }
-    /// A [`Port::list`](fn@Port::list) whose node goes by the order of its members, that of their
-    /// numbers (of a tie the first's, say): fed in its check in that of its reference.
-    pub fn ordered_list(self) -> Port {
-        Port { ordered: true, ..self.list() }
     }
     /// A type of open functions with an empty value ([`Empty`]).
     pub fn empty(mut self, empty: Empty) -> Port {

@@ -1113,7 +1113,7 @@ enum Kind {
 
 /// Rewrites every `$HEAD.NAME` in `src` to what `resolve(HEAD, NAME, SUB)` gives, where `SUB`
 /// is the word after a following `.`, if any; `resolve` says whether it took `.SUB` too. A
-/// name of `dotted` (a member's port, `PORT.PART`) stands as one word where HEAD or NAME is.
+/// name of `dotted` (a member's port, `PORT.PART`) stands as one word where any of them is.
 pub(crate) fn rewrite(
     src: &str,
     dotted: &[&str],
@@ -1143,7 +1143,7 @@ pub(crate) fn rewrite(
             return Err(format!("`${head}.` is not `$HEAD.NAME`"));
         }
         let (name, after) = after.split_at(n);
-        let sub = after.strip_prefix('.').map(|s| &s[..one(s)]).filter(|s| !s.is_empty());
+        let sub = after.strip_prefix('.').map(|s| &s[..word(s)]).filter(|s| !s.is_empty());
         let (text, took) = resolve(head, name, sub)?;
         out.push_str(&text);
         rest = match (took, sub) {
@@ -1171,6 +1171,8 @@ mod tests {
         assert!(rewrite("$self f", &[], |_, _, _| Ok((String::new(), false))).is_err());
         let r = rewrite("$self.o.a.h(); $o.a.h(); $o.ab; $o.a_b.h", &["o.a", "o.a.b"], |h, n, s| Ok((format!("<{h}:{n}:{s:?}>"), s.is_some())));
         assert_eq!(r.unwrap(), "<self:o.a:Some(\"h\")>(); <o.a:h:None>(); <o:ab:None>; <o:a_b:Some(\"h\")>", "a dotted name is one word, as a whole word only");
+        let r = rewrite("$as.o.o.1(v)", &["o.1"], |h, n, s| Ok((format!("<{h}:{n}:{s:?}>"), true)));
+        assert_eq!(r.unwrap(), "<as:o:Some(\"o.1\")>(v)", "also after a name");
     }
 
     /// Which adapter serves each slot: by kind where nothing is asked, by name where it is, one no

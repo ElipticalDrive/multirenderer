@@ -246,8 +246,7 @@ fn both_shown(mesh: bool, cells: bool) -> BuiltStructure {
         match (of_cells, of_mesh) {
             (Some(a), Some(b)) => {
                 let join = s.add(QueryPair::QueryJoin).named("join");
-                join.first(a);
-                join.second(b);
+                join.node().read_each(In::query, [a, b]);
                 prim.query(join.query);
             }
             (a, b) => _ = prim.query(a.or(b).expect("one of them")),

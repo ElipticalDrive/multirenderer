@@ -59,8 +59,7 @@ const JOINED: Query = |s| {
     let t = s.add(TrianglesQuery::TriangleQuery).named("t");
     t.triangles(mesh);
     let q = s.add(QueryPair::QueryJoin).named("q");
-    q.first(p.out(Out::query));
-    q.second(t.query);
+    q.node().read_each(In::query, [p.out(Out::query), t.query.into()]);
     q.node()
 };
 

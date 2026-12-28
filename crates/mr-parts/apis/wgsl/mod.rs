@@ -880,7 +880,8 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
         }
         // The element of port `name` in WGSL (its stored form's, or that its open functions
         // answer with), and its fields.
-        let port = |name: &str| node.decl.inputs.iter().chain(&node.decl.outputs).find(|p| p.name == name);
+        // A list is no value: its name is its members' alone, or an output's of the same role.
+        let port = |name: &str| node.decl.inputs.iter().chain(&node.decl.outputs).find(|p| p.name == name && !p.list);
         let element = |name: &str| {
             let p = port(name)?;
             let s = p.stored.or(p.element)?;

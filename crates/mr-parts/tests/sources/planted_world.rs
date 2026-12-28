@@ -7,7 +7,7 @@ use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, Library
 use mr_parts::World;
 use mr_parts::edges::the_world::{self, lighting::{lights::{self, Light}, sky::{Lighting, Lights}}, materials::Coloured};
 
-mr_core::roles! { in { lights } out { more } }
+mr_core::roles! { in { lights, query } out { more } }
 
 mr_core::parts! { pub Planted { Lamp = "lamp" } }
 

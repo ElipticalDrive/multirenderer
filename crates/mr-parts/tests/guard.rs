@@ -718,7 +718,7 @@ fn an_input_made_inside_a_region_only_by_ways_without_code_is_said_unfed() {
     let on_gpu: Vec<_> = scores.iter().filter(|s| s.placement.starts_with("wgsl")).collect();
     assert!(on_gpu.iter().all(|s| s.regions.is_empty()), "{:?}", on_gpu.iter().map(|s| key(s)).collect::<Vec<_>>());
     for s in on_gpu.iter().filter(|s| s.outcome.is_ok()) {
-        assert_eq!(s.unfed, [("first", "crowded"), ("second", "crowded")], "{}", key(s));
+        assert_eq!(s.unfed, [("query.0", "crowded"), ("query.1", "crowded")], "{}", key(s));
     }
     let on_cpu: Vec<_> = scores.iter().filter(|s| s.placement.starts_with("scalar")).collect();
     assert!(on_cpu.iter().any(|s| !s.regions.is_empty()) && on_cpu.iter().all(|s| s.unfed.is_empty()), "on the CPU fed inside it");

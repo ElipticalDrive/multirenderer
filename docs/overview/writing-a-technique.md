@@ -101,8 +101,9 @@ have is named there too, with its edge type, in `roles { NAME: TYPE }` after `ta
 `gives`: a role has one edge type, whichever technique has it. Which of these roles a technique takes,
 whether it can do without one and whether it takes it as a list, it says itself. So another technique
 can take its place, and what it lacks waits unread. An input may also take several values
-(`Port::list`): each is a member of its own, and the technique's code goes over the members, however
-many there are.
+(`Port::list`): each is a member of its own, and the technique's code goes over the members in their
+order, however many there are. A technique taking one value reads the first of them.
+A renderer hands a member over by its number: `join.query(walk.query.numbered(0))`.
 
 What the values are, a field of colours or a view, is declared the same way, a directory for each in
 [`edges/`](../../crates/mr-parts/edges/README.md).

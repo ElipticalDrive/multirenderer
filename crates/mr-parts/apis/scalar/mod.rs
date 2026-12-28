@@ -231,10 +231,6 @@ fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>
     }
     for r in &decl.reads {
         let Read::Input { input, how } = *r else { continue };
-        let port = node.decl.inputs[input].name;
-        if mr_core::lists::member(port).is_some_and(|(list, _)| node.decl.inputs.iter().any(|p| p.list && p.name == list)) {
-            return Err(format!("`{}` reads the list member `{port}`, which only its node's own object is handed", plan.name(n, f)));
-        }
         let Some(slot) = node.bound[input] else { continue };
         let (held, taken) = taken(node, input);
         if held != taken {
@@ -333,6 +329,44 @@ fn described(plan: &Plan, n: usize, f: usize) -> String {
         .collect();
     let made_for = if plan.for_machine { "this machine" } else { "any machine" };
     format!("{}, for {made_for}", named.join(" + "))
+}
+
+/// The arguments `args`, each of one of `inputs`, with those of a list's members as one, in their
+/// order: pairs of a member's and the rest, `()` after the last, so code over any number of them
+/// is compiled for those there are.
+fn listed(inputs: &[mr_core::Port], args: Vec<(usize, String)>) -> Vec<String> {
+    let list = |i: usize| {
+        let of = mr_core::lists::member(inputs[i].name).map_or(inputs[i].name, |m| m.0);
+        inputs.iter().position(|p| p.list && p.name == of)
+    };
+    let mut all: Vec<String> = vec![];
+    // The list the last argument is, and how many of its members it holds.
+    let mut open: Option<(usize, usize)> = None;
+    let close = |all: &mut Vec<String>, open: Option<(usize, usize)>| {
+        if let (Some((_, held)), Some(last)) = (open, all.last_mut()) {
+            *last += &format!("(){}", ")".repeat(held));
+        }
+    };
+    for (i, arg) in args {
+        let of = list(i);
+        if of.is_none() || open.map(|o| o.0) != of {
+            close(&mut all, open.take());
+            all.push(String::new());
+            open = of.map(|l| (l, 0));
+        }
+        let last = all.last_mut().expect("pushed");
+        match &mut open {
+            // The list itself is read where it has no member.
+            Some((l, _)) if *l == i => {}
+            Some((_, held)) => {
+                *last += &format!("({arg}, ");
+                *held += 1;
+            }
+            None => *last = arg,
+        }
+    }
+    close(&mut all, open);
+    all
 }
 
 /// Rust source of the build of function `f` of node `n`, and what its bindings are bound to.
@@ -443,7 +477,8 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             Ok(Some(format!("a{k}")))
         }
         /// The arguments of function `f` of node `n` after its node and index, one per input
-        /// it reads, in the order of its reads; a fused read's value made by a statement pushed onto `body` first.
+        /// it reads, in the order of its reads, a list's members one ([`listed`]); a fused read's value
+        /// made by a statement pushed onto `body` first.
         fn args(&mut self, n: usize, f: usize, body: &mut String) -> Result<Vec<String>, String> {
             let plan = self.plan;
             let node = &plan.nodes[n];
@@ -459,7 +494,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                 let port = &node.decl.inputs[input];
                 // A read its features left out: not given.
                 if node.knobs.left_out.contains(&(decl.name, input)) {
-                    args.push(none(input));
+                    args.push((input, none(input)));
                     continue;
                 }
                 let Some(how) = decl.reads.iter().find_map(|r| match *r {
@@ -470,7 +505,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                 };
                 let optional = port.need != Need::Always;
                 let Some(slot) = node.bound[input] else {
-                    args.push(none(input));
+                    args.push((input, none(input)));
                     continue;
                 };
                 let get = if optional { "input_if" } else { "input" };
@@ -511,9 +546,9 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                 } else {
                     self.taken(slot, get, (held, took), optional, None)?
                 };
-                args.push(if feature { format!("Some({arg})") } else { arg });
+                args.push((input, if feature { format!("Some({arg})") } else { arg }));
             }
-            Ok(args)
+            Ok(listed(&node.decl.inputs, args))
         }
         /// A local holding the value writer function `f` of node `n` gives at the index,
         /// made by statements pushed onto `body`.

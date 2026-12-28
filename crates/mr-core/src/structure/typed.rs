@@ -100,6 +100,12 @@ impl<V> Marked<V> {
         self
     }
 
+    /// Member `k` of the list input it is handed to ([`Port::list`](fn@crate::Port::list)).
+    pub fn numbered(mut self, k: usize) -> Self {
+        self.how.number = Some(k);
+        self
+    }
+
     says_how!(Self);
 }
 
@@ -110,6 +116,11 @@ macro_rules! marked {
         #[track_caller]
         fn said(self, call: Call, of: &str, set: impl FnOnce(&mut How)) -> Marked<Self> {
             Marked { value: self, how: How::default() }.said(call, of, set)
+        }
+
+        /// It as member `k` of the list input it is handed to ([`Port::list`](fn@crate::Port::list)).
+        pub fn numbered(self, k: usize) -> Marked<Self> {
+            Marked { value: self, how: How { number: Some(k), ..How::default() } }
         }
 
         says_how!(Marked<Self>);

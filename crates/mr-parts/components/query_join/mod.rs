@@ -1,46 +1,50 @@
-//! Two ray queries as one: each ray asked of both, the nearer hit kept, of equally near ones the
-//! first query's (so a world of voxels and a mesh, or any two, are asked as one world by every
-//! place that casts rays).
+//! Several ray queries as one: each ray asked of all, the nearest hit kept (so a world of voxels
+//! and a mesh, or any others, are asked as one world by every place that casts rays).
 
-use crate::edges::ray_query::{self, Finds, Hit, Members, Reach};
+use crate::edges::ray_query::{self, Finds, Hit, Members, Reach, listed::Queries};
 use crate::nodes::query_pair::{In, Out};
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Ray};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, PortRole, Ray};
 
-pub struct Join<A, B>(A, B);
+pub struct Join<L>(L);
 
-impl<A: Finds, B: Finds> Finds for Join<A, B> {
+impl<L: Queries> Finds for Join<L> {
+    #[inline]
     fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
-        let a = self.0.find(ray, reach, none);
-        match self.1.find(ray, reach, none) {
-            Some(b) if a.is_none_or(|a| b.t < a.t) => Some(b),
-            _ => a,
-        }
+        let mut near: Option<Hit<O>> = None;
+        self.0.each(ray, reach, none, &mut |h| {
+            if near.is_none_or(|n| h.t < n.t) {
+                near = Some(h);
+            }
+        });
+        near
     }
 }
 
 const WGSL: &str = "
 fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
-    let a = $first.cast(ray, tmin, tmax);
-    let b = $second.cast(ray, tmin, tmax);
-    if (b.material != 0u && (a.material == 0u || b.t < a.t)) { return $as.query.second(b); }
-    return $as.query.first(a);
+    var near: $type.query;
+$each query
+    let h# = $query.#.cast(ray, tmin, tmax);
+    if (h#.material != 0u && (near.material == 0u || h#.t < near.t)) { near = $as.query.query.#(h#); }
+$end
+    return near;
 }
 ";
 
-/// The join's node.
-pub struct Node;
+/// The join's node: the queries it reads.
+pub struct Node(Vec<PortRole>);
 
 /// Its query, for scalar code built together (each query compiled in where the build gives it
 /// as its provider's own value) and its node's own `call` alike.
 #[inline]
-pub fn cast<A, B>(_: &Node, first: A, second: B) -> Join<A, B> {
-    Join(first, second)
+pub fn cast<L>(_: &Node, queries: L) -> Join<L> {
+    Join(queries)
 }
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (first, second) = (ray_query::input(io, In::first), ray_query::input(io, In::second));
-        ray_query::put(io, Out::query, cast(self, first, second));
+        let queries: Vec<_> = self.0.iter().map(|q| ray_query::input(io, *q)).collect();
+        ray_query::put(io, Out::query, cast(self, queries));
     }
 }
 
@@ -48,10 +52,10 @@ pub type Is<'s> = crate::nodes::query_pair::QueryPair<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![ray_query::port(In::first), ray_query::port(In::second)],
-        outputs: vec![ray_query::port(Out::query).carries(In::first).carries(In::second)],
+        inputs: vec![ray_query::port(In::query).list()],
+        outputs: vec![ray_query::port(Out::query).carries(In::query)],
         functions: vec![FnDecl {
-            reads: vec![In::first.read(Access::Calls), In::second.read(Access::Calls)],
+            reads: vec![In::query.read(Access::Calls)],
             writes: vec![Out::query.write(mr_core::Out::Callable)],
             apis: vec!["scalar", "wgsl"],
             ..FnDecl::new("cast", Domain::Open)
@@ -63,8 +67,8 @@ pub fn component() -> Component {
         // triangles the distance by 2931 where the ray grazes one, seen on NVIDIA.
         loss: mr_core::Loss::Rounding(&[("gpu", 2931)]),
         ..Component::new(
-            "Two ray queries asked as one: the nearer hit, the first's of equally near ones.",
-            mr_core::node_maker(|_| Box::new(Node)),
+            "Several ray queries asked as one: the nearest hit.",
+            mr_core::node_maker(|k| Box::new(Node(k.members_read(In::query)))),
         )
     }
 }

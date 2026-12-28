@@ -98,8 +98,8 @@ To be discussed (owner, 2026-12-21).
   them freely; nothing is dropped, rewritten or filled in behind their back.
 - An input takes one edge. A node reading several values of one type declares a list input: each
   member is an input of its own, taking one edge with its own timing, and the node's code decides
-  what it does with them, which are a set ([Q8]). A node of its own may merge several edges into one
-  (owner, 2026-12-25).
+  what it does with them, a list in the structure's order ([Q8]). A node of its own may merge
+  several edges into one (owner, 2026-12-25).
 - Every place rays are cast (primary, discovery, shadow, bounce, mesh shadows, later others) chooses
   its own method and data structure, independently or shared.
 - Alternative mechanisms for one job are components that fit the same node. Several ways of

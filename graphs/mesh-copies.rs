@@ -50,8 +50,8 @@ impl Build for Renderer {
         walk.volume(store.volume);
         tris.triangles(mesh);
         tris.instances(copies);
-        join.first(walk.query);
-        join.second(tris.query);
+        join.query(walk.query.numbered(0));
+        join.query(tris.query.numbered(1));
         prim.camera(cam.camera);
         prim.query(join.query);
         prim.view(view);

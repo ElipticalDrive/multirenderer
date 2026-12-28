@@ -1270,15 +1270,15 @@ fn a_component_changed_keeps_what_both_have() {
                 let kept: Vec<_> = n.knobs.iter().filter(|k| to.knobs.iter().any(|d| d.name == k.0)).cloned().collect();
                 let node = now.nodes.iter().find(|m| m.id == n.id).unwrap();
                 assert_eq!((node.component.as_str(), &node.knobs, &node.unit), (other, &kept, &n.unit));
-                // By name and edge type.
+                // By name (a list's member by the list's) and edge type.
                 let has = |was: &[describe::PortAbout], is: &[describe::PortAbout], e: &End| {
-                    let ty = |list: &[describe::PortAbout]| list.iter().find(|p| p.name == e.port).map(|p| p.ty.clone());
+                    let ty = |list: &[describe::PortAbout]| list.iter().find(|p| p.takes(&e.port)).map(|p| p.ty.clone());
                     e.node != n.id || ty(is).is_some_and(|is| Some(is) == ty(was))
                 };
                 // One the component there left unread is read by a new one having that input.
                 let waited = |e: &End| {
                     let was = library.unread(&n.component, &e.port).filter(|_| e.node == n.id);
-                    was.is_some_and(|was| to.inputs.iter().any(|p| p.name == e.port && p.ty == was.ty))
+                    was.is_some_and(|was| to.inputs.iter().any(|p| p.takes(&e.port) && p.ty == was.ty))
                 };
                 // Into an optional input of its type the new one does without, it stands unread.
                 let unread = |e: &End| e.node == n.id && ty(to) == ty(&about) && library.unread(other, &e.port).is_some();

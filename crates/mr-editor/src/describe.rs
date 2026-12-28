@@ -335,7 +335,7 @@ fn devices(lib: &Library) -> Vec<Device> {
 }
 
 /// What is said of an input an edge stands unread at.
-pub const UNREAD: &str = "an input the component there does without, or whose role it reads from another edge: the edge stands unread, and a component having the input reads it";
+pub const UNREAD: &str = "an input the component there does without, or whose role it reads from an earlier edge: the edge stands unread, and a component having the input reads it";
 
 /// A port of a component; `name`: its type's.
 fn port(p: &Port, name: String) -> PortAbout {
@@ -358,8 +358,7 @@ fn port(p: &Port, name: String) -> PortAbout {
         notes.push(format!("reads its own node's `{output}` as an async edge the system makes: no edge enters it"));
     }
     if p.list {
-        let order = if p.ordered { ", in whose order its node goes" } else { "" };
-        notes.push(format!("a list: each edge enters a member of its own (`{0}.0`, `{0}.1`){order}", p.name));
+        notes.push(format!("a list: each edge enters a member of its own (`{0}.0`, `{0}.1`), in the order of their numbers", p.name));
     }
     if !p.only_with.is_empty() {
         notes.push(format!("exists only with {}", mr_core::features::named(p.only_with.iter().map(|f| f.name))));
@@ -691,7 +690,7 @@ impl Described {
     }
 
     /// Whether the edge `e` stands unread: into an input the component there does without, or of a role
-    /// it reads from another edge ([`mr_core::lists::entered`]).
+    /// it reads from an earlier edge ([`mr_core::lists::entered`]).
     pub fn stands_unread(&self, graph: &BuiltStructure, e: &EdgeSpec) -> bool {
         let Some(n) = graph.nodes.iter().find(|n| n.id == e.to.node) else { return false };
         let of_another = || {
@@ -731,7 +730,7 @@ impl Described {
 
     /// What there is to say of `node`, its ports as `graph` has them: a list stands as its members
     /// bound, in the order of their numbers, and the one an edge more enters; an input taking one value as
-    /// itself and the members of its role bound for another component, of which it reads one.
+    /// itself and the members of its role bound for another component, of which it reads the first.
     pub fn node(&self, graph: &BuiltStructure, node: &NodeSpec) -> NodeAbout {
         let component = self.of_node(graph, node).map(Cow::into_owned);
         let (declared, mut outputs) = component.as_ref().map_or((vec![], vec![]), |c| (c.inputs.clone(), c.outputs.clone()));

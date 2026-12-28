@@ -849,9 +849,6 @@ fn use_misfit(apis: &[(&'static str, ApiDecl)], name: &str, c: &Component) -> Op
             // An index past its ports is another check's to refuse.
             let &Read::Input { input, how } = r else { continue };
             let Some(port) = c.inputs.get(input) else { continue };
-            if port.list {
-                return Some(said(format!("reads its input `{}`, a list, whose members only its node's own object is handed", port.name)));
-            }
             match how {
                 Access::AtOwn if open => {
                     return Some(said(format!("reads its input `{}` at its own index though open: a build computes open functions only inside their callers, at no index of their own", port.name)));

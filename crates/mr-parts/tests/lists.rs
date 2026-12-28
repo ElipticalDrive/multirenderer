@@ -64,13 +64,13 @@ impl DynNode for Merge {
 struct Merged;
 
 fn merge() -> Component {
-    component(vec![words("in").ordered_list().optional()], vec![once(&[0])], |k| Box::new(Merge { members: k.members_read(In::r#in), own: vec![] }))
+    component(vec![words("in").list().optional()], vec![once(&[0])], |k| Box::new(Merge { members: k.members_read(In::r#in), own: vec![] }))
 }
 
 /// [`merge`] needing a member, its items of a type synchronous only.
 fn merge_some() -> Component {
     let c = merge();
-    Component { inputs: vec![words("in").modes(mr_core::asking::Modes::SYNCHRONOUS).ordered_list()], ..c }
+    Component { inputs: vec![words("in").modes(mr_core::asking::Modes::SYNCHRONOUS).list()], ..c }
 }
 
 /// Of the type of [`merge`], with no list: its one item is 7.
@@ -162,7 +162,7 @@ fn merged() -> NodeType {
 
 fn library() -> Library {
     let mut lib = changing::library();
-    lib.types_mut().extend([("merged", merged as mr_core::MakeNodeType), ("summed", summed_type), ("totalled", || NodeType { is: Some(TypeId::of::<Total>()), ..summed_type() })]);
+    lib.types_mut().extend([("merged", merged as mr_core::MakeNodeType), ("summed", summed_type)]);
     lib.components_mut().extend([
         (Planted::Merge.name(), mr_core::component_of::<Merged>(merge)),
         ("merge_some", mr_core::component_of::<Merged>(merge_some)),
@@ -175,10 +175,7 @@ fn library() -> Library {
         ("summed_text", mr_core::component_of::<Summed>(|| summed_text(0, SUMMED))),
         ("summed_first", mr_core::component_of::<Summed>(|| summed_text(1, SUMMED))),
         ("summed_empty", mr_core::component_of::<Summed>(|| summed_text(2, SUMMED))),
-        ("summed_unsaid", mr_core::component_of::<Summed>(|| as_a_set(summed_text(0, SUMMED)))),
-        ("total", mr_core::component_of::<Total>(|| total(3))),
-        ("total_back", mr_core::component_of::<Total>(|| compared_total(4))),
-        ("total_weighed", mr_core::component_of::<Total>(|| compared_total(0))),
+        ("summed_back", mr_core::component_of::<Summed>(|| summed_text(3, SUMMED))),
     ]);
     lib
 }
@@ -334,11 +331,48 @@ fn a_component_without_the_list_leaves_its_edges_unread() {
     assert_eq!(edges, 0, "each unread");
 }
 
-/// A component taking one value of the role, in the place of one having a list of it, reads any one of
-/// those connected, the others unread, and no edge is refused, whatever their numbers; the one having
-/// the list put back reads them all. So the one edge into the one value is a list's member.
+/// A component taking one value of the role, in the place of one having a list of it, reads the first
+/// of the list, in whatever order the edges were written; the others stand unread, none is refused,
+/// and the one having the list put back reads each at its old place. An edge into the role alone is
+/// the last of the list.
 #[test]
-fn a_component_taking_fewer_of_a_role_reads_any_of_them() {
+fn a_component_taking_fewer_of_a_role_reads_the_first_of_the_list() {
+    let members = |numbers: [Option<usize>; 3], component: Planted| {
+        around(component, |s, m| {
+            for (k, from) in numbers.into_iter().zip(["t", "a", "b"]) {
+                let from = match from {
+                    "t" => named(s, from, Planted::Ticks).out(Out::out),
+                    "a" => named(s, from, Planted::Items).out(Out::out),
+                    _ => named(s, from, Planted::Items).out(Out::none),
+                };
+                match k {
+                    Some(k) => m.read(In::r#in.member(k), from),
+                    None => m.read(In::r#in, from),
+                };
+            }
+        })
+    };
+    let ([t, a], lib) = ([vec![1], ITEMS.to_vec()], library());
+    for (numbers, first, all) in [
+        ([Some(5), Some(2), Some(7)], &a, [&a[..], &t].concat()),
+        ([Some(0), Some(2), Some(1)], &t, [&t[..], &a].concat()),
+        ([None, Some(4), Some(6)], &a, [&a[..], &t].concat()),
+        ([Some(3), None, Some(9)], &t, [&t[..], &a].concat()),
+    ] {
+        let mut g = members(numbers, Planted::Merge);
+        let whole = g.clone();
+        for (component, read, edges) in [("merge", &all, 3), ("merge_one", first, 1), ("merge", &all, 3)] {
+            mr_core::structure::Settings::parse([format!("m={component}").as_str()]).unwrap().apply(&mut g, &lib, &[]).unwrap();
+            assert_eq!(g.edges, whole.edges, "{numbers:?}, {component}");
+            assert_eq!(runs(&g, 1), std::slice::from_ref(read), "{numbers:?}, {component}");
+            assert_eq!(mr_core::meta::taken(&g, &lib).0.edges.len(), edges, "{numbers:?}, {component}");
+        }
+    }
+}
+
+/// So it is however many are connected, and the one edge into the one value is a list's member.
+#[test]
+fn a_component_taking_one_of_a_role_stands_for_one_taking_any_number() {
     let of = |component: Planted, edges: usize| {
         around(component, |s, m| {
             let t = named(s, "t", Planted::Ticks);
@@ -491,8 +525,8 @@ fn summed_type() -> NodeType {
 }
 
 /// Per index the sum of its members' readings there, member k's k + 1 times; `wrong` 1 leaves
-/// out the last of several members, 2 gives ones where there is none; 3 weighs them alike, 4 too, read
-/// from the last to the first.
+/// out the last of several members, 2 gives ones where there is none, 3 takes them from the last to
+/// the first.
 struct Sum {
     members: Vec<PortRole>,
     wrong: u32,
@@ -502,14 +536,10 @@ impl DynNode for Sum {
     fn call(&mut self, _: usize, io: &mut Io) {
         let count = self.members.len() - usize::from(self.wrong == 1 && self.members.len() > 1);
         let mut sums = vec![u32::from(self.wrong == 2 && count == 0); changing::MANY];
-        let mut members: Vec<(usize, PortRole)> = self.members[..count].iter().copied().enumerate().collect();
-        if self.wrong == 4 {
-            members.reverse();
-        }
-        for (k, member) in members {
-            let given = io.read::<Vec<changing::Reading>>(member);
-            let weight = if self.wrong > 2 { 1 } else { k as u32 + 1 };
-            sums.iter_mut().zip(given).for_each(|(s, r)| *s += weight * r.0);
+        for (k, member) in self.members[..count].iter().enumerate() {
+            let given = io.read::<Vec<changing::Reading>>(*member);
+            let place = if self.wrong == 3 { count - k } else { k + 1 };
+            sums.iter_mut().zip(given).for_each(|(s, r)| *s += place as u32 * r.0);
         }
         io.write(Out::out, sums.into_iter().map(changing::Reading).collect::<Vec<_>>());
     }
@@ -529,40 +559,13 @@ fn summed() -> Component {
         vec![Known { name: "two members", at: vec![], frames }, Known { name: "no member", at: vec![], frames: alone }]
     };
     Component {
-        inputs: vec![port("in").ordered_list().optional()],
+        inputs: vec![port("in").list().optional()],
         outputs: vec![port("out")],
         functions: vec![once(&[0])],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known),
         ..Component::new("Planted: its members' readings summed.", mr_core::node_maker(|k| Box::new(Sum { members: k.members_read(In::r#in), wrong: 0 })))
     }
-}
-
-/// Marks the node type of `total`: the members' readings summed, each as it is.
-struct Total;
-
-/// `c`, saying nothing of an order of its members.
-fn as_a_set(mut c: Component) -> Component {
-    c.inputs[0].ordered = false;
-    c
-}
-
-/// The reference of [`Total`], its members a set, summing them as `wrong` says.
-fn total(wrong: u32) -> Component {
-    let known = || {
-        let all = |r: u32| given(vec![changing::Reading(r); changing::MANY]);
-        let one = |name, a, b| {
-            let expect = vec![Some(Expect::stored(vec![changing::Reading(a + b); changing::MANY]))];
-            Known { name, at: vec![], frames: vec![Frame { inputs: vec![by_member(vec![("0", all(a)), ("1", all(b))])], expect }] }
-        };
-        vec![one("five and seven", 5, 7), one("one and three", 1, 3)]
-    };
-    Component { known: mr_core::known_maker(known), new: mr_core::node_maker(move |k| Box::new(Sum { members: k.members_read(In::r#in), wrong })), ..as_a_set(summed()) }
-}
-
-/// The same, compared with it.
-fn compared_total(wrong: u32) -> Component {
-    Component { meta: &[], tested: Some("total"), known: mr_core::known_maker(mr_core::known::none), ..total(wrong) }
 }
 
 /// A row of [`changing::MANY`].
@@ -622,26 +625,22 @@ fn a_list_is_checked_with_members_and_without() {
     assert!(native("summed_empty"), "ones without members are found");
 }
 
-/// The members of a list are a set but to a node stating that it goes by their order: one reading them
-/// from the last to the first scores the same; one weighing them by their places is found where it does
-/// not state it, against a reference going by their order as against one that does not, and so is a
-/// reference, by its known answers.
+/// A component and its reference are handed the members of a list in one order, that of the list: one
+/// taking them from the last to the first is found, against its reference and by known answers.
 #[test]
-fn members_are_a_set_but_to_a_node_stating_their_order() {
+fn members_are_compared_in_the_order_of_the_list() {
     let _keep = mr_core::Keep::new();
     let lib = library();
     let sampling = mr_core::check::Sampling { seeds: vec![1], frames: 2, ways: 8 };
-    let share = |name: &str| {
+    let exact = |name: &str| {
         let scores = mr_core::check::check(&lib, name, &sampling).into_iter().filter(|s| !s.outcome.as_ref().is_err_and(|e| e.unreachable));
         let made: Vec<(u64, u64)> = scores.map(|s| s.outcome.as_ref().map(|i| (i.equal as u64, i.total as u64)).unwrap_or_else(|e| panic!("{s}: {e:?}"))).collect();
         assert!(!made.is_empty() && made.iter().all(|s| s.1 > 0), "{name}: {made:?}");
         made.iter().all(|s| s.0 == s.1)
     };
-    assert_eq!(["total_back", "total_weighed", "summed_text", "summed_unsaid"].map(share), [true, false, true, false]);
-    let answers = |c: Component| (c.known)().iter().map(|k| mr_core::known::run(&c, k)).collect::<Result<Vec<_>, _>>();
-    assert_eq!([answers(total(3)).is_ok(), answers(total(4)).is_ok(), answers(summed()).is_ok()], [true; 3]);
-    let said = answers(as_a_set(summed())).expect_err("it goes by an order it does not state");
-    assert!(said.contains("in another order, which it does not state it goes by"), "{said}");
+    assert_eq!(["summed_text", "summed_back"].map(exact), [true, false]);
+    let answered = |c: Component| (summed().known)().iter().all(|k| mr_core::known::run(&c, k).is_ok());
+    assert_eq!([summed(), summed_text(3, SUMMED)].map(answered), [true, false]);
 }
 
 /// Structures sampled over a library with lists compile or are refused by reason, members bound

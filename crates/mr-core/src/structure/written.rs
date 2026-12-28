@@ -271,8 +271,14 @@ fn text(structure: &BuiltStructure, description: &str, typed: Option<Values>) ->
         calls.extend(e.gates.iter().map(|g| format!(".gate(Gate::default(){})", sets(".knob", &g.knobs).collect::<String>())));
         // An input is a method, the marks on the value read.
         if let Some(t) = placed.get(e.to.node.as_str()) {
-            names(&t.inputs, "input", &e.to)?;
-            let mut lead = format!("{to}.{}({from}", word(&e.to.port));
+            // Into a member of a list: the list's method, its number said on the value too.
+            let member = crate::lists::member(&e.to.port).filter(|m| t.inputs.contains(&m.0));
+            let port = member.map_or(e.to.port.as_str(), |m| m.0);
+            if member.is_none() {
+                names(&t.inputs, "input", &e.to)?;
+            }
+            calls.splice(0..0, member.map(|m| format!(".numbered({})", m.1)));
+            let mut lead = format!("{to}.{}({from}", word(port));
             calls.last_mut().unwrap_or(&mut lead).push(')');
             statement(&mut out, &lead, &calls);
         } else {
@@ -314,6 +320,7 @@ mod tests {
         let cut = s.add(generic::Split).named("cut").by("some way").of("some category");
         walk.read("rays", eye);
         walk.read("in", eye).late();
+        walk.read("rays.2", eye).late();
         more.read("rays", walk.out("hits")).asynchronous().knob("waiting", 2);
         cut.whole(more.out("hits"));
         s.output(cut.pieces).named("shown");
@@ -333,6 +340,7 @@ mod tests {
             "let cut = s.add(Split).named(\"cut\").by(\"some way\").of(\"some category\");",
             "walk.rays(eye);",
             "walk.r#in(eye.late());",
+            "walk.rays(eye.numbered(2).late());",
             "more.rays(walk.hits.asynchronous().knob(\"waiting\", 2));",
             "cut.whole(more.hits);",
             "s.output(cut.pieces).named(\"shown\");",
@@ -354,6 +362,6 @@ mod tests {
         };
         assert_eq!(refused(|g| g.nodes[0].component = "plain".into()), "node `walk` is of `plain`, which has no value to place it by");
         assert_eq!(refused(|g| g.edges[0].to.port = "own".into()), "the node type of `walk` names no input `own`");
-        assert_eq!(refused(|g| g.edges[2].from.port = "truth".into()), "the node type of `walk` names no output `truth`");
+        assert_eq!(refused(|g| g.edges[3].from.port = "truth".into()), "the node type of `walk` names no output `truth`");
     }
 }

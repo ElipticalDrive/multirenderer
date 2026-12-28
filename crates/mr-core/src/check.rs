@@ -2300,9 +2300,6 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
         let input = &c.inputs[i];
         let paired = pairing(input, &r.inputs).map(|k| &r.inputs[k]);
         let needed = paired.is_some_and(|p| p.need != Need::Optional);
-        // The members of a list are a set, unless its node states that it goes by their order: they
-        // reach the reference in another.
-        let theirs = paired.map(|p| if input.ordered { p.name } else { crate::lists::mirrored(&r.inputs, p.name) });
         // What an input fed from round to round starts as is needed with it.
         let begins = ci.iter().any(|p| c.inputs[p.1].starts_as == Some(input.name));
         // A list is left unconnected whole: by its first member.
@@ -2311,7 +2308,7 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
             input: i,
             member: input.standing().map(|_| input.reads[0].0.to_string()),
             c: input.name,
-            refs: theirs.map_or(vec![], |p| refs.iter().map(|id| (id.clone(), p)).collect()),
+            refs: paired.map_or(vec![], |p| refs.iter().map(|id| (id.clone(), p.name)).collect()),
             ways,
             own,
             cases: None,
@@ -2855,7 +2852,8 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
         let r = crate::lists::fed(&decl(lib, policy.reference).expect("listed")).into_owned();
         let mut scores: Vec<Score> = vec![];
         {
-            let own: Vec<(&'static str, &'static str)> = c.inputs.iter().enumerate().flat_map(|(i, p)| regions(&c, modes, i).into_iter().map(|r| (p.name, r.name))).collect();
+            // A list is fed by its members alone.
+            let own: Vec<(&'static str, &'static str)> = c.inputs.iter().enumerate().filter(|(_, p)| !p.list).flat_map(|(i, p)| regions(&c, modes, i).into_iter().map(|r| (p.name, r.name))).collect();
             // The regions of its made values, their numbers the reference's own.
             let numbered = |m: &[Region]| m.iter().map(|m| m.at(|k| default(&r, k))).collect::<Vec<_>>();
             let cases = r.cases.covers.iter().map(|d| d.case).filter(|d| !d.made.is_empty()).map(|d| (Some(d.name), numbered(&d.made_for(&r, &c))));
@@ -2863,7 +2861,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
                 let mut regions = own.clone();
                 for m in &made {
                     let probed = |p: &&crate::Port| probe_of(&probes, p.typed()).is_some();
-                    for p in c.inputs.iter().chain(c.outputs.iter().filter(probed)).filter(|p| p.typed() == (m.ty)()) {
+                    for p in c.inputs.iter().chain(c.outputs.iter().filter(probed)).filter(|p| !p.list && p.typed() == (m.ty)()) {
                         if !regions.contains(&(p.name, m.name)) {
                             regions.push((p.name, m.name));
                         }
@@ -2874,7 +2872,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
                 // not fed inside them there: said beside the scores without them, no key made.
                 let deep = deep(&c, &made);
                 let mut unfed = vec![];
-                for p in c.inputs.iter().filter(|_| !deep.is_empty()) {
+                for p in c.inputs.iter().filter(|p| !p.list && !deep.is_empty()) {
                     // One refused fails the check below, saying why.
                     let ways = providers(lib, p, &[], &deep, place, 0, sampling.ways, false).unwrap_or_default();
                     let making: Vec<&Way> = ways.iter().map(|(w, _)| w).filter(|w| makes(lib, w, &deep)).collect();

@@ -14,7 +14,7 @@ use mr_parts::parts::{
     TrianglesQuery, ViewCamera, VolumeQuery,
 };
 
-mr_core::roles! { in { transmission } out { share } }
+mr_core::roles! { in { transmission, query } out { share } }
 
 const SIDE: u32 = 33;
 const MIDDLE: usize = (SIDE / 2 * SIDE + SIDE / 2) as usize;
@@ -215,8 +215,7 @@ impl Meshed<'_> {
             map.inner(tris.query);
             map.triangles(mesh);
             map.view(view);
-            join.first(walk.query);
-            join.second(map.query);
+            join.node().read_each(In::query, [walk.query, map.query]);
             prim.camera(cam.camera);
             prim.query(join.query);
             prim.view(view);

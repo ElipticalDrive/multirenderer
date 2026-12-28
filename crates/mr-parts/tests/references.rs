@@ -327,7 +327,7 @@ fn a_structure_no_check_may_make_breaks_the_rules() {
 /// a score worse than its record is; stating the answer it gives, nothing is.
 #[test]
 fn a_case_answered_otherwise_than_stated_is_said_and_fails_nothing() {
-    for (stated, other) in [("second", true), ("first", false)] {
+    for (stated, other) in [("last", true), ("first", false)] {
         let mut lib = mr_parts::library();
         let mut c = lib.component("query_join").expect("listed");
         assert_eq!((c.cases.keeps[0].case, c.cases.keeps[0].mode), ("join", "first"));

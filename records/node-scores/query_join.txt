@@ -1,5 +1,5 @@
 # Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
 # Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
 query_join vs nearest_of (scalar on cpu; case join first)	query.hits	184140/184140
-query_join vs nearest_of (scalar on cpu; first crowded; second crowded; case join first)	query.hits	36828/36828
+query_join vs nearest_of (scalar on cpu; query.0 crowded; query.1 crowded; case join first)	query.hits	36828/36828
 query_join vs nearest_of (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; case join first)	query.hits	97882/110484	t=12501 largest 8 by 0,12481,18,1,1	weights=136 largest 20 by 0,73,54,6,2,1	exit=46 largest 8 by 0,36,8,1,1	orientation=81 largest 2 by 0,59,22	wrong cell=2

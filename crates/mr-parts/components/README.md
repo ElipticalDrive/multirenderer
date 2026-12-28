@@ -17,7 +17,8 @@ where its code chooses by what its inputs offer; `&Node` (`&mut` if it writes st
 over a grid `px: [u32; 2], extent: [u32; 2]`, over items `i: u32, count: u32, area: [u32; 2]`,
 once a frame none; ARGS one per input it reads, in the order of its reads: `&E` for a read at its
 own index (a field port read so gives its element), the carried value `&V` otherwise, `Option` of
-either where the input need not be connected; its first write of one value at its own index is
+either where the input need not be connected; a list's members (`Port::list`) are one argument, pairs
+in their order ending in `()`: `(FIRST, (SECOND, ()))`; its first write of one value at its own index is
 returned, WRITES one `&mut Vec<..>` per other write, in write order.
 E.g. `vignette`: `vignetted(node, px, size, c: &Rgb) -> Rgb` (a field read at its own index);
 `edge_outline`: `outlined(node, px, size, colours: &field::Value<Rgb>)` (read at any index).

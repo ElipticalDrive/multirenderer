@@ -324,6 +324,8 @@ struct How {
     knobs: Values,
     gates: Vec<Gate>,
     observe: Option<String>,
+    /// The member it is of the list input it enters, where the value read says it.
+    number: Option<usize>,
     places: Places,
 }
 
@@ -1165,8 +1167,9 @@ impl<'s> Node<'s> {
         let Read { from, mut how } = read;
         self.of.own(from.of, "a node reads");
         how.places.made = Some(Place::of_caller());
+        let port = how.number.map_or_else(|| port.name().to_string(), |k| format!("{}.{k}", port.name()));
         let all = &mut self.of.made.borrow_mut().edges;
-        all.push(MadeEdge { from: from.from, to: self.at, port: port.name().into(), how });
+        all.push(MadeEdge { from: from.from, to: self.at, port, how });
         Edge { of: self.of, at: all.len() - 1 }
     }
 }
