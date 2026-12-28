@@ -127,7 +127,7 @@ there on hover, and the text under it does not move. The state is one of:
 |---|---|---|
 | running as shown | green | `runs`, and what its outputs leave out, if anything |
 | compiling | blue | `compiling…`, and that the old program still runs when it does |
-| building | green, a quarter disc in a ring | `runs in its dynamic form; builds under way` |
+| building | green, a quarter disc in a ring | `building… (what ran before the change runs on)`: code a knob's change needs |
 | not as shown | orange | `does not compile (N reasons); still running the last program that did` |
 | nothing runs | orange | `does not compile (N reasons)` |
 | failed | red | `failed at NODE: REASON`, with a `↻ restart` button |

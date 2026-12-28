@@ -4,6 +4,7 @@ use crate::common;
 
 use common::{Hand, LEFT, make, until_shown};
 use std::{
+    cell::RefCell,
     collections::BTreeSet,
     fs,
     time::{Duration, Instant},
@@ -141,6 +142,61 @@ fn builds_appear_once_made() {
     assert_eq!(said(&e, Kind::Build).len(), status.builds.len(), "{:?}", said(&e, Kind::Build));
     let built = e.log.iter().find(|l| l.kind == Kind::Build).unwrap();
     assert_eq!(built.place, status.builds[0].function);
+}
+
+/// A knob whose value code holds is built beside the picture running: while it is, that is said over
+/// the picture and every frame is the one before the change; built, the picture is the changed one. One
+/// whose code does not build is said, with why, over the picture of before, which goes on.
+#[test]
+fn a_change_is_built_beside_the_picture_and_refused_over_it() {
+    if !common::holding_opens() {
+        return;
+    }
+    let line = common::HELD_KNOB;
+    let sources = mr_testing::recorded::Sources::default();
+    let source = common::own_dir().file("holding.rs");
+    fs::write(&source, common::holding(common::program_text("spine").into())).unwrap();
+    let mut e = editor_of(&source.to_string_lossy(), "spine", &[]);
+    common::run_of(&mut e, mr_testing::recorded::library(&sources));
+    // Its values once it stands: frames give no other however many are made.
+    let settled = |e: &mut Editor| {
+        let last = RefCell::new(None);
+        until_shown(e, SIZE, "a picture that stands", |e| {
+            let s = &open(e).session;
+            let now = matches!(s.state(), State::Runs { .. } | State::NotAsShown(_)).then(|| (s.counts().1, s.outputs().first().map(|o| o.words.clone())));
+            let mut last = last.borrow_mut();
+            match (&*last, now) {
+                (Some((n, was)), Some((k, is))) if *was == is => is.is_some() && k > n + 5,
+                (_, now) => {
+                    *last = now;
+                    false
+                }
+            }
+        });
+        open(e).session.outputs()[0].words.to_vec()
+    };
+    let over = |e: &Editor| mr_editor::ui::mark(&open(e).session.state(), false).map_or(String::new(), |m| m.label);
+    let was = settled(&mut e);
+    let held = sources.lock().unwrap();
+    make(&mut e, &[line]);
+    until_shown(&mut e, SIZE, "the build under way", |e| open(e).session.state() == State::Building);
+    let frames = open(&e).session.counts().1;
+    until_shown(&mut e, SIZE, "frames meanwhile", |e| {
+        assert!(open(e).session.outputs()[0].words[..] == was[..], "another picture before its code is built");
+        open(e).session.counts().1 > frames + 5
+    });
+    assert!(over(&e).starts_with("building"), "{}", over(&e));
+    drop(held);
+    until_shown(&mut e, SIZE, "the change", |e| matches!(open(e).session.state(), State::Runs { .. }) && open(e).session.outputs()[0].words[..] != was[..]);
+    let now = settled(&mut e);
+    // No build from here on is made: recording its source panics.
+    let poisoning = sources.clone();
+    assert!(std::thread::spawn(move || { let _held = poisoning.lock(); panic!("planted") }).join().is_err());
+    make(&mut e, &[&line.replace(" 8", " 3")]);
+    until_shown(&mut e, SIZE, "the refusal", |e| !said(e, Kind::Refused).is_empty() && matches!(open(e).session.state(), State::NotAsShown(_)));
+    assert!(said(&e, Kind::Refused).iter().any(|l| l.contains("its build panicked")), "{:?}", said(&e, Kind::Refused));
+    assert!(over(&e).contains("does not compile"), "{}", over(&e));
+    assert!(settled(&mut e) == now, "another picture than before the change refused");
 }
 
 #[test]

@@ -862,6 +862,7 @@ const STRUCTURE: Kind = Kind {
         says("what no structure is is refused, saying why", Program, Test("programs::what_no_structure_is_is_refused")),
         says("a refusal says by its kind whether it is of what this machine lacks, never by its words", Core, Test("swaps::a_refusal_is_unreachable_or_unfit_by_its_kind_not_its_words")),
         rule("C13", Core, Test("failure::a_program_whose_code_does_not_build_is_refused")),
+        rule("C15", Core, Test("failure::what_runs_gives_every_frame_until_a_change_is_built")),
         says("each output of it supports what its view asks", Program, Test("features::every_shipped_structure_supports_per_output_what_its_views_request")),
     ],
 };
