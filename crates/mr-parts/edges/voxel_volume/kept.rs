@@ -222,7 +222,7 @@ fn $self.told(lo: vec3<i32>, hi: vec3<i32>, i: u32) -> bool {
     let all_of_it = i == $self.entries();
     for (var k = 0u; k < $self.entries(); k++) {
         let mark = $self.mark(k);
-        if ((mark == 2u || (all_of_it && (mark == 1u || mark == 7u))) && all($self.asked_lo(k) <= lo) && all(hi <= $self.asked_hi(k))) { return true; }
+        if ((mark == 2u || (all_of_it && (mark == 1u || mark == 7u || mark == 9u))) && all($self.asked_lo(k) <= lo) && all(hi <= $self.asked_hi(k))) { return true; }
     }
     return false;
 }
@@ -266,14 +266,14 @@ fn $self.first(i: u32, but: vec4<i32>) -> vec4<i32> {
     return vec4<i32>(0);
 }
 fn $self.left(i: u32) -> vec4<i32> {
-    if (!$self.in_pieces()) { return vec4<i32>(0); }
+    if (!$self.in_pieces() || $self.mark(i) == 9u) { return vec4<i32>(0); }
     let one = $self.first(i, vec4<i32>(0));
     if (one.w == 0 || $self.first(i, one).w == 0) { return vec4<i32>(0); }
     return one;
 }
 fn $self.next() -> vec4<i32> {
     for (var k = 0u; k < $self.entries(); k++) {
-        if ($self.mark(k) == 1u) { return $self.first($self.entries(), vec4<i32>(0)); }
+        if ($self.is_asked(k)) { return $self.first($self.entries(), vec4<i32>(0)); }
     }
     return vec4<i32>(0);
 }
@@ -302,7 +302,7 @@ fn $self.held_of(i: u32, given: ptr<function, array<u32, 8>>) {
                 var before = false;
                 for (var k = 0u; k < $self.entries(); k++) {
                     let mark = $self.mark(k);
-                    if ((mark == 2u || (mark == 1u && k < i)) && $self.within(cell, k) && (mark == 2u || $self.is_given(k, given))) { before = true; break; }
+                    if ((mark == 2u || ($self.is_asked(k) && k < i)) && $self.within(cell, k) && (mark == 2u || $self.is_given(k, given))) { before = true; break; }
                 }
                 if (!before) { $emit.held($type.held(x, y, z, material)); }
             }
@@ -312,10 +312,10 @@ fn $self.held_of(i: u32, given: ptr<function, array<u32, 8>>) {
 fn $self.held() {
     var given: array<u32, 8>;
     for (var i = 0u; i < min($self.entries(), 256u); i++) {
-        if ($self.mark(i) == 1u && $self.left(i).w == 0) { given[i / 32u] |= 1u << (i % 32u); }
+        if ($self.is_asked(i) && $self.left(i).w == 0) { given[i / 32u] |= 1u << (i % 32u); }
     }
     for (var i = 0u; i < $self.entries(); i++) {
-        if ($self.mark(i) == 1u && $self.is_given(i, &given)) { $self.held_of(i, &given); }
+        if ($self.is_asked(i) && $self.is_given(i, &given)) { $self.held_of(i, &given); }
     }
     for (var c = 0u; c < $count.changes; c++) {
         let change = $any.changes(c);
@@ -328,7 +328,7 @@ fn $self.held() {
             if (mark == 7u || !$self.within(vec3<i32>(change.cx, change.cy, change.cz), k)) { continue; }
             if (mark == 2u) { held = true; break; }
             if (mark == 8u) { cleared = change.material == 0u; }
-            if (mark == 1u) {
+            if (mark == 1u || mark == 9u) {
                 if ($self.is_given(k, &given)) { whole = true; } else { not_whole = true; }
             }
         }
@@ -519,7 +519,8 @@ pub fn state_port(changes: &Port) -> Port {
 
 /// The functions giving a storage's outputs `held` and `state`, from its input `asked` and, the
 /// first, this run's changes, in `apis`, where its state is. What they give follows from what is
-/// held and what is asked, so a call for readers that begin over is as any other.
+/// held and what is asked, so a call for readers that begin over is as any other, asked by who holds
+/// nothing ([`Port::asked_lacking`](fn@Port::asked_lacking)).
 pub fn giving_held(apis: Vec<&'static str>) -> [FnDecl; 2] {
     let asked = In::asked.read(Access::AtAny);
     let gives = |port: Out| vec![port.write(mr_core::Out::Emit)];

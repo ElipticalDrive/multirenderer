@@ -167,6 +167,9 @@ pub struct Port {
     /// Where values of its type are said by several makers at once: how those of one moment, one of
     /// each, are one value ([`Port::together`](fn@Port::together)).
     pub together: Option<ChangesJoin>,
+    /// Where values of its type ask by what their maker holds: what one lacking that would ask
+    /// ([`Port::asked_lacking`](fn@Port::asked_lacking)).
+    pub asked_lacking: Option<AskedLacking>,
     /// The field of its type's stored form holding which run a value is of
     /// ([`Port::numbered`](fn@Port::numbered)).
     pub numbered: Option<&'static str>,
@@ -316,6 +319,10 @@ pub enum Need {
 /// their sizes.
 pub type ChangesJoin = fn(values: &[&[u32]], into: &mut Vec<u32>);
 
+/// What one holding nothing would ask, of a value that asks by what its maker holds, both in the
+/// stored form of their type ([`Port::asked_lacking`](fn@Port::asked_lacking)).
+pub type AskedLacking = fn(asked: &[u32]) -> Vec<u32>;
+
 /// The words values of changes piled up waiting may hold before they are joined: at least, a
 /// pile is joined once it holds twice this many and twice what it held when last joined.
 pub const PILE_FLOOR: usize = 4096;
@@ -386,6 +393,7 @@ impl Port {
             hears: None,
             holds_asked: false,
             together: None,
+            asked_lacking: None,
             numbered: None,
             one_input: false,
             follows: None,
@@ -397,7 +405,7 @@ impl Port {
     pub(crate) fn of_its_type(&self, name: &'static str) -> Port {
         // Every field named: one added says here whose it is. First the type's.
         let Port {
-            ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
+            ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together, asked_lacking,
             numbered, one_input, follows, modes, meets,
             // Its node's.
             name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, within: _, on_broken: _, offers: _, uses: _,
@@ -405,7 +413,7 @@ impl Port {
             says: _, hears: _, holds_asked: _, handed_on: _, extent: _, work: _,
         } = self.clone();
         Port {
-            ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
+            ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together, asked_lacking,
             numbered, one_input, follows, modes, meets,
             ..Port::of::<()>(name)
         }

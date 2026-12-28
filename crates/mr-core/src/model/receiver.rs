@@ -106,6 +106,14 @@ impl Port {
         self.together = Some(join);
         self
     }
+    /// A port of a type whose values ask by what their maker holds (for the edge type's
+    /// constructor): `lacking` makes of one, in its stored form, what is asked by who holds nothing of
+    /// that. A node told that readers begin over ([`crate::Anew`]) reads so what stands asked
+    /// ([`Port::standing_asked`]), and gives them what they were given.
+    pub fn asked_lacking(mut self, lacking: AskedLacking) -> Port {
+        self.asked_lacking = Some(lacking);
+        self
+    }
 }
 
 impl Node {

@@ -226,6 +226,14 @@ impl CompiledPipeline {
         self.lib.node(&spec.node)
     }
 
+    /// Whether node instance `instance` of the pipeline, wherever it runs, keeps a state, its own or
+    /// its strategies'; so one of a node not listed as it stands.
+    fn keeps_state(&self, instance: &str) -> bool {
+        let Source::BuiltPipeline(s) = &self.source else { return false };
+        let node = s.instances.iter().find(|n| n.id == instance).and_then(|n| self.lib.node(&n.node));
+        node.is_none_or(|c| c.asks.is_some() || super::take_over::stateful(&c))
+    }
+
     /// Whether node instance `instance` runs on a far machine for this pipeline or one of its
     /// producers.
     pub(super) fn runs_far(&self, instance: &str) -> bool {
@@ -835,6 +843,10 @@ impl CompiledPipeline {
             return Ok(());
         }
         self.news.given = true;
+        // Of one on a far machine too, whose requests stand here.
+        if self.keeps_state(instance) {
+            self.void_said(&HashSet::from([instance.to_string()]));
+        }
         // The part running a far machine's node instance is the one its run is of.
         let run = match &self.source {
             Source::BuiltPipeline(s) => crate::far::run_with(s, instance),
@@ -903,6 +915,9 @@ impl CompiledPipeline {
         self.lacks_there(instances);
         instances.iter().for_each(|&n| self.labels.begins(&self.plan.instances[n].id));
         let filled: Vec<usize> = instances.iter().copied().filter(|&n| self.holds_state(n)).collect();
+        // Before whoever is to fill them is told, which goes by what is asked. One holding no state
+        // lacks nothing it said it holds.
+        self.void_said(&filled.iter().map(|&n| self.plan.instances[n].id.clone()).collect());
         let slots = filled.iter().flat_map(|&n| self.slots_read(n)).collect();
         let ids = filled.iter().map(|&n| self.plan.instances[n].id.clone()).collect::<BTreeSet<_>>();
         self.leave_out(slots, &ids.into(), None);

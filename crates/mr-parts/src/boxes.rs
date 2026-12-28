@@ -11,6 +11,8 @@ pub type Cuboid = ([i32; 3], [i32; 3]);
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Asked {
     pub wanted: Vec<Cuboid>,
+    /// Those of them given before and held no more: given whole, whatever the unit.
+    pub again: Vec<Cuboid>,
     /// Given before.
     pub held: Vec<Cuboid>,
     /// What the asker has no need of.
@@ -18,7 +20,7 @@ pub struct Asked {
     /// Where the asker may hold cells from before: those cleared there are given.
     pub may_hold: Vec<Cuboid>,
     /// The side of the aligned cubes it is asked for by: a box wanted is given only where its cells
-    /// lie in one of them. None: every box is given whole.
+    /// lie in one of them, but one given again. None: every box is given whole.
     pub unit: Option<i32>,
 }
 
@@ -78,7 +80,7 @@ impl Asked {
     /// these: such a box, wanted, is not given. `first` finds the first cube of a box with a cell no
     /// passed box holds (as a storage's `Layout::first` does).
     pub fn lies(&self, of: Cuboid, first: impl Fn(Cuboid, &dyn Fn(Cuboid) -> bool) -> Option<Cuboid>) -> Option<Cuboid> {
-        self.unit?;
+        self.unit.filter(|_| !self.again.contains(&of))?;
         let one = first(of, &|b| covered(b, &self.held))?;
         first(of, &|b| covered(b, self.held.iter().chain([&one]))).map(|_| one)
     }

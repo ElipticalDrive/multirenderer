@@ -488,6 +488,8 @@ impl CompiledPipeline {
                     // Its section ran nothing, nobody reading its node instance, and does again.
                     if old.schedule.is_empty() && !self.schedule.is_empty() {
                         own.goes_on_untold();
+                        // It asks from nothing again, and is not filled by what it said before.
+                        self.void_said(&HashSet::from([self.plan.instances[n].id.clone()]));
                     }
                     self.beside.insert(n, own);
                 }

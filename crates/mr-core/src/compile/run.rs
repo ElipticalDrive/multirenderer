@@ -398,17 +398,27 @@ impl CompiledPipeline {
             self.news.given = true;
             let end = self.hears[k].clone();
             let given = self.own_input(&end).cloned().ok_or_else(|| format!("no input node `{end}`"));
-            let given = given.and_then(|element| self.give_input(&end, &element, wants, crate::label::Labelled::Unasked));
+            let given = given.and_then(|element| {
+                // Nothing is asked any more: what holds nothing said.
+                let wants = if wants.is_empty() { crate::input::empty(&self.giver(&end)?.port).into() } else { wants };
+                self.give_input(&end, &element, wants, crate::label::Labelled::Unasked)
+            });
             if let Err(reason) = given {
                 self.failed.get_or_insert(Failure::new(format!("what is asked at `{end}`"), reason));
             }
         }
     }
 
-    /// What is said by the node instances `made`, begun anew, is in force no more: what the ones
-    /// before said is not theirs.
-    pub(crate) fn forget_said(&mut self, made: &HashSet<String>) {
-        self.scheduler.asked.forget(made);
+    /// What the node instances `begun`, asking from nothing again, said they want is void
+    /// ([`crate::asking::Standing::void`]).
+    pub(super) fn void_said(&self, begun: &HashSet<String>) {
+        self.scheduler.asked.void(begun);
+    }
+
+    /// What the node instances `made`, made otherwise, want they are to say anew
+    /// ([`crate::asking::Standing::awaits`]).
+    pub(crate) fn await_said(&self, made: &HashSet<String>) {
+        self.scheduler.asked.awaits(made);
     }
 
     /// The section running function `function` of node instance `instance` starts no run until what

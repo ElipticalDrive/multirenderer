@@ -9,6 +9,11 @@
 //! owed it alone ([`crate::asynchronous`]). What it gives before it is told is among that, so none
 //! for the state owed it.
 //!
+//! What it is asked for while that stands ([`crate::Port::standing_asked`]) it reads in that call as
+//! one holding nothing would ask it ([`crate::Port::asked_lacking`](fn@crate::Port::asked_lacking)):
+//! what others that read it said they hold is what the state that began again held too. What that
+//! state itself had asked is void by then ([`crate::asking::Standing::void`]).
+//!
 //! Where nothing was given yet, nobody is told: the first call gives all there is.
 //!
 //! A far machine's run is told as one where all it gives is made so ([`crate::far`]), and tells
@@ -210,7 +215,7 @@ impl CompiledPipeline {
         };
         told.for_others &= !told.now.who.is_empty();
         for n in self.told.now.who.clone() {
-            if self.reads_changes(n) {
+            if self.told_apart(n) {
                 self.turns.waits_for_next(&self.plan.instances[n].id);
             }
         }

@@ -198,7 +198,7 @@ impl TakenOver {
     /// the producers run on.
     pub(crate) fn end(mut self, callers: &mut CompiledPipeline, switch: u64) {
         self.made.extend(callers.known().made_by(switch).cloned());
-        callers.forget_said(&self.made);
+        callers.await_said(&self.made);
         if self.made.is_empty() {
             return;
         }

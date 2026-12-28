@@ -4595,7 +4595,8 @@ fn a_storage_on_a_far_machine_wants_by_its_strategy() {
 const SAVED: &str = "saved ";
 
 /// What a storage of the library holds saved in pieces of 8 cells a side, as what was written is
-/// read back; the node instances `there` names on machine `machine` (`None`: all here).
+/// read back; the node instances `there` names on machine `machine` (`None`: all here), and, where it
+/// names `readers`, two here that ask nothing and keep what the storage gives.
 fn saved_pipeline(there: &str, machine: Option<&str>) -> mr_core::pipeline::Assembled {
     let s = Pipeline::default();
     let mut unit = s.unit(&["cpu"]).named("there");
@@ -4611,7 +4612,42 @@ fn saved_pipeline(there: &str, machine: Option<&str>) -> mr_core::pipeline::Asse
     let read = s.add(generic::Read).named("read").of("world changes").knob("way", "runs");
     read.stream(write.stream);
     s.output(read.value).named("pieces");
-    s.assembled(mr_parts::library()).unwrap_or_else(|e| panic!("{e}"))
+    let mut lib = mr_parts::library();
+    if there.contains("readers") {
+        let keeper = crate::told::keeper(&lib.node("brick_map").expect("listed"), "held");
+        lib.nodes_mut().push(("keeps", keeper));
+        crate::told::read_by_two(&s, storage.instance().out(Out::held), "of");
+    }
+    s.assembled(lib).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Beside what asks a storage on a far machine for what it holds, a reader here that asks nothing and
+/// begins over is given again what that says it holds, and one that asks begins over beside them.
+#[test]
+fn a_reader_here_that_asks_a_far_storage_nothing_holds_what_it_held() {
+    let (there, name) = ("storage readers", "far-saved-readers");
+    let side = says_served(&format!("{SAVED}{there}"), name);
+    far::reach(name, side.1, key("k"));
+    let mut p = waited(&saved_pipeline(there, Some(name))).unwrap_or_else(|e| panic!("{e}"));
+    let element = p.input_element("world.volume").unwrap().clone();
+    let cells: Vec<[u32; 4]> = (0..20).map(|x| [40 * x, x % 7, 500 * (x % 3), 1 + x]).collect();
+    p.set_input("world.volume", &element, cells.concat()).unwrap();
+    let held = mr_parts::library().node("brick_map").unwrap().outputs.into_iter().find(|o| o.name == "held").unwrap();
+    for begins in [false, true] {
+        if begins {
+            p.start_over("write").unwrap();
+        }
+        let mut saved = std::collections::BTreeSet::new();
+        let whole = (0..3000).any(|_| {
+            saved.extend(says_given(&mut p).remove(0).as_chunks::<4>().0.iter().copied());
+            saved.len() == cells.len()
+        });
+        assert!(whole, "{} cells saved, what saves them begun over: {begins}", saved.len());
+        crate::told::hold_the_same(&mut p, "of", &held, "the far storage");
+        let kept = says_given(&mut p).remove(1);
+        let kept: std::collections::BTreeSet<[u32; 4]> = kept.as_chunks::<4>().0.iter().copied().collect();
+        assert_eq!(kept, cells.iter().copied().collect(), "what the reader holds is the world");
+    }
 }
 
 /// A storage is saved in pieces across machines as here, whichever of it and what writes it is on

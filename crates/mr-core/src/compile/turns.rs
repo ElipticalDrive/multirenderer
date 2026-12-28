@@ -195,7 +195,9 @@ impl CompiledPipeline {
         if turns.is_empty() {
             self.turns.waiting.remove(&id);
         }
-        entering.iter().map(|&(slot, _)| {
+        let asked = if but.contains(TOLD) { self.asked_by_lacking(n) } else { vec![] };
+        let of_changes = entering.iter().filter(|(slot, _)| asked.iter().all(|a| a.0 != *slot));
+        let taken: Vec<Taken> = of_changes.map(|&(slot, _)| {
             let values = now.remove(&slot).unwrap_or_default();
             let join = self.plan.ports[slot].changes.expect("a slot of changes");
             let words = match &values[..] {
@@ -203,6 +205,35 @@ impl CompiledPipeline {
                 all => crate::model::joined(join, &all.iter().map(|w| &w[..]).collect::<Vec<_>>()),
             };
             (slot, words)
+        }).collect();
+        taken.into_iter().chain(asked).collect()
+    }
+
+    /// The slots by which node instance `n` holds what is asked of it while that stands
+    /// ([`crate::Port::standing_asked`]), each with what makes of it what one lacking all would ask. A
+    /// far machine's run has none: its pipeline there does so.
+    fn holding_asked(&self, n: usize) -> Vec<(usize, Option<crate::AskedLacking>)> {
+        if self.far_run(n).is_some() {
+            return vec![];
+        }
+        let instance = &self.plan.instances[n];
+        let holding = instance.decl.inputs.iter().zip(&instance.bound).filter(|(p, _)| p.holds_asked);
+        holding.filter_map(|(p, slot)| Some(((*slot)?, p.asked_lacking))).collect()
+    }
+
+    /// Whether node instance `n`, told that readers begin over, is called for them alone, in a turn of
+    /// its own.
+    pub(super) fn told_apart(&self, n: usize) -> bool {
+        self.reads_changes(n) || !self.holding_asked(n).is_empty()
+    }
+
+    /// What stands asked of node instance `n`, per slot, as who holds nothing would ask it: a run for
+    /// readers that begin over gives them what they held.
+    fn asked_by_lacking(&mut self, n: usize) -> Vec<Taken> {
+        self.holding_asked(n).into_iter().map(|(slot, lacking)| {
+            let mut words = vec![];
+            self.read_words(slot, &mut words);
+            (slot, lacking.map_or_else(|| words.clone(), |lacking| lacking(&words)).into())
         }).collect()
     }
 

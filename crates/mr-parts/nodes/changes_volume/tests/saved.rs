@@ -408,6 +408,82 @@ fn what_is_asked_stands_while_nothing_else_is() {
 /// and what is said of it; wherever the storage's state is.
 #[test]
 fn a_reader_of_a_storage_begun_over_holds_what_it_held() {
+    read_beside(|_, _, _, _| {}, |p| {
+        set(p, "world.volume", between(&World::new(), &worlds()[0]));
+        Some(worlds()[0].clone())
+    });
+}
+
+/// A storage `asker`, of the node `name`, that asks `storage` for what it holds in pieces, its volume
+/// asked at every cell.
+fn an_asker(s: &Pipeline, lib: &Library, name: &str, storage: mr_core::pipeline::NodeInstance) {
+    let held = storage.out(giving(lib, name, volume::port(mr_core::PortRole::UNNAMED)));
+    let asker = s.add(lib.listing(name).unwrap()).named("asker").knob("strategy", "in_pieces").knob("piece", 4.0);
+    asker.read(In::changes, s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("kept").member("volume", held));
+    let asks = s.add(Planted::PlantedAsks).named("asks");
+    asks.read(In::volume, asker.out(giving(lib, name, voxel_volume::port(mr_core::PortRole::UNNAMED))));
+    s.output(asks.out(Out::materials)).named("asker's");
+}
+
+/// Runs `p` until its [`an_asker`] holds as many cells as `world`.
+fn asker_holds(p: &mut CompiledPipeline, world: &World) {
+    let full = |p: &mut CompiledPipeline| next(p)["asker's"].iter().filter(|m| **m != 0).count() == world.len();
+    assert!((0..1000).any(|_| full(p)), "the storage that asks is filled");
+}
+
+/// So does one that asks nothing beside a storage that asks, in pieces, that one begun over too.
+#[test]
+fn a_reader_that_asks_nothing_holds_what_it_held_beside_one_that_asks() {
+    read_beside(an_asker, |p| {
+        set(p, "world.volume", between(&World::new(), &worlds()[0]));
+        asker_holds(p, &worlds()[0]);
+        p.start_over("asker").unwrap();
+        (0..4).for_each(|_| _ = next(p));
+        asker_holds(p, &worlds()[0]);
+        Some(worlds()[0].clone())
+    });
+}
+
+/// So does one beside a storage that asked and that nobody reads any more: what that said it holds
+/// goes on being given, edited since too.
+#[test]
+fn a_reader_that_asks_nothing_holds_what_it_held_beside_one_nobody_reads() {
+    read_beside(an_asker, |p| {
+        set(p, "world.volume", between(&World::new(), &worlds()[0]));
+        asker_holds(p, &worlds()[0]);
+        // Until it said that it holds all.
+        (0..20).for_each(|_| _ = next(p));
+        p.want_outputs(Some(&["of_one", "of_two"])).unwrap();
+        taken_over(p, 1);
+        set(p, "world.volume", between(&worlds()[0], &worlds()[1]));
+        Some(worlds()[1].clone())
+    });
+}
+
+/// So does one beside readers of whom a given state says what they want and hold, wherever the cells
+/// of a box held lie, what was given of them as changes too.
+#[test]
+fn a_reader_begun_over_is_given_what_is_said_to_be_held() {
+    let entry = |lo, hi, mark| Entry { lo, hi, info: 0, priority: 0.0, mark, as_of: 0 };
+    let entries = vec![entry([-9; 3], [0, 9, 9], Mark::Held), entry([2; 3], [4; 3], Mark::Wanted)];
+    let hints = world_state::Hints { unit: 4, ..Default::default() };
+    let asked = State { serial: 1, as_of: 1, hints, entries };
+    let asks = |s: &Pipeline, _: &Library, _: &str, storage: mr_core::pipeline::NodeInstance| {
+        storage.read(In::asked, s.input("world state").named("asked"));
+    };
+    read_beside(asks, |p| {
+        set(p, "asked", asked.words());
+        next(p);
+        set(p, "world.volume", between(&World::new(), &worlds()[0]));
+        let given = |c: &[i32; 3]| c.iter().all(|v| (2..4).contains(v)) || c[0] < 0;
+        Some(worlds()[0].iter().filter(|c| given(c.0)).map(|(c, m)| (*c, *m)).collect())
+    });
+}
+
+/// Per storage, device and output of changes: two readers of it that ask nothing, beside what `asks`
+/// has read it, hold the same once `fill` gave a world, however often the first begins over; of cells,
+/// those `fill` says.
+fn read_beside(asks: impl Fn(&Pipeline, &Library, &str, mr_core::pipeline::NodeInstance), fill: impl Fn(&mut CompiledPipeline) -> Option<World>) {
     for (name, _) in saving(&asking()) {
         for port in [volume::port(mr_core::PortRole::UNNAMED), world_state::port(mr_core::PortRole::UNNAMED)] {
             let mut lib = asking();
@@ -419,14 +495,20 @@ fn a_reader_of_a_storage_begun_over_holds_what_it_held() {
                 let s = Pipeline::default();
                 let storage = s.add(lib.listing(name).unwrap()).named("storage").within(s.unit(&[on]).named("there"));
                 storage.read(In::changes, s.input("world"));
+                asks(&s, &lib, name, storage);
                 read_by_two(&s, storage.out(role), "of");
                 let g = s.built_in(&lib).unwrap_or_else(|e| panic!("{name}: {e}"));
                 let mut p = match CompiledPipeline::compile_with(&g, &lib, Options::default()) {
                     Err(e) if e.iter().any(|e| e.why == mr_core::Why::unopened()) => continue,
                     p => p.unwrap_or_else(|e| panic!("{e:?}\n{g}")),
                 };
-                set(&mut p, "world.volume", between(&World::new(), &worlds()[0]));
+                let world = fill(&mut p);
                 hold_the_same(&mut p, "of", &out, &format!("{name}.{} on {on}", out.name));
+                if let Some(world) = world.filter(|_| out.typed() == volume::port(mr_core::PortRole::UNNAMED).typed()) {
+                    let mut kept = World::new();
+                    take(&mut kept, &next(&mut p)["of_one"]);
+                    assert!(kept == world, "{name}.{} on {on}: holds {} cells of {}", out.name, kept.len(), world.len());
+                }
             }
         }
     }

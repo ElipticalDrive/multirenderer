@@ -88,6 +88,9 @@ pub enum Mark {
     /// Its maker may hold cells of it from before it wanted what it wants now: it is to be told of
     /// those cleared.
     MayHold = 8,
+    /// It was given and is held no more by who reads: it is to be given again whole, wherever its
+    /// cells lie.
+    Again = 9,
 }
 
 impl Entry {
@@ -104,8 +107,13 @@ impl Entry {
 }
 
 impl Mark {
+    /// Whether a box of it is to be given.
+    fn is_asked(self) -> bool {
+        matches!(self, Mark::Wanted | Mark::Again)
+    }
+
     /// Every mark.
-    pub const ALL: [Mark; 8] = [Mark::Wanted, Mark::Held, Mark::Seen, Mark::Given, Mark::NotNow, Mark::CannotEver, Mark::LetGo, Mark::MayHold];
+    pub const ALL: [Mark; 9] = [Mark::Wanted, Mark::Held, Mark::Seen, Mark::Given, Mark::NotNow, Mark::CannotEver, Mark::LetGo, Mark::MayHold, Mark::Again];
 }
 
 /// What a storage is asked for by `asked`, in WGSL, of the input `asked` of the node whose code it
@@ -123,6 +131,7 @@ fn $self.mark(i: u32) -> u32 {
     if (!$bound.asked) { return 1u; }
     return $any.asked(15u + 10u * i);
 }
+fn $self.is_asked(i: u32) -> bool { return $self.mark(i) == 1u || $self.mark(i) == 9u; }
 fn $self.asked_cell(k: u32, open: i32) -> vec3<i32> {
     if (!$bound.asked) { return vec3<i32>(open); }
     return bitcast<vec3<i32>>(vec3<u32>($any.asked(k), $any.asked(k + 1u), $any.asked(k + 2u)));
@@ -149,7 +158,7 @@ fn $self.state() {
     }
     if (!$bound.asked) { return; }
     for (var i = 0u; i < $self.entries(); i++) {
-        if ($self.mark(i) != 1u) { continue; }
+        if (!$self.is_asked(i)) { continue; }
         let left = $self.left(i);
         if (left.w != 0) { $self.lies_in(left); continue; }
         for (var k = 0u; k < 8u; k++) { $emit.state($any.asked(7u + 10u * i + k)); }
@@ -159,7 +168,7 @@ fn $self.state() {
     $self.lies_in($self.next());
 }
 ";
-const _: () = assert!(HEAD == 7 && ENTRY == 10 && Mark::Held as u32 == 2 && Mark::Given as u32 == 4 && Mark::MayHold as u32 == 8 && MOST_SIDE == 65536, "as the WGSL has them");
+const _: () = assert!(HEAD == 7 && ENTRY == 10 && Mark::Held as u32 == 2 && Mark::Given as u32 == 4 && Mark::MayHold as u32 == 8 && Mark::Again as u32 == 9 && MOST_SIDE == 65536, "as the WGSL has them");
 
 /// The largest side of the cubes a storage names its next cells by.
 const MOST_SIDE: u32 = 1 << 16;
@@ -179,7 +188,7 @@ impl Hints {
 pub fn answered(asked: Option<&Value>, left: &[Option<Cuboid>], next: Option<Cuboid>) -> Value {
     let Some(state) = asked.and_then(Value::state) else { return State::default().value() };
     let lies = |(lo, hi)| Entry { lo, hi, info: 0, priority: 0.0, mark: Mark::Held, as_of: state.as_of };
-    let wanted = state.entries.iter().filter(|e| e.mark == Mark::Wanted);
+    let wanted = state.entries.iter().filter(|e| e.mark.is_asked());
     let given = wanted.zip(left).map(|(e, left)| left.map_or(Entry { mark: Mark::Given, as_of: state.as_of, ..*e }, lies));
     let next = next.map(lies);
     State { hints: Hints::default(), entries: given.chain(next).collect(), ..state }.value()
@@ -192,7 +201,8 @@ impl Asked {
         let Some(asked) = asked else { return Asked::everything() };
         let Some(State { hints, entries, .. }) = asked.state() else { return Asked::default() };
         let of = |mark| entries.iter().filter(|e| e.mark == mark).map(|e| (e.lo, e.hi)).collect();
-        Asked { wanted: of(Mark::Wanted), held: of(Mark::Held), let_go: of(Mark::LetGo), may_hold: of(Mark::MayHold), unit: (hints.unit != 0).then(|| hints.side()) }
+        let wanted = entries.iter().filter(|e| e.mark.is_asked()).map(|e| (e.lo, e.hi)).collect();
+        Asked { wanted, again: of(Mark::Again), held: of(Mark::Held), let_go: of(Mark::LetGo), may_hold: of(Mark::MayHold), unit: (hints.unit != 0).then(|| hints.side()) }
     }
 }
 
@@ -257,6 +267,7 @@ pub fn port(role: impl Role) -> Port {
         .stored(Stored { fields: FIELDS, shared: Some("u32"), checks: Some(&[STATED]), ..Stored::new(1, up, down) })
         .changes(newest)
         .together(together)
+        .asked_lacking(lacking)
 }
 
 /// What a state says of one cell, as a probe stores it: the same however its boxes are cut and
@@ -383,6 +394,15 @@ fn together(values: &[&[u32]], into: &mut Vec<u32>) {
         entries,
     };
     into.extend_from_slice(&one.value().0);
+}
+
+/// What the state `asked` would ask, its maker holding nothing of what it says it holds: that is
+/// given again whole, however many pieces it was given in ([`Mark::Again`]); what is wanted, in
+/// pieces still.
+fn lacking(asked: &[u32]) -> Vec<u32> {
+    let Some(mut state) = Value(asked.into()).state() else { return asked.to_vec() };
+    state.entries.iter_mut().filter(|e| e.mark == Mark::Held).for_each(|e| e.mark = Mark::Again);
+    state.words()
 }
 
 /// The one value all of `values` are, or none stated (0).
