@@ -168,6 +168,6 @@ pub(crate) use open::{Called, Gift, HandedClosure, empties, handed, stored_besid
 pub(crate) use sectioned::{AsyncEdge, Split, Together, split};
 pub use producer::AskedInRuns;
 pub use producer::Paused;
-pub(crate) use producer::{Lines, Instead, Producer, Sets, asked_in_runs, hold_all, hold_first, mark_read, release_first, restart, round, settled, stand_in, standing};
+pub(crate) use producer::{Lines, Instead, Producer, Sets, asked_in_runs, hold_all, hold_first, mark_read, release_first, restart, round, settled, stand_in, standing, tasks};
 pub(crate) use queue::{Begun, Crossing, KNOBS, Mark, News, NodeInstances, OfPorts, SectionId, There, Words, waiting};
 pub(crate) use run::{Arrival, ComesFrom, Feed, Gives, Taken, Tap, arrive_as, arrived_there, feeds, takes_there};

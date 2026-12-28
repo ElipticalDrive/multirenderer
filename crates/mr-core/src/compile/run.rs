@@ -601,6 +601,8 @@ impl CompiledPipeline {
         }
         self.start_producers();
         loop {
+            // Asked before anything is looked at: a task idle since is seen, or waited for no more.
+            let seen = self.scheduler.idled();
             if !self.options.deterministic {
                 self.take_answers();
             }
@@ -617,7 +619,9 @@ impl CompiledPipeline {
                     return;
                 }
             }
-            self.producers_turn();
+            // Whatever changes how it stands, a section or a source does in a step.
+            let sources = self.caller.sources.iter().filter_map(|s| s.0.task_of(&self.scheduler));
+            self.scheduler.until_idle(asynchronous::tasks(&self.producers).chain(sources), seen);
             std::thread::yield_now();
         }
     }

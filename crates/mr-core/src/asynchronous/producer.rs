@@ -13,7 +13,7 @@ use crate::{
     far::Lost,
     input::{GivenWhole, InputElement, InputSet},
     label::{Asking, Labelled},
-    scheduler::{Scheduler, Work},
+    scheduler::{Scheduler, Task, Work},
 };
 use super::{open::Gift, sectioned::Section, queue::{Crossing, Line, Mark, Queue, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, SectionPipeline, Runs, Shared, Stopped, Taken, drop_contained}};
 
@@ -344,7 +344,12 @@ impl Lines {
 /// Whether every one of `producers` runs nothing until something changes for it: each waits
 /// (for room, a value, a reader's run, a failure taken), seen at one moment.
 pub(crate) fn settled(producers: &[Producer]) -> bool {
-    producers.first().is_none_or(|p| p.shared.scheduler.settled(producers.iter().map(|p| &p.shared.task)))
+    producers.first().is_none_or(|p| p.shared.scheduler.settled(tasks(producers)))
+}
+
+/// The tasks of `producers`, all of one scheduler.
+pub(crate) fn tasks(producers: &[Producer]) -> impl Iterator<Item = &Task> {
+    producers.iter().map(|p| &p.shared.task)
 }
 
 /// Whether what a pipeline took last of `feeds`, some of `producers` making it, is made of

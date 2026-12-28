@@ -255,11 +255,20 @@ impl Sourced {
             let line = lock(&self.line);
             idle && !line.roused && line.heard == Some(line.wanted.number)
         };
-        while !asked() {
-            // Its step may need the very core this thread holds.
-            crate::scheduler::turn();
+        loop {
+            let seen = scheduler.idled();
+            if asked() {
+                return;
+            }
+            // Its step may need the very core this thread holds: given up meanwhile.
+            scheduler.until_idle(std::iter::once(&self.task), seen);
             std::thread::yield_now();
         }
+    }
+
+    /// Its task, where that is one of `scheduler`.
+    pub(crate) fn task_of(&self, scheduler: &Arc<Scheduler>) -> Option<&Task> {
+        std::ptr::eq(self.scheduler.as_ptr(), Arc::as_ptr(scheduler)).then_some(&self.task)
     }
 
     /// Whether it was asked as its request stands, since it was last roused, and said it was

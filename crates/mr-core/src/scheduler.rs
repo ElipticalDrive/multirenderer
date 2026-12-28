@@ -20,7 +20,9 @@
 //!
 //! A step that waits for what no core works on (a device, a gate's gap) says so ([`waiting`]):
 //! its core is another task's meanwhile, and it takes one again before it goes on, before any
-//! ready task does.
+//! ready task does. Who waits for tasks to have nothing left to do sleeps until one has
+//! ([`Scheduler::until_idle`]): asking again and again, each time giving its core up and taking it
+//! back, wakes the threads the tasks run on for nothing.
 //!
 //! Work that falls into pieces (the members of a work group each on its own part of a value, the
 //! checks of many nodes) runs on the same groups ([`at_once`]): the pieces are offered to
@@ -261,18 +263,35 @@ pub(crate) struct Share {
     /// The cores held for it now, and the most at once.
     now: AtomicUsize,
     most: AtomicUsize,
+    /// Its scheduler's, that of all its groups.
+    idled: Arc<Idled>,
+}
+
+/// How often a task of a scheduler came to have nothing to do.
+#[derive(Default)]
+struct Idled {
+    times: Mutex<u64>,
+    again: Condvar,
+}
+
+impl Idled {
+    /// A task has nothing to do, and is seen so.
+    fn tell(&self) {
+        *locked(&self.times) += 1;
+        self.again.notify_all();
+    }
 }
 
 impl Share {
-    /// Of `group`, for the work of `units`.
-    fn new(group: Arc<Group>, units: Vec<String>, deterministic: bool) -> Arc<Share> {
+    /// Of `group`, for the work of `units`, a task of it left with nothing to do told to `idled`.
+    fn new(group: Arc<Group>, units: Vec<String>, deterministic: bool, idled: &Arc<Idled>) -> Arc<Share> {
         let (now, most) = Default::default();
-        Arc::new(Share { group, units, deterministic, calls: Mutex::default(), now, most })
+        Arc::new(Share { group, units, deterministic, calls: Mutex::default(), now, most, idled: idled.clone() })
     }
 
     /// Of `group`, for work of no unit.
     pub(crate) fn of(group: &Arc<Group>) -> Arc<Share> {
-        Share::new(group.clone(), vec![], false)
+        Share::new(group.clone(), vec![], false, &Arc::default())
     }
 
     fn cores(&self) -> &Arc<Cores> {
@@ -356,6 +375,8 @@ pub(crate) struct Scheduler {
     default: usize,
     /// Its tasks run where the caller asks.
     deterministic: bool,
+    /// Told by the tasks of all its groups.
+    idled: Arc<Idled>,
     /// The requests standing between the sections it runs ([`crate::asking`]).
     pub(crate) asked: crate::asking::Standing,
 }
@@ -741,6 +762,10 @@ impl Cores {
                     // The last hold on it, or on the group, may be this one: what goes with
                     // them needs no lock.
                     drop(state);
+                    // Nobody waits so for a piece ([`Call::join`]).
+                    if !work.offered() {
+                        share.idled.tell();
+                    }
                     drop((work, share));
                     state = self.lock();
                 }
@@ -764,14 +789,16 @@ impl Scheduler {
         for (name, &group) in units.zip(&driven.of) {
             of.entry(name.clone()).or_insert(group);
         }
-        let share = |c: crate::topology::Cores| Share::new(Group::new(&c.units.join(", "), c.size), c.units, deterministic);
-        Scheduler { groups: driven.groups.into_iter().map(share).collect(), of, default: driven.default, deterministic, asked: Default::default() }
+        let idled = Arc::default();
+        let share = |c: crate::topology::Cores| Share::new(Group::new(&c.units.join(", "), c.size), c.units, deterministic, &idled);
+        let groups = driven.groups.into_iter().map(share).collect();
+        Scheduler { groups, of, default: driven.default, deterministic, idled, asked: Default::default() }
     }
 
     /// The same, the whole CPU being `group`, others' too.
     pub(crate) fn sharing(mut self, group: &Arc<Group>) -> Scheduler {
         let whole = &mut self.groups[WHOLE];
-        *whole = Share::new(group.clone(), whole.units.clone(), self.deterministic);
+        *whole = Share::new(group.clone(), whole.units.clone(), self.deterministic, &self.idled);
         self
     }
 
@@ -845,6 +872,26 @@ impl Scheduler {
         // first.
         let _states: Vec<_> = self.groups.iter().map(|c| c.lock()).collect();
         self.deterministic || tasks.all(|t| t.at() == At::Idle)
+    }
+
+    /// How often a task of it came to have nothing to do so far: asked before looking at what the
+    /// tasks do, for [`Scheduler::until_idle`].
+    pub(crate) fn idled(&self) -> u64 {
+        *locked(&self.idled.times)
+    }
+
+    /// Waits, holding no core, until a task of it came to have nothing to do since that was `seen`
+    /// times so ([`Scheduler::idled`]); not where none of `tasks`, each one of its own, is ready or
+    /// stepping: then none need ever tell.
+    pub(crate) fn until_idle<'a>(&self, tasks: impl Iterator<Item = &'a Task>, seen: u64) {
+        if self.settled(tasks) {
+            // What they wait for may be a task ready on the core the thread calling holds.
+            return turn();
+        }
+        waiting(|| {
+            let times = self.idled.again.wait_while(locked(&self.idled.times), |times| *times == seen);
+            drop(times.unwrap_or_else(|e| e.into_inner()));
+        });
     }
 
     /// Deterministic: runs each of `works` once at most, in their order, those that wait for
@@ -981,6 +1028,32 @@ mod tests {
         assert!(most <= CORES + 1, "{most} pieces begun at once on {CORES} cores");
         // Those in a piece, and those stepping a task.
         assert!(threads <= 2 * CORES, "{threads} threads on {CORES} cores");
+    }
+
+    /// Who waits for a task looks again once each time one has nothing left to do, however long
+    /// that takes and however many steps, and not at all where none does anything.
+    #[test]
+    fn waiting_for_tasks_asks_only_once_one_is_idle() {
+        let scheduler = on(1);
+        let share = scheduler.groups[0].clone();
+        let works: [Arc<dyn Work>; 2] = [1, 20].map(|n| counted(n, || std::thread::sleep(Duration::from_millis(5))) as Arc<dyn Work>);
+        let tasks = || works.iter().map(|w| w.task());
+        // Holding the only core: the tasks run on it while this waits.
+        let looked = share.hold(|| {
+            works.iter().for_each(|w| scheduler.rouse(w.clone()));
+            let mut looked = 0;
+            loop {
+                let seen = scheduler.idled();
+                if scheduler.settled(tasks()) {
+                    break looked;
+                }
+                looked += 1;
+                scheduler.until_idle(tasks(), seen);
+            }
+        });
+        assert!((1..=2).contains(&looked), "two tasks looked at {looked} times");
+        assert_eq!(scheduler.idled(), 2);
+        scheduler.until_idle(tasks(), 2);
     }
 
     /// On one core, a step waiting for what another task does (as one does whose pipeline a caller
