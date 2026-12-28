@@ -170,7 +170,7 @@ fn a_function_apart_has_an_object_of_its_node_only_where_it_is_called_on_it() {
             let s = Pipeline::default();
             let (says, shows) = (s.add(Kind::SaysApart).named("says"), s.add(Kind::Joins).named("shows"));
             match hears {
-                true => says.read("in", s.add(Kind::Source).named("s").out("out")).asynchronous(),
+                true => says.read("in", s.add(Kind::Source).named("s").out("out")),
                 false => {
                     let (given, deaf) = (s.input(&list("").category_name()).named("given"), s.add(Kind::Joins).named("deaf"));
                     ["a", "b"].iter().for_each(|i| _ = deaf.read(*i, given));
@@ -319,6 +319,73 @@ fn where_one_receiver_wants_all_nothing_is_said_over_its_edge() {
         assert_eq!(made(kinds, Through::Back), made(kinds, Through::Members), "{kinds:?}");
     }
     assert_ne!(made([Kind::Asks, Kind::Asks], Through::Back), made([Kind::Asks, Kind::Asks], Through::Members));
+}
+
+/// A receiver, `one` or by another name, reading in its own run a source that `hears` what it wants
+/// or a node that hears nothing.
+fn read_from(hears: bool, receiver: &str) -> BuiltPipeline {
+    let s = Pipeline::default();
+    let from = if hears { s.add(Kind::Source).named("s") } else { s.add(Kind::Joins).named("deaf") };
+    if !hears {
+        let given = s.input(&list("").category_name()).named("given");
+        ["a", "b"].iter().for_each(|i| _ = from.read(*i, given));
+    }
+    let one = s.add(Kind::Asks).named(receiver).knob("wants", 3.0);
+    one.read("in", from.out("out"));
+    s.output(one.out("out")).named("out");
+    s.built().unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// [`library`], its receiver `asks` declaring the state it holds, made of what it hears too, where
+/// `declared`: it then starts over with what it is made of.
+fn keeping_state(heard: &Heard, declared: bool) -> Library {
+    let mut lib = library(heard);
+    if !declared {
+        return lib;
+    }
+    let mut asks = lib.node("asks").expect("listed");
+    asks.functions[0].reads.push(Read::State);
+    asks.functions[0].writes.push(Write::State);
+    lib.nodes_mut().retain(|n| n.0 != "asks");
+    lib.nodes_mut().push(("asks", crate::node_maker(move || asks.clone())));
+    lib
+}
+
+/// What `p` runs becomes `g`, which takes over at once.
+fn hand(p: &mut CompiledPipeline, g: &BuiltPipeline) {
+    p.take_pipeline(g);
+    p.finish_builds();
+    p.took_pipeline().expect("compiled").unwrap_or_else(|e| panic!("{e:?}"));
+}
+
+/// A receiver switched while it runs from what hears nothing to a source that hears, and back, any
+/// number of times, reads what it would compiled so: each source begun hears nothing in its first
+/// run and what was wanted of it in the one before from then on, and what it tells arrives with the
+/// value it is told of. So the receiver that goes on, one whose state starts over, being made of
+/// what the source tells, and another one, begun with the source.
+#[test]
+fn a_source_that_hears_switched_to_runs_as_compiled_with_it() {
+    for (declared, other) in [(false, false), (false, true), (true, false), (true, true)] {
+        let said = format!("state declared {declared}, another receiver {other}");
+        let (heard, fresh) = (Heard::default(), Heard::default());
+        let compile = |g: &BuiltPipeline, heard| CompiledPipeline::compile(g, &keeping_state(heard, declared)).unwrap_or_else(|e| panic!("{e:?}"));
+        let given = ask(&mut compile(&read_from(true, "one"), &fresh), 4);
+        assert_eq!(given, [[1, 1], [2, 2], [3, 3], [4, 4]], "{said}");
+        let (unheard, hearing) = (read_from(false, "one"), read_from(true, if other { "two" } else { "one" }));
+        let mut p = compile(&unheard, &heard);
+        assert_eq!(ask(&mut p, 2).concat(), [0; 0], "{said}");
+        for turn in 0..3 {
+            hand(&mut p, &hearing);
+            heard.lock().unwrap().clear();
+            assert_eq!(ask(&mut p, 4), given, "{said}, turn {turn}: as compiled so");
+            // The runs the receiver made before, where it goes on.
+            let before = if declared || other { 0 } else { 2 + turn * 6 };
+            let wanted = |run: u32| Some(vec![(before + run) * 10 + 3]);
+            assert_eq!(*heard.lock().unwrap(), [Some(vec![]), wanted(1), wanted(2), wanted(3)], "{said}, turn {turn}");
+            hand(&mut p, &unheard);
+            assert_eq!(ask(&mut p, 2).concat(), [0; 0], "{said}, turn {turn}: back");
+        }
+    }
 }
 
 /// The source read by the receivers `one` and, where `both`, `two`, over asynchronous edges; each

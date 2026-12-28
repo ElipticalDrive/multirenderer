@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use mr_testing::{built, set_field};
 
-mr_core::roles! { in { glow, x, y, p, z, last, c, of, wanted, r#in, d, size, unread, view } out { out, wish, f, size } }
+mr_core::roles! { in { glow, x, y, p, z, last, c, of, wanted, told, r#in, d, size, unread, view } out { out, wish, tells, f, size } }
 
 mr_core::parts! {
     Planted {
@@ -2868,15 +2868,21 @@ fn a_section_reached_by_a_switch_goes_on_joined_to_one_not_reached() {
 struct Loaded(Vec<u32>);
 struct Wished(Vec<u32>);
 
+/// `stored`, each word one element on a device too.
+fn on_device_too(stored: Stored) -> Stored {
+    static TYPES: std::sync::OnceLock<[mr_core::ApiType; 1]> = std::sync::OnceLock::new();
+    Stored { types: TYPES.get_or_init(|| [mr_core::ApiType { api: apis().1, name: "u32", decls: "" }]), ..stored }
+}
+
 fn loaded(name: &'static str) -> Port {
     let up = |v: &Value| v.downcast_ref::<Loaded>().expect("what is held").0.clone();
-    Port::of::<Loaded>(name).stored(Stored::new(1, up, |w, _, _| Box::new(Loaded(w.to_vec())))).back(|role| wished(mr_core::Role::name(role)))
+    Port::of::<Loaded>(name).stored(on_device_too(Stored::new(1, up, |w, _, _| Box::new(Loaded(w.to_vec()))))).back(|role| wished(mr_core::Role::name(role)))
 }
 
 fn wished(name: &'static str) -> Port {
     let up = |v: &Value| v.downcast_ref::<Wished>().expect("a wish").0.clone();
     let newest = |all: &[&[u32]], into: &mut Vec<u32>| into.extend(all.iter().rfind(|w| !w.is_empty()).copied().unwrap_or_default());
-    Port::of::<Wished>(name).stored(Stored::new(1, up, |w, _, _| Box::new(Wished(w.to_vec())))).changes(newest).together(mr_core::end_to_end)
+    Port::of::<Wished>(name).stored(on_device_too(Stored::new(1, up, |w, _, _| Box::new(Wished(w.to_vec()))))).changes(newest).together(mr_core::end_to_end)
 }
 
 /// Gives how many steps its input `c` gave so far, its state, and the wish it heard last.
@@ -2958,6 +2964,141 @@ fn a_switch_behind_a_storage_leaves_what_it_loaded() {
             assert!(given.iter().any(|g| g[..] == [5, glow + 1, glow]), "{apart:?}, to {on}: the storage hears what is asked now: {given:?}");
         }
     }
+}
+
+/// A source and its receiver, on the host or on a device: a hundred and what it hears is wanted,
+/// where it hears, telling 7; what it took and a thousand times the sum of what it was told, its
+/// state, wishing for one more than it took by a function of its own.
+struct Hearing(bool);
+impl DynInstance for Hearing {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        let wanted = if self.0 { io.read_value(In::wanted) } else { None };
+        let heard = wanted.and_then(|v| v.downcast_ref::<Wished>().expect("a wish").0.first().copied());
+        match f {
+            0 => io.write(Out::out, Loaded(vec![100 + heard.unwrap_or(0)])),
+            _ => io.write(Out::tells, Wished(vec![7])),
+        }
+    }
+}
+#[derive(Default)]
+struct OneMore(u32, u64);
+impl DynInstance for OneMore {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        let took = io.read::<Loaded>(In::r#in).0[0];
+        if f == 1 {
+            return io.write(Out::wish, Wished(vec![took + 1]));
+        }
+        let told = io.read_value(In::told).and_then(|v| v.downcast_ref::<Wished>().expect("what is told").0.first().copied());
+        (self.0, self.1) = (self.0 + told.unwrap_or(0), self.1 + 1);
+        io.write(Out::out, vec![1000 * self.0 + took]);
+    }
+    fn words(&self) -> Vec<Vec<u32>> {
+        vec![vec![self.0]]
+    }
+    fn words_version(&self) -> u64 {
+        self.1
+    }
+    fn takes_words(&self) -> bool {
+        true
+    }
+    fn take_words(&mut self, words: Vec<Vec<u32>>) {
+        (self.0, self.1) = (words[0][0], self.1 + 1);
+    }
+}
+
+/// The library with [`Hearing`], a node hearing nothing in its place, and [`OneMore`].
+fn hearing() -> Library {
+    let both = |name, reads: &[usize], to: Out| FnDecl { writes: vec![to.write(mr_core::Out::One)], apis: vec![apis().0, apis().1], ..once(name, reads) };
+    let hears = move || Node {
+        inputs: vec![wished("wanted").hears("out")],
+        outputs: vec![loaded("out"), wished("tells").says("out")],
+        functions: vec![both("give", &[0], Out::out), both("tell", &[0], Out::tells)],
+        code: vec![(apis().1, "fn $self.give() -> u32 { return 100u + $any.wanted(0u); }\nfn $self.tell() -> u32 { return 7u; }\n")],
+        doc: "A planted part.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Hearing(true))))
+    };
+    let deaf = move || Node {
+        outputs: vec![loaded("out")],
+        functions: vec![both("give", &[], Out::out)],
+        code: vec![(apis().1, "fn $self.give() -> u32 { return 100u; }\n")],
+        doc: "A planted part.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Hearing(false))))
+    };
+    let wants = move || {
+        let mut take = both("take", &[0, 1], Out::out);
+        take.reads.push(Read::State);
+        take.writes.push(Write::State);
+        let some = mr_core::Choice::new::<OneMore>(mr_core::strategy::STRATEGY, "some", &[], ());
+        let code = "@group(0) @binding($bind.0) var<storage, read_write> $self.told: array<u32>;\n\
+             fn $self.take() -> u32 { $self.told[0] += $any.told(0u); return 1000u * $self.told[0] + $any.in(0u); }\n\
+             fn $self.wish() -> u32 { return $any.in(0u) + 1u; }\n";
+        Node {
+            inputs: vec![loaded("in").strategies([some]), wished("told").hears("in")],
+            outputs: vec![planted::list("out", apis()), wished("wish").says("in")],
+            functions: vec![take, both("wish", &[0], Out::wish)],
+            code: vec![(apis().1, code)],
+            doc: "A planted part.",
+            ..Node::new(mr_core::instance_maker(|_| Box::new(OneMore::default())))
+        }
+    };
+    let mut lib = planted_library();
+    lib.nodes_mut().extend([
+        ("hears", mr_core::node_maker(hears)),
+        ("deaf", mr_core::node_maker(deaf)),
+        ("wants", mr_core::node_maker(wants)),
+    ]);
+    lib
+}
+
+/// A receiver switched while it runs from what hears nothing to a source hearing what it wants, and
+/// back, more than once, gives in every run what its pipeline compiled so gives, wherever the two
+/// run.
+#[test]
+fn a_source_switched_to_hears_as_compiled_with_it() {
+    let lib = hearing();
+    for gpu in [false, true] {
+        let read = |from: &str| {
+            let mut g = mr_testing::wired(&[(from, from), ("wants", "wants")], &[(&format!("{from}.out"), "wants.in")], |g| mr_testing::show(g, "out", "wants.out"));
+            if gpu {
+                g.topology.units.push(mr_core::UnitSpec::on("gpu", &["gpu"]));
+                g.instances.iter_mut().for_each(|n| n.unit = Some("gpu".into()));
+            }
+            g
+        };
+        let given = |p: &mut CompiledPipeline| -> Vec<u32> { (0..4).map(|_| shown(p)[0].1).collect() };
+        let Some(mut fresh) = mr_testing::made(&read("hears"), &lib, options()) else {
+            eprintln!("no device: skipped");
+            continue;
+        };
+        let (alone, unheard) = (given(&mut fresh), [100; 4]);
+        assert_eq!(alone, [7100, 14201, 21302, 28403], "gpu {gpu}");
+        let mut p = compiled(&read("deaf"), &lib).unwrap();
+        assert_eq!(given(&mut p), unheard, "gpu {gpu}");
+        for turn in 0..2 {
+            hand(&mut p, &read("hears")).unwrap();
+            assert_eq!(given(&mut p), alone, "gpu {gpu}, turn {turn}: to the source that hears");
+            hand(&mut p, &read("deaf")).unwrap();
+            assert_eq!(given(&mut p), unheard, "gpu {gpu}, turn {turn}: and back");
+        }
+    }
+}
+
+/// An input node a pipeline handed brings gives the value its text states to the state it brings
+/// with it, once, as where the pipeline is compiled alone.
+#[test]
+fn an_input_a_pipeline_handed_brings_gives_its_stated_value() {
+    let lib = planted_library();
+    let mut g = summed();
+    let mut p = compiled(&g, &lib).unwrap();
+    shown(&mut p);
+    g.inputs.push(mr_testing::input_instance("k", "Steps", &[("step", 1.0)]));
+    g.instances.push(mr_testing::instance_of("adds", "adds_beside"));
+    g.edges.extend([mr_testing::link("k", "adds.c"), mr_testing::link("one.out", "adds.x")]);
+    mr_testing::show(&mut g, "added", "adds.out");
+    let added = |p: &mut CompiledPipeline| -> Vec<u32> { (0..3).map(|_| shown(p).into_iter().find(|o| o.0 == "added").unwrap().1).collect() };
+    assert_eq!(added(&mut compiled(&g, &lib).unwrap()), [1; 3]);
+    hand(&mut p, &g).unwrap();
+    assert_eq!(added(&mut p), [1; 3]);
 }
 
 #[test]

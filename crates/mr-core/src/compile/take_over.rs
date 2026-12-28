@@ -581,6 +581,10 @@ impl CompiledPipeline {
         self.caller.switched |= !fresh.is_empty();
         let begins = new.iter().filter(|&&n| self.made_again_for(n).is_none()).chain(fresh).copied().collect::<Vec<_>>();
         self.filled_again(&begins);
+        // An input node begun with them holds no change from before, to be given again: what it
+        // gives in the next run is new to all, as compiled alone.
+        let dynamic = &self.dynamic;
+        self.arrived_but.retain(|(n, _)| !(never.contains(n) && dynamic[*n].as_any().is::<crate::input::Giver>()));
         // So is what fills the state of a far machine's run begun there with it.
         self.filling_there(new.iter().copied()).into_iter().for_each(|i| self.names_restarted(i));
     }
