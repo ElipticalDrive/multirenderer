@@ -2,14 +2,11 @@
 //! alone.
 use std::sync::Arc;
 
-use mr_core::pipeline::Part as _;
 use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, Library, OutputRole};
 use mr_parts::World;
 use mr_parts::edges::the_world::{self, lighting::{lights::{self, Light}, sky::{Lighting, Lights}}, materials::Coloured};
 
 mr_core::roles! { in { lights } out { more } }
-
-mr_core::parts! { pub Planted { Lamp = "lamp" } }
 
 /// The lights it reads and a point light the world never had, above the ball in the middle of the
 /// tests' world.
@@ -39,7 +36,7 @@ pub fn with_lamp() -> Library {
         doc: "The lights of a world and one more.",
         ..Node::new(mr_core::instance_maker(|_| Box::new(Lamp)))
     };
-    lib.nodes_mut().push((Planted::Lamp.name(), mr_core::node_maker(move || lamp.clone())));
+    lib.nodes_mut().push(("lamp", mr_core::node_maker(move || lamp.clone())));
     lib
 }
 

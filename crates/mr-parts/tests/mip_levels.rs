@@ -4,7 +4,6 @@
 //! shader reads them so, on the CPU and on the GPU, and a mesh as a block: by how far its
 //! coordinates go per unit of the world, where a copy of it is placed.
 use mr_core::{BuiltPipeline, Options, CompiledPipeline};
-use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_testing::{built, placed, spine, unopened};
 use mr_parts::parts::{
@@ -45,29 +44,33 @@ fn scene(asked: bool, levels: bool) -> BuiltPipeline {
     })
 }
 
-/// `g` compiled; why it is refused, `None` where its devices cannot be opened here.
-fn compiled(g: &BuiltPipeline) -> Result<CompiledPipeline, Option<String>> {
+/// `g` of `world` compiled; why it is refused, `None` where its devices cannot be opened here.
+fn compiled(g: &BuiltPipeline, world: mr_parts::World) -> Result<CompiledPipeline, Option<String>> {
     let sources = recorded::Sources::default();
     let options = Options::default();
-    CompiledPipeline::compile_with(g, &recorded::library(&sources), options).map_err(|e| (!unopened(&e)).then(|| format!("{e:?}")))
+    let mut lib = recorded::library(&sources);
+    let g = mr_testing::planting(g, &mut lib, world);
+    CompiledPipeline::compile_with(&g, &lib, options).map_err(|e| (!unopened(&e)).then(|| format!("{e:?}")))
 }
 
 /// The image `g` gives; `None` where its devices cannot be opened here.
 fn image(g: &BuiltPipeline) -> Option<Vec<u32>> {
-    image_among(g, &mr_parts::worlds())
+    image_of(g, pictured())
 }
 
-/// [`image`], the world with pictures per side taken from `all`.
-fn image_among(g: &BuiltPipeline, all: &[(&'static str, mr_parts::World)]) -> Option<Vec<u32>> {
-    let p = match compiled(g) {
+/// The world with pictures per side.
+fn pictured() -> mr_parts::World {
+    mr_testing::world_of(mr_testing::pictured_by_side(), None)
+}
+
+/// [`image`], of `world`.
+fn image_of(g: &BuiltPipeline, world: mr_parts::World) -> Option<Vec<u32>> {
+    let p = match compiled(g, world) {
         Ok(p) => p,
         Err(None) => return None,
         Err(Some(e)) => panic!("{e}\n{g}"),
     };
-    let world = mr_testing::pictured_by_side().to_string();
-    let chosen: Vec<(String, String)> = p.inputs().iter().map(|i| (i.0.clone(), world.clone())).collect();
-    let feeder = mr_parts::feed::Feeder::among(all, &p.inputs(), &chosen);
-    let mut p = Fed::of(p, feeder.unwrap_or_else(|e| panic!("{e}")));
+    let mut p = mr_testing::running(p);
     mr_parts::set_size(&mut p, [SIDE, SIDE]).unwrap();
     let f = mr_testing::first_settled(&mut p);
     Some(f.into_iter().find(|o| o.name == "image").expect("image").words.to_vec())
@@ -79,7 +82,7 @@ fn image_among(g: &BuiltPipeline, all: &[(&'static str, mr_parts::World)]) -> Op
 fn the_reference_shows_far_textures_by_their_means() {
     let _keep = mr_core::Keep::new();
     let plain = image(&scene(false, false));
-    let unfed = compiled(&scene(true, false)).err().flatten().expect("requested, no levels fed: refused");
+    let unfed = compiled(&scene(true, false), pictured()).err().flatten().expect("requested, no levels fed: refused");
     assert!(unfed.contains("mip_levels"), "{unfed}");
     let mipped = image(&scene(true, true));
     assert_ne!(mipped, plain, "the levels change nothing far away");
@@ -168,13 +171,11 @@ fn colourless(path: &str) -> Option<mr_parts::NewFeed> {
 #[test]
 fn a_picture_shows_where_no_material_has_a_colour() {
     let _keep = mr_core::Keep::new();
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == mr_testing::pictured_by_side());
-    all[0].1.feed = colourless;
+    let colourless = || mr_testing::world_of(mr_testing::pictured_by_side(), Some(colourless));
     for shader in [Nodes::Shading(Shading::FaceShade), Nodes::LitShading(LitShading::LitShade)] {
         for gpu in [false, true] {
             let g = shaded(shader, false, gpu);
-            let (Some(with), Some(without)) = (image(&g), image_among(&g, &all)) else {
+            let (Some(with), Some(without)) = (image(&g), image_of(&g, colourless())) else {
                 eprintln!("{shader:?} gpu {gpu}: its devices cannot be opened here, skipped");
                 continue;
             };
@@ -278,28 +279,13 @@ fn aslant(from: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: Parts, gpu: bo
         places.chain([3, 1]).chain(t.iter().flat_map(|c| c.1).map(f32::to_bits)).collect()
     };
     let square = [words([a, b, c]), words([a, c, d])].concat();
-    let mut worlds = mr_parts::worlds();
-    worlds.retain(|w| w.0 == mr_testing::pictured_by_side());
-    worlds[0].1.feed = sixteen;
-    let fed = |p: CompiledPipeline| {
-        let own = |name: &str| ["mesh", "copies"].contains(&name);
-        let inputs: Vec<_> = p.inputs().iter().filter(|i| !own(&i.0)).cloned().collect();
-        let chosen: Vec<_> = inputs.iter().map(|i| (i.0.clone(), worlds[0].0.to_string())).collect();
-        let feeder = mr_parts::feed::Feeder::among(&worlds, &inputs, &chosen).unwrap_or_else(|e| panic!("{e}"));
-        let mut p = Fed::of(p, feeder);
-        let mut give = |name: &str, words: Vec<u32>| {
-            let element = p.input_element(name).unwrap().clone();
-            p.set_input(name, &element, words).unwrap();
-        };
-        if let Some(copies) = mesh {
-            give("mesh", square);
-            if !copies.is_empty() {
-                give("copies", copies.iter().map(|x| x.to_bits()).collect());
-            }
+    let shown = recorded::image(&g, [SIDE; 2], mr_testing::world_of(mr_testing::pictured_by_side(), Some(sixteen)), |p| {
+        let Some(copies) = mesh else { return };
+        mr_testing::give(p, "mesh", square);
+        if !copies.is_empty() {
+            mr_testing::give(p, "copies", copies.iter().map(|x| x.to_bits()).collect());
         }
-        p
-    };
-    let shown = recorded::image(&g, [SIDE; 2], fed)?;
+    })?;
     Some(shown.0[(SIDE / 2 * SIDE + SIDE / 2) as usize])
 }
 
@@ -388,7 +374,7 @@ fn a_hit_on_a_mesh_carries_the_steps_its_read_takes_alone() {
         for f in ["mip_levels", "footprint"] {
             mr_testing::set_field(&mut g, "view", f, Some(f64::from(mips)));
         }
-        let p = compiled(&g).unwrap_or_else(|e| panic!("{e:?}"));
+        let p = compiled(&g, pictured()).unwrap_or_else(|e| panic!("{e:?}"));
         for edge in ["map.query -> prim.query", "prim.hits -> shade.hits"] {
             let held = &p.edges().iter().find(|e| e.edge == edge).unwrap_or_else(|| panic!("no {edge}")).parts;
             let held: Vec<_> = held.iter().copied().filter(|x| ["stretch", "steps"].contains(x)).collect();

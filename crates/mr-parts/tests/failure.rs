@@ -12,8 +12,8 @@
 //! device that does not finish. A node instance's time limit is given to its calls, and to no
 //! other's. Names no node and no API: each node instance's node and each API of the library is
 //! wrapped in turn.
-use mr_testing::{run_at, run_stored, pipeline_fed, unopened};
-use mr_parts::Fed;
+use mr_testing::{run_at, run_stored, pipeline, unopened};
+use mr_testing::Running;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -162,10 +162,10 @@ fn crashing(make: &MakeNode, inject: &Arc<Inject>) -> MakeNode {
 
 /// `g` compiled unfused, every function run in every run (so every native call goes through the nodes), or `None` where its
 /// devices cannot be opened.
-fn compile(g: &BuiltPipeline, lib: &mr_core::Library) -> Option<Fed> {
+fn compile(g: &BuiltPipeline, lib: &mr_core::Library) -> Option<Running> {
     let options = Options { fuse: false, ..Options::default() };
     let every_run = mr_testing::without(g, lib, mr_core::compile::SKIP_UNCHANGED.name);
-    match CompiledPipeline::compile_with(&every_run, lib, options).map(mr_testing::fed) {
+    match CompiledPipeline::compile_with(&every_run, lib, options).map(mr_testing::running) {
         Ok(p) => Some(p),
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");
@@ -181,7 +181,7 @@ fn a_crash_in_any_node_leaves_the_pipeline_running() {
     let _keep = mr_core::Keep::new();
     let inj = Arc::<Inject>::default();
     for name in GRAPH_NAMES {
-        let g = pipeline_fed(name);
+        let g = pipeline(name);
         let mut crashed = 0;
         for (i, instance) in g.instances.iter().enumerate() {
             let mut lib = mr_parts::library();
@@ -235,7 +235,7 @@ fn a_crash_in_any_node_leaves_the_pipeline_running() {
                 p.restart().unwrap_or_else(|e| panic!("{name}, {}: {e}", instance.id));
                 let mut anew = compile(&with, &lib).unwrap();
                 for i in 0..3 {
-                    assert!(run_at(&mut p, SCREEN) == run_at(&mut anew, SCREEN), "{name}, {kind} in {}: run {i} after a restart", instance.id);
+                    assert!(mr_testing::settled_run(&mut p, SCREEN) == mr_testing::settled_run(&mut anew, SCREEN), "{name}, {kind} in {}: run {i} after a restart", instance.id);
                 }
                 assert_eq!(p.builds().len(), built, "{name}, {kind} in {}: built for a restart", instance.id);
                 let mut again = compile(&g, &mr_parts::library()).unwrap();
@@ -285,8 +285,8 @@ fn a_pipeline_whose_code_does_not_build_is_refused() {
     let (mut refused, mut by_build) = (BTreeSet::new(), 0);
     let mut skipped = false;
     for name in GRAPH_NAMES {
-        let g = pipeline_fed(name);
-        let Ok(mut clean) = CompiledPipeline::compile(&g, &mr_parts::library()).map(mr_testing::fed) else {
+        let g = pipeline(name);
+        let Ok(mut clean) = CompiledPipeline::compile(&g, &mr_parts::library()).map(mr_testing::running) else {
             skipped = true;
             continue;
         };
@@ -301,7 +301,7 @@ fn a_pipeline_whose_code_does_not_build_is_refused() {
                 let mut with = g.clone();
                 with.instances[n].node = "broken".into();
                 let api = make().code[i].0;
-                let mut p = match CompiledPipeline::compile(&with, &lib).map(mr_testing::fed) {
+                let mut p = match CompiledPipeline::compile(&with, &lib).map(mr_testing::running) {
                     Err(e) => {
                         println!("{name}, {} {api} code broken: refused: {}", instance.id, e[0].at);
                         let build = e.iter().all(|e| e.why == Why::Build && !e.at.is_empty());
@@ -511,7 +511,7 @@ fn injected_failures_leave_the_pipeline_running() {
     // Pipelines with one API wrapped, and those of them whose devices cannot be opened here.
     let (mut cases, mut left) = (0, 0);
     for name in GRAPH_NAMES {
-        let g = pipeline_fed(name);
+        let g = pipeline(name);
         for a in 0..mr_parts::library().apis().len() {
             let lib = with_api_wrapped(a, &inj);
             let api = lib.apis()[a].0;
@@ -525,7 +525,7 @@ fn injected_failures_leave_the_pipeline_running() {
 
             // A crash in the compiler: compilation refused, naming it.
             inj.set_mode(Mode::OffersPanics);
-            let crashed = CompiledPipeline::compile(&g, &lib).map(mr_testing::fed);
+            let crashed = CompiledPipeline::compile(&g, &lib).map(mr_testing::running);
             inj.set_mode(Mode::Nothing);
             if let Err(e) = crashed {
                 println!("{name}, {api}: compiler crash: {}", e[0]);
@@ -536,7 +536,7 @@ fn injected_failures_leave_the_pipeline_running() {
             // A fused build failing or crashing: a first open is refused, saying so.
             for m in [Mode::FusedBuildFails, Mode::FusedBuildPanics] {
                 inj.set_mode(m);
-                let made = CompiledPipeline::compile(&g, &lib).map(mr_testing::fed);
+                let made = CompiledPipeline::compile(&g, &lib).map(mr_testing::running);
                 inj.set_mode(Mode::Nothing);
                 match made {
                     Ok(mut p) => assert_eq!(run_at(&mut p, SCREEN).unwrap(), expected[0], "{name}, {api}, {m:?}: nothing fused"),
@@ -562,7 +562,7 @@ fn injected_failures_leave_the_pipeline_running() {
             for (instance, knob, value) in knobs {
                 let mut p = compile(&g, &lib).unwrap();
                 run_at(&mut p, SCREEN).unwrap();
-                let change = |p: &mut Fed, mode| {
+                let change = |p: &mut Running, mode| {
                     inj.set_mode(mode);
                     p.set_knob(&instance, knob, value).unwrap();
                     p.finish_builds();
@@ -580,7 +580,7 @@ fn injected_failures_leave_the_pipeline_running() {
                 assert!(crashed.len() == 1 && crashed[0].1.contains("injected") && p.failure().is_none(), "{crashed:?}");
                 run_at(&mut p, SCREEN).unwrap();
                 let waits = Options { deterministic: true, ..Options::default() };
-                let mut p = CompiledPipeline::compile_with(&g, &lib, waits).map(mr_testing::fed).unwrap();
+                let mut p = CompiledPipeline::compile_with(&g, &lib, waits).map(mr_testing::running).unwrap();
                 run_at(&mut p, SCREEN).unwrap();
                 inj.set_mode(Mode::BuildFails);
                 let refused = p.set_knob(&instance, knob, value);
@@ -641,9 +641,9 @@ fn what_runs_gives_every_run_until_a_change_is_built() {
     let mut changed = BTreeSet::new();
     for (place, a) in [("cpu", 0), ("cpu", 1), ("gpu", 0), ("gpu", 1)] {
         let places = ["cam", "store", "walk", "prim", "share", "openness", "shade"].map(|n| format!("{n}.place={place}")).join(" ");
-        let of = |reach| pipeline_fed(&format!("spine view.occlusion=1 {places} openness.reach={reach}"));
+        let of = |reach| pipeline(&format!("spine view.occlusion=1 {places} openness.reach={reach}"));
         let lib = with_api_wrapped(a, &inj);
-        let made = |reach| match CompiledPipeline::compile(&of(reach), &lib).map(mr_testing::fed) {
+        let made = |reach| match CompiledPipeline::compile(&of(reach), &lib).map(mr_testing::running) {
             Ok(p) => Some(p),
             Err(e) if unopened(&e) => None,
             Err(e) => panic!("{e:?}"),
@@ -701,7 +701,7 @@ fn what_runs_gives_every_run_until_a_change_is_built() {
 fn a_warning_stands_while_a_change_is_built() {
     let _keep = mr_core::Keep::new();
     let places = ["cam", "store", "walk", "prim", "share", "openness", "shade"].map(|n| format!("{n}.place=cpu")).join(" ");
-    let of = |reach| pipeline_fed(&format!("spine view.occlusion=1 {places} openness.reach={reach}"));
+    let of = |reach| mr_testing::by_hand(&pipeline(&format!("spine view.occlusion=1 {places} openness.reach={reach}")), "world.colours", "colours");
     let mut waited = BTreeSet::new();
     for a in 0..mr_parts::library().apis().len() {
         let inj = Arc::<Inject>::default();
@@ -710,12 +710,11 @@ fn a_warning_stands_while_a_change_is_built() {
         for (by, fails) in [("pipeline", false), ("pipeline", true), ("knob", false), ("knob", true)] {
             let what = format!("API {a} wrapped, a {by}, failing {fails}");
             let mut p = CompiledPipeline::compile(&of(2), &lib).unwrap_or_else(|e| panic!("{e:?}"));
-            let given = mr_testing::sized(&of(2), SCREEN);
-            for (name, element, words) in &given {
-                p.set_input(name, element, words.to_vec()).unwrap();
-            }
-            let (name, element, right) = given.iter().find(|i| i.0 == "world.materials.colours").expect("the spine reads them");
-            p.next_values().unwrap();
+            mr_parts::set_size(&mut p, SCREEN).unwrap();
+            let (name, right) = ("colours", mr_testing::part_of_the_world("materials.colours"));
+            let element = &p.input_element(name).unwrap().clone();
+            p.set_input(name, element, right.clone()).unwrap();
+            p.settled_values().unwrap();
             assert_eq!(p.warned(), [], "{what}");
             p.set_input(name, element, vec![]).unwrap();
             p.next_values().unwrap();
@@ -762,7 +761,7 @@ fn a_restarted_renderer_holds_the_knobs_set_from_its_first_run() {
     for a in 0..mr_parts::library().apis().len() {
         let inj = Arc::<Inject>::default();
         inj.bakes.store(true, Ordering::SeqCst);
-        let (g, lib) = (pipeline_fed(&format!("spine view.occlusion=1 {places} openness.reach=2")), with_api_wrapped(a, &inj));
+        let (g, lib) = (pipeline(&format!("spine view.occlusion=1 {places} openness.reach=2")), with_api_wrapped(a, &inj));
         let mut r = mr_core::RendererThread::start("restarted", move || CompiledPipeline::compile(&g, &lib));
         let shown = |r: &mr_core::RendererThread| r.ask(|p| mr_testing::outputs_at(p, SCREEN)).wait().unwrap().unwrap();
         let was = shown(&r);
@@ -787,7 +786,7 @@ fn a_restarted_renderer_holds_the_knobs_set_from_its_first_run() {
 fn a_pipeline_whose_device_is_gone_is_compiled_anew() {
     let _keep = mr_core::Keep::new();
     let inj = Arc::<Inject>::default();
-    let (g, lib) = (pipeline_fed(GRAPH_NAMES[0]), with_api_wrapped(0, &inj));
+    let (g, lib) = (pipeline(GRAPH_NAMES[0]), with_api_wrapped(0, &inj));
     let mut r = mr_core::RendererThread::start("gone", move || CompiledPipeline::compile(&g, &lib));
     let shown = |r: &mr_core::RendererThread| r.ask(|p| mr_testing::outputs_at(p, SCREEN)).wait().unwrap().unwrap();
     let first = shown(&r);
@@ -809,7 +808,7 @@ fn a_device_that_does_not_finish_fails_the_run_naming_what_was_submitted() {
     let inj = Arc::<Inject>::default();
     let mut stalled = 0;
     for name in GRAPH_NAMES {
-        let g = pipeline_fed(name);
+        let g = pipeline(name);
         for a in 0..mr_parts::library().apis().len() {
             let lib = with_api_wrapped(a, &inj);
             inj.unread.lock().unwrap().clear();
@@ -831,7 +830,7 @@ fn a_device_that_does_not_finish_fails_the_run_naming_what_was_submitted() {
         }
     }
     // Where a device holding words was opened (`compile` skips without one).
-    assert!(stalled > 0 || CompiledPipeline::compile(&pipeline_fed(GRAPH_NAMES[1]), &mr_parts::library()).is_err());
+    assert!(stalled > 0 || CompiledPipeline::compile(&pipeline(GRAPH_NAMES[1]), &mr_parts::library()).is_err());
 }
 
 /// The limit a node's calls are given: its `time_limit` in milliseconds.
@@ -839,14 +838,14 @@ const LIMIT: &str = "time_limit";
 
 /// The pipeline whose nodes run on the GPU, `change`d.
 fn on_gpu(change: impl FnOnce(&mut BuiltPipeline)) -> BuiltPipeline {
-    let mut g = pipeline_fed(GRAPH_NAMES[1]);
+    let mut g = pipeline(GRAPH_NAMES[1]);
     change(&mut g);
     g
 }
 
 /// Runs `p` until `instance` is called, or fails; the limits given to its calls since `inj` was
 /// last asked, and those given to every other's.
-fn limits_given(inj: &Inject, p: &mut Fed, instance: &str) -> (Vec<Option<Duration>>, Vec<Option<Duration>>) {
+fn limits_given(inj: &Inject, p: &mut Running, instance: &str) -> (Vec<Option<Duration>>, Vec<Option<Duration>>) {
     let began = std::time::Instant::now();
     loop {
         run_at(p, SCREEN).unwrap();
@@ -861,7 +860,7 @@ fn limits_given(inj: &Inject, p: &mut Fed, instance: &str) -> (Vec<Option<Durati
 
 /// The wrapped APIs holding words, each with pipeline `g` compiled for it; what reads the hits
 /// takes them at another's pace too.
-fn on_devices(g: &BuiltPipeline, mut check: impl FnMut(&Inject, Fed, &mr_core::Library)) {
+fn on_devices(g: &BuiltPipeline, mut check: impl FnMut(&Inject, Running, &mr_core::Library)) {
     for a in (0..mr_parts::library().apis().len()).filter(|&a| !mr_parts::library().apis()[a].1.facts.native) {
         let inj = Arc::<Inject>::default();
         let mut lib = with_api_wrapped(a, &inj);
@@ -920,7 +919,7 @@ fn a_time_limit_reaches_the_calls_of_a_producer() {
         })
     };
     // The run going on when it was set may be given the limit before.
-    let settled = |inj: &Inject, p: &mut Fed| {
+    let settled = |inj: &Inject, p: &mut Running| {
         let of_two = [(); 2].map(|()| limits_given(inj, p, "prim").0);
         of_two[1].clone()
     };
@@ -1002,11 +1001,11 @@ fn a_value_of_another_type_than_its_output_is_refused_naming_the_output() {
     let names = |name: &str, instance: &mr_core::pipeline::InstanceSpec, f: &mr_core::Failure| {
         println!("{name}, {}: {f}", instance.id);
         let c = mr_parts::library().node(&instance.node).unwrap();
-        let output = c.outputs.iter().any(|o| f.reason.contains(&format!("output `{}`", o.name)));
+        let output = c.outputs.iter().any(|o| ["`", "."].iter().any(|end| f.reason.contains(&format!("output `{}{end}", o.name))));
         assert!(f.reason.contains("another type") && output && f.reason.contains(&instance.id), "{name}, {}: {f}", instance.id);
     };
     for name in GRAPH_NAMES {
-        let g = pipeline_fed(name);
+        let g = pipeline(name);
         for (i, instance) in g.instances.iter().enumerate() {
             let mut lib = mr_parts::library();
             let make = &lib.listed(&instance.node).unwrap().1.clone();
@@ -1030,7 +1029,7 @@ fn a_value_of_another_type_than_its_output_is_refused_naming_the_output() {
             inj.set_mode(Mode::BuiltPutsAnother);
             inj.misput.store(0, Ordering::SeqCst);
             let options = Options::default();
-            let got = CompiledPipeline::compile_with(&g, &lib, options).map(mr_testing::fed).map(|mut p| run_at(&mut p, SCREEN));
+            let got = CompiledPipeline::compile_with(&g, &lib, options).map(mr_testing::running).map(|mut p| run_at(&mut p, SCREEN));
             inj.set_mode(Mode::Nothing);
             if inj.misput.load(Ordering::SeqCst) > 0 {
                 let f = got.expect("compiled").expect_err("built code's value of another type gave a run");
@@ -1147,16 +1146,6 @@ fn a_value_of_another_element_than_its_input_holds_is_refused_naming_the_input()
         assert!(p.compiled.next_stored().unwrap()[0].1 == before, "{name}: refused, it runs on as it was");
     }
     assert!(others > 0 && fewer > 0);
-    // Fed by a world of another type: the first input of a pipeline a world feeds and one it does
-    // not.
-    let g = pipeline_fed(GRAPH_NAMES[0]);
-    let Some(mut p) = compile(&g, &mr_parts::library()) else { return };
-    let inputs = p.inputs();
-    let (_, world) = inputs.iter().find(|(n, _)| p.feeder.feeds(n)).unwrap();
-    let (name, ty) = inputs.iter().find(|(n, _)| !p.feeder.feeds(n)).unwrap();
-    p.feeder = mr_testing::feeder(&[(name.clone(), world.clone())]);
-    let f = p.run_once().expect_err("a value of another element gave a run");
-    assert_eq!(f.reason, format!("input node `{name}` holds `{ty}`, given `{world}`"));
 }
 
 /// Reading a refusal in a binding beside those read with the unit's checks waits once more.

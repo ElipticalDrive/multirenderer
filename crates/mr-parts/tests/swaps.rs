@@ -29,7 +29,7 @@ const RUNS: usize = 2;
 fn runs(g: &BuiltPipeline, lib: &Library, instance: &str) -> Result<String, Vec<Failed>> {
     let p = CompiledPipeline::compile_with(g, lib, Options { fuse: false, ..Options::default() }).map_err(|e| e.iter().map(|e| Failed { why: Some(e.why), text: e.to_string() }).collect::<Vec<_>>())?;
     let place = p.placement().into_iter().find(|(id, _)| id == instance).map_or("nowhere".into(), |(_, on)| on.join(", "));
-    let mut p = mr_testing::fed(p);
+    let mut p = mr_testing::running(p);
     mr_parts::set_size(&mut p, SIZE).map_err(|e| vec![Failed::running(e)])?;
     for _ in 0..RUNS {
         p.run_stored().map_err(|f| vec![Failed::running(f.to_string())])?;
@@ -188,7 +188,7 @@ fn one(lib: &Library, (file, g, at): Holder, q: &mr_core::meta::MadeNode, t: &mu
 /// Where nodes are swapped in: the shipped pipelines, first with their worlds handed in, which show
 /// a world from their first run, then as they are, holding the nodes of the world and the day too.
 fn contexts() -> Vec<(String, BuiltPipeline)> {
-    [mr_testing::shipped_fed(), mr_testing::shipped()].concat()
+    [mr_testing::shipped(), mr_testing::shipped()].concat()
 }
 
 /// Every swap into the shipped pipelines compiles where it has code, and runs; the nodes
@@ -241,6 +241,7 @@ fn a_node_without_an_optional_input_stands_there_without_its_edge() {
         hits.read(In::view_reach, reach.view_reach);
         s.output(hits.out(Out::hits)).named("hits");
     });
+    let bound = mr_testing::holding(&bound, &lib, mr_testing::tests_world());
     let k = bound.edges.iter().position(|e| e.to.port == "planted_view").expect("the edge");
     // The node having the input takes the edge.
     assert_eq!(mr_core::meta::taken(&bound, &lib).0.edges, bound.edges);

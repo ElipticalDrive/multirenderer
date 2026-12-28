@@ -3,15 +3,15 @@
 //! GPU, the spine's picture blended with its last. That the WGSL finds the camera as far off as the Rust
 //! is seen by where each starts over.
 use mr_core::{BuiltPipeline, pipeline::Timing};
-use mr_parts::{Viewpoint, feed::Fed, flown::{Given, Pose, steered}};
-use mr_testing::{end, instance_of, link, pipeline_fed};
+use mr_parts::{Viewpoint, flown::{Given, Pose, steered}};
+use mr_testing::{end, instance_of, link, pipeline};
 use std::{sync::Arc, time::Duration};
 
 const SIZE: [u32; 2] = [40, 25];
 
 /// The spine with a history of its picture, shown before the picture itself, `tolerance` its knob.
 fn with_history(gpu: bool, tolerance: Option<f64>) -> BuiltPipeline {
-    let mut g = pipeline_fed("spine");
+    let mut g = pipeline("spine");
     let picture = g.outputs[0].1.clone();
     let mut history = instance_of("history", "temporal_accumulate");
     history.knobs.extend(tolerance.map(|t| ("tolerance".into(), t)));
@@ -32,7 +32,7 @@ type Pictures = [Arc<[u32]>; 2];
 
 /// A renderer whose camera a host flies.
 struct Flown {
-    p: Fed,
+    p: mr_testing::Running,
     given: Given,
     name: String,
     steer: Viewpoint,
@@ -46,7 +46,7 @@ impl Flown {
     /// `None` where the device does not open here.
     fn new(g: &BuiltPipeline) -> Option<Flown> {
         let lib = mr_parts::library();
-        let p = mr_testing::fed(mr_testing::made(g, &lib, Default::default())?);
+        let p = mr_testing::running(mr_testing::made(g, &lib, Default::default())?);
         let (name, steer) = steered(g, &lib).into_iter().next().unwrap();
         let pose = Pose::of(g, &lib, &name, &steer).unwrap();
         Some(Flown { p, given: Given::of(g, &lib).unwrap(), name, steer, pose, now: Duration::ZERO, off: 0.0 })

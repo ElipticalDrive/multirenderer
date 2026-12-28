@@ -6,7 +6,7 @@
 //! types' references by the node checks (`tests/nodes.rs`), and each edge type for
 //! each way it can travel by `tests/joints.rs`.
 use mr_testing::drawn::{Rng, seed};
-use mr_testing::{unfed, edge_between, run_at, pipeline_fed, rays, shown, twice, unopened, walk};
+use mr_testing::{unfed, edge_between, run_at, pipeline, rays, shown, twice, unopened, walk};
 
 use mr_parts::image::Image;
 use mr_core::{BuiltPipeline, Library, Options, CompiledPipeline, UnitSpec, Why, Invalid};
@@ -55,7 +55,7 @@ fn runs_with(g: &BuiltPipeline, options: Options) -> Vec<Image> {
 }
 
 fn runs_in(lib: &Library, g: &BuiltPipeline, options: Options) -> Vec<Image> {
-    let mut p = CompiledPipeline::compile_with(g, lib, options).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile_with(g, lib, options).map(mr_testing::running).unwrap_or_else(|e| panic!("{e:?}"));
     (0..2)
         .map(|_| {
             run_at(&mut p, SCREEN).unwrap()
@@ -118,7 +118,7 @@ fn assert_matches_in(lib: &Library, g: &BuiltPipeline, what: &str) {
 /// Whether `g` compiles in `lib`; where it does not for want of a device only, `false`, said
 /// as skipped.
 fn opens(g: &BuiltPipeline, lib: &Library) -> bool {
-    let Err(e) = CompiledPipeline::compile(g, lib).map(mr_testing::fed) else { return true };
+    let Err(e) = CompiledPipeline::compile(g, lib).map(mr_testing::running) else { return true };
     assert!(unopened(&e), "{e:?}");
     eprintln!("SKIPPED: {e:?}");
     false
@@ -126,8 +126,8 @@ fn opens(g: &BuiltPipeline, lib: &Library) -> bool {
 
 /// The plain pipeline, every node in a unit `gpu` of the device `gpu`.
 fn all_on_the_gpu() -> BuiltPipeline {
-    let mut g = pipeline_fed("plain");
-    mr_testing::on_gpu(&mut g, |_| true);
+    let mut g = pipeline("plain");
+    mr_testing::all_on_gpu(&mut g);
     g
 }
 
@@ -139,7 +139,7 @@ fn scattered_faces_are_the_same_fused_or_not() {
     // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     for name in ["faces.rs", "faces raster.place=gpu shade.place=gpu", "faces raster=hardware_face_raster raster.place=gpu shade.place=gpu"] {
-        let g = pipeline_fed(name);
+        let g = pipeline(name);
         if !opens(&g, &mr_parts::library()) {
             return;
         }
@@ -187,7 +187,7 @@ fn alternatives(made: &mr_core::meta::Made, c: &str) -> Vec<&'static str> {
 #[test]
 fn alternatives_do_the_slot_s_job() {
     let mut lib = mr_parts::library();
-    let cam = pipeline_fed("faces.rs").instances.iter().find(|n| n.id == "cam").expect("a camera node instance").node.clone();
+    let cam = pipeline("faces.rs").instances.iter().find(|n| n.id == "cam").expect("a camera node instance").node.clone();
     let base = lib.node(&cam).expect("the camera");
     let named = base.tested.expect("a technique");
     let truth = mr_core::Node { meta: &[("is", "reference"), ("projection", "panoramic")], ..lib.node(named).expect("listed") };
@@ -209,7 +209,7 @@ fn alternatives_do_the_slot_s_job() {
 /// reasons
 /// `allowed` admits, or for a device not reached here. Whether each was valid.
 fn valid_matching(lib: &Library, tried: &[(String, BuiltPipeline)], allowed: fn(&Invalid) -> bool) -> Vec<bool> {
-    mr_core::scoring::each_at_once(tried, |(what, g)| match CompiledPipeline::compile(g, lib).map(mr_testing::fed) {
+    mr_core::scoring::each_at_once(tried, |(what, g)| match CompiledPipeline::compile(g, lib).map(mr_testing::running) {
         Ok(_) => {
             assert_matches_in(lib, g, what);
             true
@@ -243,14 +243,14 @@ fn placed(g: &BuiltPipeline) -> String {
 /// The spine and the faces pipeline with a unit `gpu` on the device `gpu`; `None` (said as
 /// skipped) where that device cannot be opened.
 fn with_gpu_unit() -> Option<Vec<(&'static str, BuiltPipeline)>> {
-    if !opens(&pipeline_fed("spine walk.place=gpu prim.place=gpu shade.place=gpu"), &mr_parts::library()) {
+    if !opens(&pipeline("spine walk.place=gpu prim.place=gpu shade.place=gpu"), &mr_parts::library()) {
         return None;
     }
     Some(
         ["spine", "faces.rs"]
             .into_iter()
             .map(|name| {
-                let mut g = pipeline_fed(name);
+                let mut g = pipeline(name);
                 g.topology.units.push(UnitSpec::on("gpu", &["gpu"]));
                 (name, g)
             })
@@ -299,10 +299,10 @@ fn nodes_split_across_devices_give_what_the_host_does() {
     // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
-    if !opens(&pipeline_fed("spine walk.place=gpu prim.place=gpu shade.place=gpu"), &lib) {
+    if !opens(&pipeline("spine walk.place=gpu prim.place=gpu shade.place=gpu"), &lib) {
         return;
     }
-    let mut spine = pipeline_fed("spine");
+    let mut spine = pipeline("spine");
     spine.topology.units.push(UnitSpec::on("both", &["cpu", "gpu"]));
     let n = spine.instances.len();
     let made = lib.made();
@@ -365,11 +365,11 @@ fn in_engines(g: &BuiltPipeline, held: &[bool], mut api: impl FnMut(usize) -> &'
 /// on that device; the library, the API's name and the copy's). `None` where `gpu` cannot be
 /// opened.
 fn two_engines() -> Option<(BuiltPipeline, Library, &'static str, &'static str)> {
-    if !opens(&pipeline_fed("spine walk.place=gpu prim.place=gpu shade.place=gpu"), &mr_parts::library()) {
+    if !opens(&pipeline("spine walk.place=gpu prim.place=gpu shade.place=gpu"), &mr_parts::library()) {
         return None;
     }
     let (lib, from, again) = twice();
-    let mut spine = pipeline_fed("spine");
+    let mut spine = pipeline("spine");
     spine.topology.units.push(UnitSpec::on("gpu", &["gpu"]));
     Some((spine, lib, from, again))
 }
@@ -407,19 +407,19 @@ fn drawn_placements_over_two_engines_give_what_the_host_does() {
 /// run what the host gives of the same edits. Skipped where `gpu` cannot be opened.
 #[test]
 fn state_edited_each_run_reaches_its_reader_in_another_engine() {
-    if CompiledPipeline::compile(&pipeline_fed("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"), &mr_parts::library()).map(mr_testing::fed).is_err() {
+    if CompiledPipeline::compile(&pipeline("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"), &mr_parts::library()).map(mr_testing::running).is_err() {
         eprintln!("SKIPPED: `gpu` cannot be opened");
         return;
     }
     let (lib, from, again) = twice();
-    let mut g = pipeline_fed("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu");
+    let mut g = pipeline("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu");
     let prim = Spine::of(&g).prim;
     for n in g.instances.iter_mut().filter(|n| n.unit.is_some()) {
         n.api = Some(if n.id == prim { again } else { from }.into());
     }
     let run = |g: &BuiltPipeline, lib: &Library| {
-        let mut p = CompiledPipeline::compile(g, lib).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
-        p.feeder.set("world", "edits", 24.0).unwrap();
+        let mut p = CompiledPipeline::compile_with(&mr_testing::going_on(g, 24.0), lib, mr_core::Options { deterministic: true, ..mr_core::Options::default() })
+            .map(mr_testing::Running::going_on).unwrap_or_else(|e| panic!("{e:?}"));
         (0..4)
             .map(|_| run_at(&mut p, SCREEN).unwrap().into_iter().find(|(n, _)| n == "image").unwrap().1)
             .collect::<Vec<_>>()
@@ -436,12 +436,12 @@ fn state_edited_each_run_reaches_its_reader_in_another_engine() {
 #[test]
 fn a_node_chooses_its_api_and_is_refused_only_for_want_of_a_device() {
     let lib = mr_parts::library();
-    let spine = pipeline_fed("plain");
+    let spine = pipeline("plain");
     let walk = Spine::of(&spine).walk;
     for (api, _) in lib.apis() {
         let mut g = spine.clone();
         g.instances.iter_mut().find(|n| n.id == walk).unwrap().api = Some(api.to_string());
-        match CompiledPipeline::compile(&g, &lib).map(mr_testing::fed) {
+        match CompiledPipeline::compile(&g, &lib).map(mr_testing::running) {
             Ok(_) => assert_matches(&g, &format!("walk in {api}")),
             Err(e) => {
                 assert_eq!(e, [(Why::Placement, walk.as_str())]);
@@ -465,7 +465,7 @@ fn a_unit_on_one_device_drives_itself() {
         return;
     }
     let wait = Options::default();
-    let mut p = CompiledPipeline::compile_with(&g, &lib, wait).map(mr_testing::fed).unwrap();
+    let mut p = CompiledPipeline::compile_with(&g, &lib, wait).map(mr_testing::running).unwrap();
     let waits: Vec<usize> = (0..3).map(|_| (run_at(&mut p, SCREEN).unwrap(), p.waits()).1).collect();
     assert!(waits[1..].iter().all(|&w| w <= 1), "waits per run {waits:?}");
     assert_matches(&g, "all in one unit on the GPU");
@@ -477,13 +477,13 @@ fn a_unit_on_one_device_drives_itself() {
 fn knobs_change_live() {
     let lib = mr_parts::library();
     let low = [("x", 30.0), ("y", 2.5), ("z", -6.0), ("ty", 6.0)];
-    let held = &runs_with(&views(&plain(&pipeline_fed("plain")))[1], no_fusion())[1];
+    let held = &runs_with(&views(&plain(&pipeline("plain")))[1], no_fusion())[1];
     let all_gpu = all_on_the_gpu();
     for (what, g) in [
-        ("plain", pipeline_fed("plain")),
+        ("plain", pipeline("plain")),
         ("all on the GPU", all_gpu),
     ] {
-        let mut p = match CompiledPipeline::compile(&g, &lib).map(mr_testing::fed) {
+        let mut p = match CompiledPipeline::compile(&g, &lib).map(mr_testing::running) {
             Ok(p) => p,
             Err(e) if unopened(&e) => {
                 eprintln!("SKIPPED {what}: {e:?}");
@@ -507,8 +507,8 @@ fn knobs_change_live() {
     // A knob whose value the code of the rays into the open holds: rebuilt, and the picture is that
     // of the pipeline compiled with it.
     for place in ["cpu", "gpu"] {
-        let of = |reach| pipeline_fed(&format!("spine view.occlusion=1 openness.place={place} openness.reach={reach}"));
-        let [mut p, mut want] = match [2, 8].map(|reach| CompiledPipeline::compile(&of(reach), &lib).map(mr_testing::fed)) {
+        let of = |reach| pipeline(&format!("spine view.occlusion=1 openness.place={place} openness.reach={reach}"));
+        let [mut p, mut want] = match [2, 8].map(|reach| CompiledPipeline::compile(&of(reach), &lib).map(mr_testing::running)) {
             [Ok(p), Ok(want)] => [p, want],
             [Err(e), _] if unopened(&e) => continue,
             [p, _] => panic!("{place}: {:?}", p.err()),
@@ -533,17 +533,17 @@ fn fusion_off_and_on_agree() {
     let mut rays = lib.node("primary").unwrap();
     rays.knobs.push(mr_core::KnobDecl { name: "planted", default: Some(1.0), doc: "planted", ..Default::default() });
     lib.nodes_mut().push(("knobbed_rays", mr_core::node_maker(move || rays.clone())));
-    let mut knobbed = pipeline_fed("plain");
+    let mut knobbed = pipeline("plain");
     mr_testing::instance_mut(&mut knobbed, "prim").node = "knobbed_rays".into();
-    let s = Spine::of(&pipeline_fed("plain"));
+    let s = Spine::of(&pipeline("plain"));
     let all_gpu = all_on_the_gpu();
     // Per pipeline: whether prim.hits fuses, and how many functions the fused code does not run
     // (on the CPU the camera's, the store's and the walk's open functions are compiled into the
     // rays too), those holding a value alone left out.
     let cases = [
-        ("plain", pipeline_fed("plain"), true, 4),
+        ("plain", pipeline("plain"), true, 4),
         ("plain, its rays with a knob", knobbed, true, 4),
-        ("plain walk.place=gpu prim.place=gpu shade.place=gpu", pipeline_fed("plain walk.place=gpu prim.place=gpu shade.place=gpu"), true, 1),
+        ("plain walk.place=gpu prim.place=gpu shade.place=gpu", pipeline("plain walk.place=gpu prim.place=gpu shade.place=gpu"), true, 1),
         ("all on the GPU", all_gpu, true, 1),
     ];
     for (what, g, fuses, not_run) in cases {
@@ -553,8 +553,8 @@ fn fusion_off_and_on_agree() {
         };
         let wait = Options::default();
         let (fused, unfused) = match (
-            CompiledPipeline::compile_with(&g, &lib, wait).map(mr_testing::fed),
-            CompiledPipeline::compile_with(&g, &lib, off).map(mr_testing::fed),
+            CompiledPipeline::compile_with(&g, &lib, wait).map(mr_testing::running),
+            CompiledPipeline::compile_with(&g, &lib, off).map(mr_testing::running),
         ) {
             (Ok(a), Ok(b)) => (a.calls(), b.calls()),
             (Err(e), _) if unopened(&e) => {
@@ -593,9 +593,9 @@ fn fusion_off_and_on_agree() {
 fn the_pipeline_marks_fusion_per_edge() {
     use mr_core::EdgeHow;
     let lib = mr_parts::library();
-    let s = Spine::of(&pipeline_fed("plain"));
+    let s = Spine::of(&pipeline("plain"));
     let marked = |name: &str, edge_to: &str, mark: bool| {
-        let mut g = pipeline_fed(name);
+        let mut g = pipeline(name);
         g.edges
             .iter_mut()
             .find(|e| e.to.to_string() == edge_to)
@@ -612,34 +612,34 @@ fn the_pipeline_marks_fusion_per_edge() {
             .clone()
     };
     // On the CPU the rule fuses (built together); `apart` keeps it stored.
-    let p = CompiledPipeline::compile(&pipeline_fed("plain"), &lib).map(mr_testing::fed).unwrap();
+    let p = CompiledPipeline::compile(&pipeline("plain"), &lib).map(mr_testing::running).unwrap();
     assert_eq!(how(&p, &s.hits_in), EdgeHow::Fused);
-    let p = CompiledPipeline::compile(&marked("plain", &s.hits_in, false), &lib).map(mr_testing::fed).unwrap();
+    let p = CompiledPipeline::compile(&marked("plain", &s.hits_in, false), &lib).map(mr_testing::running).unwrap();
     assert_eq!(
         how(&p, &s.hits_in),
         EdgeHow::Stored("marked `apart`".into())
     );
-    let refused = CompiledPipeline::compile(&marked("plain", &s.camera_in, false), &lib).map(mr_testing::fed)
+    let refused = CompiledPipeline::compile(&marked("plain", &s.camera_in, false), &lib).map(mr_testing::running)
         .err()
         .unwrap();
     assert!(refused.iter().any(|e| e.why == Why::Conflict && e.at.ends_with(&format!(" -> {}", s.camera_in))), "{refused:?}");
     // On the CPU an open function is compiled into its caller where the build can hold both;
     // with fusion off it is called through its value.
-    let p = CompiledPipeline::compile(&pipeline_fed("plain"), &lib).map(mr_testing::fed).unwrap();
+    let p = CompiledPipeline::compile(&pipeline("plain"), &lib).map(mr_testing::running).unwrap();
     assert_eq!(how(&p, &s.camera_in), EdgeHow::CompiledIn);
     let off = Options {
         fuse: false,
         ..Options::default()
     };
-    let p = CompiledPipeline::compile_with(&pipeline_fed("plain"), &lib, off).map(mr_testing::fed).unwrap();
+    let p = CompiledPipeline::compile_with(&pipeline("plain"), &lib, off).map(mr_testing::running).unwrap();
     assert_eq!(how(&p, &s.camera_in), EdgeHow::Called(Some("fusion is off".into())));
-    let p = CompiledPipeline::compile_with(&marked("plain", &s.hits_in, true), &lib, off).map(mr_testing::fed).unwrap();
+    let p = CompiledPipeline::compile_with(&marked("plain", &s.hits_in, true), &lib, off).map(mr_testing::running).unwrap();
     assert_eq!(
         how(&p, &s.hits_in),
         EdgeHow::Stored("fusion is off".into())
     );
     // On the GPU the rule fuses; `apart` keeps it stored, `fuse` agrees.
-    let p = match CompiledPipeline::compile(&pipeline_fed("plain walk.place=gpu prim.place=gpu shade.place=gpu"), &lib).map(mr_testing::fed) {
+    let p = match CompiledPipeline::compile(&pipeline("plain walk.place=gpu prim.place=gpu shade.place=gpu"), &lib).map(mr_testing::running) {
         Ok(p) => p,
         Err(e) if unopened(&e) => {
             return eprintln!("SKIPPED: {e:?}");
@@ -650,9 +650,9 @@ fn the_pipeline_marks_fusion_per_edge() {
         (how(&p, &s.hits_in), how(&p, &s.camera_in)),
         (EdgeHow::Fused, EdgeHow::CompiledIn)
     );
-    let p = CompiledPipeline::compile(&marked("plain walk.place=gpu prim.place=gpu shade.place=gpu", &s.hits_in, true), &lib).map(mr_testing::fed).unwrap();
+    let p = CompiledPipeline::compile(&marked("plain walk.place=gpu prim.place=gpu shade.place=gpu", &s.hits_in, true), &lib).map(mr_testing::running).unwrap();
     assert_eq!(how(&p, &s.hits_in), EdgeHow::Fused);
-    let p = CompiledPipeline::compile(&marked("plain walk.place=gpu prim.place=gpu shade.place=gpu", &s.hits_in, false), &lib).map(mr_testing::fed).unwrap();
+    let p = CompiledPipeline::compile(&marked("plain walk.place=gpu prim.place=gpu shade.place=gpu", &s.hits_in, false), &lib).map(mr_testing::running).unwrap();
     assert_eq!(
         how(&p, &s.hits_in),
         EdgeHow::Stored("marked `apart`".into())
@@ -670,7 +670,7 @@ fn the_pipeline_marks_fusion_per_edge() {
         .find(|n| n.id == s.shade)
         .unwrap()
         .unit = None;
-    let refused = CompiledPipeline::compile(&split, &lib).map(mr_testing::fed).err().unwrap();
+    let refused = CompiledPipeline::compile(&split, &lib).map(mr_testing::running).err().unwrap();
     assert!(
         refused
             .iter()

@@ -187,7 +187,7 @@ type Ran = (Vec<(String, Image)>, Vec<String>);
 fn run(g: &BuiltPipeline, lib: &Library, options: Options) -> Option<Ran> {
     let mut p = match CompiledPipeline::compile_with(g, lib, options) {
         Err(e) if mr_testing::unopened(&e) => return None,
-        made => made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}")),
+        made => made.map(mr_testing::running).unwrap_or_else(|e| panic!("{e:?}")),
     };
     mr_parts::set_size(&mut p, SCREEN).unwrap();
     p.run_settled().unwrap();

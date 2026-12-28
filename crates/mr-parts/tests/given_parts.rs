@@ -38,7 +38,7 @@ enum Reads {
 /// it; and what it reads.
 fn walks() -> Vec<(&'static str, Reads, mr_core::Node)> {
     let lib = mr_parts::library();
-    let g = mr_testing::pipeline_fed(THROUGH);
+    let g = mr_testing::pipeline(THROUGH);
     let walk = g.instances.iter().find(|n| n.id == "cells").expect("the walk of cells");
     let walk = lib.node(&walk.node).expect("its node");
     let (query, changes) = (walk.outputs[0].ty, walk.inputs[0].ty);
@@ -123,8 +123,8 @@ fn through(walk: &str, reads: Reads, gpu: bool, transparency: bool) -> BuiltPipe
 
 /// The outputs of [`RUNS`] runs of `g` fed `world`; `None` where its devices do not open.
 fn runs(g: &BuiltPipeline, lib: &Library, world: &str) -> Option<Vec<Vec<StoredOutput>>> {
-    let compiled = mr_testing::made(g, lib, Options::default())?;
-    let mut fed = mr_parts::Fed::with(compiled, world).unwrap_or_else(|e| panic!("{e}"));
+    let compiled = mr_testing::made(&mr_testing::holding(g, lib, world), lib, Options::default())?;
+    let mut fed = mr_testing::running(compiled);
     Some((0..RUNS).map(|_| run_stored(&mut fed, SIZE).unwrap_or_else(|f| panic!("{f}"))).collect())
 }
 
@@ -171,7 +171,7 @@ fn built_of(gpu: bool, on: bool) -> Option<Vec<String>> {
     let (name, reads, _) = walks().into_iter().find(|w| has(&w.2, "scalar") && has(&w.2, "wgsl")).expect("a walk with code on both");
     let g = through(name, reads, gpu, on);
     let world = panes();
-    recorded::image(&g, SIZE, |p| mr_parts::Fed::with(p, world).unwrap_or_else(|e| panic!("{e}"))).map(|s| s.2)
+    recorded::image(&g, SIZE, mr_testing::world_of(world, None), |_| ()).map(|s| s.2)
 }
 
 /// Without transparency no edge holds the exit and no source built names the type's code

@@ -8,7 +8,7 @@
 //! compile shows why and may be tried again, a knob it refuses is kept for the next, and a healthy
 //! renderer restarted starts over. Names no node: a crash is injected by wrapping a node instance's
 //! node found from the pipeline.
-use mr_testing::{around::around, compiled, pipeline_fed, outputs_at, sized};
+use mr_testing::{SettledShot as _, around::around, compiled, pipeline, outputs_at, sized};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -39,7 +39,7 @@ fn alone() -> Vec<(&'static str, Vec<Run>)> {
     NAMES
         .iter()
         .filter_map(|&name| {
-            let mut p = compile(&pipeline_fed(name), &mr_parts::library(), Options::default())?.unwrap();
+            let mut p = compile(&pipeline(name), &mr_parts::library(), Options::default())?.unwrap();
             let runs = (0..RUNS).map(|_| outputs_at(&mut p, SCREEN).unwrap()).collect();
             Some((name, runs))
         })
@@ -49,7 +49,7 @@ fn alone() -> Vec<(&'static str, Vec<Run>)> {
 /// A renderer running pipeline `name` as compiled with the default options.
 fn start(name: &'static str) -> RendererThread {
     RendererThread::start(name, move || {
-        compile(&pipeline_fed(name), &mr_parts::library(), Options::default()).unwrap()
+        compile(&pipeline(name), &mr_parts::library(), Options::default()).unwrap()
     })
 }
 
@@ -95,7 +95,7 @@ fn one_failing_leaves_the_others_going_on() {
     let healthy: Vec<RendererThread> = alone.iter().map(|(name, _)| start(name)).collect();
 
     // A crash in a node: the first node of the first pipeline.
-    let mut g = pipeline_fed(NAMES[0]);
+    let mut g = pipeline(NAMES[0]);
     let mut lib = mr_parts::library();
     let make = lib.listed(&g.instances[0].node).unwrap().1.clone();
     lib.nodes_mut().push(("crashing", crashing(make)));
@@ -189,9 +189,9 @@ fn failing(make: MakeNode, steer: Arc<Steer>) -> MakeNode {
 
 /// spine-lit-medium (the spine shaded through a medium: primary rays and shading, two
 /// nodes with knobs) with its node instance `prim`, rays with knobs, failing when told to, compiled
-/// unfused as `steer.making` says.
+/// unfused as `steer.making` says, its world arriving after as many runs each time.
 fn failing_spine(steer: &Arc<Steer>) -> Result<CompiledPipeline, String> {
-    let (mut g, mut lib) = (pipeline_fed(MEDIUM), mr_parts::library());
+    let (mut g, mut lib) = (pipeline(MEDIUM), mr_parts::library());
     let at = g.instances.iter().position(|n| n.id == "prim").unwrap();
     let make = lib.listed("jittered_rays").unwrap().1.clone();
     lib.nodes_mut().push(("failing", failing(make, steer.clone())));
@@ -214,16 +214,22 @@ fn failing_spine(steer: &Arc<Steer>) -> Result<CompiledPipeline, String> {
     }
     let unfused = Options {
         fuse: false,
+        deterministic: true,
         ..Options::default()
     };
     compile(&g, &lib, unfused).unwrap()
+}
+
+/// The pipeline looked at from elsewhere: every node seeing runs, where a still world's need not.
+fn moved() -> mr_core::BuiltPipeline {
+    pipeline(&format!("{MEDIUM} view.shift=-0.1"))
 }
 
 /// The next [`RUNS`] runs of a renderer.
 fn runs(r: &RendererThread) -> Vec<Run> {
     (0..RUNS)
         .map(|i| {
-            let shot = r.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait().unwrap_or_else(|f| panic!("run {i}: {f}"));
+            let shot = r.settled_shot(vec![], sized(&pipeline(MEDIUM), SCREEN)).unwrap_or_else(|f| panic!("run {i}: {f}"));
             shot.outputs.unwrap_or_else(|f| panic!("run {i}: {f}"))
         })
         .collect()
@@ -240,7 +246,7 @@ impl Drop for Bomb {
 
 #[test]
 fn a_restart_starts_over_and_compiles_only_what_is_gone() {
-    if compile(&pipeline_fed("spine"), &mr_parts::library(), Options::default()).is_none() {
+    if compile(&pipeline("spine"), &mr_parts::library(), Options::default()).is_none() {
         return;
     }
     let steer = Arc::new(Steer::default());
@@ -256,16 +262,13 @@ fn a_restart_starts_over_and_compiles_only_what_is_gone() {
     let (shade, rays) = ("steps", "grid");
     let (rays_id, shade_id) = ("prim".to_string(), SHAFTS.to_string());
     let knobs: Vec<Knob> = vec![(rays_id, rays.into(), 2.0), (shade_id.clone(), shade.into(), 2.0)];
-    let (expected, plain) = {
-        let mut p = failing_spine(&steer).unwrap();
-        let plain: Vec<Run> = (0..RUNS).map(|_| outputs_at(&mut p, SCREEN).unwrap()).collect();
-        let mut p = failing_spine(&steer).unwrap();
-        for (n, k, v) in &knobs {
-            p.set_knob(n, k, *v).unwrap();
-        }
-        let expected: Vec<Run> = (0..RUNS).map(|_| outputs_at(&mut p, SCREEN).unwrap()).collect();
-        (expected, plain)
-    };
+    // Its rays go by the number of runs: each is asked as the one restarted is.
+    let [expected, plain] = [&knobs[..], &[]].map(|knobs| {
+        let steer = steer.clone();
+        let r = RendererThread::start("undisturbed", move || failing_spine(&steer));
+        r.shoot(knobs.to_vec(), false).wait().unwrap();
+        runs(&r)
+    });
     assert_ne!(expected[0], plain[0], "the knobs do not show");
 
     let mut r = RendererThread::start("restarted", {
@@ -283,7 +286,7 @@ fn a_restart_starts_over_and_compiles_only_what_is_gone() {
 
     // A crash in a node: failed with the same failure until restarted.
     steer.call_panics.store(true, Ordering::SeqCst);
-    let failure = r.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait().unwrap().outputs.expect_err("a crash gave values");
+    let failure = r.settled_shot(vec![], sized(&moved(), SCREEN)).unwrap().outputs.expect_err("a crash gave values");
     steer.call_panics.store(false, Ordering::SeqCst);
     println!("crash in a node instance: {failure}");
     others(0);
@@ -299,7 +302,7 @@ fn a_restart_starts_over_and_compiles_only_what_is_gone() {
 
     // A crash in the work handed to it.
     let failure = r.ask::<()>(|_| panic!("injected crash")).wait().expect_err("a crash gave an answer");
-    assert_eq!(r.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait(), Err(failure));
+    assert_eq!(r.settled_shot(vec![], sized(&moved(), SCREEN)), Err(failure));
     assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
     assert_eq!(runs(&r), expected, "after a crash in the work");
 
@@ -311,11 +314,11 @@ fn a_restart_starts_over_and_compiles_only_what_is_gone() {
             Bomb
         }));
         go.send(()).unwrap();
-        r.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait().expect_err("a dead thread answered")
+        r.settled_shot(vec![], sized(&moved(), SCREEN)).expect_err("a dead thread answered")
     };
     let failure = dies(&r);
     println!("thread died: {failure}");
-    assert_eq!(r.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait(), Err(failure));
+    assert_eq!(r.settled_shot(vec![], sized(&moved(), SCREEN)), Err(failure));
     let restarted = r.restart().wait().unwrap();
     assert_eq!((restarted.refused, restarted.compiled.is_some()), (vec![], true));
     assert_eq!(runs(&r), expected, "after the thread died");
@@ -330,7 +333,7 @@ fn a_restart_starts_over_and_compiles_only_what_is_gone() {
             let failure = r.restart().wait().expect_err("restarted what cannot be made");
             println!("restart: {failure}");
             assert!(failure.reason.contains(says), "{failure}");
-            assert_eq!(r.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait(), Err(failure));
+            assert_eq!(r.settled_shot(vec![], sized(&moved(), SCREEN)), Err(failure));
         }
         steer.making.store(SOUND, Ordering::SeqCst);
         assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
@@ -342,7 +345,7 @@ fn a_restart_starts_over_and_compiles_only_what_is_gone() {
     steer.knob_panics.store(false, Ordering::SeqCst);
     println!("restart: {failure}");
     assert!(failure.reason.contains("injected crash in a knob change"), "{failure}");
-    assert_eq!(r.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait().unwrap().outputs, Err(failure));
+    assert_eq!(r.settled_shot(vec![], sized(&moved(), SCREEN)).unwrap().outputs, Err(failure));
     assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
     assert_eq!(runs(&r), expected, "after a restart a knob crashed");
 
@@ -351,7 +354,7 @@ fn a_restart_starts_over_and_compiles_only_what_is_gone() {
     steer.making.store(RENAMED, Ordering::SeqCst);
     let refused = r.restart().wait().unwrap().refused;
     assert!(refused.len() == 1 && refused[0].contains(&format!("no node instance `{shade_id}`")), "{refused:?}");
-    r.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait().unwrap().outputs.unwrap();
+    r.settled_shot(vec![], sized(&pipeline(MEDIUM), SCREEN)).unwrap().outputs.unwrap();
     dies(&r);
     steer.making.store(SOUND, Ordering::SeqCst);
     assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
@@ -363,46 +366,46 @@ fn a_restart_starts_over_and_compiles_only_what_is_gone() {
 /// force after it, the crash of a run or none between.
 #[test]
 fn a_restart_sets_the_inputs_again() {
-    let make = || compile(&pipeline_fed("spine"), &mr_parts::library(), Options::default()).unwrap();
-    if compile(&pipeline_fed("spine"), &mr_parts::library(), Options::default()).is_none() {
+    let make = || compile(&pipeline("spine"), &mr_parts::library(), Options::default()).unwrap();
+    if compile(&pipeline("spine"), &mr_parts::library(), Options::default()).is_none() {
         return;
     }
     let mut r = RendererThread::start("inputs", make);
-    let view = mr_testing::input_of(&pipeline_fed("spine"), "camera data").to_string();
-    let plain = r.shoot(vec![], true).wait().unwrap().outputs.unwrap();
-    let shot = r.shoot_with(vec![], sized(&pipeline_fed("spine"), SCREEN), false).wait().unwrap();
+    let view = mr_testing::input_of(&pipeline("spine"), "camera data").to_string();
+    let plain = r.settled_shot(vec![], vec![]).unwrap().outputs.unwrap();
+    let shot = r.shoot_with(vec![], sized(&pipeline("spine"), SCREEN), false).wait().unwrap();
     assert_eq!(shot.refused, Vec::<String>::new());
     r.ask({ let view = view.clone(); move |p| p.set_input_field(&view, "x", 3.0) }).wait().unwrap().unwrap();
     let refused = r.shoot_with(vec![], vec![(view.clone(), InputElement::of("camera data", &[]), vec![1])], false).wait().unwrap().refused;
     assert_eq!(refused.len(), 1);
-    let set = r.shoot(vec![], true).wait().unwrap().outputs.unwrap();
+    let set = r.settled_shot(vec![], vec![]).unwrap().outputs.unwrap();
     assert_ne!(set, plain, "the inputs do not show");
     for _ in 0..2 {
         assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
-        assert_eq!(r.shoot(vec![], true).wait().unwrap().outputs.unwrap(), set);
+        assert_eq!(r.settled_shot(vec![], vec![]).unwrap().outputs.unwrap(), set);
     }
     let _ = r.ask::<()>(|_| panic!("injected crash")).wait();
     assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
-    assert_eq!(r.shoot(vec![], true).wait().unwrap().outputs.unwrap(), set, "after a crash");
+    assert_eq!(r.settled_shot(vec![], vec![]).unwrap().outputs.unwrap(), set, "after a crash");
 }
 
 #[test]
 fn a_renderer_reports_its_pipeline_and_why_it_has_none() {
     let name = "plain";
-    let Some(Ok(_)) = compile(&pipeline_fed(name), &mr_parts::library(), Options::default()) else { return };
+    let Some(Ok(_)) = compile(&pipeline(name), &mr_parts::library(), Options::default()) else { return };
     let r = RendererThread::start(name, move || {
         let waiting = Options::default();
-        CompiledPipeline::compile_with(&pipeline_fed(name), &mr_parts::library(), waiting)
+        CompiledPipeline::compile_with(&pipeline(name), &mr_parts::library(), waiting)
     });
-    r.shoot_with(vec![], sized(&pipeline_fed("plain"), SCREEN), true).wait().unwrap();
+    r.settled_shot(vec![], sized(&pipeline("plain"), SCREEN)).unwrap();
     let status = r.status().wait().unwrap();
     assert!(status.made && status.failure.is_none() && status.invalid.is_empty());
-    assert_eq!(status.edges.len(), pipeline_fed(name).edges.len(), "every edge, shown");
+    assert_eq!(status.edges.len(), pipeline(name).edges.len(), "every edge, shown");
     assert!(!status.ran.is_empty() && !status.outputs.is_empty());
     println!("{name}: {:?}", status.edges.iter().map(|e| (&e.edge, &e.how)).collect::<Vec<_>>());
 
     // A pipeline that cannot be compiled: the reasons, each with its place, and the failure text.
-    let mut g = pipeline_fed(name);
+    let mut g = pipeline(name);
     g.instances[0].node = "no_such_node".into();
     let reasons = CompiledPipeline::compile(&g, &mr_parts::library()).err().expect("invalid");
     let bad = RendererThread::start("invalid", move || CompiledPipeline::compile(&g, &mr_parts::library()));
@@ -421,7 +424,7 @@ fn a_renderer_reports_its_pipeline_and_why_it_has_none() {
 
 #[test]
 fn a_renderer_failed_by_its_work_reports_the_failure() {
-    let r = RendererThread::start("crashed", || compile(&pipeline_fed("spine"), &mr_parts::library(), Options::default()).unwrap());
+    let r = RendererThread::start("crashed", || compile(&pipeline("spine"), &mr_parts::library(), Options::default()).unwrap());
     let failure = r.ask(|_| -> () { panic!("injected crash") }).wait().unwrap_err();
     let status = r.status().wait().unwrap();
     assert!(!status.made);

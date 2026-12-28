@@ -89,14 +89,12 @@ fn picture(lib: &mr_core::Library, store: Option<Nodes>, (taken, given): (In, Ou
         direct.read(In::share, share.out(Out::share));
         s.output(shade.out(Out::colour)).named("image");
     });
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == mr_testing::pictured_by_side());
-    all[0].1.feed = if blocks { feed::<true> } else { feed::<false> };
+    let feed = if blocks { feed::<true> } else { feed::<false> };
+    let mut lib = lib.clone();
+    let g = mr_testing::planting(&g, &mut lib, mr_testing::world_of(mr_testing::pictured_by_side(), Some(feed)));
     let options = Options::default();
-    let p = CompiledPipeline::compile_with(&g, lib, options).unwrap_or_else(|e| panic!("{store:?} {parts:?}: {e:?}"));
-    let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-    let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-    let mut p = mr_parts::Fed::of(p, feeder);
+    let p = CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{store:?} {parts:?}: {e:?}"));
+    let mut p = mr_testing::running(p);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(mr_testing::run_stored(&mut p, [SIDE; 2]).unwrap()).swap_remove(0).1;
     words.into_iter().map(f32::from_bits).collect()
 }
@@ -188,18 +186,15 @@ fn asked(technique: Nodes, (probe, taken, given): (Nodes, In, Out), feed: fn(&st
     if gpu {
         on_gpu(&mut g, |n| ["walk", "found", "read"].contains(&n.id.as_str()));
     }
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == mr_testing::tests_world());
-    all[0].1.feed = feed;
     let options = Options::default();
     let sources = recorded::Sources::default();
-    let p = match CompiledPipeline::compile_with(&g, &recorded::library(&sources), options) {
+    let mut lib = recorded::library(&sources);
+    let g = mr_testing::planting(&g, &mut lib, mr_testing::world_of(mr_testing::tests_world(), Some(feed)));
+    let p = match CompiledPipeline::compile_with(&g, &lib, options) {
         Err(e) if gpu && unopened(&e) => return None,
         p => p.unwrap_or_else(|e| panic!("{technique:?}, gpu {gpu}: {e:?}")),
     };
-    let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-    let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-    let mut p = mr_parts::Fed::of(p, feeder);
+    let mut p = mr_testing::running(p);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(mr_testing::run_stored(&mut p, [64, 40]).unwrap()).swap_remove(0).1;
     let source = sources.lock().unwrap().concat();
     Some((words.into_iter().map(f32::from_bits).collect(), source))

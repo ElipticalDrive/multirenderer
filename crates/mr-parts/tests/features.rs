@@ -94,7 +94,7 @@ fn reached(g: &BuiltPipeline, lib: &Library, said: &str) -> Result<CompiledPipel
 
 /// `name` with lighting requested by its view as `lighting` says (`None`: as the file states).
 fn spine(name: &str, lighting: Option<f64>) -> BuiltPipeline {
-    let mut g = mr_testing::pipeline_fed(name);
+    let mut g = mr_testing::pipeline(name);
     if let Some(v) = lighting {
         set_field(&mut g, "view", "lighting", Some(v));
     }
@@ -119,7 +119,7 @@ fn rendered_of(g: &BuiltPipeline, name: &str) -> Option<Rendered> {
         Err(Some(e)) => panic!("{name}: {e}"),
     };
     let sources = seen.recorded();
-    let mut fed = mr_testing::fed(compiled_pipeline);
+    let mut fed = mr_testing::running(compiled_pipeline);
     mr_parts::set_size(&mut fed, SIZE).unwrap();
     let mut words = vec![];
     for _ in 0..2 {
@@ -138,9 +138,7 @@ fn the_spine_lit_and_unlit_are_alike_on_cpu_and_gpu() {
     assert_ne!(lit, unlit, "lit and unlit give the same image");
     assert_eq!(rendered("spine", Some(1.0)).unwrap().0, lit);
     // Unlit: nothing binds the lights, no built source holds the lit code.
-    assert!(lit_p.inputs().iter().any(|(n, _)| n == "world.lighting.sky"));
     assert!(lit_p.edges().iter().any(|e| e.edge.contains(".sky")));
-    assert!(unlit_p.inputs().iter().all(|(n, _)| !n.starts_with("world.lighting")), "{:?}", unlit_p.inputs());
     assert!(unlit_p.edges().iter().all(|e| !e.edge.contains(".sky")));
     let (lit_without, unlit_without) = (&lit_p.features()[0].left_out, &unlit_p.features()[0].left_out);
     assert_eq!(lit_without, &SPINES.into_iter().filter(|f| *f != "lighting").collect::<Vec<_>>());
@@ -216,24 +214,21 @@ fn an_unlit_medium_takes_light_away_and_adds_none() {
         (worlds.iter().find(|w| w.0 == mr_testing::tests_world()).expect("the world").1.feed)(path)
     }
     let picture = |technique: &str, media: i32, gpu: bool| {
-        let mut g = mr_testing::pipeline_fed(&format!("spine-lit-medium view.lighting=0 view.media={media}"));
+        let mut g = mr_testing::pipeline(&format!("spine-lit-medium view.lighting=0 view.media={media}"));
         mr_testing::instance_mut(&mut g, "shafts").node = technique.into();
         show(&mut g, "hits", "prim.hits");
         if gpu {
             mr_testing::all_on_gpu(&mut g);
         }
         let seen = Arc::<Seen>::default();
-        let p = match reached(&g, &library(&seen), technique) {
+        let mut lib = library(&seen);
+        let g = mr_testing::planting(&g, &mut lib, mr_testing::world_of(mr_testing::tests_world(), Some(feed)));
+        let p = match reached(&g, &lib, technique) {
             Ok(p) => p,
             Err(None) => return None,
             Err(Some(e)) => panic!("{technique}: {e}"),
         };
-        let mut all = mr_parts::worlds();
-        all.retain(|w| w.0 == mr_testing::tests_world());
-        all[0].1.feed = feed;
-        let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-        let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-        let mut fed = mr_parts::Fed::of(p, feeder);
+        let mut fed = mr_testing::running(p);
         let out: Vec<(String, Vec<u32>)> = mr_testing::words(mr_testing::run_stored(&mut fed, SIZE).unwrap());
         let of = |name: &str| out.iter().find(|o| o.0 == name).expect("shown").1.clone();
         let colours: Vec<f32> = of("image").into_iter().map(f32::from_bits).collect();
@@ -257,7 +252,7 @@ fn an_unlit_medium_takes_light_away_and_adds_none() {
         for done in done(&p) {
             assert!(!done.iter().any(lights), "{at}: {done:?}");
         }
-        assert!(p.inputs().iter().any(|(n, _)| n == "world.materials.media"), "{at}: {:?}", p.inputs());
+        assert!(p.edges().iter().any(|e| e.edge.starts_with("world.media")), "{at}: the media are read");
         assert!(!sources.is_empty() && !sources.iter().any(|s| names_a_light(s)), "{at}: {sources:?}");
     }
 }
@@ -308,7 +303,7 @@ fn show_lists_each_outputs_features() {
 #[test]
 fn each_output_says_its_own_features() {
     let lib = mr_parts::library();
-    let mut g = mr_testing::pipeline_fed("plain");
+    let mut g = mr_testing::pipeline("plain");
     mr_testing::set_field(&mut g, "view", "lighting", Some(0.0));
     mr_testing::show(&mut g, "hits", "prim.hits");
     let p = compiled(&g, &lib).unwrap();
@@ -358,7 +353,7 @@ fn every_shipped_pipeline_supports_per_output_what_its_views_request() {
 #[test]
 fn a_lit_pipeline_shows_hits_as_a_second_output() {
     let lib = mr_parts::library();
-    let mut g = mr_testing::pipeline_fed("plain");
+    let mut g = mr_testing::pipeline("plain");
     let hits = mr_core::pipeline::End { instance: "prim".into(), port: "hits".into() };
     g.outputs.push(("hits".into(), hits));
     let (_, supported, _, lacking) = mr_core::features::apply_with_origins(&g, &lib).expect("applied");
@@ -379,16 +374,11 @@ fn isolated_renderers_lit_and_unlit_give_what_they_give_here() {
             mr_core::RendererThread::start("spine", move || compiled(&g, &mr_parts::library()))
         })
         .collect();
-    let given = |g: &BuiltPipeline| {
-        let inputs: Vec<(String, String)> = mr_parts::inputs_of(g);
-        let mut v = mr_parts::sized(g, SIZE).unwrap();
-        v.extend(mr_testing::feeder(&inputs).values(&[]));
-        v
-    };
-    let replies: Vec<_> = renderers.iter().zip(&pipelines).map(|(r, g)| mr_core::Isolated::shoot_with(r, vec![], given(g), true)).collect();
+    let given = |g: &BuiltPipeline| mr_parts::sized(g, SIZE).unwrap();
+    let replies: Vec<_> = renderers.iter().zip(&pipelines).map(|(r, g)| mr_testing::SettledShot::settled_shot(r, vec![], given(g))).collect();
     let mut images = vec![];
     for (reply, lighting) in replies.into_iter().zip([None, Some(0.0)]) {
-        let words = reply.wait().unwrap().outputs.unwrap()[0].words.to_vec();
+        let words = reply.unwrap().outputs.unwrap()[0].words.to_vec();
         assert_eq!(words, rendered("spine", lighting).unwrap().0, "lighting {lighting:?}");
         images.push(words);
     }
@@ -1006,7 +996,7 @@ fn a_mesh_without_its_place_in_the_texture_map_is_refused_textures_on_meshes() {
     let lib = mr_parts::library();
     for name in ["mesh", "spine-mesh"] {
         let shipped = |asked: f64| {
-            let mut g = mr_testing::pipeline_fed(name);
+            let mut g = mr_testing::pipeline(name);
             set_field(&mut g, "view", "mesh_textures", Some(asked));
             g
         };
@@ -1044,7 +1034,7 @@ fn a_mesh_s_place_in_the_texture_map_is_refused_without_the_triangles() {
     let lib = mr_parts::library();
     for name in ["mesh", "spine-mesh"] {
         let asking = |asked: f64| {
-            let mut g = mr_testing::pipeline_fed(name);
+            let mut g = mr_testing::pipeline(name);
             set_field(&mut g, "view", "mesh_textures", Some(asked));
             g
         };
@@ -1066,7 +1056,7 @@ fn a_mesh_s_place_in_the_texture_map_is_refused_without_the_triangles() {
 fn the_media_need_the_textures_only_where_these_refine_what_they_see_through() {
     let lib = mr_parts::library();
     let asking = |of: [bool; 4]| {
-        let mut g = mr_testing::pipeline_fed("spine-lit-medium");
+        let mut g = mr_testing::pipeline("spine-lit-medium");
         let more = [
             ("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("media_reach.media_reach", "shade.media_reach"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "surface.pictures"), ("shafts.stretch", "shade.stretch"),
             ("world", "share.transmission"), ("world", "share.pictures"),
@@ -1108,7 +1098,7 @@ fn openness_and_arriving_light_without_what_lets_light_through_are_refused_trans
     let lib = mr_parts::library();
     for (feature, instance) in [("occlusion", "openness"), ("bounces", "arriving")] {
         let asking = |own: f64, through: f64| {
-            let mut g = mr_testing::pipeline_fed("spine");
+            let mut g = mr_testing::pipeline("spine");
             for f in ["occlusion", "bounces"] {
                 set_field(&mut g, "view", f, Some(if f == feature { own } else { 0.0 }));
             }

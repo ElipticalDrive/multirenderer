@@ -1,47 +1,24 @@
-//! A world made by a node inside a pipeline: the picture is that of the same world handed in from
-//! outside, whatever its readers ask of it and whichever of its knobs is set while it runs; and one
+//! A world made by a node inside a pipeline: the picture is the same whatever its readers ask of
+//! it, and that of one compiled so whichever of its knobs is set while it runs; and one
 //! whose cells come from a file the host lends, which without it is refused by the file's name.
 use std::sync::Arc;
 
 use mr_core::pipeline::BuiltPipeline;
 use mr_core::strategy::STRATEGY;
-use mr_core::{CompiledPipeline, Host, Invalid, Library, Why};
-use mr_parts::feed::{Fed, Feeder};
-use mr_testing::{end, handed, instance_mut, instance_of, link, pipeline, shipped, unasked, unopened};
+use mr_core::{CompiledPipeline, Host, Invalid, Library, Options, Why};
+use mr_parts::Feeder;
+use mr_testing::{end, instance_mut, instance_of, pipeline, shipped, unasked, unopened};
 
 const SIZE: [u32; 2] = [160, 100];
-/// The world outside, and the node making it inside, with the settings both are given: a small one.
-const OUTSIDE: &str = "forest";
-const INSIDE: &str = "forest";
+/// The node making the world, and the settings it is given: a small one.
+const WORLD: &str = "forest";
 const DAY: &str = "sun_at_hour";
 const SMALL: [(&str, f64); 3] = [("extent", 24.0), ("trees", 4.0), ("high", 12.0)];
 
-/// `g`, its input node `world` replaced by a node instance making the world, by the part each reader
-/// reads, the lights by way of the day's; an edge for a part no world has is left out, its reader
-/// refused if it needs one.
-fn holding(mut g: BuiltPipeline, lib: &Library) -> BuiltPipeline {
-    let part = |to: &mr_core::pipeline::End| {
-        let node = &g.instances.iter().find(|n| n.id == to.instance).expect("a reader").node;
-        let reads = lib.node(node).expect("listed").inputs.into_iter().find(|p| p.name == to.port).expect("its input").reads;
-        let part = reads[0].0;
-        Some(if part == "volume" { "cells" } else { part.rsplit('.').next()? })
-    };
-    g.edges.retain_mut(|e| {
-        let from = if e.from == end("world") { part(&e.to) } else { return true };
-        from.is_some_and(|from| {
-            e.from = end(&if from == "lights" { "day.lights".into() } else { format!("world.{from}") });
-            true
-        })
-    });
-    g.inputs.retain(|i| i.name != "world");
-    g.instances.extend([instance_of("world", INSIDE), instance_of("day", DAY)]);
-    g.edges.push(link("world.lights", "day.lights"));
-    small(g)
-}
-
-/// `g`, the world inside it given the settings of [`SMALL`].
+/// `g`, the world inside it that of [`WORLD`] at the settings of [`SMALL`].
 fn small(mut g: BuiltPipeline) -> BuiltPipeline {
-    instance_mut(&mut g, "world").knobs.extend(SMALL.map(|(k, v)| (k.to_string(), v)));
+    let world = instance_mut(&mut g, "world");
+    (world.node, world.knobs) = (WORLD.into(), SMALL.map(|(k, v)| (k.to_string(), v)).to_vec());
     g
 }
 
@@ -61,40 +38,8 @@ fn picture(p: &mut CompiledPipeline) -> Vec<u32> {
     p.settled_values().unwrap_or_else(|f| panic!("{f}")).remove(0).words.to_vec()
 }
 
-/// `g`, the world handed in from outside.
-fn fed(g: &BuiltPipeline, lib: &Library) -> Option<Fed> {
-    let p = compiled(g, lib)?;
-    let mut feeder = Feeder::of_world(&p.inputs(), OUTSIDE).unwrap();
-    SMALL.iter().for_each(|(k, v)| feeder.set("world", k, *v).unwrap());
-    let mut p = Fed::of(p, feeder);
-    mr_parts::set_size(&mut p, SIZE).unwrap();
-    Some(p)
-}
-
-fn settled(p: &mut Fed) -> Vec<u32> {
-    p.run_settled().unwrap_or_else(|f| panic!("{f}")).remove(0).words.to_vec()
-}
-
 fn is_a_picture(words: &[u32]) {
     assert!(words.chunks(3).any(|c| c != &words[..3]), "one colour: no world");
-}
-
-/// The rays a device's hardware answers, and the spine on the host, each given the world inside
-/// against each with the same world from outside.
-#[test]
-fn a_world_inside_gives_the_picture_of_the_same_world_handed_in() {
-    let lib = mr_parts::library();
-    let spine = handed(pipeline("spine view.media=0"));
-    let hardware = handed(pipeline("cells-hardware"));
-    for from_outside in [hardware, spine] {
-        let inside = holding(from_outside.clone(), &lib);
-        let Some(want) = fed(&from_outside, &lib).as_mut().map(settled) else { continue };
-        is_a_picture(&want);
-        let mut p = compiled(&inside, &lib).expect("opened just now");
-        assert!(p.inputs().iter().all(|(name, _)| name == "view"), "{:?}", p.inputs());
-        assert!(picture(&mut p) == want, "{inside}");
-        assert!(picture(&mut p) == want, "asked again: {inside}");
-    }
 }
 
 /// Asked for box by box, by whichever strategy the storage goes by, the whole world comes all the
@@ -102,7 +47,7 @@ fn a_world_inside_gives_the_picture_of_the_same_world_handed_in() {
 #[test]
 fn a_world_inside_is_given_as_its_storage_asks() {
     let lib = mr_parts::library();
-    let g = holding(handed(pipeline("plain")), &lib);
+    let g = small(pipeline("plain"));
     let want = picture(&mut compiled(&g, &lib).unwrap());
     is_a_picture(&want);
     for (strategy, piece) in [("by_priority", None), ("in_pieces", Some(8.0)), ("in_pieces", None)] {
@@ -123,7 +68,7 @@ fn a_world_inside_is_given_as_its_storage_asks() {
 #[test]
 fn a_knob_of_a_world_inside_set_while_it_runs_shows_that_world() {
     let lib = mr_parts::library();
-    let g = holding(handed(pipeline("plain")), &lib);
+    let g = small(pipeline("plain"));
     let mut running = compiled(&g, &lib).unwrap();
     let mut now = g;
     let mut before = picture(&mut running);
@@ -216,22 +161,22 @@ fn comes_to(p: &mut CompiledPipeline, want: &[u32], what: &str) {
     }
 }
 
-/// A world inside goes on by its clock, as many values as it is told, and shows then what the same
-/// world handed in shows after as many: whether its storage asks for all of it or box by box, and
+/// A world inside goes on by its clock, as many values as it is told, and shows then the last of
+/// them, whatever the pace it came at: whether its storage asks for all of it or box by box, and
 /// begun over, before it stands or after.
 #[test]
 fn a_world_inside_goes_on_by_the_clock() {
     const TIMES: usize = 6;
     let lib = mr_parts::library();
-    let given = handed(pipeline("plain"));
-    let mut p = fed(&given, &lib).unwrap();
-    p.feeder.set("world", "edits", 24.0).unwrap();
-    let still = settled(&mut p);
-    (1..TIMES).for_each(|_| _ = settled(&mut p));
-    let want = settled(&mut p);
-    assert!(want != still, "its edits are not seen");
-    let mut g = holding(given, &lib);
+    let mut g = small(pipeline("plain"));
+    let still = picture(&mut compiled(&g, &lib).unwrap());
     instance_mut(&mut g, "world").knobs.extend([("edits", 24.0), ("every", 0.003), ("times", TIMES as f64)].map(|(k, v)| (k.to_string(), v)));
+    // As many values taken one a run: the last stands.
+    let options = Options { deterministic: true, ..Options::default() };
+    let mut stepped = CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+    (0..5 * TIMES).for_each(|_| _ = stepped.next_values().unwrap());
+    let want = picture(&mut stepped);
+    assert!(want != still, "its edits are not seen");
     for strategy in [None, Some("by_priority"), Some("in_pieces")] {
         let mut g = g.clone();
         if let Some(strategy) = strategy {
@@ -276,17 +221,15 @@ fn a_feature_switched_on_is_given_its_parts_of_a_world_inside() {
     }
 }
 
-/// The hour of the day a world inside is shown at moves its sun: at noon the picture is that of the
-/// world handed in, whose day is noon where nothing is said, and set while it runs that of one
-/// compiled at it.
+/// The hour of the day a world inside is shown at moves its sun: set while it runs, the picture is
+/// that of one compiled at it.
 #[test]
 fn the_hour_of_a_world_inside_moves_its_sun() {
     let lib = mr_parts::library();
-    let given = handed(pipeline("spine-lit-medium view.lighting=1 view.media=0"));
-    let mut g = holding(given.clone(), &lib);
+    let mut g = small(pipeline("spine-lit-medium view.lighting=1 view.media=0"));
     let mut running = compiled(&g, &lib).unwrap();
     let noon = picture(&mut running);
-    assert!(noon == settled(&mut fed(&given, &lib).unwrap()));
+    is_a_picture(&noon);
     running.set_knob("day", "hour", 8.0).unwrap();
     instance_mut(&mut g, "day").knobs.push(("hour".into(), 8.0));
     let morning = picture(&mut compiled(&g, &lib).unwrap());
@@ -294,7 +237,7 @@ fn the_hour_of_a_world_inside_moves_its_sun() {
     assert!(picture(&mut running) == morning);
 }
 
-/// The world each shipped pipeline holds, by the name it is handed in by too.
+/// The node making the world a shipped pipeline holds.
 fn held(g: &BuiltPipeline) -> String {
     let worlds = mr_parts::worlds();
     let mut of = g.instances.iter().filter(|n| worlds.iter().any(|w| w.0 == n.node));
@@ -304,23 +247,16 @@ fn held(g: &BuiltPipeline) -> String {
 }
 
 /// Every shipped pipeline holds its world and the day it is shown at, has no input for one, and
-/// shows what it shows of that world handed in, its views asking alone for what it uses.
+/// shows it.
 #[test]
 fn every_shipped_pipeline_holds_its_world() {
     let lib = mr_parts::library();
     for (name, g) in shipped() {
-        let (world, given) = (held(&g), handed(g.clone()));
         assert!(g.inputs.iter().all(|i| i.ty != "world"), "{name}");
-        assert_eq!(given.instances.len() + 2, g.instances.len(), "{name}: its world and its day");
+        assert!(g.instances.iter().any(|n| n.node == DAY), "{name}: its day");
+        println!("{name}: {}", held(&g));
         let Some(mut p) = compiled(&g, &lib) else { continue };
-        let shown = picture(&mut p);
-        is_a_picture(&shown);
-        let asked = Feeder::of_world(&mr_parts::inputs_asking(&given, &lib), &world).unwrap().asked(&given, &lib).pipeline;
-        let p = compiled(&asked, &lib).expect("opened just now");
-        let feeder = Feeder::of_world(&p.inputs(), &world).unwrap();
-        let mut p = Fed::of(p, feeder);
-        mr_parts::set_size(&mut p, SIZE).unwrap();
-        assert!(settled(&mut p) == shown, "{name}");
+        is_a_picture(&picture(&mut p));
     }
 }
 
@@ -390,7 +326,7 @@ pub(crate) fn file(cells: &[u32]) -> Vec<u8> {
 
 /// The cells of the small forest.
 pub(crate) fn cells() -> Vec<u32> {
-    let (_, world) = mr_parts::worlds().into_iter().find(|w| w.0 == OUTSIDE).unwrap();
+    let (_, world) = mr_parts::worlds().into_iter().find(|w| w.0 == WORLD).unwrap();
     let mut values = world.defaults();
     for (name, value) in SMALL {
         values[world.settings.iter().position(|s| s.name == name).unwrap()] = value;
@@ -406,8 +342,8 @@ fn lending(bytes: Vec<u8>) -> Library {
 }
 
 /// The pipeline `plain`, its world's cells of the file of node instance `kept`, its look made.
-pub(crate) fn kept(lib: &Library) -> BuiltPipeline {
-    let mut g = holding(handed(pipeline("plain")), lib);
+pub(crate) fn kept() -> BuiltPipeline {
+    let mut g = small(pipeline("plain"));
     g.instances.push(instance_of("kept", "kept_cells"));
     g.edges.iter_mut().filter(|e| e.from == end("world.cells")).for_each(|e| e.from = end("kept.cells"));
     g
@@ -418,8 +354,8 @@ pub(crate) fn kept(lib: &Library) -> BuiltPipeline {
 #[test]
 fn a_world_kept_in_a_file_is_read_through_the_host() {
     let lib = mr_parts::library();
-    let want = picture(&mut compiled(&holding(handed(pipeline("plain")), &lib), &lib).unwrap());
-    let kept = kept(&lib);
+    let want = picture(&mut compiled(&small(pipeline("plain")), &lib).unwrap());
+    let kept = kept();
     let all = file(&cells());
     assert!(picture(&mut compiled(&kept, &lending(all.clone())).unwrap()) == want);
 

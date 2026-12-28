@@ -15,9 +15,9 @@
 //! one runs. Pipelines are configured only by knobs on node instance ids; no node is named. In a
 //! shipped pipeline, whose receivers want all of the world, nothing is there for what receivers may
 //! say back over edges of the system's own.
-use mr_testing::{compiled, run_stored, pipeline_fed, unopened};
+use mr_testing::{compiled, run_stored, unopened};
 
-use mr_parts::{Fed, image::Image};
+use mr_parts::image::Image;
 use mr_core::pipeline::{Part as _, Timing};
 use mr_core::{EdgeHow, BuiltPipeline, InputRole, Options, CompiledPipeline, UnitSpec, Why};
 use mr_testing::built;
@@ -41,12 +41,6 @@ const NAMES: [&str; 5] = [
     "faces raster.place=gpu shade.place=gpu",
 ];
 
-/// `p` fed the test world with 24 edits a run.
-fn edited(mut p: Fed, world: &str) -> Fed {
-    p.feeder.set(world, "edits", 24.0).unwrap();
-    p
-}
-
 fn options(fuse: bool) -> Options {
     Options {
         fuse,
@@ -55,16 +49,16 @@ fn options(fuse: bool) -> Options {
 }
 
 /// `g` compiled; `None` where its devices cannot be opened here.
-fn compile(g: &BuiltPipeline, fuse: bool) -> Option<Result<Fed, Vec<mr_core::Invalid>>> {
+fn compile(g: &BuiltPipeline, fuse: bool) -> Option<Result<mr_testing::Running, Vec<mr_core::Invalid>>> {
     compile_of(&mr_parts::library(), g, fuse)
 }
 
 /// [`compile`] with the parts of `lib`.
-fn compile_of(lib: &mr_core::Library, g: &BuiltPipeline, fuse: bool) -> Option<Result<Fed, Vec<mr_core::Invalid>>> {
-    compiled(g, lib, options(fuse)).map(|made| made.map(mr_testing::fed).map(|p| edited(p, mr_testing::world(g))))
+fn compile_of(lib: &mr_core::Library, g: &BuiltPipeline, fuse: bool) -> Option<Result<mr_testing::Running, Vec<mr_core::Invalid>>> {
+    compiled(g, lib, options(fuse)).map(|made| made.map(|p| mr_testing::Running::by_parts(p, 24.0)))
 }
 
-fn runs(p: &mut Fed, screen: [u32; 2], n: usize) -> Vec<Image> {
+fn runs(p: &mut mr_testing::Running, screen: [u32; 2], n: usize) -> Vec<Image> {
     (0..n).map(|_| mr_testing::settled_run(p, screen).unwrap().remove(0).1).collect()
 }
 
@@ -76,7 +70,7 @@ type Grid = (String, Vec<u32>, [u32; 2]);
 
 /// One run of `p` at `screen`: the image, and the late edge observed where it holds a grid
 /// (each member, of a type of members).
-fn in_run(p: &mut Fed, screen: [u32; 2]) -> (Image, Vec<Grid>) {
+fn in_run(p: &mut mr_testing::Running, screen: [u32; 2]) -> (Image, Vec<Grid>) {
     let all = mr_testing::settled_at(p, screen).unwrap();
     let ours = |n: &str| n == SEEN || n.starts_with(&format!("{SEEN}."));
     let grids = all.iter().filter(|o| ours(&o.name)).filter_map(|o| Some((o.name.clone(), o.words.to_vec(), o.extent?))).collect();
@@ -127,7 +121,7 @@ fn a_late_edge_carries_the_previous_run() {
     // Per (pipeline family, edge, fuse), the runs of its first pipeline: the others equal them.
     let mut families: std::collections::HashMap<(String, String, bool), Vec<Image>> = Default::default();
     for name in NAMES {
-        let g = pipeline_fed(name);
+        let g = mr_testing::by_parts(&mr_testing::pipeline(name));
         let family = name.trim_end_matches(".rs").split('-').next().unwrap().to_string();
         for fuse in [true, false] {
             let Some(plain) = compile(&g, fuse) else {
@@ -157,7 +151,7 @@ fn a_late_edge_carries_the_previous_run() {
                 // A value not depending on the world is the same every run, as is one whose
                 // parts read do not change (the world's materials): carried a run late it
                 // changes nothing after the first.
-                let depending = depends(&g, mr_testing::world(&g), &g.edges[k].from.instance);
+                let depending = depends(&g, mr_testing::CELLS, &g.edges[k].from.instance);
                 let same = !depending || changes(&g, k) == Some(false);
                 if opens.contains(&k) {
                     opened += 1;
@@ -208,7 +202,7 @@ fn a_late_edge_carries_the_previous_run() {
 fn late_edges_from_one_output_each_carry_its_value() {
     let _keep = mr_core::Keep::new();
     for name in NAMES {
-        let g = pipeline_fed(name);
+        let g = mr_testing::by_parts(&mr_testing::pipeline(name));
         let Some(plain) = compile(&g, true) else {
             eprintln!("SKIPPED: {name}");
             continue;
@@ -232,7 +226,7 @@ fn late_edges_from_one_output_each_carry_its_value() {
             }
             let mut p = compile(&late, true).unwrap().unwrap_or_else(|e| panic!("{name}, {from} late: {e:?}"));
             let got = runs(&mut p, SCREEN, RUNS);
-            let same = !depends(&g, mr_testing::world(&g), &e.from.instance);
+            let same = !depends(&g, mr_testing::CELLS, &e.from.instance);
             for i in 1..RUNS {
                 let equal = got[i].matching(&plain[if same { i } else { i - 1 }]);
                 assert!(equal == 1.0, "{name}, every edge from {from} late, run {i}: {:.4} %", 100.0 * equal);
@@ -252,7 +246,7 @@ fn late_edges_from_one_output_each_carry_its_value() {
 #[test]
 fn a_late_value_read_by_a_writer_compiled_into_its_reader() {
     let lib = mr_testing::planted::bare::library();
-    let one = mr_testing::behind_the_output(&lib, &pipeline_fed("plain"), mr_testing::planted::bare::HALVED);
+    let one = mr_testing::behind_the_output(&lib, &mr_testing::by_parts(&mr_testing::pipeline("plain")), mr_testing::planted::bare::HALVED);
     let (post_id, node) = (mr_testing::shown(&one).id.as_str(), mr_testing::shown(&one).node.as_str());
     let out = one.outputs[0].1.to_string();
     // The edges into the shown node, again into the second; the one from a node, from the first.
@@ -302,7 +296,7 @@ fn a_late_value_read_by_a_writer_compiled_into_its_reader() {
 #[test]
 fn a_cycle_needs_a_timing() {
     for name in ["discover", "discover store.place=gpu walk.place=gpu disc.place=gpu shade.place=gpu"] {
-        let g = pipeline_fed(name);
+        let g = mr_testing::by_parts(&mr_testing::pipeline(name));
         let k = g.edges.iter().position(|e| e.timing == Timing::Iterated).expect("an iterated edge");
         // The cycle closed by a plain edge, the input's other edge removed.
         let mut plain = g.clone();
@@ -640,11 +634,11 @@ type Run = Vec<(String, Vec<u32>)>;
 fn values_with_no_grid_extent_are_carried_across_a_change_of_size() {
     let _keep = mr_core::Keep::new();
     for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu"] {
-        let g = pipeline_fed(name);
+        let g = mr_testing::by_parts(&mr_testing::pipeline(name));
         let sized = mr_parts::inputs_of(&g);
         let size = g.inputs.iter().find(|i| mr_parts::dimensioned(&sized).iter().any(|(n, _)| *n == i.name)).expect("an input holding the size");
         let lib = counted(&size.ty);
-        let mut late = pipeline_fed(name);
+        let mut late = mr_testing::by_parts(&mr_testing::pipeline(name));
         for (id, node) in [("c", "count"), ("a", "answer"), ("t", "take"), ("i", "item_words"), ("v", "input_words")] {
             late.instances.push(mr_testing::instance_of(id, node));
         }
@@ -665,7 +659,7 @@ fn values_with_no_grid_extent_are_carried_across_a_change_of_size() {
             let (mut g, mut lib) = (g.clone(), lib.clone());
             mr_testing::together(&mut g, &mut lib);
             let g = &g;
-            let mut p = match CompiledPipeline::compile_with(g, &lib, options(true)).map(mr_testing::fed).map(|p| edited(p, mr_testing::world(g))) {
+            let mut p = match CompiledPipeline::compile_with(g, &lib, options(true)).map(|p| mr_testing::Running::by_parts(p, 24.0)) {
                 Err(e) if unopened(&e) => return None,
                 made => made.unwrap_or_else(|e| panic!("{name}: {e:?}")),
             };

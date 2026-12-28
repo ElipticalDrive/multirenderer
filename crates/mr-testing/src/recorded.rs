@@ -74,19 +74,22 @@ pub fn recording(mut lib: Library, sources: &Sources, which: impl Fn(&ApiDecl) -
 }
 
 /// The image the first run of `g` shows, settled ([`crate::first_settled`]; its output `image`,
-/// pixels as r, g, b), the parts of each edge holding any, and the sources built: `g` compiled in
-/// [`library`] recording them, its builds waited for, the pipeline fed by `feed`, its size `size`.
+/// pixels as r, g, b), the parts of each edge holding any, and the sources built: `g` holding `world`
+/// ([`crate::planted`]) compiled in [`library`] recording them, its size `size` and what `set` sets.
 /// `None` where the device does not open here.
-pub fn image(g: &mr_core::BuiltPipeline, size: [u32; 2], feed: impl FnOnce(mr_core::CompiledPipeline) -> mr_parts::Fed) -> Option<Shown> {
+pub fn image(g: &mr_core::BuiltPipeline, size: [u32; 2], world: mr_parts::World, set: impl FnOnce(&mut mr_core::CompiledPipeline)) -> Option<Shown> {
     let sources = Sources::default();
     let options = mr_core::Options::default();
-    let p = match mr_core::CompiledPipeline::compile_with(g, &library(&sources), options) {
+    let mut lib = library(&sources);
+    let g = &crate::planting(g, &mut lib, world);
+    let p = match mr_core::CompiledPipeline::compile_with(g, &lib, options) {
         Ok(p) => p,
         Err(e) if crate::unopened(&e) => return None,
         Err(e) => panic!("{e:?}\n{g}"),
     };
     let edges = p.edges().iter().filter(|e| !e.parts.is_empty()).map(|e| (e.edge.clone(), e.parts.clone())).collect();
-    let mut p = feed(p);
+    let mut p = crate::running(p);
+    set(&mut p);
     mr_parts::set_size(&mut p, size).unwrap();
     let f = crate::first_settled(&mut p);
     let words = f.into_iter().find(|o| o.name == "image").expect("image").words;

@@ -5,14 +5,18 @@
 //! the GPU each run. Counted by `CompiledPipeline::uploaded` (bytes written from the host in a
 //! run): a run in which no value changed uploads nothing; each run's image equals that of a
 //! pipeline made anew from the same world and inputs.
-use mr_testing::unopened;
+use mr_testing::{by_hand, give, unopened};
 use std::collections::BTreeMap;
 
-use mr_core::{InputElement, Options, CompiledPipeline};
+use mr_core::{Options, CompiledPipeline};
 use mr_parts::image::Image;
 
 const RENDERER: &str = "spine walk.place=gpu prim.place=gpu shade.place=gpu";
 const SCREEN: [u32; 2] = [160, 100];
+/// The inputs of the world's parts set by hand.
+const CELLS: &str = "cells";
+const COLOURS: &str = "colours";
+const SKY: &str = "sky";
 
 /// A world as cells and their materials (no entry: empty).
 type World = BTreeMap<[i32; 3], u32>;
@@ -22,13 +26,11 @@ fn words(changes: &World) -> Vec<u32> {
     changes.iter().flat_map(|(c, &m)| [c[0] as u32, c[1] as u32, c[2] as u32, m]).collect()
 }
 
-/// A pipeline's code of the pipeline, its inputs given their first values but `world`, given as set
-/// here; `None` where the GPU cannot be opened.
+/// A pipeline holding the tests' world but for its cells, colours and sky, inputs given as set here; `None` where the GPU cannot be opened.
 struct Run {
     p: CompiledPipeline,
-    element: InputElement,
-    /// The other inputs: name, element and the words given.
-    inputs: Vec<(String, InputElement, Vec<u32>)>,
+    /// The other inputs: name and the words given.
+    inputs: Vec<(&'static str, Vec<u32>)>,
 }
 
 impl Run {
@@ -38,7 +40,8 @@ impl Run {
 
     /// A pipeline as [`Run::new`] makes it, the inputs named in `given` given those words.
     fn with(world: &World, given: &[(&str, Vec<u32>)]) -> Option<Run> {
-        let g = mr_testing::pipeline_fed(RENDERER);
+        let parts = [("world.cells", CELLS), ("world.colours", COLOURS), ("world.sky", SKY)];
+        let g = parts.iter().fold(mr_testing::pipeline(RENDERER), |g, (from, name)| by_hand(&g, from, name));
         // Built code in place from the first run: no build swapped in between runs.
         let wait = Options::default();
         let mut p = match CompiledPipeline::compile_with(&g, &mr_parts::library(), wait) {
@@ -49,38 +52,36 @@ impl Run {
             }
             Err(e) => panic!("{e:?}"),
         };
-        let mut element = None;
-        let mut inputs = vec![];
-        for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
-            if name == "world.volume" {
-                element = Some(el);
-            } else {
-                let w = given.iter().find(|g| g.0 == name).map_or(w, |g| g.1.clone());
-                p.set_input(&name, &el, w.clone()).unwrap();
-                inputs.push((name, el, w));
-            }
-        }
         mr_parts::set_size(&mut p, SCREEN).unwrap();
-        let mut run = Run { p, element: element.expect("a world input"), inputs };
+        let mut inputs = vec![];
+        for (name, part) in [(COLOURS, "materials.colours"), (SKY, "lighting.sky")] {
+            let w = given.iter().find(|g| g.0 == name).map_or_else(|| mr_testing::part_of_the_world(part), |g| g.1.clone());
+            give(&mut p, name, w.clone());
+            inputs.push((name, w));
+        }
+        // The other parts, from the world's node, are there before the runs looked at.
+        give(&mut p, CELLS, vec![]);
+        p.settled_values().unwrap();
+        let mut run = Run { p, inputs };
         run.set(world);
         Some(run)
     }
 
     /// Gives `changes` as the next run's world changes.
     fn set(&mut self, changes: &World) {
-        self.p.set_input("world.volume", &self.element, words(changes)).unwrap();
+        give(&mut self.p, CELLS, words(changes));
     }
 
     /// The words input `name` was last given.
     fn input(&self, name: &str) -> Vec<u32> {
-        self.inputs.iter().find(|i| i.0 == name).unwrap().2.clone()
+        self.inputs.iter().find(|i| i.0 == name).unwrap().1.clone()
     }
 
     /// Gives input `name` the words `w` for the next run.
     fn give(&mut self, name: &str, w: Vec<u32>) {
         let k = self.inputs.iter().position(|i| i.0 == name).unwrap();
-        self.p.set_input(name, &self.inputs[k].1, w.clone()).unwrap();
-        self.inputs[k].2 = w;
+        give(&mut self.p, name, w.clone());
+        self.inputs[k].1 = w;
     }
 
     /// One run with `changes`: its image and the bytes it uploaded.
@@ -92,11 +93,9 @@ impl Run {
     }
 }
 
-/// The first world's volume the pipeline's world source gives (all of it, as changes).
+/// The cells of the tests' world, all of them, as changes.
 fn first_world() -> World {
-    let g = mr_testing::pipeline_fed(RENDERER);
-    let inputs = mr_parts::inputs_of(&g);
-    let (_, _, w) = mr_testing::feeder(&inputs).values(&[]).into_iter().find(|v| v.0 == "world.volume").unwrap();
+    let w = mr_testing::part_of_the_world("volume");
     w.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect()
 }
 
@@ -190,8 +189,8 @@ fn inputs_crossing_to_a_device_upload_only_the_words_that_changed() {
     let world = first_world();
     let Some(mut run) = Run::new(&world) else { return };
     run.run_once(&world);
-    let colours = run.input("world.materials.colours");
-    let lighting = run.input("world.lighting.sky");
+    let colours = run.input(COLOURS);
+    let lighting = run.input(SKY);
     assert!(colours.len() >= 6 && lighting.len() >= 3, "materials and a sky to change");
     let brighter = |w: u32| (f32::from_bits(w) * 0.5 + 0.1).to_bits();
     let mut one_colour = colours.clone();
@@ -203,17 +202,16 @@ fn inputs_crossing_to_a_device_upload_only_the_words_that_changed() {
     // Name, words given, bytes the run uploads (each case leaving its words in place); one
     // changing size uploads its words whole and its count of elements.
     let cases: Vec<(&str, Vec<u32>, usize)> = vec![
-        ("world.materials.colours", colours.clone(), 0),
-        ("world.materials.colours", one_colour.clone(), 4),
-        ("world.lighting.sky", sky.clone(), 4),
-        ("world.materials.colours", more.clone(), 4 * more.len() + 4),
-        ("world.materials.colours", one_colour.clone(), 4 * one_colour.len() + 4),
+        (COLOURS, colours.clone(), 0),
+        (COLOURS, one_colour.clone(), 4),
+        (SKY, sky.clone(), 4),
+        (COLOURS, more.clone(), 4 * more.len() + 4),
+        (COLOURS, one_colour.clone(), 4 * one_colour.len() + 4),
     ];
     for (name, words, want) in cases {
         run.give(name, words.clone());
         let (image, bytes) = run.run_once(&World::new());
-        let (colours, sky) = ("world.materials.colours", "world.lighting.sky");
-        let given = [(colours, run.input(colours)), (sky, run.input(sky))];
+        let given = [COLOURS, SKY].map(|name| (name, run.input(name)));
         let Some(mut fresh) = Run::with(&world, &given) else { return };
         let (expected, _) = fresh.run_once(&world);
         eprintln!("{name} of {} words: {bytes} bytes", words.len());
@@ -264,7 +262,7 @@ fn every_api_holding_words_writes_in_place() {
 #[test]
 fn a_copy_moved_uploads_none_of_its_mesh() {
     let _keep = mr_core::Keep::new();
-    let mut g = mr_testing::pipeline_fed("mesh");
+    let mut g = mr_testing::pipeline("mesh");
     g.instances.iter_mut().find(|n| n.id == "tris").expect("the query").node = "triangle_bvh".into();
     g.inputs.push(mr_testing::input_instance("copies", "instances", &[]));
     g.edges.push(mr_testing::link("copies", "tris.instances"));
@@ -288,14 +286,14 @@ fn a_copy_moved_uploads_none_of_its_mesh() {
         (0..100).flat_map(rows).flatten().map(f32::to_bits).collect()
     };
     let compiled = || match CompiledPipeline::compile_with(&g, &mr_parts::library(), Options::default()) {
-        Ok(p) => Some(mr_testing::fed(p)),
+        Ok(p) => Some(mr_testing::running(p)),
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");
             None
         }
         Err(e) => panic!("{e:?}"),
     };
-    let one_run = |p: &mut mr_parts::Fed, given: &[(&str, &[u32])]| {
+    let one_run = |p: &mut mr_testing::Running, given: &[(&str, &[u32])]| {
         for (name, words) in given {
             let element = p.input_element(name).unwrap().clone();
             p.set_input(name, &element, words.to_vec()).unwrap();

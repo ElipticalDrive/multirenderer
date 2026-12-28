@@ -549,7 +549,7 @@ fn a_time_limit_is_the_node_s_whatever_it_runs_and_wherever() {
 fn a_node_chosen_by_a_setting_drops_the_pipeline_s_knobs_it_lacks() {
     // The plain pipeline, its rays jittered as its text would state it.
     let given = |words: &[&str]| {
-        let mut g = mr_testing::handed(mr_testing::unasked("plain"));
+        let mut g = mr_testing::unasked("plain");
         let rays = mr_testing::instance_mut(&mut g, "prim");
         (rays.node, rays.knobs) = ("jittered_rays".into(), vec![("grid".into(), 2.0), ("seed".into(), 3.0)]);
         Settings::parse(words.iter().copied())?.apply(&mut g, &mr_parts::library(), &[]).map(|_| g)
@@ -574,19 +574,21 @@ fn a_node_chosen_by_a_setting_drops_the_pipeline_s_knobs_it_lacks() {
 #[test]
 fn an_input_of_members_asked_by_its_written_name_names_its_members() {
     let mut a = mr_parts::pipeline("spine").unwrap().assembled().unwrap();
-    a.pipeline = mr_testing::handed(a.pipeline);
+    a.pipeline.inputs.push(mr_testing::input_instance("outside", "world", &[]));
+    let look = |e: &&mut mr_core::pipeline::EdgeSpec| e.from.instance == "world" && ["colours", "sky"].contains(&e.from.port.as_str());
+    a.pipeline.edges.iter_mut().filter(look).for_each(|e| e.from = mr_testing::end("outside"));
     let held = |name: &str| mr_parts::input_held(&a.pipeline, &a.library, name);
     let names = mr_parts::inputs_of(&a.pipeline).into_iter().map(|i| i.0);
-    let members: Vec<String> = names.filter(|n| n.starts_with("world.")).collect();
+    let members: Vec<String> = names.filter(|n| n.starts_with("outside.")).collect();
     assert!(members.len() > 1, "{members:?}");
-    let e = held("world").unwrap_err();
-    assert!(e.starts_with("input node `world` stands as its members"), "{e}");
+    let e = held("outside").unwrap_err();
+    assert!(e.starts_with("input node `outside` stands as its members"), "{e}");
     for m in &members {
         assert!(e.contains(&format!("`{m}`")), "{m}: {e}");
         held(m).unwrap_or_else(|e| panic!("{m}: {e}"));
     }
     assert!(held("view").is_ok());
-    assert_eq!(held("worl").unwrap_err(), "no input node `worl`");
+    assert_eq!(held("outsid").unwrap_err(), "no input node `outsid`");
 }
 
 /// The nodes shading is asked of are judged one by one against their references; that together they
@@ -600,14 +602,15 @@ fn a_shading_and_what_it_asks_give_the_picture_of_their_references() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let picture = |g: &BuiltPipeline, what: &str| {
+        let g = &mr_testing::holding(g, &lib, "glass_shell");
         let made = mr_testing::compiled(g, &lib, Options::default()).expect("the CPU").unwrap_or_else(|e| panic!("{what}: {e:?}"));
-        let mut p = mr_parts::Fed::with(made, "glass_shell").unwrap_or_else(|e| panic!("{what}: {e}"));
+        let mut p = mr_testing::running(made);
         mr_parts::set_size(&mut p, SCREEN).unwrap();
         let words = mr_testing::first_settled(&mut p).into_iter().find(|o| o.name == "image").expect("image").words.to_vec();
         words.into_iter().map(f32::from_bits).collect::<Vec<_>>()
     };
     for asked in ["spine", "spine view.occlusion=1", "spine view.bounces=1", "spine view.bounces=1 view.transparency=1", "spine-transparency view.transparency=1 view.textures=1"] {
-        let g = mr_testing::pipeline_fed(&format!("{asked} {SEEN}"));
+        let g = mr_testing::pipeline(&format!("{asked} {SEEN}"));
         let mut plain = g.clone();
         let mut placed = 0;
         for id in ["shade", "surface", "direct", "side", "arriving"] {

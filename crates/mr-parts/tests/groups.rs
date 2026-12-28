@@ -799,7 +799,13 @@ fn a_status_tells_the_joining_parts() {
 #[test]
 fn a_world_put_together_by_a_group_compiles_as_one_that_comes_whole() {
     let lib = mr_parts::library();
-    let shipped = mr_testing::pipeline_fed("spine");
+    // Its world an input whole, in place of the nodes making it and its day.
+    let mut shipped = mr_testing::pipeline("spine");
+    let making = |id: &str| ["world", "day"].contains(&id);
+    shipped.instances.retain(|n| !making(&n.id));
+    shipped.edges.retain(|e| !making(&e.to.instance));
+    shipped.edges.iter_mut().filter(|e| making(&e.from.instance)).for_each(|e| e.from = mr_testing::end("world"));
+    shipped.inputs.push(mr_testing::input_instance("world", "world", &[]));
     let at = shipped.inputs.iter().position(|i| i.ty == "world").expect("its world");
     let world = shipped.inputs[at].name.clone();
     let port = mr_core::input::stored_type(&lib, "world").unwrap();

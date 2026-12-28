@@ -10,7 +10,7 @@
 //! (`CHILD` says what to serve). Names no node: a crash is injected by wrapping a node instance's
 //! node found from the pipeline.
 use mr_testing::planted::within;
-use mr_testing::{around::around, compiled, opened, pipeline_fed, outputs_at, sized};
+use mr_testing::{SettledShot as _, around::around, compiled, opened, pipeline, outputs_at, sized};
 use std::{
     env, fs,
     path::PathBuf,
@@ -84,7 +84,7 @@ fn crashing(make: MakeNode, crash: String) -> MakeNode {
 
 /// The pipeline a worker serves: pipeline `name`, its first node crashing as `crash` says if given.
 fn make(name: &str, crash: Option<&str>) -> Result<CompiledPipeline, Vec<Invalid>> {
-    let (mut g, mut lib) = (pipeline_fed(name), mr_parts::library());
+    let (mut g, mut lib) = (pipeline(name), mr_parts::library());
     let Some(crash) = crash else {
         return compiled(&g, &lib, Options::default()).unwrap();
     };
@@ -148,10 +148,10 @@ fn knobs() -> Vec<(String, String, f64)> {
 fn on_threads(names: &[&'static str]) -> Vec<(&'static str, Vec<Shot>)> {
     names
         .iter()
-        .filter(|name| compiled(&pipeline_fed(name), &mr_parts::library(), Options::default()).is_some())
+        .filter(|name| compiled(&pipeline(name), &mr_parts::library(), Options::default()).is_some())
         .map(|&name| {
             let r = RendererThread::start(name, move || make(name, None));
-            let shots = (0..RUNS).map(|_| r.shoot_with(knobs(), sized(&pipeline_fed("spine"), SCREEN), true).wait().unwrap()).collect();
+            let shots = (0..RUNS).map(|_| r.settled_shot(knobs(), sized(&pipeline("spine"), SCREEN)).unwrap()).collect();
             (name, shots)
         })
         .collect()
@@ -161,10 +161,11 @@ fn on_threads(names: &[&'static str]) -> Vec<(&'static str, Vec<Shot>)> {
 fn a_worker_gives_what_a_thread_gives() {
     let expected = on_threads(&["spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "faces raster.place=gpu shade.place=gpu"]);
     let workers: Vec<Worker> = expected.iter().map(|(name, _)| start(name)).collect();
+    workers.iter().for_each(|w| _ = w.settled_shot(knobs(), sized(&pipeline("spine"), SCREEN)).unwrap());
     // Every shot asked before any is waited for: the workers run side by side.
     let asked: Vec<Vec<_>> = workers
         .iter()
-        .map(|w| (0..RUNS).map(|_| w.shoot_with(knobs(), sized(&pipeline_fed("spine"), SCREEN), true)).collect())
+        .map(|w| (0..RUNS).map(|_| w.shoot_with(knobs(), sized(&pipeline("spine"), SCREEN), true)).collect())
         .collect();
     for ((name, expected), asked) in expected.iter().zip(asked) {
         for (i, (reply, expected)) in asked.into_iter().zip(expected).enumerate() {
@@ -185,7 +186,7 @@ fn an_output_not_given_as_asked_comes_as_words_with_the_reason() {
     let name = "spine";
     let mut renderers: [Box<dyn Isolated>; 2] = [Box::new(RendererThread::start(name, move || make(name, None))), Box::new(start(name))];
     let shown = |r: &dyn Isolated| {
-        let shot = r.shoot_with(vec![], sized(&pipeline_fed("spine"), SCREEN), true).wait().unwrap();
+        let shot = r.settled_shot(vec![], sized(&pipeline("spine"), SCREEN)).unwrap();
         let [o] = &shot.outputs.unwrap()[..] else { panic!("one output") };
         o.clone()
     };
@@ -212,13 +213,13 @@ fn an_output_not_given_as_asked_comes_as_words_with_the_reason() {
 /// go taken again), and after the worker is killed; what was not opened by then is refused.
 #[test]
 fn a_workers_output_is_opened_here_and_stays_while_held() {
-    if compiled(&pipeline_fed(ON_GPU), &mr_parts::library(), Options::default()).is_none() {
+    if compiled(&pipeline(ON_GPU), &mr_parts::library(), Options::default()).is_none() {
         return eprintln!("SKIPPED: no device opens");
     }
     let (thread, worker) = (RendererThread::start(ON_GPU, move || make(ON_GPU, None)), start(ON_GPU));
     let shown = |r: &dyn Isolated, one_run: usize| {
-        let view = pipeline_fed(&format!("spine view.shift=-0.{}", one_run + 1));
-        let shot = r.shoot_with(vec![], sized(&view, SCREEN), true).wait().unwrap();
+        let view = pipeline(&format!("spine view.shift=-0.{}", one_run + 1));
+        let shot = r.settled_shot(vec![], sized(&view, SCREEN)).unwrap();
         let [o] = &shot.outputs.unwrap()[..] else { panic!("one output") };
         o.clone()
     };
@@ -263,14 +264,14 @@ fn a_workers_output_is_opened_here_and_stays_while_held() {
 /// so too; what was given before, still held, keeps its value in memory of its own.
 #[test]
 fn shared_outputs_are_given_on_after_another_pipeline_is_taken() {
-    if compiled(&pipeline_fed(ON_GPU), &mr_parts::library(), Options::default()).is_none() {
+    if compiled(&pipeline(ON_GPU), &mr_parts::library(), Options::default()).is_none() {
         return eprintln!("SKIPPED: no device opens");
     }
-    let shown = pipeline_fed(ON_GPU).outputs[0].0.clone();
-    let mut other = pipeline_fed(&format!("{ON_GPU} view_reach.distance=4"));
+    let shown = pipeline(ON_GPU).outputs[0].0.clone();
+    let mut other = pipeline(&format!("{ON_GPU} view_reach.distance=4"));
     mr_testing::show(&mut other, "hits", "prim.hits");
     let on_thread = || -> Box<dyn Isolated> { Box::new(RendererThread::start(ON_GPU, || make(ON_GPU, Some("wait")))) };
-    let shot = |r: &dyn Isolated| r.shoot_with(vec![], sized(&pipeline_fed("spine"), SCREEN), true).wait().unwrap();
+    let shot = |r: &dyn Isolated| r.settled_shot(vec![], sized(&pipeline("spine"), SCREEN)).unwrap();
     // The words of each run: the pipeline's, and two of the one taken, which shows two.
     let words = on_thread();
     let before = shot(&*words).outputs.unwrap();
@@ -325,17 +326,17 @@ fn a_dying_worker_leaves_the_rest_going_on() {
     missing.stdout(Stdio::null());
     let missing = Worker::start("missing", missing, "");
 
-    let instance = pipeline_fed(healthy_name).instances[0].id.clone();
+    let instance = pipeline(healthy_name).instances[0].id.clone();
     let mut failures = vec![];
     for (kind, w) in &dying {
-        let f = w.shoot_with(vec![], sized(&pipeline_fed("spine"), SCREEN), true).wait().expect_err("a dead worker gave a shot");
+        let f = w.settled_shot(vec![], sized(&pipeline("spine"), SCREEN)).expect_err("a dead worker gave a shot");
         println!("{kind}: {f}");
         assert_eq!(f.at, "the worker process", "{kind}");
         assert!(f.reason.starts_with("ended ("), "{kind}: {f}");
         failures.push(f);
     }
     // A crash the worker contains is its pipeline's failure, naming the node; the worker lives.
-    let shot = contained.shoot_with(vec![], sized(&pipeline_fed("spine"), SCREEN), true).wait().unwrap();
+    let shot = contained.settled_shot(vec![], sized(&pipeline("spine"), SCREEN)).unwrap();
     let in_instance = shot.outputs.expect_err("a crash gave values");
     println!("contained: {in_instance}");
     assert!(in_instance.at.starts_with(&instance) && in_instance.reason.contains("injected crash"));
@@ -349,13 +350,14 @@ fn a_dying_worker_leaves_the_rest_going_on() {
     println!("missing: {not_started}");
     assert!(not_started.reason.starts_with("cannot be started"));
 
+    healthy.settled_shot(knobs(), sized(&pipeline("spine"), SCREEN)).unwrap();
     // Each stays failed with the same failure; the healthy one gives every run as on a thread.
     for expected in expected {
-        let shot = healthy.shoot_with(knobs(), sized(&pipeline_fed("spine"), SCREEN), true);
+        let shot = healthy.shoot_with(knobs(), sized(&pipeline("spine"), SCREEN), true);
         for ((_, w), f) in dying.iter().zip(&failures) {
-            assert_eq!(w.shoot_with(vec![], sized(&pipeline_fed("spine"), SCREEN), true).wait(), Err(f.clone()));
+            assert_eq!(w.settled_shot(vec![], sized(&pipeline("spine"), SCREEN)), Err(f.clone()));
         }
-        let again = contained.shoot_with(vec![], sized(&pipeline_fed("spine"), SCREEN), true).wait().unwrap().outputs;
+        let again = contained.settled_shot(vec![], sized(&pipeline("spine"), SCREEN)).unwrap().outputs;
         assert_eq!(again, Err(in_instance.clone()));
         assert_eq!(invalid.shoot(vec![], false).wait(), Err(not_made.clone()));
         assert_eq!(leaving.shoot(vec![], false).wait(), Err(left.clone()));
@@ -364,7 +366,7 @@ fn a_dying_worker_leaves_the_rest_going_on() {
     }
     // Started anew, the pipeline runs.
     let anew = start(healthy_name);
-    assert_eq!(anew.shoot_with(knobs(), sized(&pipeline_fed("spine"), SCREEN), true).wait().unwrap().outputs, expected[0].outputs);
+    assert_eq!(anew.settled_shot(knobs(), sized(&pipeline("spine"), SCREEN)).unwrap().outputs, expected[0].outputs);
 }
 
 /// The directory whose files make a `triggered` worker fail: `panic` and `kill` (its node
@@ -406,7 +408,7 @@ fn triggered_node(make: MakeNode) -> MakeNode {
 
 /// The pipeline of the renderer named `name`, its node instance `prim` triggered, compiled unfused.
 fn triggered(name: &str) -> Result<CompiledPipeline, Unmade> {
-    let (mut g, mut lib) = (pipeline_fed(name), mr_parts::library());
+    let (mut g, mut lib) = (pipeline(name), mr_parts::library());
     let rays = mr_testing::rays(&g).id.clone();
     let at = g.instances.iter().position(|n| n.id == rays).unwrap();
     let make = lib.listed(&g.instances[at].node).unwrap().1.clone();
@@ -421,11 +423,16 @@ fn triggered(name: &str) -> Result<CompiledPipeline, Unmade> {
 
 type Runs = Vec<Vec<mr_core::compile::Output>>;
 
+/// The pipeline looked at from elsewhere: every node seeing runs, where a still world's need not.
+fn moved() -> mr_core::BuiltPipeline {
+    pipeline(&format!("{MEDIUM} view.shift=-0.1"))
+}
+
 /// The next [`RUNS`] runs of a renderer.
 fn runs(r: &dyn Isolated) -> Runs {
     (0..RUNS)
         .map(|i| {
-            let shot = r.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait().unwrap_or_else(|f| panic!("run {i}: {f}"));
+            let shot = r.settled_shot(vec![], sized(&pipeline(MEDIUM), SCREEN)).unwrap_or_else(|f| panic!("run {i}: {f}"));
             shot.outputs.unwrap_or_else(|f| panic!("run {i}: {f}"))
         })
         .collect()
@@ -435,7 +442,7 @@ fn runs(r: &dyn Isolated) -> Runs {
 fn a_restarted_worker_starts_over_with_its_knobs() {
     // The spine shaded through a medium: shadow rays and shafts, two nodes with knobs.
     let name = "spine-lit-medium view.extent=1";
-    if compiled(&pipeline_fed(name), &mr_parts::library(), Options::default()).is_none() {
+    if compiled(&pipeline(name), &mr_parts::library(), Options::default()).is_none() {
         return;
     }
     let dir = mr_testing::Scratch::new("restart");
@@ -474,19 +481,19 @@ fn a_restarted_worker_starts_over_with_its_knobs() {
 
     // A crash the worker contains.
     set("panic", true);
-    let failure = w.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait().unwrap().outputs.expect_err("a crash gave values");
+    let failure = w.settled_shot(vec![], sized(&moved(), SCREEN)).unwrap().outputs.expect_err("a crash gave values");
     set("panic", false);
-    assert_eq!(w.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait().unwrap().outputs, Err(failure));
+    assert_eq!(w.settled_shot(vec![], sized(&moved(), SCREEN)).unwrap().outputs, Err(failure));
     assert_eq!(w.restart().wait().map(|r| (r.refused, r.compiled)), Ok((vec![], None)));
     assert_eq!(runs(&w), one, "after a contained crash");
 
     // The process killed in the run of a shot setting a knob.
     set("kill", true);
-    let failure = w.shoot_with(vec![second.clone()], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait().expect_err("a killed worker answered");
+    let failure = w.settled_shot(vec![second.clone()], sized(&moved(), SCREEN)).expect_err("a killed worker answered");
     set("kill", false);
     println!("killed: {failure}");
     assert_eq!(failure.at, "the worker process");
-    assert_eq!(w.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait(), Err(failure));
+    assert_eq!(w.settled_shot(vec![], sized(&moved(), SCREEN)), Err(failure));
     assert_eq!(runs(&beside), alone_next(name, 1));
     let restarted = w.restart().wait().unwrap();
     assert!(restarted.refused.is_empty() && restarted.compiled.is_some_and(|why| why.contains("ended (")));
@@ -502,14 +509,14 @@ fn a_restarted_worker_starts_over_with_its_knobs() {
 
     // A restart that cannot compile, the process gone.
     set("kill", true);
-    w.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait().expect_err("a killed worker answered");
+    w.settled_shot(vec![], sized(&moved(), SCREEN)).expect_err("a killed worker answered");
     set("kill", false);
     set("invalid", true);
     for _ in 0..2 {
         let failure = w.restart().wait().expect_err("restarted what cannot be compiled");
         println!("restart: {failure}");
         assert!(failure.reason.contains("no_such_node"), "{failure}");
-        assert_eq!(w.shoot_with(vec![], sized(&pipeline_fed(MEDIUM), SCREEN), true).wait(), Err(failure));
+        assert_eq!(w.settled_shot(vec![], sized(&moved(), SCREEN)), Err(failure));
     }
     set("invalid", false);
     assert_eq!(w.restart().wait().map(|r| r.refused), Ok(vec![]));
@@ -524,7 +531,7 @@ fn a_restarted_worker_starts_over_with_its_knobs() {
 #[test]
 fn a_hanging_worker_is_restarted_and_dropped() {
     let name = "spine";
-    if compiled(&pipeline_fed(name), &mr_parts::library(), Options::default()).is_none() {
+    if compiled(&pipeline(name), &mr_parts::library(), Options::default()).is_none() {
         return;
     }
     let dir = mr_testing::Scratch::new("hanging");
@@ -536,7 +543,7 @@ fn a_hanging_worker_is_restarted_and_dropped() {
         .stdout(Stdio::null());
     let at = dir.to_path_buf();
     let test = move || {
-        let shot = |w: &Worker| w.shoot_with(vec![], sized(&pipeline_fed(name), SCREEN), true);
+        let shot = |w: &Worker| w.shoot_with(vec![], sized(&pipeline(name), SCREEN), true);
         let hang = |w: &Worker| {
             fs::write(at.join("hang"), "").unwrap();
             let asked = [shot(w), shot(w)];
@@ -578,14 +585,14 @@ fn a_hanging_worker_is_restarted_and_dropped() {
 #[test]
 fn a_restarted_worker_has_its_inputs() {
     let name = "spine";
-    if compiled(&pipeline_fed(name), &mr_parts::library(), Options::default()).is_none() {
+    if compiled(&pipeline(name), &mr_parts::library(), Options::default()).is_none() {
         return;
     }
     let mut w = start(name);
-    let outputs = |w: &Worker| w.shoot(vec![], true).wait().unwrap().outputs.unwrap();
+    let outputs = |w: &Worker| w.settled_shot(vec![], vec![]).unwrap().outputs.unwrap();
     let plain = outputs(&w);
-    let mut asked = sized(&pipeline_fed("spine"), SCREEN);
-    asked.push((mr_testing::input_of(&pipeline_fed("spine"), "camera data").into(), InputElement::of("camera data", &[]), vec![1]));
+    let mut asked = sized(&pipeline("spine"), SCREEN);
+    asked.push((mr_testing::input_of(&pipeline("spine"), "camera data").into(), InputElement::of("camera data", &[]), vec![1]));
     assert_eq!(w.shoot_with(vec![], asked, false).wait().unwrap().refused.len(), 1);
     let set = outputs(&w);
     assert_ne!(set, plain, "the inputs do not show");
@@ -622,9 +629,13 @@ fn statuses(name: &'static str, what: &str, crash: Option<&'static str>) -> (Sta
     let thread = RendererThread::start(name, move || make(name, crash));
     let worker = start(what);
     for _ in 0..RUNS {
-        let (a, b) = (thread.shoot_with(vec![], sized(&pipeline_fed("spine"), SCREEN), true), worker.shoot_with(vec![], sized(&pipeline_fed("spine"), SCREEN), true));
-        assert_eq!(a.wait().map(|s| s.outputs.is_ok()), b.wait().map(|s| s.outputs.is_ok()), "{what}");
+        let (a, b) = (thread.settled_shot(vec![], sized(&pipeline("spine"), SCREEN)), worker.settled_shot(vec![], sized(&pipeline("spine"), SCREEN)));
+        assert_eq!(a.map(|s| s.outputs.is_ok()), b.map(|s| s.outputs.is_ok()), "{what}");
     }
+    // A run in which something ran: the world still, one of another view.
+    let moved = sized(&pipeline("spine view.shift=-0.1"), SCREEN);
+    let (a, b) = (thread.shoot_with(vec![], moved.clone(), true), worker.shoot_with(vec![], moved, true));
+    assert_eq!(a.wait().map(|s| s.outputs.is_ok()), b.wait().map(|s| s.outputs.is_ok()), "{what}, moved");
     let (a, b) = (thread.status().wait().unwrap(), worker.status().wait().unwrap());
     (steady(a), steady(b))
 }
@@ -633,12 +644,12 @@ fn statuses(name: &'static str, what: &str, crash: Option<&'static str>) -> (Sta
 fn a_worker_reports_what_a_thread_reports() {
     let mut listed_builds = false;
     for name in ["plain", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "faces raster.place=gpu shade.place=gpu"] {
-        if compiled(&pipeline_fed(name), &mr_parts::library(), Options::default()).is_none() {
+        if compiled(&pipeline(name), &mr_parts::library(), Options::default()).is_none() {
             continue;
         }
         let (thread, worker) = statuses(name, &format!("{name} wait"), Some("wait"));
         assert_eq!(thread, worker, "{name}: the status of a worker is that of a thread");
-        let g = pipeline_fed(name);
+        let g = pipeline(name);
         assert!(thread.made && thread.failure.is_none(), "{name}: {:?}", thread.failure);
         // An edge of a type of members is shown once per member held, named for it.
         let shown = |e: &mr_core::pipeline::EdgeSpec| {
@@ -681,7 +692,7 @@ fn a_worker_reports_the_failure_of_its_pipeline_as_a_thread_does() {
 /// [`MEDIUM`]'s pipeline, a history of its picture put behind it as its output, its picture
 /// itself shown as `bare`.
 fn with_history() -> mr_core::BuiltPipeline {
-    let mut g = pipeline_fed(MEDIUM);
+    let mut g = pipeline(MEDIUM);
     let (name, from) = g.outputs[0].clone();
     let view = mr_testing::input_of(&g, "camera data").to_string();
     let mut history = mr_testing::instance_of("history", "temporal_accumulate");
@@ -700,21 +711,21 @@ fn with_history() -> mr_core::BuiltPipeline {
 /// Restarted, it is made again of the pipeline that took over last.
 #[test]
 fn a_running_renderer_takes_another_pipeline() {
-    let r = || compiled(&pipeline_fed(MEDIUM), &mr_parts::library(), Options::default());
+    let r = || compiled(&pipeline(MEDIUM), &mr_parts::library(), Options::default());
     if r().is_none() {
         return;
     }
     let thread = RendererThread::start("thread", || make(MEDIUM, Some("wait")));
     let worker = start(&format!("{MEDIUM} wait"));
     let [mut thread, mut worker]: [Box<dyn Isolated>; 2] = [Box::new(thread), Box::new(worker)];
-    let given = sized(&pipeline_fed(MEDIUM), SCREEN);
-    let view = mr_testing::input_of(&pipeline_fed(MEDIUM), "camera data").to_string();
+    let given = sized(&pipeline(MEDIUM), SCREEN);
+    let view = mr_testing::input_of(&pipeline(MEDIUM), "camera data").to_string();
     let run = |r: &dyn Isolated, steps: f64| -> Shot {
         r.shoot_with(vec![("shafts".into(), "steps".into(), steps)], vec![], true).wait().unwrap()
     };
     let mut all = vec![];
     for r in [&mut thread, &mut worker] {
-        r.shoot_with(vec![], given.clone(), true).wait().unwrap();
+        r.settled_shot(vec![], given.clone()).unwrap();
         let mut shots = vec![];
         r.take_pipeline(&with_history()).wait().unwrap().unwrap();
         let first = run(&**r, 8.0);

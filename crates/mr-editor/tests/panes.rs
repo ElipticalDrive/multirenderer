@@ -561,7 +561,7 @@ fn no_glyph_of_a_mark_is_written_where_the_marks_are_drawn() {
 
 /// The command observing the plain pipeline's hits under the name `hits`.
 fn observing() -> String {
-    let g = mr_testing::pipeline_fed("plain");
+    let g = mr_testing::pipeline("plain");
     let edge = mr_testing::edge_between(&g, &mr_testing::rays(&g).id, &mr_testing::shown(&g).id);
     format!("observe {} {} hits", edge.from, edge.to)
 }

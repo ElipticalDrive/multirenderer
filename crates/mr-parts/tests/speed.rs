@@ -7,7 +7,7 @@
 //! write; another machine's or circumstance's entries are not compared. Records are made in the
 //! test, never written to disk. Names no node: the technique is found by its meaning to the checks
 //! (its type's metadata).
-use mr_testing::{around::around, pipeline_fed};
+use mr_testing::{around::around, pipeline};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 
@@ -52,7 +52,7 @@ impl Clock for Planted {
 /// one whose calls cost [`Ticks::cost`] each.
 fn planted() -> (&'static str, Planting) {
     let lib = mr_parts::library();
-    let pipeline = pipeline_fed(RENDERER);
+    let pipeline = pipeline(RENDERER);
     let name = pipeline
         .instances
         .iter()
@@ -109,7 +109,7 @@ fn rest(i: u64, r: Rest) -> u64 {
 /// What the run measures, as `time` says it.
 fn what(circumstance: &str) -> What {
     What {
-        compiled: speed::identity(&pipeline_fed(RENDERER).to_string()),
+        compiled: speed::identity(&pipeline(RENDERER).to_string()),
         name: RENDERER.into(),
         knobs: String::new(),
         sizes: "the graph's own size".into(),
@@ -129,8 +129,8 @@ fn under(machine: &str) -> Under {
 /// frame.
 fn frame_times(planting: &Planting, cost: u64, r: Rest) -> (Vec<f64>, u64) {
     let Planting { lib, ticks } = planting;
-    let g = mr_testing::without(&pipeline_fed(RENDERER), lib, mr_core::compile::SKIP_UNCHANGED.name);
-    let mut fed = CompiledPipeline::compile_with(&g, lib, Options { fuse: false, ..Options::default() }).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
+    let g = mr_testing::without(&pipeline(RENDERER), lib, mr_core::compile::SKIP_UNCHANGED.name);
+    let mut fed = CompiledPipeline::compile_with(&g, lib, Options { fuse: false, ..Options::default() }).map(mr_testing::running).unwrap_or_else(|e| panic!("{e:?}"));
     ticks.cost.store(cost, SeqCst);
     let circumstance = Circumstance { renderer: RENDERER.into(), size: "own".into(), name: "planted".into() };
     let mut pacer = Pacer::new(None, None, circumstance).unwrap();

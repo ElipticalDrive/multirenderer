@@ -82,7 +82,7 @@ mr_core::parts! {
         Dueted = "dueted", HalfA = "half_a", HalfB = "half_b", Tight = "tight", Loose = "loose",
         Unmade = "unmade", Dull = "dull", Glinting = "glinting", Bright = "bright", Half = "half",
         CounterShows = "counter_shows", Cells = "cells", Sevens = "sevens", Rowed = "rowed",
-        FedRuns = "in_run", Passed = "passed", Glows = "glows", PlusEnding = "plus_ending",
+        Runs = "in_run", Passed = "passed", Glows = "glows", PlusEnding = "plus_ending",
         StillA = "still_a", StillB = "still_b", Spread = "spread", SpeaksKept = "speaks_kept",
         Speaks = "speaks", AnswersShone = "answers_shone", Answers = "answers",
         AsksBeside = "asks_beside", BothSteps = "both_steps", Halves = "halves",
@@ -1129,7 +1129,7 @@ fn library() -> Library {
         (Planted::Dull.name(), mr_core::node_maker(move || dull.clone())),
         (Planted::Glinting.name(), mr_core::node_maker(move || glinting.clone())),
         (Planted::Seen.name(), mr_core::node_maker(move || seen.clone())),
-        (Planted::FedRuns.name(), mr_core::node_maker(move || in_run.clone())),
+        (Planted::Runs.name(), mr_core::node_maker(move || in_run.clone())),
         (Planted::Piecewise.name(), mr_core::node_maker(move || piecewise.clone())),
         (Planted::Shining.name(), mr_core::node_maker(move || shining.clone())),
         (Planted::Paired.name(), mr_core::node_maker(move || paired.clone())),
@@ -2911,7 +2911,7 @@ fn an_input_holds_what_the_compiled_pipeline_holds_beside_a_work_group() {
     pieces.read(In::numbers, cut.pieces);
     let joined = s.add(generic::Join).named("joined");
     joined.pieces(pieces.out(Out::more));
-    let more = s.add(Planted::FedRuns).named("more");
+    let more = s.add(Planted::Runs).named("more");
     more.read(In::numbers, joined.whole);
     more.read(In::camera, s.input("camera data").named("cam"));
     s.output(more.out(Out::more)).named("o");

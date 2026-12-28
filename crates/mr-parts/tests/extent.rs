@@ -5,7 +5,7 @@
 //! reader of lights without it gives, naming the output and the edges.
 use mr_core::{BuiltPipeline, Options, CompiledPipeline, Why};
 use mr_core::pipeline::InstanceSpec;
-use mr_testing::{edge_mut, end, instance_of, pipeline_fed};
+use mr_testing::{edge_mut, end, instance_of, pipeline};
 
 const SCREEN: [u32; 2] = [64, 40];
 
@@ -38,7 +38,7 @@ fn sunlit(g: &BuiltPipeline) -> BuiltPipeline {
     let knobs = [("hour", 10.0), ("latitude", 45.0), ("sun_size", 0.3)].map(|(k, v)| (k.to_string(), v)).to_vec();
     g.instances.push(InstanceSpec { knobs, ..instance_of("sun", "day_light") });
     for reader in ["share", "direct", "side"] {
-        edge_mut(&mut g, "world", &format!("{reader}.lights")).from = end("sun.lights");
+        edge_mut(&mut g, "day.lights", &format!("{reader}.lights")).from = end("sun.lights");
     }
     g
 }
@@ -54,8 +54,9 @@ fn one_ray(n: &mut InstanceSpec) {
 /// not here.
 fn third(g: &BuiltPipeline, world: &str) -> Option<Vec<u32>> {
     let options = Options { ..Default::default() };
-    let compiled_pipeline = mr_testing::compiled(g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
-    let mut fed = mr_parts::Fed::with(compiled_pipeline, world).unwrap();
+    let lib = mr_parts::library();
+    let compiled_pipeline = mr_testing::compiled(&mr_testing::holding(g, &lib, world), &lib, options)?.unwrap_or_else(|e| panic!("{e:?}"));
+    let mut fed = mr_testing::running(compiled_pipeline);
     mr_parts::set_size(&mut fed, SCREEN).unwrap();
     fed.run_settled().unwrap();
     fed.run_settled().unwrap();
@@ -65,7 +66,7 @@ fn third(g: &BuiltPipeline, world: &str) -> Option<Vec<u32>> {
 /// The words of the third run of `g`, each taken settled.
 fn third_fed(g: &BuiltPipeline) -> Vec<u32> {
     let p = CompiledPipeline::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
-    let mut fed = mr_testing::fed(p);
+    let mut fed = mr_testing::running(p);
     mr_parts::set_size(&mut fed, SCREEN).unwrap();
     fed.run_settled().unwrap();
     fed.run_settled().unwrap();
@@ -75,7 +76,7 @@ fn third_fed(g: &BuiltPipeline) -> Vec<u32> {
 #[test]
 fn rays_across_lights_made_without_the_extent_shade_as_one_ray_each_bit_for_bit() {
     let _keep = mr_core::Keep::new();
-    let soft = pipeline_fed("spine view.extent=1");
+    let soft = pipeline("spine view.extent=1");
     assert!(asks_extent(&soft), "the soft pipeline asks the extent");
     let without = asking(&soft, false);
     // One ray towards each light's centre, by another node.
@@ -97,10 +98,10 @@ fn rays_across_lights_made_without_the_extent_shade_as_one_ray_each_bit_for_bit(
 fn a_view_asking_the_extent_is_refused_for_a_pipeline_holding_a_hard_reader() {
     let lib = mr_parts::library();
     // The spine, each light's share found by one ray.
-    let mut hard = pipeline_fed("spine");
+    let mut hard = pipeline("spine");
     one_ray(mr_testing::instance_mut(&mut hard, "share"));
     // A medium's shares found so, those of the surfaces behind it by rays across the lights.
-    let mut medium = pipeline_fed("spine-lit-medium");
+    let mut medium = pipeline("spine-lit-medium");
     medium.instances.push(instance_of("beams", ""));
     one_ray(mr_testing::instance_mut(&mut medium, "beams"));
     let read: Vec<_> = medium.edges.iter().filter(|e| e.to.instance == "share").cloned().collect();

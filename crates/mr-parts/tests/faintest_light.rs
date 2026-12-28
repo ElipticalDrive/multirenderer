@@ -6,18 +6,18 @@
 //! refused by name.
 use mr_core::pipeline::AppliesTo as _;
 use mr_core::{Options, CompiledPipeline, pipeline::Settings};
-use mr_testing::{compiled, pipeline_fed, all_on_gpu, instance_mut, set_field};
+use mr_testing::{compiled, pipeline, all_on_gpu, instance_mut, set_field};
 
 const SIZE: [u32; 2] = [64, 40];
 
 /// The world's lights, as the input node of the world's member.
-const LIGHTS: &str = "world.lighting.lights";
+const LIGHTS: &str = "lamps";
 
 /// The pipeline of `name` looking down on the tests' world, whose lights count down to `stops`
 /// below white, on the GPU where `gpu`;
 /// `None` where its device does not open.
 fn compiled_pipeline(name: &str, stops: u32, gpu: bool) -> Option<CompiledPipeline> {
-    let mut g = pipeline_fed(name);
+    let mut g = pipeline(name);
     let eye = [("x", 16.0), ("y", 14.0), ("z", -4.0), ("tx", 16.0), ("ty", 0.0), ("tz", 14.0)];
     for (field, value) in eye {
         set_field(&mut g, "view", field, Some(value));
@@ -27,20 +27,19 @@ fn compiled_pipeline(name: &str, stops: u32, gpu: bool) -> Option<CompiledPipeli
         all_on_gpu(&mut g);
     }
     let options = Options::default();
+    let g = mr_testing::by_hand(&g, "day.lights", LIGHTS);
     compiled(&g, &mr_parts::library(), options).map(|p| p.unwrap_or_else(|e| panic!("{name}: {e:?}")))
 }
 
 /// The channels of the picture of `p` under a point light of strength 2 at (10, 4, 9), low over
 /// the floor of the tests' world: at 2^-6 it counts up to sqrt(128) from it.
 fn picture(p: CompiledPipeline) -> Vec<f32> {
-    let mut fed = mr_parts::Fed::with(p, mr_testing::tests_world()).unwrap_or_else(|e| panic!("{e}"));
+    let mut fed = mr_testing::running(p);
     mr_parts::set_size(&mut fed, SIZE).unwrap();
-    fed.feeder.feed(&mut fed.compiled).unwrap_or_else(|e| panic!("{e}"));
     let light: [f32; 7] = [10.0, 4.0, 9.0, 1.0, 1.0, 1.0, 2.0];
     let words = std::iter::once(0).chain(light.map(f32::to_bits)).chain([0; 11]).collect();
-    let element = fed.compiled.input_element(LIGHTS).unwrap_or_else(|e| panic!("{e}: {:?}", fed.compiled.inputs())).clone();
-    fed.compiled.set_input(LIGHTS, &element, words).unwrap_or_else(|e| panic!("{e}"));
-    let out = fed.compiled.next_values().unwrap_or_else(|e| panic!("{e}"));
+    mr_testing::give(&mut fed, LIGHTS, words);
+    let out = fed.run_settled().unwrap_or_else(|e| panic!("{e}"));
     let image = out.into_iter().find(|o| o.name == "image").expect("an output image");
     image.words.iter().map(|w| f32::from_bits(*w)).collect()
 }
@@ -86,11 +85,11 @@ fn the_knob_set_while_running_shows_as_compiled_at_its_value() {
 #[test]
 fn an_input_nobody_connects_and_the_name_it_had_are_refused() {
     let lib = mr_parts::library();
-    let mut g = pipeline_fed("spine");
+    let mut g = pipeline("spine");
     g.edges.retain(|e| (e.to.instance.as_str(), e.to.port.as_str()) != ("side", "faintest"));
     let e = CompiledPipeline::compile_with(&g, &lib, Options::default()).err().expect("refused");
     assert!(e.iter().any(|e| e.to_string().contains("side") && e.reason.contains("`faintest`")), "{e:?}");
-    let mut g = pipeline_fed("spine");
+    let mut g = pipeline("spine");
     Settings::parse(["view.faintest_light=8"]).unwrap().apply(&mut g, &lib, &[]).unwrap();
     let e = CompiledPipeline::compile_with(&g, &lib, Options::default()).err().expect("refused");
     assert!(e.iter().any(|e| e.to_string().contains("view") && e.reason.contains("faintest_light")), "{e:?}");

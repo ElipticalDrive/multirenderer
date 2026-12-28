@@ -174,7 +174,7 @@ fn a_function_without_native_code_is_passed_over() {
 /// A node instance of `g` fed by its world whose node has a pure open function declaring the read
 /// of the state another of its functions writes: the node's name and the function.
 fn open_reader(lib: &Library, g: &BuiltPipeline) -> (&'static str, usize) {
-    let fed = |n: &str| g.edges.iter().any(|e| e.from.instance == mr_testing::world(g) && e.to.instance == n);
+    let fed = |n: &str| g.edges.iter().any(|e| e.from.instance == mr_testing::WORLD && e.to.instance == n);
     g.instances
         .iter()
         .filter(|n| fed(&n.id))
@@ -207,8 +207,9 @@ const RUNS: usize = 4;
 /// `RUNS` runs of the image of `g` compiled with `lib`, the world edited every run, the
 /// camera still.
 fn edited(lib: &Library, g: &BuiltPipeline) -> Vec<Image> {
-    let mut p = mr_testing::fed(mr_core::CompiledPipeline::compile(g, lib).unwrap_or_else(|e| panic!("{e:?}")));
-    p.feeder.set(mr_testing::world(g), "edits", 24.0).unwrap();
+    let (g, options) = (mr_testing::going_on(g, 24.0), mr_core::Options { deterministic: true, ..Default::default() });
+    let p = mr_core::CompiledPipeline::compile_with(&g, lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = mr_testing::Running::going_on(p);
     (0..RUNS).map(|_| mr_testing::run_at(&mut p, [80, 50]).unwrap().into_iter().find(|(n, _)| n == "image").unwrap().1).collect()
 }
 
@@ -218,7 +219,7 @@ fn edited(lib: &Library, g: &BuiltPipeline) -> Vec<Image> {
 #[test]
 fn an_open_function_reading_its_state_unsaid_shows_no_world_and_is_refused() {
     let lib = mr_testing::library();
-    let g = mr_testing::pipeline_fed("spine walk=brute_walk");
+    let g = mr_testing::pipeline("spine walk=brute_walk");
     let (name, f) = open_reader(&lib, &g);
     let planted = unsaid(&lib, name, f);
     let (good, bad) = (edited(&lib, &g), edited(&planted, &g));

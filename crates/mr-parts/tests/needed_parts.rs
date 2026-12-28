@@ -60,7 +60,7 @@ fn shown(gpu: bool, asked: &[&str]) -> Option<Shown> {
         Err(e) => panic!("{e:?}"),
     };
     let edges = p.edges().iter().filter(|e| !e.parts.is_empty()).map(|e| (e.edge.clone(), e.parts.clone())).collect();
-    let mut p = mr_testing::fed(p);
+    let mut p = mr_testing::running(p);
     mr_parts::set_size(&mut p, [16, 12]).unwrap();
     let f = p.run_once().unwrap_or_else(|e| panic!("{e}"));
     Some((f.into_iter().find(|o| o.name == "hits").expect("hits").words.to_vec(), edges))

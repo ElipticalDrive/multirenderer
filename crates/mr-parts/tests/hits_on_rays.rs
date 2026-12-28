@@ -12,7 +12,7 @@ use mr_core::scoring::placements;
 use mr_core::meta::meaning;
 use mr_core::pipeline::{End, InstanceSpec};
 use mr_core::{BuiltPipeline, Node, Library, Meaning, Need, Options, UnitSpec};
-use mr_testing::{end, fed, run_stored, link, made, instance_of, rays, shown, pipeline_fed, words};
+use mr_testing::{end, running, run_stored, link, made, instance_of, rays, shown, pipeline, words};
 
 #[path = "sources/off_rays.rs"]
 mod off_rays;
@@ -30,7 +30,7 @@ fn types() -> [TypeId; 3] {
 /// The plain pipeline's rays: the pipeline without what shades them, and where a value of each type
 /// they read or give comes from.
 fn cast() -> (BuiltPipeline, BTreeMap<TypeId, End>) {
-    let mut g = pipeline_fed("plain");
+    let mut g = pipeline("plain");
     let (last, prim) = (shown(&g).id.clone(), rays(&g).clone());
     let hits = g.edges.iter().find(|e| e.to.instance == last && e.from.instance == prim.id).expect("the rays' hits read").from.clone();
     let c = mr_parts::library().node(&prim.node).unwrap();
@@ -78,11 +78,11 @@ fn astray(lib: &Library, name: &str, c: &Node, taken: bool) -> Vec<usize> {
         edge(&given(camera).filter(|_| !taken).unwrap_or_else(|| from[&camera].clone()), "off.camera".into());
         edge(&from[&view], "off.view".into());
         g.outputs = vec![("off".into(), end("off.off"))];
-        let Some(p) = made(&g, lib, Options::default()) else {
+        let Some(p) = made(&mr_testing::holding(&g, lib, mr_testing::tests_world()), lib, Options::default()) else {
             eprintln!("SKIPPED: {name} ({}): its device cannot be opened here", place.shown);
             continue;
         };
-        let mut p = fed(p);
+        let mut p = running(p);
         let mut run = || words::<BTreeMap<_, _>>(run_stored(&mut p, SIZE).unwrap_or_else(|f| panic!("{name} ({}): {f}", place.shown))).remove("off").unwrap();
         let off: Vec<u32> = (0..RUNS).flat_map(|_| run()).collect();
         assert!(off.iter().any(|&w| f32::from_bits(w) != 0.0), "{name} ({}): no hit", place.shown);

@@ -180,6 +180,13 @@ impl Made {
     }
 }
 
+/// The node making `world`, which goes on value by value.
+impl From<World> for Node {
+    fn from(world: World) -> Node {
+        made(world, true)
+    }
+}
+
 /// The node making `world`, its settings its knobs, and with them, where it `goes_on`, when
 /// ([`EVERY`], [`TIMES`]). The features its value uses at them are those a view asks for.
 pub fn made(world: World, goes_on: bool) -> Node {

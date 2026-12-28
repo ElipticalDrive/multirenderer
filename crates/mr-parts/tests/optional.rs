@@ -9,7 +9,7 @@
 //! a storage offering `empty` and one not (each storage's own `empty` is the node checks'), on
 //! the CPU and the GPU, fused and not, equal to the plain pipeline as stated, the choice reported
 //! per edge and seen in the shader.
-use mr_testing::{pipeline_fed, recorded, stored_words, unopened};
+use mr_testing::{pipeline, recorded, stored_words, unopened};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -640,13 +640,13 @@ fn text_code_is_repeated_per_member_of_a_list() {
 
 const SCREEN: [u32; 2] = [160, 100];
 
-/// Two runs of `g`'s image (the world arrives on the first).
+/// Two runs of `g`'s image (each made of all its world).
 fn images(lib: &Library, g: &BuiltPipeline, options: Options) -> (mr_core::CompiledPipeline, Vec<Image>) {
     let mut p = mr_core::CompiledPipeline::compile_with(g, lib, options).unwrap_or_else(|e| panic!("{e:?}"));
     let images = (0..2)
         .map(|_| {
             let _ = mr_parts::set_size(&mut p, SCREEN);
-            let out = p.next_values().unwrap_or_else(|f| panic!("{f}"));
+            let out = p.settled_values().unwrap_or_else(|f| panic!("{f}"));
             mr_parts::images(&out, Some(SCREEN)).into_iter().find(|(n, _)| n == "image").unwrap().1
         })
         .collect();
@@ -662,7 +662,7 @@ fn the_walk_skips_empty_cubes_only_where_its_storage_offers_it() {
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let mut lib = library(&seen);
-    let spine = pipeline_fed("plain");
+    let spine = pipeline("plain");
     // The spine's storage, saying of no box that it is empty.
     let mut silent = lib.node(&mr_testing::storage(&spine).node).expect("listed");
     let volume = silent.outputs.iter_mut().find(|o| o.name == "volume").expect("its volume");

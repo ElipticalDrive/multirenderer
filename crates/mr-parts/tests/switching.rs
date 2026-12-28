@@ -73,21 +73,21 @@ fn holds(e: &[Invalid], why: Why, at: &str, named: &str) -> bool {
 
 /// The spine, lighting requested as `lighting` says, in the switchable set where `switchable`.
 fn spine(lighting: f64, switchable: bool) -> BuiltPipeline {
-    let mut g = mr_testing::pipeline_fed("spine");
+    let mut g = mr_testing::by_parts(&mr_testing::pipeline("spine"));
     set_field(&mut g, "view", "lighting", Some(lighting));
     set_field(&mut g, "view", "switchable.lighting", switchable.then_some(1.0));
     g
 }
 
 /// A fed pipeline of `g` at the tests' size.
-fn fed(g: &BuiltPipeline, lib: &Library) -> mr_parts::feed::Fed {
-    let mut fed = mr_testing::fed(compiled(g, lib).unwrap());
+fn fed(g: &BuiltPipeline, lib: &Library) -> mr_testing::Running {
+    let mut fed = mr_testing::Running::by_parts(compiled(g, lib).unwrap(), 0.0);
     mr_parts::set_size(&mut fed.compiled, SIZE).unwrap();
     fed
 }
 
 /// The first output's words of each of `n` runs.
-fn all_runs(fed: &mut mr_parts::feed::Fed, n: usize) -> Vec<Vec<u32>> {
+fn all_runs(fed: &mut mr_testing::Running, n: usize) -> Vec<Vec<u32>> {
     (0..n).map(|_| fed.run_once().unwrap().remove(0).words.to_vec()).collect()
 }
 
@@ -106,7 +106,7 @@ fn the_spine_switches_lighting_off_and_on_as_compiled_for_each() {
     // At once: the pipeline compiled before runs from the next run on.
     let s = switched.compiled.switching().unwrap();
     assert_eq!((s.present, s.waiting), (vec![false], None));
-    assert!(switched.compiled.inputs().iter().all(|(n, _)| !n.starts_with("world.lighting")), "{:?}", switched.compiled.inputs());
+    assert!(switched.compiled.inputs().iter().all(|(n, _)| !["world_sky", "world_lights"].contains(&n.as_str())), "{:?}", switched.compiled.inputs());
     got.extend(all_runs(&mut switched, 2));
     switched.compiled.finish_preparing().unwrap();
     let before = switched.compiled.builds().len();
@@ -193,7 +193,7 @@ fn a_feature_switched_on_before_it_is_compiled_shows_no_run_without_its_member()
         assert_eq!(switched.compiled.switching().unwrap().waiting, Some(vec![true]));
         let mut got = all_runs(&mut switched, 1);
         if once_fed {
-            switched.feeder.feed(&mut switched.compiled).unwrap();
+            switched.hand();
         }
         hold(false);
         if once_fed {
@@ -228,9 +228,14 @@ fn a_run_is_run_by_the_pipeline_its_values_were_made_for_whoever_makes_them() {
     hold(true);
     let (made, with) = (g.clone(), lib.clone());
     let r = mr_core::RendererThread::start("held elsewhere", move || CompiledPipeline::compile_with(&made, &with, options()));
-    let mut feeder = mr_testing::feeder(&mr_parts::inputs_switched(&g, &lib));
+    // The world stands still, what the lit read of it: given once, and again where what held it started over.
+    let parts: Vec<(String, String)> = lit.compiled.inputs().into_iter().filter(|i| i.0.starts_with("world_")).collect();
+    let mut given = false;
     let mut values = |restarted: &[String]| -> Vec<mr_core::InputValue> {
-        mr_parts::sized(&g, SIZE).unwrap().into_iter().chain(feeder.values(restarted)).collect()
+        let asked = parts.iter().filter(|(name, _)| !given || restarted.contains(name));
+        let world: Vec<_> = asked.map(|(name, ty)| (name.clone(), mr_core::InputElement::of(ty, &[]), mr_testing::values_of(name, 0.0)())).collect();
+        given = true;
+        mr_parts::sized(&g, SIZE).unwrap().into_iter().chain(world).collect()
     };
     let mut restarted = vec![];
     let mut got = vec![];
@@ -254,7 +259,10 @@ fn a_run_is_run_by_the_pipeline_its_values_were_made_for_whoever_makes_them() {
 
     hold(true);
     let mut here = fed(&g, &lib);
-    let shot = |here: &mut mr_parts::feed::Fed| here.shot(vec![]).outputs.unwrap().remove(0).words.to_vec();
+    let shot = |here: &mut mr_testing::Running| {
+        here.hand();
+        mr_core::renderer::shoot(&mut here.compiled, vec![], vec![], true).outputs.unwrap().remove(0).words.to_vec()
+    };
     let mut got = vec![shot(&mut here), shot(&mut here)];
     here.compiled.set_knob("view", "lighting", 1.0).unwrap();
     got.push(shot(&mut here));
@@ -301,7 +309,7 @@ fn a_history_shows_nothing_of_the_lighting_switched_off() {
         p.compiled.set_knob("view", "lighting", lighting).unwrap();
         assert_eq!(p.compiled.switching().unwrap().waiting, None);
         // The history reads the view too.
-        let of_world = |n: &String| !n.starts_with("world.lighting") && n != "view";
+        let of_world = |n: &String| !["world_sky", "world_lights"].contains(&n.as_str()) && n != "view";
         assert!(!p.compiled.restarted().iter().any(of_world), "lighting {lighting}: the world is given again");
         for k in 0..2 {
             let out = p.run_once().unwrap();
@@ -3708,7 +3716,7 @@ fn what_is_set_stays_set_over_a_pipeline_handed() {
     assert_eq!((p.switching().unwrap().waiting, value(&mut p)), (None, 101));
 
     let lib = mr_parts::library();
-    let (mut g, options) = (mr_testing::pipeline_fed("spine prim=jittered_rays"), options());
+    let (mut g, options) = (mr_testing::by_parts(&mr_testing::pipeline("spine prim=jittered_rays")), options());
     let mut cam = CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
     let size = |p: &mut CompiledPipeline| p.next_values().unwrap()[0].extent.unwrap();
     assert_eq!(size(&mut cam), [320, 200]);
@@ -3898,7 +3906,7 @@ fn a_history_of_the_picture_is_put_behind_a_running_spine() {
 #[test]
 fn a_node_that_cannot_run_where_it_stands_is_refused_only_with_the_feature_using_it() {
     let lib = mr_parts::library();
-    let mut g = mr_testing::pipeline_fed("spine");
+    let mut g = mr_testing::by_parts(&mr_testing::pipeline("spine"));
     set_field(&mut g, "view", "lighting", Some(1.0));
     mr_testing::on_gpu(&mut g, |_| true);
     let mut off = g.clone();
@@ -3910,7 +3918,7 @@ fn a_node_that_cannot_run_where_it_stands_is_refused_only_with_the_feature_using
         return;
     };
     let [mut p, mut plain] = [compiled_pipeline, plain].map(|p| {
-        let mut fed = mr_testing::fed(p);
+        let mut fed = mr_testing::Running::by_parts(p, 0.0);
         mr_parts::set_size(&mut fed.compiled, SIZE).unwrap();
         fed
     });
@@ -3933,15 +3941,16 @@ fn a_node_that_cannot_run_where_it_stands_is_refused_only_with_the_feature_using
 }
 
 /// The shipped pipelines, and two of them with what features no shipped pipeline uses are read
-/// through: the pictures' smaller copies, and the media where the shading asks for them.
+/// through: the pictures' smaller copies, and the media where the shading asks for them. Each is given
+/// its world by its parts.
 fn pipelines() -> Vec<(String, BuiltPipeline)> {
-    let (mut levels, mut between) = (mr_testing::handed(mr_testing::unasked("textured view.footprint=1")), mr_testing::handed(mr_testing::unasked("spine-lit-medium")));
+    let (mut levels, mut between) = (mr_testing::unasked("textured view.footprint=1"), mr_testing::unasked("spine-lit-medium"));
     levels.instances.push(mr_testing::instance_of("levels", "picture_levels"));
-    levels.edges.extend([mr_testing::link("world", "levels.pictures"), mr_testing::link("levels.levels", "shade.levels")]);
-    let asked = [("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("media_reach.media_reach", "shade.media_reach"), ("world", "shade.transmission"), ("world", "share.transmission"), ("shafts.stretch", "shade.stretch")];
+    levels.edges.extend([mr_testing::link("world.pictures", "levels.pictures"), mr_testing::link("levels.levels", "shade.levels")]);
+    let asked = [("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("media_reach.media_reach", "shade.media_reach"), ("world.transmission", "shade.transmission"), ("world.transmission", "share.transmission"), ("shafts.stretch", "shade.stretch")];
     between.edges.extend(asked.map(|(from, to)| mr_testing::link(from, to)));
-    let shipped = mr_parts::pipelines().into_iter().map(|p| (p.name.to_string(), mr_testing::handed(mr_testing::unasked(p.name))));
-    shipped.chain([("textured with levels".into(), levels), ("spine-lit-medium between".into(), between)]).collect()
+    let shipped = mr_parts::pipelines().into_iter().map(|p| (p.name.to_string(), mr_testing::unasked(p.name)));
+    shipped.chain([("textured with levels".into(), levels), ("spine-lit-medium between".into(), between)]).map(|(name, g)| (name, mr_testing::by_parts(&g))).collect()
 }
 
 /// The features a view can request, as its type declares them.
@@ -4006,6 +4015,9 @@ fn every_feature_a_view_requests_is_switched_by_its_field_as_compiled() {
             if k > 0 {
                 p.compiled.finish_preparing().unwrap();
                 p.compiled.set_input_field("view", feature, value).unwrap();
+                // A part the switch has read again across an asynchronous edge is not named by
+                // `restarted`: all are given with it.
+                p.hands_anew();
                 let s = p.compiled.switching().unwrap();
                 assert_eq!((s.present, s.waiting), (vec![value == 1.0], None), "{feature} in {name}");
             }
@@ -4032,7 +4044,7 @@ fn what_is_prepared_of_a_shipped_pipeline_is_switched_to() {
     let mut wrong = vec![];
     for name in ["cells-hardware", "spine"] {
         for feature in ["lighting", "mesh_textures"] {
-            let mut g = mr_testing::pipeline_fed(name);
+            let mut g = mr_testing::by_parts(&mr_testing::pipeline(name));
             set_field(&mut g, "view", feature, Some(0.0));
             set_field(&mut g, "view", &format!("switchable.{feature}"), Some(1.0));
             let mut p = fed(&g, &lib);
@@ -4100,7 +4112,7 @@ fn a_process_ends_cleanly_right_after_its_pipeline_is_dropped() {
     let Some(compiled_pipeline) = mr_testing::made(&g, &lib, Options { narrow_after: 0, ..options() }) else {
         return eprintln!("SKIPPED: no GPU opens");
     };
-    let mut p = mr_testing::fed(compiled_pipeline);
+    let mut p = mr_testing::Running::by_parts(compiled_pipeline, 0.0);
     mr_parts::set_size(&mut p.compiled, SIZE).unwrap();
     match what.as_str() {
         "switch" => p.compiled.set_knob("view", "lighting", 0.0).unwrap(),

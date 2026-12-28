@@ -26,11 +26,11 @@ struct Counts {
 #[test]
 fn a_first_run_of_rounds_makes_each_run_of_calls_at_most_once_more() {
     let _keep = mr_core::Keep::new();
-    let g = mr_testing::pipeline_fed(RENDERER);
+    let g = mr_testing::pipeline(RENDERER);
     // Built code in place from the first run: no build swapped in between runs.
     let wait = Options::default();
     for size in [1.0, 8.0, 64.0] {
-        let made = CompiledPipeline::compile_with(&g, &mr_parts::library(), wait).map(mr_testing::fed);
+        let made = CompiledPipeline::compile_with(&g, &mr_parts::library(), wait).map(mr_testing::running);
         let mut p = match made {
             Ok(p) => p,
             Err(e) if unopened(&e) => {

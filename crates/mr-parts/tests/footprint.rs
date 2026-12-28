@@ -8,7 +8,6 @@
 //! (Each camera's footprint against the width its rays have: the cameras' own tests,
 //! `camera::widths`.)
 use mr_core::BuiltPipeline;
-use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_testing::{built, placed};
 use mr_parts::parts::{ChangesVolume, PicturesLevels, QueryHits, Shading, ViewCamera, VolumeQuery};
@@ -48,12 +47,7 @@ fn scene(camera: ViewCamera, asked: &[&str], gpu: bool) -> BuiltPipeline {
 /// The image (r, g, b), the parts of each edge holding any and the sources built; `None` where
 /// the device does not open here.
 fn shown(g: &BuiltPipeline) -> Option<recorded::Shown> {
-    recorded::image(g, [SIDE, SIDE], |p| {
-        let world = mr_testing::pictured_by_side().to_string();
-        let chosen: Vec<(String, String)> = p.inputs().iter().map(|i| (i.0.clone(), world.clone())).collect();
-        let feeder = mr_parts::feed::Feeder::among(&mr_parts::worlds(), &p.inputs(), &chosen);
-        Fed::of(p, feeder.unwrap_or_else(|e| panic!("{e}")))
-    })
+    recorded::image(g, [SIDE, SIDE], mr_testing::world_of(mr_testing::pictured_by_side(), None), |_| ())
 }
 
 /// The edges of hits holding the footprint (the view's edges state the features requested).

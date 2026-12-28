@@ -235,8 +235,9 @@ fn counting(spine: &Spine, counts: &Arc<Counts>) -> (Library, Vec<Store>, Vec<Wa
 /// code.
 fn hits(g: &BuiltPipeline, lib: &Library) -> Result<(std::sync::Arc<[u32]>, Stored), String> {
     let options = Options { fuse: false, ..Options::default() };
+    let g = &mr_testing::holding(g, lib, mr_testing::tests_world());
     let p = CompiledPipeline::compile_with(g, lib, options).map_err(|e| format!("{e:?}"))?;
-    let out = mr_testing::settled_stored(&mut mr_testing::fed(p), SCREEN).map_err(|f| f.to_string())?;
+    let out = mr_testing::settled_stored(&mut mr_testing::running(p), SCREEN).map_err(|f| f.to_string())?;
     let (_, words, stored) = out.into_iter().find(|(n, ..)| n == "hits").ok_or("no hits")?;
     Ok((words, stored))
 }
@@ -262,7 +263,7 @@ fn the_counted_volume_answers_as_the_volume() {
 /// type's default, which says no box is empty: of a storage compiled in, or one called.
 #[test]
 fn a_reader_is_given_the_default_of_what_it_requires() {
-    use mr_testing::FedRuns;
+    use mr_testing::Runs;
     let _keep = mr_core::Keep::new();
     let mut lib = mr_parts::library();
     const BOXES: [u32; 2] = [planted::SIDE.pow(3), 1];

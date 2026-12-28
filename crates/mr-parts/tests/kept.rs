@@ -16,7 +16,7 @@
 //! the edit's run uploads more; the images are the same either way. What is kept is of the cells
 //! now held: a storage lets go of those that left. A node keeping what it makes on disk
 //! answers, given that back, as when it makes it anew.
-use mr_testing::unopened;
+use mr_testing::{by_hand, give, unopened};
 use std::{hash::{DefaultHasher, Hash, Hasher}, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
 
 use mr_core::{Node, Domain, DynInstance, FnDecl, BuiltPipeline, InputElement, Io, Library, Need, Options, Port, CompiledPipeline, Read, Write, scoring};
@@ -30,11 +30,12 @@ use changes::{Says, World};
 mr_core::roles! { in { view } out { faces } }
 
 const SCREEN: [u32; 2] = [160, 100];
+/// The input of the world's cells.
+const CELLS: &str = "cells";
 
-/// A pipeline's code of a pipeline, its inputs given their first values but `world`, set per run.
+/// A pipeline holding the tests' world but for its cells, an input set per run.
 struct Run {
     p: CompiledPipeline,
-    element: InputElement,
 }
 
 impl Run {
@@ -45,7 +46,7 @@ impl Run {
 
     /// [`Run::new`] compiled with `options`, skipping what did not change on or off.
     fn with(pipeline: &str, options: Options, skips: bool) -> Option<Run> {
-        let g = asking(&mr_testing::pipeline_fed(pipeline), &mr_testing::library(), skips);
+        let g = asking(&by_hand(&mr_testing::pipeline(pipeline), "world.cells", CELLS), &mr_testing::library(), skips);
         // Built code in place from the first run: no build swapped in between runs.
         let wait = Options { ..options };
         let mut p = match CompiledPipeline::compile_with(&g, &mr_testing::library(), wait) {
@@ -56,22 +57,17 @@ impl Run {
             }
             Err(e) => panic!("{pipeline}: {e:?}"),
         };
-        let mut element = None;
-        for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
-            if name == "world.volume" {
-                element = Some(el);
-            } else {
-                p.set_input(&name, &el, w).unwrap();
-            }
-        }
         mr_parts::set_size(&mut p, SCREEN).unwrap();
-        Some(Run { p, element: element.expect("a world input") })
+        // The other parts, from the world's node, are there before the runs looked at.
+        give(&mut p, CELLS, vec![]);
+        p.settled_values().unwrap();
+        Some(Run { p })
     }
 
     /// One run with `changes`: its image, the functions it ran, the bytes it uploaded.
     fn run_once(&mut self, changes: &World) -> (Image, Vec<String>, usize) {
         let words = changes.iter().flat_map(|(c, &m)| [c[0] as u32, c[1] as u32, c[2] as u32, m]).collect();
-        self.p.set_input("world.volume", &self.element, words).unwrap();
+        give(&mut self.p, CELLS, words);
         let out = self.p.next_values().unwrap();
         let image = mr_parts::images(&out, Some(SCREEN)).into_iter().find(|(n, _)| n == "image").unwrap().1;
         (image, self.p.ran(), self.p.uploaded())
@@ -86,11 +82,9 @@ fn asking(g: &BuiltPipeline, lib: &Library, skips: bool) -> BuiltPipeline {
 /// The knob's name.
 const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
 
-/// The first world's volume the pipeline's world source gives (all of it, as changes).
-fn first_world(pipeline: &str) -> World {
-    let g = mr_testing::pipeline_fed(pipeline);
-    let inputs = mr_parts::inputs_of(&g);
-    let (_, _, w) = mr_testing::feeder(&inputs).values(&[]).into_iter().find(|v| v.0 == "world.volume").unwrap();
+/// The cells of the tests' world, all of them, as changes.
+fn first_world() -> World {
+    let w = mr_testing::part_of_the_world("volume");
     w.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect()
 }
 
@@ -111,7 +105,7 @@ fn a_pipeline_is_kept_while_nothing_changes_and_patched_by_what_changed() {
     let _keep = mr_core::Keep::new();
     let mut shown = 0;
     for pipeline in ["spine", "spine store=brick_map", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
-        let mut world = first_world(pipeline);
+        let mut world = first_world();
         let Some(mut run) = Run::new(pipeline) else { continue };
         let calls = run.p.calls();
         let (_, first, _) = run.run_once(&world);
@@ -156,7 +150,7 @@ type Runs = [(Image, Vec<String>, usize); 2];
 /// A first run, then a steady one and one editing a few cells, with `options`, skipping what
 /// did not change on or off.
 fn steady_and_edit(pipeline: &str, options: Options, skips: bool) -> Option<Runs> {
-    let world = first_world(pipeline);
+    let world = first_world();
     let mut run = Run::with(pipeline, options, skips)?;
     run.run_once(&world);
     run.run_once(&World::new());
@@ -200,13 +194,15 @@ fn the_knob_switched_while_running_changes_no_run() {
     let _keep = mr_core::Keep::new();
     let mut shown = 0;
     for pipeline in ["spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
-        let world = first_world(pipeline);
+        let world = first_world();
         let (Some(mut still), Some(mut switched)) = (Run::new(pipeline), Run::new(pipeline)) else { continue };
-        let g = mr_testing::pipeline_fed(pipeline);
+        let g = mr_testing::pipeline(pipeline);
         let view = mr_testing::input_of(&g, "camera data");
-        // A pipeline's first run calls everything (an open function compiled into its callers is
-        // no call of its own).
-        let (_, calls, _) = still.run_once(&world);
+        // A pipeline skipping nothing calls everything (an open function compiled into its callers
+        // is no call of its own).
+        let mut every = Run::with(pipeline, Options::default(), false).expect("opened just now");
+        let (_, calls, _) = every.run_once(&world);
+        still.run_once(&world);
         switched.run_once(&world);
         // Per run, whether the knob is on and whether cells change.
         let all_runs = [(true, false), (true, true), (false, false), (false, false), (false, true), (true, false), (true, false), (true, true), (false, true), (false, false), (true, true), (true, false), (true, false)];
@@ -254,7 +250,7 @@ fn runs_when_the_view_moves(reading: bool) -> usize {
     let g = mr_testing::built(|s| {
         let view = s.input("camera data").named("view").field("w", 16).field("h", 16);
         let faces = s.add(ChangesFaces::ExposedFaces).named("faces");
-        faces.changes(s.input("world").named("world"));
+        faces.changes(s.input("world changes").named(CELLS));
         faces.instance().read(In::view, view);
         s.output(faces.faces).named("faces");
     });
@@ -266,9 +262,7 @@ fn runs_when_the_view_moves(reading: bool) -> usize {
     }
     mr_testing::remade(&mut lib, "exposed_faces", mr_core::node_maker(move || Node { is: None, ..c.clone() }));
     let mut p = CompiledPipeline::compile_with(&g, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
-    for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
-        p.set_input(&name, &el, w).unwrap();
-    }
+    give(&mut p, CELLS, mr_testing::part_of_the_world("volume"));
     let runs = |p: &CompiledPipeline| p.ran().iter().filter(|f| f.starts_with("faces.")).count();
     // The runs until nothing runs again (a run of the inputs as given).
     let mut first = p.next_values().unwrap();

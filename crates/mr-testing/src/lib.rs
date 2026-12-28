@@ -1,5 +1,5 @@
 //! What the crates' tests share: the library with what checks its parts ([`library`]), the shapes
-//! planted ([`planted`]), the shipped renderers' pipelines, a pipeline's runs at a size. A library of its
+//! planted ([`planting`]), the shipped renderers' pipelines, a pipeline's runs at a size. A library of its
 //! own beside the parts', which the code built at run time may call too.
 //!
 //! What checks a part lies beside it and is found there (`build.rs`); its text is of the parts'
@@ -24,6 +24,7 @@ pub mod plain;
 pub mod planted;
 pub mod ports;
 pub mod recorded;
+pub mod running;
 pub mod scaled;
 
 use std::collections::BTreeSet;
@@ -40,6 +41,7 @@ use mr_core::{
     CompiledPipeline, compile::StoredOutput, Why,
 };
 use mr_parts::{Fed, Feeder, image::Image};
+pub use running::{Running, SettledShot};
 
 #[allow(unused_imports)]
 use mr_parts::*;
@@ -101,12 +103,6 @@ pub fn pipeline_code(name: &str) -> mr_parts::Written {
 /// The pipelines of the shipped renderers, by name, in its order.
 pub fn shipped() -> Vec<(String, BuiltPipeline)> {
     mr_parts::pipelines().iter().map(|p| (p.name.to_string(), pipeline(p.name))).collect()
-}
-
-/// [`shipped`], the world each holds handed in from outside ([`handed`]): for a test going run by run,
-/// which shows a world from its first.
-pub fn shipped_fed() -> Vec<(String, BuiltPipeline)> {
-    shipped().into_iter().map(|(name, g)| (name, handed(g))).collect()
 }
 
 /// [`shipped`], and after them the runs `set` says ([`pipeline`]: `NAME SETTING...`), each by
@@ -394,29 +390,6 @@ fn made_by(g: &BuiltPipeline, nodes: &[&str]) -> Vec<String> {
     g.instances.iter().filter(|n| nodes.contains(&n.node.as_str())).map(|n| n.id.clone()).collect()
 }
 
-/// [`pipeline`], its world handed in from outside ([`handed`]): for a test that chooses what is fed,
-/// changes it in time, or looks at how the input is read.
-pub fn pipeline_fed(name: &str) -> BuiltPipeline {
-    handed(pipeline(name))
-}
-
-/// `g`, the world it holds, if any, handed in from outside instead by the input node `world`: with
-/// it goes the day its lights are shown at, a setting of that input.
-pub fn handed(mut g: BuiltPipeline) -> BuiltPipeline {
-    let worlds = made_by(&g, &world_makers());
-    if worlds.is_empty() {
-        return g;
-    }
-    // A node instance reading the world's lights and giving lights is the day's.
-    let days: Vec<String> = g.edges.iter().filter(|e| worlds.contains(&e.from.instance) && e.from.port == "lights" && e.to.port == "lights")
-        .filter(|e| g.edges.iter().any(|f| f.from.instance == e.to.instance && f.from.port == "lights")).map(|e| e.to.instance.clone()).collect();
-    g.instances.retain(|n| !worlds.contains(&n.id) && !days.contains(&n.id));
-    g.edges.retain(|e| !days.contains(&e.to.instance));
-    g.edges.iter_mut().filter(|e| worlds.contains(&e.from.instance) || days.contains(&e.from.instance)).for_each(|e| e.from = end("world"));
-    g.inputs.push(input_instance("world", "world", &[]));
-    g
-}
-
 /// [`pipeline`] as its pipeline and the settings say it, nothing asked for beyond.
 pub fn unasked(name: &str) -> BuiltPipeline {
     let mut words = name.split_whitespace();
@@ -464,6 +437,144 @@ pub fn pictured_by_side() -> &'static str {
     "textured"
 }
 
+/// The node instance making the world of a pipeline, shipped or a test's.
+pub const WORLD: &str = "world";
+
+/// `compiled`, run by a test ([`Running`]).
+pub fn running(compiled: CompiledPipeline) -> Running {
+    Running::of(compiled)
+}
+
+/// `g`, the world it holds changing `edits` cells with each of its values, one at each run of a
+/// deterministic schedule ([`Running::going_on`]).
+pub fn going_on(g: &BuiltPipeline, edits: f64) -> BuiltPipeline {
+    knobbed(g, &[(WORLD, "edits", edits), (WORLD, "every", 0.001)])
+}
+
+/// `g`, of `lib`, its world made by the node `maker` alone: each node instance making one is of that
+/// node, no knob set, and each input of the world's type such an instance, of the same name, every
+/// reader given the part of a world it reads; a view asks for what it says alone. So a test states
+/// a pipeline by the world alone, not by its parts.
+pub fn holding(g: &BuiltPipeline, lib: &Library, maker: &str) -> BuiltPipeline {
+    let mut g = g.clone();
+    let made = made_by(&g, &world_makers());
+    for n in g.instances.iter_mut().filter(|n| made.contains(&n.id)) {
+        (n.node, n.knobs) = (maker.into(), vec![]);
+    }
+    let inputs: Vec<String> = g.inputs.iter().filter(|i| i.ty == "world").map(|i| i.name.clone()).collect();
+    let whole = |from: &End| from.port == INPUT_PORT && (made.contains(&from.instance) || inputs.contains(&from.instance));
+    let world = mr_core::input::stored_type(lib, "world").expect("a type of the library");
+    let of_a_part: Vec<(&str, String)> = world.parts.iter().flat_map(|p| p.parts.iter().enumerate().map(|(k, m)| (m.name, world.member(k).category_name()))).collect();
+    let part = |to: &End| {
+        let node = g.instances.iter().find(|n| n.id == to.instance).and_then(|n| lib.node(&n.node)).unwrap_or_else(|| panic!("no node reads at `{to}`"));
+        let port = node.inputs.into_iter().find(|p| p.name == to.port).unwrap_or_else(|| panic!("no input `{to}`"));
+        // One of a part's own type reads all of it.
+        let own = || of_a_part.iter().find(|m| m.1 == port.category_name()).map(|m| m.0);
+        let part = port.reads.first().map(|r| r.0).or_else(own).unwrap_or_else(|| panic!("`{to}` reads no part of a world"));
+        if part == "volume" { "cells" } else { part.rsplit('.').next().expect("a name") }
+    };
+    let parts: Vec<Option<&str>> = g.edges.iter().map(|e| whole(&e.from).then(|| part(&e.to))).collect();
+    for (e, part) in g.edges.iter_mut().zip(parts) {
+        e.from.port = part.map_or_else(|| e.from.port.clone(), String::from);
+    }
+    g.inputs.retain(|i| i.ty != "world");
+    g.instances.extend(inputs.iter().map(|w| instance_of(w, maker)));
+    unasking(&mut g, lib);
+    g
+}
+
+/// Says in the views of `g`, of `lib`, that every feature they say nothing of is not requested: what
+/// the world made uses would else be asked for, and refused where the pipeline lacks it.
+fn unasking(g: &mut BuiltPipeline, lib: &Library) {
+    for i in &mut g.inputs {
+        let parts = mr_core::input::stored_type(lib, &i.ty).ok().and_then(|p| p.parts);
+        for &f in parts.map_or(&[][..], |p| p.stated) {
+            if !i.fields.iter().any(|g| g.0 == f) {
+                i.fields.push((f.into(), 0.0));
+            }
+        }
+    }
+}
+
+/// The name of the node [`planting`] adds.
+const PLANTED: &str = "planted_world";
+
+/// `g`, its world made by a node of its own making `world`, which `lib` is given ([`holding`]).
+pub fn planting(g: &BuiltPipeline, lib: &mut Library, world: mr_parts::World) -> BuiltPipeline {
+    lib.nodes_mut().push((PLANTED, mr_core::node_maker(move || mr_core::Node::from(world.clone()))));
+    holding(g, lib, PLANTED)
+}
+
+/// `g`, what its node instance gives at `from` (`world.cells`, `day.lights`) an input named `name`
+/// instead, whose values the test sets by hand: a part of a world.
+pub fn by_hand(g: &BuiltPipeline, from: &str, name: &str) -> BuiltPipeline {
+    let (mut g, from) = (g.clone(), end(from));
+    let part = if from.port == "cells" { "volume" } else { &from.port };
+    let members = world_members();
+    let (_, port) = members.into_iter().find(|m| m.0.rsplit('.').next() == Some(part)).unwrap_or_else(|| panic!("no part of a world is at `{from}`"));
+    g.inputs.push(input_instance(name, &port.category_name(), &[]));
+    let read: Vec<_> = g.edges.iter_mut().filter(|e| e.from == from).map(|e| e.from = end(name)).collect();
+    assert!(!read.is_empty(), "nobody reads `{from}`");
+    g
+}
+
+/// What the name of an input of [`by_parts`] begins with; the part's name follows.
+const PART: &str = "world_";
+/// The input of the world's cells in a pipeline of [`by_parts`].
+pub const CELLS: &str = "world_cells";
+
+/// `g`, each part of its world an input the test gives values ([`Running::by_parts`], [`by_hand`]),
+/// named `world_PART`, in place of the nodes making the world and its day.
+pub fn by_parts(g: &BuiltPipeline) -> BuiltPipeline {
+    let mut making = made_by(g, &world_makers());
+    making.extend(g.edges.iter().filter(|e| making.contains(&e.from.instance) && e.from.port == "lights" && e.to.port == "lights")
+        .filter(|e| g.edges.iter().any(|f| f.from.instance == e.to.instance && f.from.port == "lights")).map(|e| e.to.instance.clone()).collect::<Vec<_>>());
+    let mut out = g.clone();
+    out.edges.retain(|e| !making.contains(&e.to.instance));
+    let given: BTreeSet<(String, String)> = out.edges.iter().filter(|e| making.contains(&e.from.instance)).map(|e| (e.from.to_string(), e.from.port.clone())).collect();
+    out = given.iter().fold(out, |g, (from, part)| by_hand(&g, from, &format!("{PART}{part}")));
+    out.instances.retain(|n| !making.contains(&n.id));
+    out
+}
+
+/// What makes the values of the part of the tests' world given at the input `name` of [`by_parts`],
+/// `edits` cells changing with each.
+pub fn values_of(name: &str, edits: f64) -> mr_parts::Feed {
+    let part = name.strip_prefix(PART).expect("a part of the world");
+    let (_, world) = mr_parts::worlds().into_iter().find(|w| w.0 == tests_world()).expect("listed");
+    let mut values = world.defaults();
+    values[world.settings.iter().position(|s| s.name == "edits").expect("its cells change")] = edits;
+    let part = if part == "cells" { "volume" } else { part };
+    let (_, _, new) = world.members().into_iter().find(|m| m.0.rsplit('.').next() == Some(part)).expect("a part it holds");
+    new(&values)
+}
+
+/// Every part of a world: its path, its port.
+fn world_members() -> Vec<(String, mr_core::Port)> {
+    let all = mr_parts::worlds().into_iter().flat_map(|w| w.1.members()).map(|m| (m.0, m.1));
+    all.collect()
+}
+
+/// Sets the value of the input `name` of `p`.
+pub fn give(p: &mut CompiledPipeline, name: &str, words: Vec<u32>) {
+    let element = p.input_element(name).unwrap_or_else(|e| panic!("{e}: {:?}", p.inputs())).clone();
+    p.set_input(name, &element, words).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// The world `name` of the library, its values given by `feed` where it says any.
+pub fn world_of(name: &str, feed: Option<fn(&str) -> Option<mr_parts::NewFeed>>) -> mr_parts::World {
+    let (_, world) = mr_parts::worlds().into_iter().find(|w| w.0 == name).unwrap_or_else(|| panic!("no world `{name}`"));
+    mr_parts::World { feed: feed.unwrap_or(world.feed), ..world }
+}
+
+/// The first value of the part of the tests' world at the path `part` (`volume`,
+/// `materials.colours`), at the world's defaults: what a test gives an input of [`by_hand`].
+pub fn part_of_the_world(part: &str) -> Vec<u32> {
+    let world = world_of(tests_world(), None);
+    let part = (world.feed)(part).unwrap_or_else(|| panic!("the tests' world holds no `{part}`"));
+    part(&world.defaults())()
+}
+
 /// The feeder of the tests' world (at its default settings) for `inputs` (name, type).
 pub fn feeder(inputs: &[(String, String)]) -> Feeder {
     Feeder::of_world(inputs, tests_world()).unwrap_or_else(|e| panic!("{e}"))
@@ -474,10 +585,10 @@ pub fn fed(pipeline_code: CompiledPipeline) -> Fed {
     Fed::with(pipeline_code, tests_world()).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// The first run of `p` made of everything it is fed
+/// The first run of `p` made of everything it holds
 /// ([`CompiledPipeline::settled_values`]): what a node makes of a world comes over an asynchronous
 /// edge, so a run not waiting for it may show the world without it.
-pub fn first_settled(p: &mut Fed) -> Vec<Output> {
+pub fn first_settled(p: &mut impl Runs) -> Vec<Output> {
     p.settled().unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -529,23 +640,21 @@ pub fn before_its_world(g: &BuiltPipeline, world: &str) -> BuiltPipeline {
     late
 }
 
-/// A pipeline whose runs feed the worlds of its input nodes first: a [`Fed`] by its feeder,
-/// a bare [`CompiledPipeline`] by the tests' world at its default settings, a value refused ignored
-/// (a failed pipeline refuses every value; its run says why).
-pub trait FedRuns {
+/// A pipeline a test asks for runs, its world in the first: a [`Running`], or a bare
+/// [`CompiledPipeline`], each of whose runs is waited for.
+pub trait Runs {
     /// The pipeline.
     fn compiled(&mut self) -> &mut CompiledPipeline;
-    /// One run, the worlds fed first.
+    /// One run.
     fn outputs(&mut self) -> Result<Vec<Output>, Failure>;
-    /// One run, the worlds fed first and gone through the pipeline's sections
-    /// ([`CompiledPipeline::settled_values`]): what the pipeline shows of the values fed so far,
-    /// whatever the pace of its sections.
+    /// One run made of all it holds, whatever the pace of its sections
+    /// ([`CompiledPipeline::settled_values`]).
     fn settled(&mut self) -> Result<Vec<Output>, Failure>;
-    /// One run's words of every output, the worlds fed first.
+    /// One run's words of every output.
     fn stored(&mut self) -> Result<Vec<StoredOutput>, Failure>;
 }
 
-impl FedRuns for Fed {
+impl Runs for Fed {
     fn compiled(&mut self) -> &mut CompiledPipeline {
         &mut self.compiled
     }
@@ -560,26 +669,8 @@ impl FedRuns for Fed {
     }
 }
 
-impl FedRuns for CompiledPipeline {
-    fn compiled(&mut self) -> &mut CompiledPipeline {
-        self
-    }
-    fn outputs(&mut self) -> Result<Vec<Output>, Failure> {
-        let _ = feeder(&self.inputs()).feed(self);
-        self.next_values()
-    }
-    fn settled(&mut self) -> Result<Vec<Output>, Failure> {
-        let _ = feeder(&self.inputs()).feed(self);
-        self.settled_values()
-    }
-    fn stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
-        let _ = feeder(&self.inputs()).feed(self);
-        self.next_stored()
-    }
-}
-
 /// One run of `p` at the image size `s` (its size inputs set first): every output.
-pub fn outputs_at(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<Output>, Failure> {
+pub fn outputs_at(p: &mut impl Runs, s: [u32; 2]) -> Result<Vec<Output>, Failure> {
     // A failed pipeline refuses inputs; its run says why.
     let _ = mr_parts::set_size(p.compiled(), s);
     p.outputs()
@@ -587,29 +678,29 @@ pub fn outputs_at(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<Output>, Fail
 
 /// One run of `p` at the image size `s` (its size inputs set first): the outputs an observer
 /// shows, as images.
-pub fn run_at(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<(String, Image)>, Failure> {
+pub fn run_at(p: &mut impl Runs, s: [u32; 2]) -> Result<Vec<(String, Image)>, Failure> {
     outputs_at(p, s).map(|o| mr_parts::images(&o, Some(s)))
 }
 
-/// [`outputs_at`], settled ([`FedRuns::settled`]).
-pub fn settled_at(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<Output>, Failure> {
+/// [`outputs_at`], settled ([`Runs::settled`]).
+pub fn settled_at(p: &mut impl Runs, s: [u32; 2]) -> Result<Vec<Output>, Failure> {
     let _ = mr_parts::set_size(p.compiled(), s);
     p.settled()
 }
 
-/// [`run`], settled ([`FedRuns::settled`]).
-pub fn settled_run(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<(String, Image)>, Failure> {
+/// [`run`], settled ([`Runs::settled`]).
+pub fn settled_run(p: &mut impl Runs, s: [u32; 2]) -> Result<Vec<(String, Image)>, Failure> {
     settled_at(p, s).map(|o| mr_parts::images(&o, Some(s)))
 }
 
 /// One run of `p` at the image size `s` (its size inputs set first): every output's words.
-pub fn run_stored(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<StoredOutput>, Failure> {
+pub fn run_stored(p: &mut impl Runs, s: [u32; 2]) -> Result<Vec<StoredOutput>, Failure> {
     let _ = mr_parts::set_size(p.compiled(), s);
     p.stored()
 }
 
-/// [`run_stored`], settled ([`Fed::settled_stored`]): a world made inside is in it from the first.
-pub fn settled_stored(p: &mut Fed, s: [u32; 2]) -> Result<Vec<StoredOutput>, Failure> {
+/// [`run_stored`], settled ([`Running::settled_stored`]).
+pub fn settled_stored(p: &mut Running, s: [u32; 2]) -> Result<Vec<StoredOutput>, Failure> {
     let _ = mr_parts::set_size(p.compiled(), s);
     p.settled_stored()
 }
@@ -668,25 +759,24 @@ pub fn made(g: &BuiltPipeline, lib: &Library, options: Options) -> Option<Compil
     compiled(g, lib, options).map(|m| m.unwrap_or_else(|e| panic!("{}\n{g}", mr_core::compile::said(&e))))
 }
 
-/// Each of `pipelines` (by name) compiled and run three times, the tests' world it is fed
-/// changing every run: whether it ran (else its devices cannot be opened here), or what failed: a
+/// Each of `pipelines` (by name) compiled and run three times, the world it holds changing every
+/// run: whether it ran (else its devices cannot be opened here), or what failed: a
 /// run, or an output missing or holding nothing.
 pub fn run_changing(pipelines: &[(String, BuiltPipeline)]) -> Vec<Result<bool, String>> {
     const RUNS: usize = 3;
     let _keep = mr_core::Keep::new();
     let lib = library();
     mr_core::scoring::each_at_once(pipelines, |(name, g)| -> Result<bool, String> {
-        let wait = Options::default();
-        let Some(made) = compiled(g, &lib, wait) else {
+        let changes = g.instances.iter().any(|n| n.id == WORLD);
+        let changing = if changes { going_on(g, 24.0) } else { g.clone() };
+        let Some(made) = compiled(&changing, &lib, Options { deterministic: changes, ..Options::default() }) else {
             println!("{name}: its devices cannot be opened here");
             return Ok(false);
         };
-        let mut fed = fed(made.map_err(|e| format!("{name}: {}", mr_core::compile::said(&e)))?);
-        if fed.feeder.feeds("world") {
-            fed.feeder.set("world", "edits", 24.0)?;
-        }
+        let made = made.map_err(|e| format!("{name}: {}", mr_core::compile::said(&e)))?;
+        let mut p = if changes { Running::going_on(made) } else { running(made) };
         for f in 0..RUNS {
-            let out = run_stored(&mut fed, [64, 40]).map_err(|e| format!("{name}, run {f}: {e}"))?;
+            let out = run_stored(&mut p, [64, 40]).map_err(|e| format!("{name}, run {f}: {e}"))?;
             if out.len() != g.outputs.len() || out.iter().any(|o| o.1.is_empty()) {
                 return Err(format!("{name}, run {f}: an output is missing or holds nothing"));
             }
@@ -843,11 +933,6 @@ pub fn input_of<'a>(g: &'a BuiltPipeline, ty: &str) -> &'a str {
     let input = all.next().unwrap_or_else(|| panic!("an input of type `{ty}`"));
     assert!(all.next().is_none(), "one input of type `{ty}`");
     &input.name
-}
-
-/// The world input of a pipeline: the input of the world's type.
-pub fn world(g: &BuiltPipeline) -> &str {
-    input_of(g, "world")
 }
 
 /// The edge from a port of node instance `from` into one of node instance `to` (the only one
@@ -1312,13 +1397,6 @@ pub fn rounding_bound(lib: &Library, g: &BuiltPipeline) -> u64 {
     g.instances.iter().filter_map(bound).max().unwrap_or(0)
 }
 
-/// The tests' world chosen for every input of `g` it feeds: (input, world), as the pipeline's code
-/// around a pipeline says which world feeds an input.
-pub fn worlds_chosen(g: &BuiltPipeline) -> Vec<(String, String)> {
-    let fed = feeder(&mr_parts::inputs_of(g));
-    g.inputs.iter().filter(|i| fed.feeds(&i.name)).map(|i| (i.name.clone(), tests_world().to_string())).collect()
-}
-
 /// The back end of the API the system runs in, opened where it does, if that builds functions
 /// together (native code from sources); or why there is none.
 pub fn fusing_backend(lib: &mr_core::Library) -> Result<Box<dyn mr_core::Backend>, String> {
@@ -1340,11 +1418,14 @@ pub fn knobbed(g: &BuiltPipeline, knobs: &[(&str, &str, f64)]) -> BuiltPipeline 
     g
 }
 
-/// `count` runs of the output `image` of `g` at the image size `s`, fed the tests' world, each
-/// `(input, setting, value)` of `settings` set first on the input the feeder feeds; `None` where
-/// a device `g` needs cannot be opened.
+/// `count` runs of the output `image` of `g` at the image size `s`, each `(instance, knob, value)` of
+/// `settings` set first; with `edits` of its world set, each run after the first is of the world
+/// changed by so many cells more. `None` where a device `g` needs cannot be opened.
 pub fn images(g: &BuiltPipeline, settings: &[(&str, &str, f64)], s: [u32; 2], count: usize) -> Option<Vec<Image>> {
-    let mut p = match CompiledPipeline::compile(g, &library()).map(fed) {
+    let edits = settings.iter().find(|k| (k.0, k.1) == (WORLD, "edits")).map(|k| k.2);
+    let g = edits.map_or_else(|| knobbed(g, settings), |edits| going_on(&knobbed(g, settings), edits));
+    let options = Options { deterministic: edits.is_some(), ..Options::default() };
+    let p = match CompiledPipeline::compile_with(&g, &library(), options) {
         Ok(p) => p,
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");
@@ -1352,11 +1433,7 @@ pub fn images(g: &BuiltPipeline, settings: &[(&str, &str, f64)], s: [u32; 2], co
         }
         Err(e) => panic!("{e:?}"),
     };
-    for &(input, setting, value) in settings {
-        if p.feeder.feeds(input) {
-            p.feeder.set(input, setting, value).unwrap();
-        }
-    }
+    let mut p = if edits.is_some() { Running::going_on(p) } else { running(p) };
     Some((0..count).map(|_| run_at(&mut p, s).unwrap().into_iter().find(|(n, _)| n == "image").unwrap().1).collect())
 }
 

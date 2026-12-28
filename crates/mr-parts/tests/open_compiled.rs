@@ -28,9 +28,10 @@ const SCREEN: [u32; 2] = [64, 40];
 /// The images of the third run of `g` (each taken settled, the world in it), and the calls made
 /// through dynamic code in it; `None` where its devices cannot be opened here.
 fn counted(g: &BuiltPipeline, options: Options) -> Option<(Vec<(String, Image)>, u64)> {
-    let mut p = match CompiledPipeline::compile_with(g, &mr_parts::library(), options) {
+    let lib = mr_parts::library();
+    let mut p = match CompiledPipeline::compile_with(&mr_testing::holding(g, &lib, mr_testing::tests_world()), &lib, options) {
         Err(e) if mr_testing::unopened(&e) => return None,
-        made => made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}")),
+        made => made.map(mr_testing::running).unwrap_or_else(|e| panic!("{e:?}")),
     };
     mr_parts::set_size(&mut p, SCREEN).unwrap();
     p.run_settled().unwrap();

@@ -77,7 +77,7 @@ struct Said {
 fn said(g: &BuiltPipeline, lib: &Library, fuse: bool) -> Option<Said> {
     let options = Options { fuse, ..Options::default() };
     // Every function in every run: nothing changes before the second.
-    let g = &mr_testing::without(g, lib, mr_core::compile::SKIP_UNCHANGED.name);
+    let g = &mr_testing::without(&mr_testing::holding(g, lib, mr_testing::tests_world()), lib, mr_core::compile::SKIP_UNCHANGED.name);
     let p = match CompiledPipeline::compile_with(g, lib, options) {
         Err(e) if unopened(&e) => return None,
         p => p.unwrap_or_else(|e| panic!("{e:?}")),
@@ -86,7 +86,7 @@ fn said(g: &BuiltPipeline, lib: &Library, fuse: bool) -> Option<Said> {
     let source = backend.sources_of(p.plan(), "read").0.into_iter().map(|(_, text)| text).collect();
     let provider = p.plan().instances.iter().find(|n| n.id == "share").expect("the provider");
     let share = provider.decl.outputs[0].element.expect("an element").element("wgsl").expect("in WGSL").name.to_string();
-    let mut p = mr_testing::fed(p);
+    let mut p = mr_testing::running(p);
     // Settled, so that both runs show the world and the lights.
     settled_at(&mut p, SCREEN).unwrap();
     p.compiled.settle();
@@ -192,8 +192,8 @@ fn what_feeds_a_shading_s_feature_is_not_made_without_it() {
     };
     for (on, fuse) in [(0, false), (0, true), (1, false), (1, true)] {
         let options = Options { fuse, ..Options::default() };
-        let made = CompiledPipeline::compile_with(&shading(on), &lib, options);
-        let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
+        let made = CompiledPipeline::compile_with(&mr_testing::holding(&shading(on), &lib, mr_testing::tests_world()), &lib, options);
+        let mut p = made.map(mr_testing::running).unwrap_or_else(|e| panic!("{e:?}"));
         run_stored(&mut p, SCREEN).unwrap();
         let ran = p.compiled.ran();
         let of = |id: &str| ran.iter().any(|f| f.starts_with(id));
@@ -231,10 +231,10 @@ fn a_technique_goes_with_what_stands_for_the_rest_of_the_light() {
     // Each a generator of its edge type: written in a file of its own, naming none.
     for (name, id) in [("hard_shares", "share"), ("told_openness", "openness"), ("told_arriving", "arriving")] {
         let picture = |feature: &str| {
-            let mut g = mr_testing::pipeline_fed(&format!("spine {feature}"));
+            let mut g = mr_testing::pipeline(&format!("spine {feature}"));
             mr_testing::instance_mut(&mut g, id).node = name.into();
             let made = CompiledPipeline::compile_with(&g, &lib, Options::default());
-            let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{name} {feature}: {e:?}"));
+            let mut p = made.map(mr_testing::running).unwrap_or_else(|e| panic!("{name} {feature}: {e:?}"));
             let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
             let ran = p.compiled.ran();
             (words, ran)
@@ -282,8 +282,9 @@ fn a_changed_reach_changes_a_technique_and_its_reference_alike() {
             read.read(In::view, view);
             s.output(read.out(Out::samples)).named("samples");
         });
+        let g = mr_testing::holding(&g, &lib, mr_testing::tests_world());
         let made = CompiledPipeline::compile_with(&g, &lib, Options::default());
-        let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{node:?}: {e:?}"));
+        let mut p = made.map(mr_testing::running).unwrap_or_else(|e| panic!("{node:?}: {e:?}"));
         mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1
     };
     let types = [
@@ -306,7 +307,7 @@ fn a_changed_reach_changes_a_technique_and_its_reference_alike() {
 #[test]
 fn a_shadow_technique_reaches_the_points_of_a_medium() {
     let lib = mr_testing::library();
-    let shipped = mr_testing::pipeline_fed("spine-lit-medium view.media=1");
+    let shipped = mr_testing::pipeline("spine-lit-medium view.media=1");
     let picture = |technique: &str, cells: bool| {
         let mut g = shipped.clone();
         // The medium's shares by a node of their own, the surfaces' by the shipped one in each.
@@ -325,7 +326,7 @@ fn a_shadow_technique_reaches_the_points_of_a_medium() {
             edge_mut(&mut g, "walk.query", "beams.query").from = end("past.query");
         }
         let options = Options { fuse: false, ..Options::default() };
-        let mut p = CompiledPipeline::compile_with(&g, &lib, options).map(mr_testing::fed).unwrap_or_else(|e| panic!("{technique}: {e:?}"));
+        let mut p = CompiledPipeline::compile_with(&g, &lib, options).map(mr_testing::running).unwrap_or_else(|e| panic!("{technique}: {e:?}"));
         run_stored(&mut p, SCREEN).unwrap();
         let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
         words.into_iter().map(|w| f64::from(f32::from_bits(w))).collect::<Vec<_>>()
@@ -342,7 +343,7 @@ fn a_shadow_technique_reaches_the_points_of_a_medium() {
 fn a_medium_told_no_shares_is_refused() {
     let lib = mr_testing::library();
     let made = |media: i32, without: &str| {
-        let mut g = mr_testing::pipeline_fed(&format!("spine-lit-medium view.media={media}"));
+        let mut g = mr_testing::pipeline(&format!("spine-lit-medium view.media={media}"));
         g.edges.retain(|e| e.to != end(without));
         CompiledPipeline::compile_with(&g, &lib, Options { fuse: false, ..Options::default() })
     };
@@ -400,17 +401,20 @@ fn media_between_surfaces_are_asked_of_the_same_node() {
     let _keep = mr_core::Keep::new();
     let lib = mr_testing::library();
     let made = |between: i32, media: i32, [shade, seen]: [&str; 2], told: bool| {
-        let mut g = mr_testing::pipeline_fed(&format!("spine-lit-medium view.media={media}"));
+        let mut g = mr_testing::pipeline(&format!("spine-lit-medium view.media={media}"));
         g.inputs.iter_mut().find(|i| i.name == "view").expect("a view").fields.extend([("transparency".into(), 1.0), ("media_between_surfaces".into(), between.into())]);
         g.edges.extend([link("walk.query", "shade.query"), link("view_reach.view_reach", "shade.view_reach"), link("world", "shade.transmission"), link("world", "share.transmission")]);
         g.edges.extend(told.then(|| [link("shafts.stretch", "shade.stretch"), link("media_reach.media_reach", "shade.media_reach")]).into_iter().flatten());
         mr_testing::instance_mut(&mut g, "shade").node = shade.into();
         mr_testing::instance_mut(&mut g, "seen").node = seen.into();
+        let mut lib = lib.clone();
+        let panes = mr_testing::world_of(mr_testing::tests_world(), Some(super::reaches::panes));
+        let g = mr_testing::planting(&g, &mut lib, panes);
         CompiledPipeline::compile_with(&g, &lib, Options { fuse: false, ..Options::default() })
     };
     let picture = |between, media, parts| {
         let p = made(between, media, parts, true).unwrap_or_else(|e| panic!("{parts:?}: {e:?}"));
-        let mut p = super::reaches::fed(p, super::reaches::panes);
+        let mut p = mr_testing::running(p);
         let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
         words.into_iter().map(f32::from_bits).collect::<Vec<_>>()
     };

@@ -12,7 +12,6 @@
 use mr_testing::unopened;
 
 use mr_core::{BuiltPipeline, Options, CompiledPipeline, Why};
-use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_core::pipeline::{Input, InputSpec, NodeInstance, Part, Placed, Pipeline, Unit};
 use mr_testing::{built, link, placed, set_field};
@@ -251,17 +250,12 @@ type Shown = (Vec<[f32; 3]>, Vec<String>, Vec<String>);
 
 /// What `g` shows, the world fed; `None` where the device does not open.
 fn image(g: &BuiltPipeline) -> Option<Shown> {
-    image_among(g, &mr_parts::worlds())
+    image_of(g, mr_testing::world_of(world(), None))
 }
 
-/// [`image`], the world of that name taken from `all`.
-fn image_among(g: &BuiltPipeline, all: &[(&'static str, mr_parts::World)]) -> Option<Shown> {
-    let fed = |p: CompiledPipeline| {
-        let chosen: Vec<(String, String)> = p.inputs().iter().map(|i| (i.0.clone(), world().to_string())).collect();
-        let feeder = mr_parts::feed::Feeder::among(all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-        Fed::of(p, feeder)
-    };
-    let (pixels, edges, built) = recorded::image(g, [SIDE, SIDE], fed)?;
+/// [`image`], of `world`.
+fn image_of(g: &BuiltPipeline, world: mr_parts::World) -> Option<Shown> {
+    let (pixels, edges, built) = recorded::image(g, [SIDE, SIDE], world, |_| ())?;
     Some((pixels, edges.iter().map(|(edge, parts)| format!("{edge} {parts:?}")).collect(), built))
 }
 
@@ -372,9 +366,7 @@ fn middle(r: u32) -> [f32; 3] {
 /// rectangle the same texel, the six faces of material 3 each its own.
 #[test]
 fn a_planted_map_is_read_through_each_face_s_mapping_on_every_way() {
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == world());
-    all[0].1.feed = with_planted_textures;
+    let planted = || mr_testing::world_of(world(), Some(with_planted_textures));
     // The world's lights per side (+x, -x, +y, -y, +z, -z).
     const LIGHT: [f32; 6] = [0.8, 0.7, 1.0, 0.4, 0.9, 0.6];
     let c = [4.5, 0.5, 0.5];
@@ -391,7 +383,7 @@ fn a_planted_map_is_read_through_each_face_s_mapping_on_every_way() {
     for (eye, at, side, texel) in views {
         let want = texel.map(|t| t * LIGHT[side]);
         for (name, reference, gpu) in [("reference", true, false), ("cpu", false, false), ("gpu", false, true)] {
-            let Some((img, _, _)) = image_among(&world_scene(eye, at, |scene| shaded(scene, reference), gpu, true, true), &all) else {
+            let Some((img, _, _)) = image_of(&world_scene(eye, at, |scene| shaded(scene, reference), gpu, true, true), planted()) else {
                 eprintln!("{name}: no device, skipped");
                 continue;
             };
@@ -442,9 +434,7 @@ fn laid_textures(_: &[f64]) -> mr_parts::Feed {
 /// edge (0 to 2) the top right, not a picture repeated.
 #[test]
 fn a_face_shows_its_whole_picture_as_its_corners_lie_on_every_way() {
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == world());
-    all[0].1.feed = |path| with_pictures(laid_textures, path);
+    let planted = || mr_testing::world_of(world(), Some(|path| with_pictures(laid_textures, path)));
     let views = [
         ("turned by a quarter", [0.25, 0.75, -5.0], [0.25, 0.75, 0.5], 0.6, 3),
         ("mirrored", [2.25, 0.75, -5.0], [2.25, 0.75, 0.5], 0.6, 0),
@@ -456,7 +446,7 @@ fn a_face_shows_its_whole_picture_as_its_corners_lie_on_every_way() {
     for (how, eye, at, light, quarter) in views {
         let want = QUARTERS[quarter].map(|t| t * light);
         for (name, reference, gpu) in [("reference", true, false), ("cpu", false, false), ("gpu", false, true)] {
-            let Some((img, _, _)) = image_among(&world_scene(eye, at, |scene| shaded(scene, reference), gpu, true, true), &all) else {
+            let Some((img, _, _)) = image_of(&world_scene(eye, at, |scene| shaded(scene, reference), gpu, true, true), planted()) else {
                 eprintln!("{name}: no device, skipped");
                 continue;
             };
@@ -502,9 +492,7 @@ fn of_the_mesh([u, v]: [f32; 2], otherwise: bool) -> [f32; 2] {
 #[test]
 fn a_face_shows_its_picture_at_the_coordinates_stated_where_requested() {
     let _keep = mr_core::Keep::new();
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == world());
-    all[0].1.feed = |path| with_pictures(stated_textures, path);
+    let planted = || mr_testing::world_of(world(), Some(|path| with_pictures(stated_textures, path)));
     // Per side its light, and the eye and the point looked at for a place on it.
     type Looked = fn([f32; 2]) -> ([f32; 3], [f32; 3]);
     let sides: [(&str, f32, Looked); 4] = [
@@ -531,7 +519,7 @@ fn a_face_shows_its_picture_at_the_coordinates_stated_where_requested() {
             for (name, reference, gpu) in [("reference", true, false), ("cpu", false, false), ("gpu", false, true)] {
                 let mut g = world_scene(eye, at, |scene| shaded(scene, reference), gpu, true, true);
                 set_field(&mut g, "view", "fractional_coordinates", fractional.then_some(1.0));
-                let Some((img, _, built)) = image_among(&g, &all) else {
+                let Some((img, _, built)) = image_of(&g, planted()) else {
                     eprintln!("{name}: no device, skipped");
                     continue;
                 };
@@ -593,7 +581,7 @@ fn faces_drawn_show_the_texel_at_the_place_hit() {
 /// `planted`: the shipped node making the shaded hits, but its hits giving no place; with
 /// `planted` in its place where `plant`.
 fn planted(plant: bool) -> (BuiltPipeline, mr_core::Library) {
-    let mut g = mr_testing::pipeline_fed("faces");
+    let mut g = mr_testing::pipeline("faces");
     let edge = g.edges.iter().find(|e| e.to.instance == "shade" && e.to.port == "hits").expect("shaded hits");
     let maker = g.instances.iter().find(|n| n.id == edge.from.instance).expect("its maker").node.clone();
     set_field(&mut g, "view", "textures", Some(1.0));
@@ -671,7 +659,7 @@ fn every_shipped_pipeline_builds_with_textures() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let mut fed = 0;
-    for (name, mut g) in mr_testing::shipped_fed() {
+    for (name, mut g) in mr_testing::shipped() {
         let mut more = vec![];
         // From its world, or one put there where it has none.
         let world = g.inputs.iter().find(|i| i.ty == "world").map(|i| i.name.clone());

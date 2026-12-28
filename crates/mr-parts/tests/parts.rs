@@ -2428,7 +2428,7 @@ fn hits_and_their_node_objects_are_one_type_for_every_set_of_parts() {
     use mr_core::AsAny;
     let lib = mr_parts::library();
     // The field of hits: what the shipped spine's walk of rays gives, so this file names no part.
-    let spine = mr_testing::pipeline_fed("spine");
+    let spine = mr_testing::pipeline("spine");
     let end = &spine.edges.iter().find(|e| e.from.port == "hits").expect("hits in the spine").from;
     let giver = lib.node(&spine.instances.iter().find(|n| n.id == end.instance).expect("a node instance").node).expect("listed");
     let field = giver.outputs.into_iter().find(|p| p.name == end.port).expect("its output");

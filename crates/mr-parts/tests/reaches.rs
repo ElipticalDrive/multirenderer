@@ -6,7 +6,7 @@
 //! running shows as compiled at its value; and a setting of the name the view had for one is
 //! refused.
 use mr_core::{Options, CompiledPipeline};
-use mr_testing::{all_on_gpu, built, compiled, run_stored, link, on_gpu, set_field, pipeline_fed, unopened};
+use mr_testing::{all_on_gpu, built, compiled, run_stored, link, on_gpu, set_field, pipeline, unopened};
 use mr_testing::parts::{
     ChangesQuery, ChangesVolume, LightReaches, LightShares, Nodes, QueryHits, ShareSamples, ViewCamera,
     VolumeQuery,
@@ -77,13 +77,14 @@ fn shares(lib: &mr_core::Library, technique: Nodes, way: Way, reach: f64, gpu: b
     if gpu {
         on_gpu(&mut g, |n| ["walk", "share", "read"].contains(&n.id.as_str()));
     }
-    let options = Options::default();
-    let p = match CompiledPipeline::compile_with(&g, lib, options) {
+    let mut lib = lib.clone();
+    let g = mr_testing::planting(&g, &mut lib, mr_testing::world_of(mr_testing::tests_world(), Some(feed)));
+    let p = match CompiledPipeline::compile_with(&g, &lib, Options::default()) {
         // A storage read by the CPU alone.
         Err(e) if unopened(&e) || gpu && e.iter().any(|e| e.why == mr_core::Why::Unfit) => return None,
         p => p.unwrap_or_else(|e| panic!("{technique:?} by {way:?}, gpu {gpu}: {e:?}")),
     };
-    let mut p = fed(p, feed);
+    let mut p = mr_testing::running(p);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.as_chunks::<4>().0.iter().map(|w| f32::from_bits(w[0])).collect())
 }
@@ -152,14 +153,12 @@ fn the_longest_rays_meet_what_stands_far_and_end() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// `p` fed the tests' world, its parts given by `feed`.
-pub(super) fn fed(p: CompiledPipeline, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> mr_parts::Fed {
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == mr_testing::tests_world());
-    all[0].1.feed = feed;
-    let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-    let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-    mr_parts::Fed::of(p, feeder)
+/// `g` compiled, its world the tests' with its parts given by `feed`: refused, or none where no device
+/// opens.
+pub(super) fn of_world(g: &mr_core::BuiltPipeline, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> Option<Result<mr_testing::Running, Vec<mr_core::Invalid>>> {
+    let mut lib = mr_testing::library();
+    let g = mr_testing::planting(g, &mut lib, mr_testing::world_of(mr_testing::tests_world(), Some(feed)));
+    compiled(&g, &lib, Options::default()).map(|p| p.map(mr_testing::running))
 }
 
 /// The feed of the tests' world, in a medium as it states, whose pillars let half the light
@@ -177,7 +176,7 @@ pub(super) fn panes(path: &str) -> Option<mr_parts::NewFeed> {
 /// The picture of the renderer of `name` with `fields` of its view set, media seen up to `reach`
 /// and `parts` in the place of nodes', of [`panes`].
 fn picture(name: &str, fields: &[(&str, f64)], reach: f64, parts: &[(&str, &str)], gpu: bool) -> Option<Vec<f32>> {
-    let mut g = pipeline_fed(name);
+    let mut g = pipeline(name);
     fields.iter().for_each(|&(f, v)| set_field(&mut g, "view", f, Some(v)));
     mr_testing::instance_mut(&mut g, "media_reach").knobs.push(("distance".into(), reach));
     if parts.iter().any(|p| p.0 == "shade") {
@@ -187,9 +186,7 @@ fn picture(name: &str, fields: &[(&str, f64)], reach: f64, parts: &[(&str, &str)
     if gpu {
         all_on_gpu(&mut g);
     }
-    let options = Options::default();
-    let p = compiled(&g, &mr_testing::library(), options)?.unwrap_or_else(|e| panic!("{name} {parts:?}: {e:?}"));
-    let mut p = fed(p, panes);
+    let mut p = of_world(&g, panes)?.unwrap_or_else(|e| panic!("{name} {parts:?}: {e:?}"));
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.into_iter().map(f32::from_bits).collect())
 }
@@ -251,9 +248,7 @@ fn along_x(g: &mr_core::BuiltPipeline, reach: f64, feed: fn(&str) -> Option<mr_p
         set_field(&mut g, "view", field, Some(value));
     }
     mr_testing::instance_mut(&mut g, "view_reach").knobs.push(("distance".into(), reach));
-    let options = Options::default();
-    let p = compiled(&g, &mr_testing::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
-    let mut p = fed(p, feed);
+    let mut p = of_world(&g, feed)?.unwrap_or_else(|e| panic!("{e:?}"));
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.as_chunks::<3>().0.iter().map(|c| c.map(f32::from_bits)).collect())
 }
@@ -264,7 +259,7 @@ fn along_x(g: &mr_core::BuiltPipeline, reach: f64, feed: fn(&str) -> Option<mr_p
 fn a_wall_behind_a_pane_is_seen_as_far_as_the_view_reaches() {
     let _keep = mr_core::Keep::new();
     for shade in ["lit_reference", "lit_shade"] {
-        let mut g = pipeline_fed("spine-transparency view.transparency=1");
+        let mut g = pipeline("spine-transparency view.transparency=1");
         mr_testing::instance_mut(&mut g, "shade").node = shade.into();
         let of = |reach, feed| along_x(&g, reach, feed).expect("the CPU");
         let sky = of(1000.0, wall_behind::<false>);
@@ -286,7 +281,7 @@ fn a_wall_is_seen_as_far_as_the_view_reaches_by_every_way_of_hits() {
     let mut ways: Vec<String> = ["reference", "faces", "cells-hardware", "discover", "discover disc=quarter_rays", "spine prim=jittered_rays"].map(String::from).to_vec();
     ways.extend(["face_rays", "hardware_face_raster raster.place=gpu", "face_raster raster.place=gpu"].map(|c| format!("faces raster={c}")));
     ways.push("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu".into());
-    let all: Vec<_> = ways.iter().map(|way| (way.clone(), mr_testing::handed(pipeline_fed(way)))).collect();
+    let all: Vec<_> = ways.iter().map(|way| (way.clone(), pipeline(way))).collect();
     let mut wrong = vec![];
     for (way, g) in &all {
         let [Some(near), Some(far)] = [1000.0, 2000.0].map(|reach| along_x(g, reach, wall_behind::<false>)) else { continue };
@@ -307,15 +302,15 @@ fn a_reach_set_while_running_shows_as_compiled_at_its_value() {
     for (holder, near) in [("view_reach", 20.0), ("light_reach", 3.0), ("media_reach", 8.0)] {
         for gpu in [false, true] {
             let made = |distance: Option<f64>| {
-                let mut g = pipeline_fed("spine-lit-medium view.media=1");
+                let mut g = pipeline("spine-lit-medium view.media=1");
                 mr_testing::instance_mut(&mut g, holder).knobs.extend(distance.map(|d| ("distance".into(), d)));
                 if gpu {
                     all_on_gpu(&mut g);
                 }
-                compiled(&g, &mr_testing::library(), Options::default()).map(|p| fed(p.unwrap_or_else(|e| panic!("{holder}: {e:?}")), panes))
+                of_world(&g, panes).map(|p| p.unwrap_or_else(|e| panic!("{holder}: {e:?}")))
             };
             let (Some(mut set), Some(mut at)) = (made(None), made(Some(near))) else { continue };
-            let shown = |p: &mut mr_parts::Fed| mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(p, SCREEN).unwrap());
+            let shown = |p: &mut mr_testing::Running| mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(p, SCREEN).unwrap());
             let was = shown(&mut set);
             set.set_knob(holder, "distance", near).unwrap_or_else(|e| panic!("{holder}: {e}"));
             set.finish_builds();
@@ -329,7 +324,7 @@ fn a_reach_set_while_running_shows_as_compiled_at_its_value() {
 #[test]
 fn the_names_the_view_had_are_refused() {
     for name in ["view_reach", "light_reach", "media_reach", "white", "level"] {
-        let e = CompiledPipeline::compile(&pipeline_fed(&format!("spine view.{name}=8")), &mr_parts::library()).err().expect("refused");
+        let e = CompiledPipeline::compile(&pipeline(&format!("spine view.{name}=8")), &mr_parts::library()).err().expect("refused");
         assert!(e.iter().any(|e| e.to_string().contains("view") && e.reason.contains(name)), "{e:?}");
     }
 }

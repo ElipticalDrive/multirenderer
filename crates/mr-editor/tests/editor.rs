@@ -957,7 +957,7 @@ fn world_lines(name: &str) -> String {
 }
 
 fn spine_ids() -> (String, String, String, String) {
-    let g = mr_testing::pipeline_fed("plain");
+    let g = mr_testing::pipeline("plain");
     let prim = rays(&g);
     let wire = edge_between(&g, &unfed(&g).id, &prim.id);
     let hits = edge_between(&g, &prim.id, &shown(&g).id);
@@ -1057,7 +1057,7 @@ fn what_is_selected_is_renamed_and_removed() {
     };
     let lines = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
     let (id, _, wire, _) = spine_ids();
-    let walk = mr_testing::walk(&mr_testing::pipeline_fed("plain")).id.clone();
+    let walk = mr_testing::walk(&mr_testing::pipeline("plain")).id.clone();
     assert!(run(&mut app, &lines(&[&format!("pick instance {id}"), &format!("pick-also edge {wire}"), &format!("pick-also instance {walk}"), &format!("pick-also instance {walk}")])).is_empty());
     let open = |app: &App| app.editor.shown().unwrap().selected.clone();
     assert_eq!(open(&app).len(), 2);
@@ -2924,17 +2924,6 @@ fn the_pipelines_shipped_classify_into_a_tree_of_kinds_no_branch_holding_all_and
     assert!(some.iter().all(|t| !matches!(t, choose::Twig::Branch { open: false, .. })));
 }
 
-/// A pipeline is filed as what it is, its world made inside it or handed in from outside.
-#[test]
-fn a_pipeline_is_filed_alike_with_its_world_inside_and_handed_in() {
-    let library = Described::new(&mr_parts::library());
-    for (name, g) in mr_testing::shipped() {
-        let handed = mr_testing::handed(g.clone());
-        assert_ne!(handed, g, "{name} holds no world");
-        assert_eq!(choose::kinds(&library, &g), choose::kinds(&library, &handed), "{name}");
-    }
-}
-
 /// What the inspector says of a node's correctness names each corner case of its type that it
 /// is not tested at, here of rays not saying what they give there; of one fully tested, nothing.
 #[test]
@@ -3149,24 +3138,6 @@ fn a_knob_stating_no_default_is_warned_of_in_the_log_once() {
     lib.nodes_mut().push(("planted", mr_core::node_maker(move || c.clone())));
     (0..2).for_each(|_| editor.warn(mr_parts::warned(&lib, &[])));
     assert_eq!(lines(&editor), ["warning: node `planted`: its knob `k` states no default, so it is 0"]);
-}
-
-/// The world input lists the day as its knobs (`hour`, `latitude`, `day`), each its default
-/// where unsaid, with the knob's own sentence as its hint.
-#[test]
-fn the_world_input_lists_the_day_as_its_knobs_with_their_hints() {
-    let library = Described::new(&mr_parts::library());
-    let g = mr_testing::pipeline_fed("spine-lit-medium");
-    let world = g.inputs.iter().find(|i| i.ty == "world").unwrap();
-    let fields = library.fields(world);
-    let port = mr_core::Port { name: "world", ..(mr_parts::worlds()[0].1.port)(mr_core::PortRole::UNNAMED) };
-    let declared: Vec<_> = mr_core::input::declared(&port).collect();
-    assert_eq!(declared.iter().map(|k| k.knob.name).collect::<Vec<_>>(), ["hour", "latitude", "day"]);
-    for k in declared.iter().map(|k| k.knob) {
-        let f = fields.iter().find(|f| f.name == k.name).unwrap_or_else(|| panic!("no knob {}", k.name));
-        assert!(!k.doc.is_empty(), "{}: no hint", k.name);
-        assert_eq!((f.value, f.decl), (k.default_value(), Some(k)), "{}", k.name);
-    }
 }
 
 #[test]

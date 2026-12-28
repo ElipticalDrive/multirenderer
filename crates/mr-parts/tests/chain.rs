@@ -24,7 +24,7 @@ use mr_core::pipeline::{Builder, Settings, chain};
 use mr_testing::divided::Chain;
 use mr_testing::numbered;
 use mr_testing::scaled::{SCALED, scaled};
-use mr_testing::{compiled, pipeline_fed, outputs_at};
+use mr_testing::{compiled, pipeline, outputs_at};
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -114,7 +114,7 @@ fn floats(o: &Output) -> Vec<f32> {
 /// changes.
 #[test]
 fn a_tone_curve_is_the_curve_on_the_host() {
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let Some(given) = outputs(&g) else { return };
     let colours = floats(&given[0]);
     let mut chain = Chain::new(mr_parts::library(), vec![Effect::new(&effect_where(curve), &[("white", 4.0)])]);
@@ -177,7 +177,7 @@ fn chained(g: &BuiltPipeline, given: &[Output], effect: &str) -> Result<(Vec<Vec
 #[test]
 fn a_missing_type_is_refused_by_name() {
     let lib = mr_parts::library();
-    let view = view(&pipeline_fed("spine")).1;
+    let view = view(&pipeline("spine")).1;
     let refined = |c: &Node| c.inputs.iter().find(|i| i.name == c.outputs[0].carries[0]).unwrap().category_name();
     let others = |c: &Node| -> Vec<String> {
         let own = [refined(c), view.ty.clone()];
@@ -197,7 +197,7 @@ fn a_missing_type_is_refused_by_name() {
 #[test]
 fn an_effect_keeps_the_headroom_the_view_asks() {
     use mr_testing::planted::bare;
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let Some(given) = outputs(&g) else { return };
     let bright = vec![0; given[0].words.len()].into_iter().map(|_: u32| 3.0f32.to_bits()).collect::<Vec<_>>();
     let given = [Output { words: bright.into(), ..given[0].clone() }];
@@ -236,7 +236,7 @@ fn accumulating(g: &BuiltPipeline, fits: impl Fn(&Node) -> bool) -> Vec<Effect> 
 /// for bit: the history begins with the run's own colours, not with black.
 #[test]
 fn a_history_begins_with_the_runs_own_colours() {
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let Some(given) = outputs(&g) else { return };
     let effects = accumulating(&g, |c| job(c).contains(&("rejection", "none")));
     let first = Chain::new(mr_parts::library(), effects).run_once(&g, &given, &[view(&g)]).unwrap();
@@ -248,7 +248,7 @@ fn a_history_begins_with_the_runs_own_colours() {
 /// is a fresh chain's first.
 #[test]
 fn a_restart_drops_the_history_giving_a_fresh_chains_first_run() {
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let Some(given) = outputs(&g) else { return };
     let effects = || accumulating(&g, |_| true);
     let later = vec![halved(&given[0])];
@@ -269,16 +269,17 @@ fn second(name: &str) -> String {
 /// `g` beside a copy of itself, every name of the copy (nodes, input nodes, groups, outputs)
 /// [`second`], but the one world both show: two outputs of each type, each fed by its own view.
 fn twice(g: &BuiltPipeline) -> BuiltPipeline {
-    let world = mr_testing::world(g);
+    let world = mr_testing::WORLD;
     let second = |n: &str| if n == world { n.to_string() } else { second(n) };
     let mut copy = g.clone();
-    copy.inputs.retain(|i| i.name != world);
+    copy.instances.retain(|n| n.id != world);
     copy.instances.iter_mut().for_each(|n| n.id = second(&n.id));
     copy.inputs.iter_mut().for_each(|i| i.name = second(&i.name));
     copy.groups.iter_mut().for_each(|gr| {
         gr.name = second(&gr.name);
         gr.members.iter_mut().for_each(|(_, e)| e.instance = second(&e.instance));
     });
+    copy.edges.retain(|e| e.to.instance != world);
     copy.edges.iter_mut().for_each(|e| (e.from.instance, e.to.instance) = (second(&e.from.instance), second(&e.to.instance)));
     copy.outputs.iter_mut().for_each(|(n, e)| (*n, e.instance) = (second(n), second(&e.instance)));
     let mut both = g.clone();
@@ -298,7 +299,7 @@ fn twice(g: &BuiltPipeline) -> BuiltPipeline {
 /// the outputs it could refine; named one the pipeline lacks or of another type, it says so.
 #[test]
 fn of_two_outputs_of_one_type_the_named_one_is_refined_with_its_own_view() {
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let Some(given) = outputs(&g) else { return };
     let refined = given_type(&g);
     let name = numbered_effect(&g);
@@ -362,7 +363,7 @@ fn run_whole(g: &BuiltPipeline, lib: &mr_core::Library, name: &str, one_run: u32
     let (input, element, words) = view_at(g, one_run);
     p.set_input(&input, &element, words).unwrap();
     let words = |all: Vec<Output>| all.into_iter().find(|o| o.name == name).unwrap().words.to_vec();
-    Some((0..runs).map(|_| words(mr_testing::FedRuns::outputs(&mut p).unwrap_or_else(|e| panic!("{e}")))).collect())
+    Some((0..runs).map(|_| words(mr_testing::Runs::outputs(&mut p).unwrap_or_else(|e| panic!("{e}")))).collect())
 }
 
 /// A pipeline's code built with a chain, by no program but its builder: the pipeline built holds
@@ -403,7 +404,7 @@ fn a_pipeline_is_built_with_a_chain_as_with_its_settings() {
 fn an_effect_behind_a_picture_on_the_gpu_leaves_it_there() {
     use mr_testing::planted::bare as planted;
     let lib = planted::library();
-    let g = pipeline_fed("plain walk.place=gpu prim.place=gpu shade.place=gpu");
+    let g = pipeline("plain walk.place=gpu prim.place=gpu shade.place=gpu");
     let shown = g.outputs[0].0.clone();
     let refined = behind(&g, &lib, &[Effect::new(planted::HALVED, &[]), Effect::new(planted::HALVED, &[])]);
     let gpu = g.instances.iter().find(|n| n.id == g.outputs[0].1.instance).unwrap().unit.clone();
@@ -411,7 +412,7 @@ fn an_effect_behind_a_picture_on_the_gpu_leaves_it_there() {
     assert!(refined.instances[g.instances.len()..].iter().all(|n| n.unit == gpu), "{refined}");
     let run = |g: &BuiltPipeline| {
         let options = unbuilt();
-        let mut p = mr_testing::fed(compiled(g, &lib, options)?.unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e))));
+        let mut p = mr_testing::running(compiled(g, &lib, options)?.unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e))));
         p.compiled.want_outputs(Some(&[shown.as_str()])).unwrap();
         outputs_at(&mut p, SIZE).unwrap();
         // The view differs, so the picture is made again.
@@ -433,7 +434,7 @@ fn an_effect_behind_a_picture_on_the_gpu_leaves_it_there() {
 #[test]
 fn each_post_effect_appended_is_its_divided_form() {
     let lib = numbered::library();
-    let g = giving_more(&pipeline_fed("spine"));
+    let g = giving_more(&pipeline("spine"));
     let Some(given) = outputs(&g) else { return };
     let (effects, viewed) = (fed_effects(&g), view(&g).1.ty);
     let besides = |c: &Node| c.inputs.iter().any(|i| i.ty != c.outputs[0].ty && i.category_name() != viewed);
@@ -471,7 +472,7 @@ fn numbered_effect(g: &BuiltPipeline) -> &'static str {
 #[test]
 fn an_effect_reads_a_part_of_the_view_no_node_reads() {
     let lib = numbered::library();
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let effect = numbered_effect(&g);
     let made = behind(&g, &lib, &[Effect::new(effect, &[])]);
     let numbers = mr_parts::view_numbers();
@@ -499,7 +500,7 @@ fn an_effect_is_on_a_unit_it_has_code_for_or_refused_by_name() {
         c.functions.iter_mut().for_each(|f| f.apis.retain(|api| *api == native));
         c
     })));
-    let mut g = pipeline_fed("plain shade.place=gpu");
+    let mut g = pipeline("plain shade.place=gpu");
     let gpu = g.topology.units[0].name.clone();
     let on = |g: &BuiltPipeline, effect: &str, place: Option<&str>| {
         appended(g, &lib, &[Effect { place: place.map(Into::into), ..Effect::new(effect, &[]) }], None, None)
@@ -528,9 +529,9 @@ fn an_effect_is_on_a_unit_it_has_code_for_or_refused_by_name() {
 fn the_nodes_of_a_chain_keep_their_names() {
     use mr_testing::planted::bare as planted;
     let lib = numbered::numbered_in(planted::library().into_library());
-    let mut g = pipeline_fed("spine");
+    let mut g = pipeline("spine");
     let half = || Effect::new(planted::HALVED, &[]);
-    let other = || Effect::new(numbered_effect(&pipeline_fed("spine")), &[]);
+    let other = || Effect::new(numbered_effect(&pipeline("spine")), &[]);
     let first = names(&g, &[half(), other(), half()]);
     assert_eq!([&first[0], &first[2]], ["half_1", "half_2"]);
     assert_eq!(names(&g, &[other(), half()]), [first[1].clone(), first[0].clone()]);
@@ -553,7 +554,7 @@ fn the_nodes_of_a_chain_keep_their_names() {
 #[test]
 fn a_view_given_whole_stays_given_as_an_effect_reads_more_of_it() {
     let lib = numbered::library();
-    let g = pipeline_fed("plain");
+    let g = pipeline("plain");
     let made = behind(&g, &lib, &[Effect::new(numbered_effect(&g), &[])]);
     let shown = &g.outputs[0].0;
     let options = Options { ..unbuilt() };
@@ -563,7 +564,7 @@ fn a_view_given_whole_stays_given_as_an_effect_reads_more_of_it() {
     let (input, element, words) = view(&moved);
     assert_ne!(words, view(&g).2, "the view is where the pipeline says");
     p.set_input(&input, &element, words.clone()).unwrap();
-    let one_run = |p: &mut mr_core::CompiledPipeline| mr_testing::FedRuns::outputs(p).unwrap_or_else(|e| panic!("{e}"));
+    let one_run = |p: &mut mr_core::CompiledPipeline| mr_testing::Runs::outputs(p).unwrap_or_else(|e| panic!("{e}"));
     let before = one_run(&mut p);
     p.take_pipeline(&made);
     p.finish_builds();
@@ -610,7 +611,7 @@ fn alike(made: &[f32], want: &[f32], what: &str) {
 /// a view of that size. So it is with no effect in the chain, the step being always there.
 #[test]
 fn a_picture_of_another_size_comes_out_at_the_views() {
-    let plain = pipeline_fed("spine");
+    let plain = pipeline("spine");
     let shown = &plain.outputs[0].0;
     for (by, from) in [(0.5, SIZE.map(|n| n / 2)), (2.0, SIZE.map(|n| n * 2))] {
         let (lib, g) = scaled(&plain, by);
@@ -632,7 +633,7 @@ fn a_picture_of_another_size_comes_out_at_the_views() {
 fn at_the_views_size_no_step_is_added() {
     use mr_testing::planted::bare as planted;
     let lib = planted::library();
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     assert_eq!(appended(&g, &lib, &[], None, None).unwrap(), g);
     let made = behind(&g, &lib, &[Effect::new(planted::HALVED, &[])]);
     assert_eq!(made.instances.len(), g.instances.len() + 1);
@@ -644,7 +645,7 @@ fn at_the_views_size_no_step_is_added() {
 #[test]
 fn effects_work_on_the_picture_as_made() {
     use mr_testing::planted::bare as planted;
-    let plain = pipeline_fed("plain");
+    let plain = pipeline("plain");
     let shown = &plain.outputs[0].0;
     let (mut lib, g) = scaled(&plain, 0.5);
     lib.nodes_mut().push((planted::HALVED, mr_core::node_maker(planted::half)));
@@ -686,7 +687,7 @@ fn effects_work_on_the_picture_as_made() {
 /// effect, the one named is brought to the view's, and none named they are both named.
 #[test]
 fn the_step_is_chosen_among_those_declaring_it() {
-    let plain = pipeline_fed("spine");
+    let plain = pipeline("spine");
     let (mut lib, mut g) = scaled(&plain, 0.5);
     let first = closing(&lib)[0];
     let make = lib.listed(first).unwrap().1.clone();

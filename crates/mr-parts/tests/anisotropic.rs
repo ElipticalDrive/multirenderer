@@ -3,7 +3,6 @@
 //! on the CPU, built apart and together, and on the GPU; and a change of it leaves stale the nodes reading
 //! levels alone. (The filter against its meaning: `materials::levels`' own tests.)
 use mr_core::{BuiltPipeline, Options, CompiledPipeline};
-use mr_parts::Fed;
 use mr_testing::{built, placed, spine, unopened};
 use mr_parts::parts::{ChangesVolume, PicturesLevels, QueryHits, Shading, ViewCamera, VolumeQuery};
 
@@ -74,10 +73,12 @@ fn scene(shader: Shading, levels: bool, asked: &[&str], most: Option<i32>, gpu: 
     })
 }
 
-/// `g` compiled, its functions built together where `fuse`; `None` where its device does not open here.
+/// `g` of the world [`grained`] compiled, its functions built together where `fuse`; `None` where its device does not open here.
 fn compiled(g: &BuiltPipeline, fuse: bool) -> Option<CompiledPipeline> {
     let options = Options { fuse, ..Options::default() };
-    match CompiledPipeline::compile_with(g, &mr_parts::library(), options) {
+    let mut lib = mr_parts::library();
+    let g = &mr_testing::planting(g, &mut lib, mr_parts::World { feed: grained, ..world() });
+    match CompiledPipeline::compile_with(g, &lib, options) {
         Err(e) if unopened(&e) => None,
         p => Some(p.unwrap_or_else(|e| panic!("{e:?}\n{g}"))),
     }
@@ -86,10 +87,7 @@ fn compiled(g: &BuiltPipeline, fuse: bool) -> Option<CompiledPipeline> {
 /// The channels of the image of `g`.
 fn image(g: &BuiltPipeline, fuse: bool) -> Option<Vec<f32>> {
     let p = compiled(g, fuse)?;
-    let worlds = [("grained", mr_parts::World { feed: grained, ..world() })];
-    let chosen: Vec<(String, String)> = p.inputs().iter().map(|i| (i.0.clone(), "grained".to_string())).collect();
-    let feeder = mr_parts::feed::Feeder::among(&worlds, &p.inputs(), &chosen);
-    let mut p = Fed::of(p, feeder.unwrap_or_else(|e| panic!("{e}")));
+    let mut p = mr_testing::running(p);
     mr_parts::set_size(&mut p, [SIDE, SIDE]).unwrap();
     let f = mr_testing::first_settled(&mut p);
     Some(f.into_iter().find(|o| o.name == "image").expect("image").words.iter().map(|w| f32::from_bits(*w)).collect())

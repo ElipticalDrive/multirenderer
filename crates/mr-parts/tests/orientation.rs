@@ -8,7 +8,7 @@
 use mr_testing::{recorded, unopened};
 
 use mr_core::{BuiltPipeline, Options, CompiledPipeline};
-use mr_parts::Fed;
+use mr_testing::Running;
 use mr_core::pipeline::{Edge, Gate, Input, Unit, NodeInstance, Pipeline};
 use mr_testing::{built, placed, show};
 use mr_parts::parts::{QueryHits, Shading, TrianglesQuery, ViewCamera};
@@ -136,14 +136,17 @@ fn one_chain(how: How, lit: bool) -> BuiltPipeline {
 
 /// `g` compiled (builds waited for), its world inputs fed, the sources built for it; `None`
 /// where a device does not open here.
-fn compiled(g: &BuiltPipeline) -> Option<(Fed, Vec<String>)> {
+fn compiled(g: &BuiltPipeline) -> Option<(Running, Vec<String>)> {
     let sources = recorded::Sources::default();
-    let p = mr_testing::made(g, &recorded::library(&sources), Options::default())?;
-    Some((mr_testing::fed(p), std::mem::take(&mut *sources.lock().unwrap())))
+    let p = {
+        let lib = recorded::library(&sources);
+        mr_testing::made(&mr_testing::holding(g, &lib, mr_testing::tests_world()), &lib, Options::default())?
+    };
+    Some((mr_testing::running(p), std::mem::take(&mut *sources.lock().unwrap())))
 }
 
 /// Each output's words of one run, by name.
-fn run(p: &mut Fed) -> Vec<(String, Vec<u32>)> {
+fn run(p: &mut Running) -> Vec<(String, Vec<u32>)> {
     mr_parts::set_size(p, SIZE).unwrap();
     let mut out: Vec<_> = p.run_once().unwrap_or_else(|e| panic!("{e}")).into_iter().map(|o| (o.name, o.words.to_vec())).collect();
     out.sort();
@@ -355,10 +358,10 @@ fn a_sloped_triangle_gives_its_real_orientation_on_every_api() {
 #[test]
 fn voxel_hits_give_the_axis_of_the_face_entered() {
     for name in ["plain", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
-        let mut g = mr_testing::pipeline_fed(name);
+        let mut g = mr_testing::pipeline(name);
         show(&mut g, "hits", "prim.hits");
         let mut prog = match CompiledPipeline::compile(&g, &mr_parts::library()) {
-            Ok(p) => mr_testing::fed(p),
+            Ok(p) => mr_testing::running(p),
             Err(e) if unopened(&e) => continue,
             Err(e) => panic!("{name}: {e:?}"),
         };

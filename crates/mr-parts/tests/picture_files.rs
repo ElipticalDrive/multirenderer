@@ -6,7 +6,6 @@
 use std::path::PathBuf;
 
 use mr_core::BuiltPipeline;
-use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_testing::{built, placed, spine};
 use mr_parts::parts::{ChangesVolume, QueryHits, Shading, ViewCamera, VolumeQuery};
@@ -142,8 +141,7 @@ fn scene(eye: [f32; 3], at: [f32; 3], reference: bool, gpu: bool) -> BuiltPipeli
 
 /// The image `g` shows, the world fed; `None` where the device does not open.
 fn image(g: &BuiltPipeline) -> Option<Vec<[f32; 3]>> {
-    let fed = |p| Fed::with(p, world()).unwrap_or_else(|e| panic!("{e}"));
-    recorded::image(g, [SIDE, SIDE], fed).map(|s| s.0)
+    recorded::image(g, [SIDE, SIDE], mr_testing::world_of(world(), None), |_| ()).map(|s| s.0)
 }
 
 fn close(a: [f32; 3], b: [f32; 3]) -> bool {

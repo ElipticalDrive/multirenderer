@@ -101,7 +101,7 @@ fn pictured(asked: bool) -> BuiltPipeline {
 /// The image (r, g, b) of `g`, the parts of each edge holding any and the sources built;
 /// `None` where the device does not open here.
 fn shown(g: &BuiltPipeline) -> Option<recorded::Shown> {
-    recorded::image(g, [16, 12], mr_testing::fed)
+    recorded::image(g, [16, 12], mr_testing::world_of(mr_testing::tests_world(), None), |_| ())
 }
 
 /// Ahead, aslant: the eye looking along +z and up the slope 1/2.

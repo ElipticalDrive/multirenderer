@@ -8,18 +8,15 @@ use mr_parts::parts::{ChangesVolume, QueryHits, ViewCamera, VolumeQuery};
 mr_core::roles! { in { volume } out { query } }
 
 /// `g` compiled, its world's cells given by `feed`. None where no device opens.
-fn fed(g: &mr_core::BuiltPipeline, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> Option<mr_parts::Fed> {
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == mr_testing::tests_world());
-    all[0].1.feed = feed;
+fn fed(g: &mr_core::BuiltPipeline, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> Option<mr_testing::Running> {
     let options = Options::default();
-    let p = match CompiledPipeline::compile_with(g, &mr_parts::library(), options) {
+    let mut lib = mr_parts::library();
+    let g = &mr_testing::planting(g, &mut lib, mr_testing::world_of(mr_testing::tests_world(), Some(feed)));
+    let p = match CompiledPipeline::compile_with(g, &lib, options) {
         Err(e) if unopened(&e) => return None,
         made => made.unwrap_or_else(|e| panic!("{e:?}")),
     };
-    let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-    let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-    Some(mr_parts::Fed::of(p, feeder))
+    Some(mr_testing::running(p))
 }
 
 /// The cell at the origin, and where `AMONG` two more, off every ray asked, so that the ray starts
@@ -86,7 +83,7 @@ fn a_cell_walked_into_at_any_edge_or_corner_gives_the_face_of_least_normal() {
         let Some(mut p) = fed(&g, if among { cell::<true> } else { cell::<false> }) else { continue };
         for eye in &eyes {
             for (name, x) in ["x", "y", "z"].into_iter().zip(eye) {
-                mr_testing::FedRuns::compiled(&mut p).set_input_field("view", name, 0.5 + x).unwrap();
+                mr_testing::Runs::compiled(&mut p).set_input_field("view", name, 0.5 + x).unwrap();
             }
             let least = (0..3).filter(|&a| eye[a].abs() == 2.5).map(|a| [0, 1, 2].map(|c| if c == a { eye[a].signum() as i32 } else { 0 })).min();
             let hits = mr_testing::words::<Vec<(String, Vec<u32>)>>(mr_testing::run_stored(&mut p, [1, 1]).unwrap());

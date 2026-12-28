@@ -26,7 +26,7 @@ use mr_core::{
     Merge, Options, OutputRole, Port, CompiledPipeline, RanOn, Read, Stored, Why, Invalid,
 };
 use mr_testing::planted::{self, EveryNth, divided};
-use mr_testing::{built, run_stored, pipeline_fed, unopened};
+use mr_testing::{built, run_stored, pipeline, unopened};
 
 mr_core::roles! { in { r#in, all, size, v } out { out, size } }
 
@@ -307,14 +307,14 @@ fn shown(g: &BuiltPipeline) -> Option<(Vec<Vec<u32>>, Vec<RanOn>)> {
             return None;
         }
     };
-    let mut p = mr_testing::fed(compiled);
+    let mut p = mr_testing::running(compiled);
     let words = (0..3).flat_map(|_| run_stored(&mut p, [48, 32]).unwrap_or_else(|f| panic!("{f}"))).map(|o| o.1.to_vec()).collect();
     Some((words, p.ran_on()))
 }
 
 #[test]
 fn the_callers_part_on_two_units_gives_what_it_gives_on_one() {
-    let whole = pipeline_fed("spine");
+    let whole = pipeline("spine");
     let mut split = whole.clone();
     let pair = built(|s| {
         s.unit(&[HOST]).cores(1).named("one");
@@ -325,7 +325,7 @@ fn the_callers_part_on_two_units_gives_what_it_gives_on_one() {
         n.unit = Some(["one", "two"][k % 2].into());
     }
     let (on_one, ran) = shown(&whole).expect("on the CPU");
-    assert!(ran.iter().all(|r| r.calls.is_empty()), "the caller's section ran elsewhere: {ran:?}");
+    assert!(ran.iter().flat_map(|r| &r.calls).all(|c| ["world", "day"].contains(&c.0.as_str())), "the caller's section ran elsewhere: {ran:?}");
     let (on_two, ran) = shown(&split).expect("on the CPU");
     assert!(on_one == on_two, "other values on two units");
     for unit in ["one", "two"] {
@@ -336,7 +336,7 @@ fn the_callers_part_on_two_units_gives_what_it_gives_on_one() {
 
 #[test]
 fn a_gpu_is_a_unit_driven_from_the_cores_of_another() {
-    let g = pipeline_fed("spine walk.place=gpu prim.place=gpu shade.place=gpu");
+    let g = pipeline("spine walk.place=gpu prim.place=gpu shade.place=gpu");
     let placed: Vec<String> = g.instances.iter().filter(|n| n.unit.as_deref() == Some("gpu")).map(|n| n.id.clone()).collect();
     assert!(!placed.is_empty());
     let mut driven = g.clone();
@@ -378,7 +378,7 @@ fn nodes_run_on_several_gpus() {
         _ => {}
     }
     several_gpus("not given", None);
-    let Some(p) = mr_testing::made(&pipeline_fed("spine walk.place=gpu"), &mr_parts::library(), Options::default()) else {
+    let Some(p) = mr_testing::made(&pipeline("spine walk.place=gpu"), &mr_parts::library(), Options::default()) else {
         return eprintln!("SKIPPED: no GPU opens here");
     };
     // Its name up to a comma, which parts the entries.
@@ -396,7 +396,7 @@ fn nodes_run_on_several_gpus() {
 /// back, and state one GPU owns, its nodes' functions writing it there, called on the other.
 fn shipped_over_two_gpus() {
     for (whole, moved) in [("spine walk.place=gpu prim.place=gpu shade.place=gpu", "prim"), ("spine store.place=gpu walk.place=gpu prim.place=gpu", "store")] {
-        let (one, two) = (pipeline_fed(whole), pipeline_fed(&format!("{whole} {moved}.place=gpu2")));
+        let (one, two) = (pipeline(whole), pipeline(&format!("{whole} {moved}.place=gpu2")));
         let runs = |g| shown(g).expect("the parent opened it").0;
         assert!(runs(&one) == runs(&two), "{whole}: other values with `{moved}` on a second GPU");
         let p = CompiledPipeline::compile(&two, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));

@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use mr_core::{BuiltPipeline, Library, CompiledPipeline, UnitSpec, pipeline::INPUT_PORT};
-use mr_testing::{pipeline_fed, outputs_at, unopened};
+use mr_testing::{pipeline, outputs_at, unopened};
 
 const SCREEN: [u32; 2] = [40, 25];
 
@@ -64,7 +64,7 @@ fn numbered(p: &mut CompiledPipeline, n: u32) -> Vec<Arc<[u32]>> {
 fn a_reader_of_the_run_s_number_varies_by_it_and_repeats_with_it() {
     let _keep = mr_core::Keep::new();
     let lib = mr_testing::numbered::library();
-    let spine = pipeline_fed("spine");
+    let spine = pipeline("spine");
     let readers: Vec<&str> = lib.nodes().iter().map(|(c, _)| *c).filter(|c| reads_the_number(&lib, c)).collect();
     let mut ran = 0;
     for c in readers {
@@ -109,11 +109,11 @@ fn a_reader_of_the_run_s_number_varies_by_it_and_repeats_with_it() {
 fn a_pipeline_reading_no_number_holds_none_and_stays_still_as_it_advances() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     assert!(!g.instances.iter().any(|n| reads_the_number(&lib, &n.node)), "spine reads no number");
     assert_eq!(holding_the_number(&g, &lib), vec![], "ports holding the number");
     let mut p = match CompiledPipeline::compile(&g, &lib) {
-        Ok(p) => mr_testing::fed(p),
+        Ok(p) => mr_testing::running(p),
         Err(e) => {
             assert!(unopened(&e), "{e:?}");
             eprintln!("SKIPPED: {e:?}");

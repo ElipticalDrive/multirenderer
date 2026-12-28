@@ -25,7 +25,7 @@ fn feed(path: &str) -> Option<mr_parts::NewFeed> {
 /// Per pixel the light kept over a stretch of random length, by `technique` summing the light
 /// scattered in over `steps` parts. None where no device opens.
 fn kept(technique: &str, steps: u32, gpu: bool) -> Option<Vec<[f32; 3]>> {
-    let mut g = mr_testing::pipeline_fed("spine-lit-medium");
+    let mut g = mr_testing::pipeline("spine-lit-medium");
     mr_testing::instance_mut(&mut g, "shafts").node = technique.into();
     g.instances.push(mr_testing::instance_of("probe", "stretch_probe"));
     for (from, to) in [("shafts.stretch", "probe.stretch"), ("cam.camera", "probe.camera"), ("view", "probe.view")] {
@@ -36,17 +36,14 @@ fn kept(technique: &str, steps: u32, gpu: bool) -> Option<Vec<[f32; 3]>> {
         mr_testing::all_on_gpu(&mut g);
     }
     let g = mr_testing::knobbed(&g, &[("shafts", "steps", f64::from(steps)), ("probe", "range", 1.0), ("probe", "media", 1.0)]);
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == mr_testing::tests_world());
-    all[0].1.feed = feed;
     let options = Options::default();
-    let p = match CompiledPipeline::compile_with(&g, &mr_testing::library(), options) {
+    let mut lib = mr_testing::library();
+    let g = mr_testing::planting(&g, &mut lib, mr_testing::world_of(mr_testing::tests_world(), Some(feed)));
+    let p = match CompiledPipeline::compile_with(&g, &lib, options) {
         Err(e) if unopened(&e) => return None,
         made => made.unwrap_or_else(|e| panic!("{technique}: {e:?}")),
     };
-    let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-    let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-    let mut p = mr_parts::Fed::of(p, feeder);
+    let mut p = mr_testing::running(p);
     let mut out: std::collections::HashMap<String, Vec<u32>> = mr_testing::words(mr_testing::run_stored(&mut p, SIZE).unwrap());
     let words = out.remove("samples").expect("shown");
     Some(words.as_chunks::<6>().0.iter().map(|w| [0, 1, 2].map(|k| f32::from_bits(w[k]))).collect())

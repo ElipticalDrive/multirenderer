@@ -7,7 +7,6 @@
 //! alone: textures.rs. That every technique reads its texels as its type's reference does is
 //! the node checks', which run each with the feature `textures` and without.)
 use mr_core::{BuiltPipeline, CompiledPipeline};
-use mr_parts::{Fed, Feeder};
 use mr_testing::{built, placed, recorded, spine};
 use mr_parts::parts::{
     ArrivingLights, ChangesVolume, DirectLights, LightShares, LitShading, MappedQuery, QueryHits,
@@ -87,16 +86,9 @@ type Shown = (&'static str, Vec<[f32; 3]>, Vec<String>);
 
 /// What each of [`WAYS`] whose device opens shows of [`scene`].
 fn ways(eye: [f32; 3], at: [f32; 3], textures: bool, pictures: bool) -> Vec<Shown> {
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == mr_testing::pictured_by_side());
-    all[0].1.feed = lit;
-    let fed = |p: CompiledPipeline| {
-        let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-        let feeder = Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-        Fed::of(p, feeder)
-    };
+    let world = || mr_testing::world_of(mr_testing::pictured_by_side(), Some(lit));
     let shown = WAYS.into_iter().filter_map(|(name, parts, gpu)| {
-        let shown = recorded::image(&scene(eye, at, parts, gpu, textures, pictures), [SIDE; 2], fed);
+        let shown = recorded::image(&scene(eye, at, parts, gpu, textures, pictures), [SIDE; 2], world(), |_| ());
         if shown.is_none() {
             eprintln!("{name}: no device, skipped");
         }
@@ -255,33 +247,21 @@ impl Meshed<'_> {
 
     /// What each of [`WAYS`] whose device opens shows.
     fn ways(&self) -> Vec<Shown> {
-        let mut all = mr_parts::worlds();
-        all.retain(|w| w.0 == mr_testing::pictured_by_side());
-        all[0].1.feed = quartered;
+        let world = || mr_testing::world_of(mr_testing::pictured_by_side(), Some(quartered));
         let mut mesh: Vec<u32> = self.corners.iter().flat_map(|c| c.0).map(f32::to_bits).chain([7]).collect();
         if self.asked {
             mesh.push(self.picture);
             mesh.extend(self.corners.iter().flat_map(|c| c.1).map(f32::to_bits));
         }
-        let fed = |p: CompiledPipeline| {
-            let own = |name: &str| ["mesh", "copies"].contains(&name);
-            let inputs: Vec<_> = p.inputs().iter().filter(|i| !own(&i.0)).cloned().collect();
-            let chosen: Vec<_> = inputs.iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-            let feeder = Feeder::among(&all, &inputs, &chosen).unwrap_or_else(|e| panic!("{e}"));
-            let mut p = Fed::of(p, feeder);
-            let mut give = |name: &str, words: Vec<u32>| {
-                let element = p.input_element(name).unwrap().clone();
-                p.set_input(name, &element, words).unwrap();
-            };
-            give("mesh", mesh.clone());
+        let give = |p: &mut CompiledPipeline| {
+            mr_testing::give(p, "mesh", mesh.clone());
             if !self.copies.is_empty() {
-                give("copies", self.copies.iter().map(|x| x.to_bits()).collect());
+                mr_testing::give(p, "copies", self.copies.iter().map(|x| x.to_bits()).collect());
             }
-            p
         };
         let ways = if self.also.is_empty() { WAYS.len() } else { BRINGING.len() };
         let shown = (0..ways).filter_map(|way| {
-            let shown = recorded::image(&self.scene(way), [SIDE; 2], fed);
+            let shown = recorded::image(&self.scene(way), [SIDE; 2], world(), give);
             if shown.is_none() {
                 eprintln!("{}: no device, skipped", WAYS[way].0);
             }
@@ -480,7 +460,7 @@ fn half_a_pane(path: &str) -> Option<mr_parts::NewFeed> {
 /// The middle pixel of `shade` seen through the media (or where not `media` as it is) by `seen`, on
 /// the GPU where `gpu`, looking at the pane of [`half_a_pane`] straight on from 2 before it at `x`.
 fn through_half_a_pane(x: f64, media: bool, [shade, seen]: [&str; 2], gpu: bool) -> Option<[f32; 3]> {
-    let mut g = mr_testing::pipeline_fed("spine-lit-medium view.transparency=1 view.textures=1 view.lighting=0");
+    let mut g = mr_testing::pipeline("spine-lit-medium view.transparency=1 view.textures=1 view.lighting=0");
     let pose = [("x", x), ("y", 0.5), ("z", -2.0), ("tx", x), ("ty", 0.5), ("tz", 0.5), ("shift", 0.0), ("media", f64::from(u8::from(media)))];
     pose.into_iter().for_each(|(f, v)| mr_testing::set_field(&mut g, "view", f, Some(v)));
     let more = [("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "surface.pictures"), ("world", "share.transmission"), ("world", "share.pictures")];
@@ -490,15 +470,8 @@ fn through_half_a_pane(x: f64, media: bool, [shade, seen]: [&str; 2], gpu: bool)
     if gpu {
         mr_testing::on_gpu(&mut g, |n| n.id == "seen");
     }
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == mr_testing::pictured_by_side());
-    all[0].1.feed = half_a_pane;
-    let fed = |p: CompiledPipeline| {
-        let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-        let feeder = Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-        Fed::of(p, feeder)
-    };
-    recorded::image(&g, [SIDE; 2], fed).map(|(pixels, ..)| pixels[MIDDLE])
+    let world = mr_testing::world_of(mr_testing::pictured_by_side(), Some(half_a_pane));
+    recorded::image(&g, [SIDE; 2], world, |_| ()).map(|(pixels, ..)| pixels[MIDDLE])
 }
 
 /// A ray is followed through the media as far as it is seen: 2 of the medium to the pane where it

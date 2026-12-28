@@ -28,7 +28,7 @@ const SIZE: [u32; 2] = [64, 40];
 
 /// The shipped pipeline `name` (`NAME SETTING...`) with its view's headroom set to `headroom`.
 fn at(name: &str, headroom: u32) -> BuiltPipeline {
-    let mut g = mr_testing::pipeline_fed(name);
+    let mut g = mr_testing::pipeline(name);
     let view = g.inputs.iter_mut().find(|i| i.name == "view").expect("a view");
     view.fields.push(("headroom".into(), headroom.into()));
     g
@@ -119,7 +119,7 @@ fn formless_rewriter(g: &BuiltPipeline, knob: &str) -> &'static str {
 fn a_change_of_headroom_leaves_stale_exactly_the_nodes_asking_it() {
     let p = compiled_pipeline("spine", 0).expect("the CPU");
     assert_eq!(p.incomplete("headroom", 2.0), ["shade"]);
-    let spine = mr_testing::pipeline_fed("spine");
+    let spine = mr_testing::pipeline("spine");
     let rewriter = formless_rewriter(&spine, "headroom");
     eprintln!("the rewriter behind the output: {rewriter}");
     let g = mr_testing::behind_the_output(&mr_parts::library(), &spine, rewriter);

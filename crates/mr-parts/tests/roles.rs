@@ -28,7 +28,7 @@ fn picture(shading: &str, fuse: bool, reversed: &[&'static str]) -> Vec<u32> {
     show(&mut g, "image", "tone.colour");
     let options = Options { fuse, ..Options::default() };
     let p = CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{reversed:?}: {}", mr_core::compile::said(&e)));
-    let mut p = mr_testing::fed(p);
+    let mut p = mr_testing::running(p);
     mr_parts::set_size(&mut p, [48, 30]).unwrap();
     let out = mr_testing::first_settled(&mut p);
     out.into_iter().find(|o| o.name == "image").expect("image").words.to_vec()

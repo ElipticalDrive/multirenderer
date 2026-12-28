@@ -307,7 +307,7 @@ fn a_box_is_built_with_the_step_closing_the_chain() {
     struct Half;
     impl boxed::Source for Half {
         fn builder() -> Builder {
-            let (library, pipeline) = mr_testing::scaled::scaled(&mr_testing::pipeline_fed("plain"), 0.5);
+            let (library, pipeline) = mr_testing::scaled::scaled(&mr_testing::pipeline("plain"), 0.5);
             Builder::of(pipeline, library)
         }
     }
@@ -351,7 +351,7 @@ fn a_box_reads_a_file_whoever_opens_it_lends() {
     impl boxed::Source for Reads {
         fn builder() -> Builder {
             let lib = mr_parts::library();
-            Builder::of(crate::world_inside::kept(&lib), lib)
+            Builder::of(crate::world_inside::kept(), lib)
         }
     }
     static READS: boxed::Interface = boxed::interface::<Reads>();

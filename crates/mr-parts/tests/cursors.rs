@@ -8,7 +8,7 @@
 //! cursors. With the library: a storage offering a cursor and one not (each storage's own cursor is
 //! the node checks') on the plain pipeline, its walk on the CPU and the GPU, equal to the plain
 //! pipeline as stated, the cursor reported per edge and in the walk's shader or left out of both.
-use mr_testing::{pipeline_fed, recorded, stored_words, unopened};
+use mr_testing::{pipeline, recorded, stored_words, unopened};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -481,13 +481,13 @@ fn the_empty_cursor_leaves_the_built_code_as_before() {
 
 const SCREEN: [u32; 2] = [160, 100];
 
-/// Two runs of `g`'s image (the world arrives on the first).
+/// Two runs of `g`'s image (each made of all its world).
 fn images(lib: &Library, g: &BuiltPipeline) -> (mr_core::CompiledPipeline, Vec<Image>) {
     let mut p = mr_core::CompiledPipeline::compile_with(g, lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let images = (0..2)
         .map(|_| {
             let _ = mr_parts::set_size(&mut p, SCREEN);
-            let out = p.next_values().unwrap_or_else(|f| panic!("{f}"));
+            let out = p.settled_values().unwrap_or_else(|f| panic!("{f}"));
             mr_parts::images(&out, Some(SCREEN)).into_iter().find(|(n, _)| n == "image").unwrap().1
         })
         .collect();
@@ -503,7 +503,7 @@ fn the_walk_resumes_the_storage_s_lookups_on_the_spine_where_it_offers_a_cursor(
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let lib = library(&seen);
-    let spine = pipeline_fed("plain");
+    let spine = pipeline("plain");
     let (_, shipped) = images(&lib, &spine);
     let storages = mr_testing::storages_with_and_without(&lib, &spine, "cursor", &[apis().0, apis().1]);
     let gpu = gpu_opens(&lib);
@@ -512,7 +512,7 @@ fn the_walk_resumes_the_storage_s_lookups_on_the_spine_where_it_offers_a_cursor(
         if on_gpu && !gpu {
             continue;
         }
-        let mut g = pipeline_fed(name);
+        let mut g = pipeline(name);
         let store_id = mr_testing::storage(&g).id.clone();
         g.instances.iter_mut().find(|n| n.id == store_id).unwrap().node = store.into();
         let what = format!("{name}, {store}");
@@ -542,10 +542,10 @@ fn the_walk_asks_empty_of_cubes_of_the_side_the_storage_states() {
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let lib = library(&seen);
-    let (_, shipped) = images(&lib, &pipeline_fed("plain"));
+    let (_, shipped) = images(&lib, &pipeline("plain"));
     for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu"] {
         for side in [1.0, 2.0, 8.0, 16.0] {
-            let mut g = pipeline_fed(name);
+            let mut g = pipeline(name);
             let store_id = mr_testing::storage(&g).id.clone();
             let store = g.instances.iter_mut().find(|n| n.id == store_id).unwrap();
             let make = &lib.nodes().iter().find(|(c, _)| *c == store.node).unwrap().1;

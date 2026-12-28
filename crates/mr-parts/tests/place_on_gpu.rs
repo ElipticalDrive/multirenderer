@@ -260,8 +260,9 @@ fn unused_left_out(g: &mut BuiltPipeline) {
 /// opened here, or a node has no code for where it is).
 fn runs(g: &BuiltPipeline, lib: &Library) -> Result<Vec<Vec<StoredOutput>>, Option<String>> {
     let options = Options::default();
+    let g = &mr_testing::holding(g, lib, pictured_by_side());
     let compiled_pipeline = compiled(g, lib, options).ok_or(None)?.map_err(|e| Some(format!("not compiled: {}", mr_core::compile::said(&e))))?;
-    let mut fed = mr_parts::Fed::with(compiled_pipeline, pictured_by_side()).map_err(Some)?;
+    let mut fed = mr_testing::running(compiled_pipeline);
     (0..RUNS).map(|_| settled_stored(&mut fed, SIZE).map_err(|f| Some(f.to_string()))).collect()
 }
 

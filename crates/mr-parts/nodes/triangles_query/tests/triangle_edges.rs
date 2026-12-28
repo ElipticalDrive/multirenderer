@@ -35,7 +35,7 @@ fn run(gpu: bool) -> Option<Vec<Run>> {
             Err(e) if mr_testing::unopened(&e) => return None,
             made => made,
         };
-        let mut p = mr_testing::fed(p.unwrap_or_else(|e| panic!("{e:?}")));
+        let mut p = mr_testing::running(p.unwrap_or_else(|e| panic!("{e:?}")));
         for _ in 0..4 {
             let one_run = mr_testing::outputs_at(&mut p, SIZE).unwrap_or_else(|e| panic!("{e}"));
             let words = |n: &str| one_run.iter().find(|o| o.name == n).unwrap().words.clone();

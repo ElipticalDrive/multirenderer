@@ -63,7 +63,7 @@ fn feed<const BESIDE: bool>(path: &str) -> Option<mr_parts::NewFeed> {
 /// The colour of the ray's pixel by `walk`, `shade` and `seen`, through the media where `media`, the
 /// media on the GPU where `gpu`; None where no device opens.
 fn colour(beside: bool, media: bool, [walk, shade, seen]: [&str; 3], gpu: bool) -> Option<[f32; 3]> {
-    let mut g = mr_testing::pipeline_fed("spine-lit-medium view.transparency=1 view.lighting=0");
+    let mut g = mr_testing::pipeline("spine-lit-medium view.transparency=1 view.lighting=0");
     mr_testing::set_field(&mut g, "view", "media", Some(f64::from(u8::from(media))));
     let more = [("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("world", "shade.transmission"), ("world", "share.transmission")];
     g.edges.extend(more.map(|(from, to)| mr_testing::link(from, to)));
@@ -73,17 +73,14 @@ fn colour(beside: bool, media: bool, [walk, shade, seen]: [&str; 3], gpu: bool) 
     if gpu {
         mr_testing::on_gpu(&mut g, |n| n.id == "seen");
     }
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == mr_testing::pictured_by_side());
-    all[0].1.feed = if beside { feed::<true> } else { feed::<false> };
     let options = mr_core::Options { ..Default::default() };
-    let p = match CompiledPipeline::compile_with(&g, &library(), options) {
+    let (mut lib, feed) = (library(), if beside { feed::<true> } else { feed::<false> });
+    let g = mr_testing::planting(&g, &mut lib, mr_testing::world_of(mr_testing::pictured_by_side(), Some(feed)));
+    let p = match CompiledPipeline::compile_with(&g, &lib, options) {
         Err(e) if mr_testing::unopened(&e) => return None,
         p => p.unwrap_or_else(|e| panic!("{walk}, {shade}, {seen}: {e:?}")),
     };
-    let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-    let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-    let mut p = mr_parts::Fed::of(p, feeder);
+    let mut p = mr_testing::running(p);
     mr_parts::set_size(&mut p, [1, 1]).unwrap();
     let words = p.run_once().unwrap_or_else(|e| panic!("{e}")).into_iter().find(|o| o.name == "image").expect("image").words;
     Some([0, 1, 2].map(|k| f32::from_bits(words[k])))

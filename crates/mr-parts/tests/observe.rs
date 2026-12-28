@@ -18,11 +18,10 @@
 //! pipeline keeps its runs (state, late values) going as before. Probes are found by their
 //! meaning to the checks and their type; no part is named.
 
-use mr_testing::{compiled, pipeline_fed};
+use mr_testing::{compiled};
 use mr_core::pipeline::{End, GateSpec, Timing};
 use mr_core::compile::Output;
 use mr_core::{BuiltPipeline, Invalid, Library, Options, Value, Why};
-use mr_parts::Fed;
 use mr_testing::planted::within;
 
 const SIZE: [u32; 2] = [48, 32];
@@ -31,27 +30,23 @@ const NAMES: [&str; 4] = ["plain", "plain cam.place=gpu store.place=gpu walk.pla
 const SEEN: &str = "seen";
 
 /// `g` compiled, its world input fed the test world with `edits` cells changed a run.
-fn compile(g: &BuiltPipeline, fuse: bool, edits: f64) -> Option<Result<Fed, Vec<Invalid>>> {
+fn compile(g: &BuiltPipeline, fuse: bool, edits: f64) -> Option<Result<mr_testing::Running, Vec<Invalid>>> {
     let options = Options { fuse, ..Options::default() };
-    let edited = |mut p: Fed| {
-        p.feeder.set("world", "edits", edits).unwrap();
-        p
-    };
-    compiled(g, &mr_testing::library(), options).map(|made| made.map(mr_testing::fed).map(edited))
+    compiled(g, &mr_testing::library(), options).map(|made| made.map(|p| mr_testing::Running::by_parts(p, edits)))
 }
 
 /// The next run of `p`, settled.
-fn one_run(p: &mut Fed) -> Vec<Output> {
+fn one_run(p: &mut mr_testing::Running) -> Vec<Output> {
     mr_testing::settled_at(p, SIZE).unwrap_or_else(|f| panic!("{f}"))
 }
 
 /// A run of `p` whose world inputs hold what the run before fed: a producer runs on the same
 /// value however late (fed anew each run, one it did not come to is gone).
-fn run_on(p: &mut Fed) -> Vec<Output> {
+fn run_on(p: &mut mr_testing::Running) -> Vec<Output> {
     p.compiled.next_values().unwrap_or_else(|f| panic!("{f}"))
 }
 
-fn run(p: &mut Fed, n: usize) -> Vec<Vec<Output>> {
+fn run(p: &mut mr_testing::Running, n: usize) -> Vec<Vec<Output>> {
     (0..n).map(|_| one_run(p)).collect()
 }
 
@@ -63,6 +58,12 @@ fn held(held: &str, name: &str) -> bool {
 /// The output held under `name` (its first member's, for a type of members).
 fn named<'a>(outputs: &'a [Output], name: &str) -> Option<&'a Output> {
     outputs.iter().find(|o| held(&o.name, name))
+}
+
+/// The type and the words of the output held under [`SEEN`]: an edge of a value of members is held by
+/// its member's name.
+fn words(outputs: &[Output]) -> Option<(&str, &[u32])> {
+    named(outputs, SEEN).map(|o| (o.ty.as_str(), &o.words[..]))
 }
 
 fn shown(e: &mr_core::pipeline::EdgeSpec) -> String {
@@ -86,7 +87,7 @@ fn as_output(g: &BuiltPipeline, from: &End, n: usize, edits: f64) -> Vec<Vec<Out
 fn every_edge_observed_in_turn() {
     for name in NAMES {
         let edits = 24.0;
-        let g = pipeline_fed(name);
+        let g = mr_testing::by_parts(&mr_testing::pipeline(name));
         let Some(plain) = compile(&g, true, edits) else {
             eprintln!("SKIPPED: {name}");
             continue;
@@ -119,7 +120,7 @@ fn every_edge_observed_in_turn() {
                         assert!(why.contains("holds words") || why.contains("no code to rebuild its state there"), "{at}: {why}");
                     }
                     (None, Some(want)) => {
-                        assert_eq!(named(&got, SEEN), named(&want[i], SEEN), "{at}: observed differs from the output node's");
+                        assert_eq!(words(&got), words(&want[i]), "{at}: observed differs from the output node's");
                     }
                     (None, None) => unreachable!(),
                 }
@@ -139,7 +140,7 @@ fn every_edge_observed_in_turn() {
 fn observed_with_every_timing() {
     within(std::time::Duration::from_secs(60), || (), || {
         let edits = 24.0;
-        let g = pipeline_fed("plain");
+        let g = mr_testing::by_parts(&mr_testing::pipeline("plain"));
         let lib = mr_testing::library();
         let (mut late, mut late_open, mut gated) = (0, 0, 0);
         for k in 0..g.edges.len() {
@@ -187,7 +188,7 @@ fn observed_with_every_timing() {
                         while only && named(&got, SEEN).is_some_and(|seen| seen.words.is_empty()) {
                             got = run_on(&mut p);
                         }
-                        assert_eq!(named(&got, SEEN), named(want, SEEN), "{edge} gated, run {i}");
+                        assert_eq!(words(&got), words(want), "{edge} gated, run {i}");
                     }
                     gated += 1;
                 }
@@ -196,7 +197,7 @@ fn observed_with_every_timing() {
         // Asynchronous (the world unchanging after its first run): each run the value that
         // arrived, one the source gave, or the empty value.
         let edits = 0.0;
-        let g = pipeline_fed("plain");
+        let g = mr_testing::by_parts(&mr_testing::pipeline("plain"));
         let mut streamed = 0;
         for k in 0..g.edges.len() {
             // Open functions hand out a handle, no value to compare with an output's.
@@ -216,7 +217,7 @@ fn observed_with_every_timing() {
                 let got = if i == 0 { one_run(&mut p) } else { run_on(&mut p) };
                 let seen = named(&got, SEEN).unwrap_or_else(|| panic!("{edge} async: not observed"));
                 if !seen.words.is_empty() {
-                    assert!(want.iter().any(|w| named(w, SEEN) == Some(seen)), "{edge} async, run {i}: a value the source never gave");
+                    assert!(want.iter().any(|w| words(w) == words(&got)), "{edge} async, run {i}: a value the source never gave");
                     arrived += 1;
                 }
                 i += 1;
@@ -323,7 +324,7 @@ fn an_open_edge_is_called_from_outside() {
     let mut agreed = 0;
     for name in ["plain", "faces.rs", "spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
         let edits = 24.0;
-        let g = pipeline_fed(name);
+        let g = mr_testing::by_parts(&mr_testing::pipeline(name));
         for k in 0..g.edges.len() {
             let edge = shown(&g.edges[k]);
             let Some(ty) = carried(&lib, &g, &g.edges[k].to) else { continue };
@@ -420,7 +421,7 @@ fn observing_on_and_off_while_running() {
     // on, and what gives it is made anew with its state (a world's cells, a mesh).
     for ((name, from), lit) in of.into_iter().flat_map(|g| [(g, true), (g, false)]) {
         let edits = 24.0;
-        let mut g = pipeline_fed(name);
+        let mut g = mr_testing::by_parts(&mr_testing::pipeline(name));
         if !lit {
             // Lighting not requested by the view.
             let view = g.inputs.iter_mut().find(|i| i.name == "view").expect("a view");
@@ -450,7 +451,7 @@ fn observing_on_and_off_while_running() {
         for i in 2..4 {
             let got = one_run(&mut p);
             same_runs(&got, &plain[i], &format!("{name}, observed, run {i}"));
-            assert_eq!(named(&got, SEEN), named(&want[i], SEEN), "{name}, run {i}");
+            assert_eq!(words(&got), words(&want[i]), "{name}, run {i}");
         }
         p.observe(k, None).unwrap();
         for (i, plain) in plain.iter().enumerate().skip(4) {
@@ -464,7 +465,7 @@ fn observing_on_and_off_while_running() {
 #[test]
 fn a_name_observed_by_is_taken_once() {
     let edits = 0.0;
-    let mut g = pipeline_fed("plain");
+    let mut g = mr_testing::by_parts(&mr_testing::pipeline("plain"));
     g.edges[0].observe = Some("image".into());
     let first = format!("{} -> {}", g.edges[0].from, g.edges[0].to);
     let e = compile(&g, true, edits).unwrap().err().expect("a name taken twice");
@@ -476,8 +477,8 @@ fn an_edge_a_producer_reads_is_observed() {
     // The world streamed to the storage, and a second storage beside it in the world's
     // producer, reading the world there: that edge is the producer's.
     let edits = 24.0;
-    let mut g = pipeline_fed("plain");
-    let k = g.edges.iter().position(|e| e.from.instance == "world").expect("the world's edge");
+    let mut g = mr_testing::by_parts(&mr_testing::pipeline("plain"));
+    let k = g.edges.iter().position(|e| e.from.instance == mr_testing::CELLS).expect("the world's edge");
     let mut plain_g = g.clone();
     plain_g.outputs.push((SEEN.into(), g.edges[k].from.clone()));
     let mut world = compile(&plain_g, false, edits).unwrap().unwrap_or_else(|e| panic!("{e:?}"));
@@ -498,7 +499,7 @@ fn an_edge_a_producer_reads_is_observed() {
     // Each value seen is one the world gave, in the order it gave them; one more than once where
     // the producer runs again before the next is set (its input holds it until then).
     let (mut last, mut runs) = (0, 0);
-    let mut arrive = |p: &mut Fed, world: &mut Fed, plain: &mut Vec<Vec<Output>>, at: &str| {
+    let mut arrive = |p: &mut mr_testing::Running, world: &mut mr_testing::Running, plain: &mut Vec<Vec<Output>>, at: &str| {
         let start = std::time::Instant::now();
         let (mut arrived, first) = (0, last);
         while arrived < 2 || last == first {
@@ -509,7 +510,7 @@ fn an_edge_a_producer_reads_is_observed() {
             if seen.words.is_empty() {
                 assert_eq!(seen.extent, None);
             } else {
-                let j = plain.iter().position(|w| named(w, SEEN) == Some(seen)).unwrap_or_else(|| panic!("{at}, run {runs}: a value the world never gave"));
+                let j = plain.iter().position(|w| words(w) == words(&got)).unwrap_or_else(|| panic!("{at}, run {runs}: a value the world never gave"));
                 assert!(j >= last, "{at}, run {runs}: the world's value {j} after {last}");
                 // One seen again is held or read again: no value of its own.
                 arrived += usize::from(j > last);
@@ -586,8 +587,8 @@ fn open_functions_a_producer_reads_are_observed() {
     // in the world's producer a second storage and a walk over it: the open functions on the
     // edge between those two are the producer's, called in its runs.
     let edits = 0.0;
-    let mut g = pipeline_fed("plain");
-    let k = g.edges.iter().position(|e| e.from.instance == "world").expect("the world's edge");
+    let mut g = mr_testing::by_parts(&mr_testing::pipeline("plain"));
+    let k = g.edges.iter().position(|e| e.from.instance == mr_testing::CELLS).expect("the world's edge");
     let v = g.edges.iter().position(|e| e.to.instance == "walk" && open(&lib, &g, &e.from)).expect("the walk's open input");
     let ty = carried(&lib, &g, &g.edges[v].to).expect("its type");
     // The reference: the volume of the plain pipeline's storage, probed once the world is in it.

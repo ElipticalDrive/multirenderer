@@ -3,17 +3,17 @@
 //! technique finds an area light's share, and each shading lights by it, as its type's reference
 //! does is the node checks', whose lights hold one: `light_mix`.)
 use mr_core::{BuiltPipeline, Options};
-use mr_testing::{all_on_gpu, compiled, set_field, pipeline_fed};
+use mr_testing::{by_hand, give, holding, running, all_on_gpu, compiled, set_field, pipeline};
 
 const SIDE: u32 = 48;
 
 /// The world's lights, as the input node of the world's member.
-const LIGHTS: &str = "world.lighting.lights";
+const LIGHTS: &str = "lamps";
 
 /// The shipped pipeline asking the lights' size, its view close above the top (at y = 1) of the
 /// middle one of the blocks at x = 0, 2, 4 and wholly on it.
 fn over_the_block() -> BuiltPipeline {
-    let mut g = pipeline_fed("spine view.extent=1");
+    let mut g = pipeline("spine view.extent=1");
     let eye = [("x", 2.5), ("y", 1.5), ("z", 0.49), ("tx", 2.5), ("ty", 1.0), ("tz", 0.5)];
     for (field, value) in eye.into_iter().chain([("w", f64::from(SIDE)), ("h", f64::from(SIDE))]) {
         set_field(&mut g, "view", field, Some(value));
@@ -34,14 +34,13 @@ fn lamp(kind: u32, intensity: f32, size: f32) -> Vec<u32> {
 /// does not open.
 fn shown<const N: usize>(g: &BuiltPipeline, lights: [Vec<u32>; N]) -> Option<[Vec<f64>; N]> {
     let options = Options::default();
-    let p = compiled(g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
-    let mut p = mr_parts::Fed::with(p, mr_testing::pictured_by_side()).unwrap_or_else(|e| panic!("{e}"));
+    let lib = mr_parts::library();
+    let g = by_hand(&holding(g, &lib, mr_testing::pictured_by_side()), "day.lights", LIGHTS);
+    let mut p = running(compiled(&g, &lib, options)?.unwrap_or_else(|e| panic!("{e:?}")));
     mr_parts::set_size(&mut p, [SIDE; 2]).unwrap();
-    p.feeder.feed(&mut p.compiled).unwrap_or_else(|e| panic!("{e}"));
-    let element = p.compiled.input_element(LIGHTS).unwrap_or_else(|e| panic!("{e}: {:?}", p.compiled.inputs())).clone();
     Some(lights.map(|light| {
-        p.compiled.set_input(LIGHTS, &element, light).unwrap_or_else(|e| panic!("{e}"));
-        let out = p.compiled.next_values().unwrap_or_else(|e| panic!("{e}"));
+        give(&mut p, LIGHTS, light);
+        let out = p.run_settled().unwrap_or_else(|e| panic!("{e}"));
         let image = out.into_iter().find(|o| o.name == "image").expect("an output image");
         image.words.chunks(3).map(|c| c.iter().map(|w| f64::from(f32::from_bits(*w))).sum()).collect()
     }))

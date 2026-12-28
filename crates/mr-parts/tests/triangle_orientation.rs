@@ -51,7 +51,7 @@ fn orientation(gpu: bool) -> Option<[f32; 3]> {
     let g = pipeline(gpu);
     let options = Options::default();
     let p = mr_testing::compiled(&g, &mr_parts::library(), options)?;
-    let mut p = mr_testing::fed(p.unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e))));
+    let mut p = mr_testing::running(p.unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e))));
     let out = mr_testing::outputs_at(&mut p, [1, 1]).unwrap_or_else(|e| panic!("{e}"));
     let w = mr_testing::hits8(&out.iter().find(|o| o.name == "hits").unwrap().words, 1)[0];
     assert_eq!(w[7], 6, "gpu {gpu}: the triangle is met");

@@ -136,46 +136,29 @@ fn in_run(g: &BuiltPipeline, instance: &str) -> bool {
     false
 }
 
-/// A planted source standing in for a loader of the world: each run the next value of the
-/// world this pipeline feeds an input of its type with ([`mr_parts::Feeder`]), the whole world
-/// first, then `edits` cells a value. Of a type of members, it gives each member (to any depth)
-/// where it is held, as the feeder feeds an input's members; one the world states none of is its
-/// type's empty value, as an input's is. (An input node streamed gives the value its caller set
-/// last, each run: values set between two runs are not each produced; see
-/// [`an_input_node_streams_to_its_reader`].)
+/// A planted source standing in for a loader of the world: each run the next value of the cells of
+/// the tests' world ([`mr_testing::values_of`]), all of them first, then `edits` a value. (An input
+/// node streamed gives the value its caller set last, each run: values set between two runs are not
+/// each produced; see [`an_input_node_streams_to_its_reader`].)
 struct Stream {
-    feeder: mr_parts::Feeder,
-    /// Per member held: its output, the input of the feeder it is fed at (none: the world states
-    /// none), its port.
-    held: Vec<(PortRole, Option<String>, Port)>,
-    /// What it gave of each, in its stored form: of changes all, of others the last.
-    given: Vec<Vec<Vec<u32>>>,
+    next: mr_parts::Feed,
+    port: Port,
+    /// What it gave, in its stored form.
+    given: Vec<Vec<u32>>,
 }
 
 impl DynInstance for Stream {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let anew = io.anew().is();
-        let mut values = if anew { vec![] } else { self.feeder.values(&[]) };
-        for ((out, input, port), given) in self.held.iter().zip(&mut self.given) {
-            let stored = port.stored.expect("a stored form");
-            if anew {
-                let all: Vec<&[u32]> = given.iter().map(|w| &w[..]).collect();
-                let mut whole = vec![];
-                port.changes.unwrap_or(mr_core::end_to_end)(&all, &mut whole);
-                io.write_value(*out, (stored.download)(&whole, None, stored.held));
-                continue;
-            }
-            let fed = input.as_ref().map(|input| {
-                let k = values.iter().position(|v| &v.0 == input).expect("each member the world states fed");
-                values.remove(k).2
-            });
-            let fed = fed.as_deref().unwrap_or(&[]);
-            if port.changes.is_none() {
-                given.clear();
-            }
-            given.push(fed.to_vec());
-            io.write_value(*out, (stored.download)(fed, None, stored.held));
+        let stored = self.port.stored.expect("a stored form");
+        let mut words = vec![];
+        if io.anew().is() {
+            let all: Vec<&[u32]> = self.given.iter().map(|w| &w[..]).collect();
+            self.port.changes.expect("cells are changes")(&all, &mut words);
+        } else {
+            words = (self.next)();
+            self.given.push(words.clone());
         }
+        io.write_value(self.port.role(), (stored.download)(&words, None, stored.held));
     }
 }
 
@@ -191,17 +174,10 @@ fn leaves(port: &Port) -> Vec<(String, Port)> {
         .collect()
 }
 
-/// The planted stream of the type of input port `port`, stored as it says (as its members where
-/// it has them).
+/// The planted stream of the type of input port `port`, stored as it says.
 fn stream(port: Port) -> Node {
-    let leaves = leaves(&port);
-    let mut out = Port { name: "changes", ..port.clone() };
-    for (path, _) in leaves.iter().filter(|l| !l.0.is_empty()) {
-        out = out.gives(String::leak(path.clone()));
-    }
-    let role = out.role();
-    let world = mr_parts::worlds().into_iter().find(|w| w.0 == mr_testing::tests_world()).expect("the tests' world").1;
-    let stated = move |path: &str| (world.feed)(path).is_some();
+    let out = Port { name: "changes", ..port };
+    let gives = out.clone();
     Node {
         outputs: vec![out],
         knobs: vec![KnobDecl { name: "edits", doc: "cells changed each value after the first", ..Default::default() }],
@@ -214,26 +190,15 @@ fn stream(port: Port) -> Node {
         }],
         doc: "The test world's values, one a run.",
         ..Node::new(mr_core::instance_maker(move |k: &Knobs| {
-            let input = |path: &str| if path.is_empty() { "world".to_string() } else { format!("world.{path}") };
-            let fed: Vec<(String, String)> = leaves.iter().map(|(path, m)| (input(path), m.category_name())).collect();
-            let mut feeder = mr_testing::feeder(&fed);
-            feeder.set("world", "edits", k.get("edits")).unwrap();
-            let held = leaves
-                .iter()
-                .filter_map(|(path, m)| {
-                    let out = member_at(role, path, |o, part| k.member_written(o, part))?;
-                    Some((out, stated(path).then(|| input(path)), m.clone()))
-                })
-                .collect::<Vec<_>>();
-            Box::new(Stream { feeder, given: vec![vec![]; held.len()], held })
+            Box::new(Stream { next: mr_testing::values_of(mr_testing::CELLS, k.get("edits")), port: gives.clone(), given: vec![] })
         }))
     }
 }
 
 /// The library with the planted stream, of the type of the plain pipeline's world input.
 fn library() -> Library {
-    let g = mr_testing::pipeline_fed("plain");
-    let name = mr_testing::world(&g);
+    let g = mr_testing::by_parts(&mr_testing::pipeline("plain"));
+    let name = mr_testing::CELLS;
     let ty = g.inputs.iter().find(|i| i.name == name).unwrap().ty.clone();
     let port = mr_core::input::stored_type(&mr_parts::library(), &ty).unwrap();
     let mut lib = mr_parts::library();
@@ -245,8 +210,8 @@ fn library() -> Library {
 /// its world input for each reader of its changes; the world input, renamed `world_fed`, stays for
 /// the other readers (fed as a pipeline's inputs are).
 fn pipeline(name: &str) -> BuiltPipeline {
-    let mut g = mr_testing::pipeline_fed(name);
-    let name = mr_testing::world(&g).to_string();
+    let mut g = mr_testing::by_parts(&mr_testing::pipeline(name));
+    let name = mr_testing::CELLS.to_string();
     let streamed: Vec<bool> = g.edges.iter().map(|e| e.from.instance == name && e.to.port.starts_with("changes")).collect();
     g.inputs.iter_mut().find(|i| i.name == name).unwrap().name = "world_fed".into();
     for (e, streamed) in g.edges.iter_mut().zip(streamed) {
@@ -264,12 +229,13 @@ fn options() -> Options {
     Options::default()
 }
 
-/// `g` compiled; `None` where its devices cannot be opened here.
-fn compile(g: &BuiltPipeline, lib: &Library) -> Option<Result<CompiledPipeline, Vec<mr_core::Invalid>>> {
-    compiled(g, lib, options())
+/// `g` compiled, the parts of its world that are inputs given it, unchanging; `None` where its
+/// devices cannot be opened here.
+fn compile(g: &BuiltPipeline, lib: &Library) -> Option<Result<mr_testing::Running, Vec<mr_core::Invalid>>> {
+    Some(compiled(g, lib, options())?.map(|p| mr_testing::Running::by_parts(p, 0.0)))
 }
 
-fn image(p: &mut CompiledPipeline) -> Image {
+fn image(p: &mut mr_testing::Running) -> Image {
     run_at(p, SCREEN)
         .unwrap_or_else(|f| panic!("{f}"))
         .remove(0)
@@ -277,7 +243,7 @@ fn image(p: &mut CompiledPipeline) -> Image {
 }
 
 /// [`image`], settled: the next value of every source of a section of its own arrived.
-fn settled(p: &mut CompiledPipeline) -> Image {
+fn settled(p: &mut mr_testing::Running) -> Image {
     mr_testing::settled_run(p, SCREEN).unwrap_or_else(|f| panic!("{f}")).remove(0).1
 }
 
@@ -286,22 +252,20 @@ fn settled(p: &mut CompiledPipeline) -> Image {
 fn arrived(p: &CompiledPipeline) -> u64 {
     p.arrived()
         .iter()
-        .find(|(n, _)| n == "world" || n == "world.volume")
+        .find(|(n, _)| n == "world" || n == mr_testing::CELLS)
         .map_or(0, |a| a.1)
 }
 
 /// A pipeline as its file gives it, its world input (no planted stream) fed the test world with 24
 /// edits a run.
-fn fed(g: &BuiltPipeline, lib: &Library) -> Option<Result<mr_parts::Fed, Vec<mr_core::Invalid>>> {
-    Some(compile(g, lib)?.map(|p| {
-        let mut p = mr_testing::fed(p);
-        p.feeder.set(mr_testing::world(g), "edits", 24.0).unwrap();
-        p
+fn fed(g: &BuiltPipeline, lib: &Library) -> Option<Result<mr_testing::Running, Vec<mr_core::Invalid>>> {
+    Some(compiled(g, lib, options())?.map(|p| {
+        mr_testing::Running::by_parts(p, 24.0)
     }))
 }
 
 /// One run of `p`, its world fed first: the first image.
-fn fed_image(p: &mut mr_parts::Fed) -> Image {
+fn fed_image(p: &mut mr_testing::Running) -> Image {
     let _ = mr_parts::set_size(p, SCREEN);
     let out = p.run_once().unwrap_or_else(|f| panic!("{f}"));
     mr_parts::images(&out, Some(SCREEN)).remove(0).1
@@ -320,7 +284,7 @@ fn an_asynchronous_edge_streams_from_its_producer() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     for name in NAMES {
-        let g = mr_testing::pipeline_fed(name);
+        let g = mr_testing::by_parts(&mr_testing::pipeline(name));
         let Some(plain) = fed(&g, &lib) else {
             eprintln!("SKIPPED: {name}");
             continue;
@@ -348,7 +312,7 @@ fn an_asynchronous_edge_streams_from_its_producer() {
             let shown = p.edge_shown(k).unwrap();
             assert_eq!(shown.how, if from_input { EdgeHow::Asynchronous { waiting: None } } else { ONE_WAITS }, "{name}, {edge}");
             // The world before any value, or the same edge from the previous run.
-            let mut late = mr_testing::before_its_world(&g, mr_testing::world(&g));
+            let mut late = mr_testing::before_its_world(&g, mr_testing::CELLS);
             if !mr_testing::only_asynchronous(&lib, &g, k) {
                 late = g.clone();
                 late.edges[k].timing = Timing::Late;
@@ -388,9 +352,9 @@ fn an_asynchronous_edge_streams_from_its_producer() {
 /// that run shows the first value. Then each shows the world after no fewer values than the last
 /// run did and no more than were fed, the same picture where nothing arrived. Settled, a run shows
 /// all that was fed. `empty` is the picture before any value, `plain` those after 1, 2, ... values.
-fn section_streams(p: &mut mr_parts::Fed, source: &str, empty: &Image, plain: &[Image], what: &str) {
+fn section_streams(p: &mut mr_testing::Running, source: &str, empty: &Image, plain: &[Image], what: &str) {
     let of_source = |p: &CompiledPipeline| of(&p.arrived(), source);
-    let settled = |p: &mut CompiledPipeline| {
+    let settled = |p: &mut mr_testing::Running| {
         p.settle();
         let out = p.next_values().unwrap_or_else(|f| panic!("{what}: {f}"));
         mr_parts::images(&out, Some(SCREEN)).remove(0).1
@@ -431,7 +395,7 @@ fn section_streams(p: &mut mr_parts::Fed, source: &str, empty: &Image, plain: &[
 const HANG: Duration = Duration::from_secs(600);
 
 /// Runs taken until `is`, [`HANG`] at most.
-fn runs_until(p: &mut CompiledPipeline, is: impl Fn(&CompiledPipeline) -> bool, what: &str) {
+fn runs_until(p: &mut mr_testing::Running, is: impl Fn(&CompiledPipeline) -> bool, what: &str) {
     let start = Instant::now();
     while !is(p) {
         assert!(start.elapsed() < HANG, "{what}");
@@ -872,7 +836,7 @@ fn an_inner_producer_crashing_fails_the_pipeline_and_its_knob_reaches_it() {
         slow.armed.store(false, Ordering::SeqCst);
         let (g, lib) = wrapped_relayed_spine(&slow);
         let mut p = compile(&g, &lib).unwrap().unwrap();
-        let until = |p: &mut CompiledPipeline, n: u64| {
+        let until = |p: &mut mr_testing::Running, n: u64| {
             let start = Instant::now();
             while arrived(p) < n {
                 run_at(p, SCREEN).unwrap();
@@ -1177,7 +1141,7 @@ fn note(slow: Arc<Slow>) -> Node {
 /// The source's output into `f` and `h` of the run and into the producer `q`, which the
 /// run reads through `g`; each edge saying how many may wait, in that order; `q`'s runs held
 /// where `held` ([`hold`]).
-fn fanned(slow: &Arc<Slow>, waiting: [Option<f64>; 4], held: bool) -> CompiledPipeline {
+fn fanned(slow: &Arc<Slow>, waiting: [Option<f64>; 4], held: bool) -> mr_testing::Running {
     let mut pipeline = built(|s| {
         let src = s.add(Planted::Number).named("src");
         let (f, h) = (logging(s, Planted::Note, "f", 0), logging(s, Planted::Note, "h", 1));
@@ -1203,7 +1167,7 @@ fn fanned(slow: &Arc<Slow>, waiting: [Option<f64>; 4], held: bool) -> CompiledPi
 }
 
 /// One run's values of `f`, `h` and `g`.
-fn taken(p: &mut CompiledPipeline) -> [Vec<u32>; 3] {
+fn taken(p: &mut mr_testing::Running) -> [Vec<u32>; 3] {
     let out = run_stored(p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
     ["o.f", "o.h", "o.g"].map(|n| out.iter().find(|o| o.0 == n).expect("an output").1.to_vec())
 }
@@ -1365,8 +1329,8 @@ fn a_change_asked_of_a_producer_whose_thread_dies_is_answered() {
 fn a_knob_an_edge_does_not_have_is_refused() {
     let lib = library();
     let set = |knob: &str, value: f64| {
-        let mut g = mr_testing::pipeline_fed("plain");
-        edge_mut(&mut g, "world", "store.changes").timing = Timing::Asynchronous { knobs: vec![(knob.into(), value)] };
+        let mut g = mr_testing::by_parts(&mr_testing::pipeline("plain"));
+        edge_mut(&mut g, mr_testing::CELLS, "store.changes").timing = Timing::Asynchronous { knobs: vec![(knob.into(), value)] };
         g
     };
     let refused = |knob: &str, value: f64, why: Why| {
@@ -1408,21 +1372,21 @@ fn a_knob_an_edge_does_not_have_is_refused() {
 #[test]
 fn an_input_node_streams_to_its_reader() {
     let lib = mr_parts::library();
-    let parse = mr_testing::pipeline_fed;
+    let parse = |name: &str| mr_testing::by_parts(&mr_testing::pipeline(name));
     let mut plain = fed(&parse("plain"), &lib).unwrap().unwrap();
     let plain: Vec<Image> = (0..2 * VALUES).map(|_| fed_image(&mut plain)).collect();
     let mut g = parse("plain");
-    let (world, store) = (mr_testing::world(&g).to_string(), mr_testing::storage(&g).id.clone());
+    let (world, store) = (mr_testing::CELLS.to_string(), mr_testing::storage(&g).id.clone());
     let k = g.edges.iter().position(|e| e.from.instance == world && e.to.instance == store).unwrap();
     g.edges[k].timing = Timing::Asynchronous { knobs: vec![("waiting".into(), f64::INFINITY)] };
     let mut p = fed(&g, &lib).unwrap().unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(p.edge_shown(k).map(|e| &e.how), Some(&EdgeHow::Asynchronous { waiting: None }), "{:?}", p.edges());
     // Values set with no run between: all wait.
     for _ in 0..VALUES {
-        p.feeder.feed(&mut p.compiled).unwrap();
+        p.hand();
     }
     // Of the edge any number waits on; of the world's states one waits, the newest.
-    let none_replaced = |p: &CompiledPipeline| p.replaced().iter().all(|r| r.0 != "world.volume");
+    let none_replaced = |p: &CompiledPipeline| p.replaced().iter().all(|r| r.0 != mr_testing::CELLS);
     assert!(none_replaced(&p), "{:?}", p.replaced());
     // The first run takes those and the one it sets; then one a run.
     let n = VALUES as usize;
@@ -1439,7 +1403,7 @@ fn an_input_node_streams_to_its_reader() {
     let mut p = fed(&one, &lib).unwrap().unwrap();
     for (set, seen) in [(3, 4), (5, 10)] {
         for _ in 0..set {
-            p.feeder.feed(&mut p.compiled).unwrap();
+            p.hand();
         }
         assert!(none_replaced(&p), "{:?}", p.replaced());
         let got = fed_image(&mut p);
@@ -1589,7 +1553,7 @@ fn adds_over(first: Mark, second: Mark) -> BuiltPipeline {
     })
 }
 
-fn planted(slow: &Arc<Slow>, compiled_pipeline: impl FnOnce(&Pipeline), logs: usize) -> CompiledPipeline {
+fn planted(slow: &Arc<Slow>, compiled_pipeline: impl FnOnce(&Pipeline), logs: usize) -> mr_testing::Running {
     let mut lib = library();
     lib.nodes_mut().extend([("number", maker(slow, number)), ("note", maker(slow, note)), ("tick", maker(slow, tick))]);
     *slow.logs.lock().unwrap() = vec![vec![]; logs];
@@ -1628,7 +1592,7 @@ fn a_cycle_of_producers_runs_none_taking_a_value_twice() {
             let start = Instant::now();
             // `b`, which `a` alone reads, has each value taken; `a`, which the caller's section
             // reads too, runs for either, so each may miss some.
-            let went = |p: &mut CompiledPipeline, n: usize| {
+            let went = |p: &mut mr_testing::Running, n: usize| {
                 while each_once_in_order(&slow, 0, 200, "a") < n || numbers_got(&slow, 1).len() < n || numbers_got(&slow, 2).len() < n {
                     assert!(start.elapsed() < Duration::from_secs(50), "{waiting}: the cycle stopped");
                     run_stored(p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
@@ -1680,7 +1644,7 @@ fn an_input_read_by_a_producer_reaches_its_later_runs() {
     };
     let mut p = planted(&slow, fed, 2);
     assert_eq!(p.inputs(), [("k".to_string(), "Vec<u32>".to_string())]);
-    let all_runs = |p: &mut CompiledPipeline, n: usize| {
+    let all_runs = |p: &mut mr_testing::Running, n: usize| {
         for _ in 0..n {
             run_stored(p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
             std::thread::sleep(Duration::from_millis(2));
@@ -1798,7 +1762,7 @@ fn numbers_got(slow: &Slow, log: usize) -> Vec<u32> {
 /// The caller's section's source `src` (1, 2, 3, ... a run) read by a slow producer `q` (`delay` ms
 /// a run) over an edge on which `waiting` may wait; `q`'s value read back by the caller's section's
 /// `g`.
-fn from_the_run(slow: &Arc<Slow>, waiting: f64, delay: u64) -> CompiledPipeline {
+fn from_the_run(slow: &Arc<Slow>, waiting: f64, delay: u64) -> mr_testing::Running {
     let read_back = |s: &Pipeline| {
         let src = s.add(Planted::Number).named("src");
         let q = logging(s, Planted::Note, "q", 0).knob("delay", delay as f64);
@@ -3060,7 +3024,7 @@ fn a_knob_reaches_the_open_functions_over_its_node_wherever_they_are_made_again(
                 let start = Instant::now();
                 // What was counted, where something was.
                 let mut got: Vec<u32> = vec![];
-                let run = |p: &mut CompiledPipeline, got: &mut Vec<u32>, till: &dyn Fn(&[u32]) -> bool| {
+                let run = |p: &mut mr_testing::Running, got: &mut Vec<u32>, till: &dyn Fn(&[u32]) -> bool| {
                     while !till(got) {
                         assert!(start.elapsed() < Duration::from_secs(30), "{pipeline}: gave {got:?}");
                         let out = run_stored(p, SCREEN).unwrap_or_else(|f| panic!("{pipeline}: {f}"));
@@ -3528,7 +3492,7 @@ fn a_value_given_whole_replaces_the_changes_a_producer_has_not_taken() {
     let mut p = compile(&g, &lib).unwrap().unwrap();
     runs_until(&mut p, |_| s.took.lock().unwrap().len() == 1 && s.made.load(Ordering::SeqCst) >= 2, "the second run never began");
     let element = InputElement::of("Steps", &[]);
-    let set = |p: &mut CompiledPipeline, v: &[u32]| p.set_input("k", &element, v.to_vec()).unwrap();
+    let set = |p: &mut mr_testing::Running, v: &[u32]| p.set_input("k", &element, v.to_vec()).unwrap();
     set(&mut p, &[1]);
     // Between two runs: the second ends, a third may not begin.
     s.let_.store(2, Ordering::SeqCst);

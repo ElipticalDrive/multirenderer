@@ -35,7 +35,7 @@ use mr_parts::parts::{
 /// camera's edge into them (as `unbind` gives it), the rays' hits and the pipeline's output (the
 /// shading's).
 fn spine_ids() -> (String, String, String, String) {
-    let g = mr_testing::pipeline_fed("plain");
+    let g = mr_testing::pipeline("plain");
     let prim = rays(&g);
     let wire = edge_between(&g, &unfed(&g).id, &prim.id);
     let hits = edge_between(&g, &prim.id, &shown(&g).id);
@@ -752,7 +752,7 @@ fn alike(s: &Status) -> Status {
 #[test]
 fn a_storage_remade_by_a_knob_is_filled_again_from_the_world() {
     let g = pipeline("spine");
-    let store = mr_testing::storage(&mr_testing::pipeline_fed("plain")).clone();
+    let store = mr_testing::storage(&mr_testing::pipeline("plain")).clone();
     assert!(g.instances.iter().any(|n| (&n.id, &n.node) == (&store.id, &store.node)), "the shipped pipeline's storage");
     let knobs = mr_parts::library().node(&store.node).expect("the storage's node").knobs;
     let mut cases = vec![];

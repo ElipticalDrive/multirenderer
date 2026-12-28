@@ -1,7 +1,7 @@
 //! The boundary: input nodes set by the caller, output nodes handed to it. Names no part: a
 //! planted pass-through node is made for each stored type of the library; the pipelines
 //! with a pose are the shipped ones and their input found by what the pipeline's code says of it.
-use mr_testing::{run_at, pipeline_fed};
+use mr_testing::{SettledShot as _, by_hand, give, run_at, pipeline};
 use mr_parts::image::Image;
 use std::{
     env,
@@ -335,13 +335,13 @@ fn moved(g: &BuiltPipeline, lib: &Library, v: f64) -> InputValue {
 fn a_pose_set_by_the_caller_equals_one_given_in_the_pipeline() {
     let lib = mr_parts::library();
     let wait = Options::default();
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let (name, element, words) = moved(&g, &lib, 3.0);
     let mut text = g.clone();
     let f = input::stored_type(&lib, &g.inputs[0].ty).unwrap().stored.unwrap().fields[0];
     text.inputs[0].fields.push((f.name.into(), 3.0));
-    let mut given = mr_testing::fed(CompiledPipeline::compile_with(&text, &lib, wait).unwrap());
-    let mut set = mr_testing::fed(CompiledPipeline::compile_with(&g, &lib, wait).unwrap());
+    let mut given = mr_testing::running(CompiledPipeline::compile_with(&text, &lib, wait).unwrap());
+    let mut set = mr_testing::running(CompiledPipeline::compile_with(&g, &lib, wait).unwrap());
     let before = set.builds().len();
     let unmoved = run_at(&mut set, SCREEN).unwrap();
     set.set_input(&name, &element, words.clone()).unwrap();
@@ -361,7 +361,7 @@ fn child() {
         return;
     }
     worker::serve(|name| {
-        CompiledPipeline::compile(&pipeline_fed(name), &mr_parts::library()).map_err(|e| format!("{e:?}"))
+        CompiledPipeline::compile(&pipeline(name), &mr_parts::library()).map_err(|e| format!("{e:?}"))
     })
     .unwrap();
 }
@@ -371,7 +371,7 @@ fn child() {
 #[test]
 fn an_input_set_in_a_worker_equals_one_set_on_a_thread() {
     let lib = mr_parts::library();
-    let g = pipeline_fed("spine");
+    let g = pipeline("spine");
     let (name, element, words) = moved(&g, &lib, 3.0);
     let source = g.clone();
     let thread = RendererThread::start("thread", move || {
@@ -380,20 +380,13 @@ fn an_input_set_in_a_worker_equals_one_set_on_a_thread() {
     let mut command = Command::new(env::current_exe().unwrap());
     command.args(["--exact", mr_testing::test_name(module_path!(), "child").as_str(), "--nocapture", "--test-threads=1"]).env(CHILD, "1").stdout(Stdio::null());
     let process = Worker::start("process", command, "spine");
-    let inputs: Vec<(String, String)> = mr_parts::inputs_of(&g);
-    // The worlds fed to each, alike.
-    let (mut fed_thread, mut fed_process) = (mr_testing::feeder(&inputs), mr_testing::feeder(&inputs));
-    let mut size = mr_parts::sized(&g, SCREEN).unwrap();
-    size.extend(fed_thread.values(&[]));
-    let unmoved = thread.shoot_with(vec![], size.clone(), true).wait().unwrap().outputs.unwrap();
-    fed_process.values(&[]);
-    let _ = process.shoot_with(vec![], size, true).wait().unwrap();
+    let size = mr_parts::sized(&g, SCREEN).unwrap();
+    let unmoved = thread.settled_shot(vec![], size.clone()).unwrap().outputs.unwrap();
+    let _ = process.settled_shot(vec![], size).unwrap();
     for k in 0..3 {
-        let mut inputs = if k == 0 { vec![(name.clone(), element.clone(), words.clone())] } else { vec![] };
-        inputs.extend(fed_thread.values(&[]));
-        assert_eq!(inputs.last(), fed_process.values(&[]).last());
-        let a = thread.shoot_with(vec![], inputs.clone(), true).wait().unwrap();
-        let b = process.shoot_with(vec![], inputs, true).wait().unwrap();
+        let inputs = if k == 0 { vec![(name.clone(), element.clone(), words.clone())] } else { vec![] };
+        let a = thread.settled_shot(vec![], inputs.clone()).unwrap();
+        let b = process.settled_shot(vec![], inputs).unwrap();
         assert!(a.refused.is_empty() && b.refused.is_empty(), "{:?} {:?}", a.refused, b.refused);
         let (a, b) = (a.outputs.unwrap(), b.outputs.unwrap());
         assert_eq!(a, b, "run {k}");
@@ -408,7 +401,7 @@ fn an_input_set_in_a_worker_equals_one_set_on_a_thread() {
 #[test]
 fn two_cameras_of_two_sizes_feed_two_outputs() {
     let lib = mr_parts::library();
-    let spine = pipeline_fed("plain");
+    let spine = pipeline("plain");
     let two = built(|s| {
         let view = |name: &str, w: i32, h: i32| {
             s.input("camera data").named(name).field("w", w).field("h", h).field("lighting", 1)
@@ -435,7 +428,7 @@ fn two_cameras_of_two_sizes_feed_two_outputs() {
             s.output(shade.colour).named(&format!("{size}_image"));
         }
     });
-    let mut p = mr_testing::fed(CompiledPipeline::compile(&two, &lib).unwrap_or_else(|e| panic!("{e:?}")));
+    let mut p = mr_testing::running(CompiledPipeline::compile(&mr_testing::holding(&two, &lib, mr_testing::tests_world()), &lib).unwrap_or_else(|e| panic!("{e:?}")));
     for fused in p.edges().iter().filter(|e| e.edge.contains(".hits")) {
         assert_eq!(fused.how, mr_core::EdgeHow::Fused, "{fused}");
     }
@@ -445,7 +438,7 @@ fn two_cameras_of_two_sizes_feed_two_outputs() {
             let o = out.iter().find(|o| o.name == name).unwrap();
             assert_eq!(o.extent, Some([w, h]), "{name}");
             assert_eq!(o.words.len(), (w * h * 3) as usize, "{name}");
-            let mut alone = mr_testing::fed(CompiledPipeline::compile(&spine, &lib).unwrap());
+            let mut alone = mr_testing::running(CompiledPipeline::compile(&spine, &lib).unwrap());
             mr_parts::set_size(&mut alone, [w, h]).unwrap();
             alone.run_once().unwrap();
             let theirs = alone.run_once().unwrap().into_iter().find(|o| o.name == "image").unwrap();
@@ -474,14 +467,14 @@ fn kept(name: &str) -> (u32, u32, Vec<[u8; 3]>) {
     (fields[1].parse().unwrap(), fields[2].parse().unwrap(), pixels)
 }
 
-/// The world given through spine's input by the pipeline's code (the test world, 24 edits a
-/// run after the first) equals the world the pipeline's own world node made before the world
-/// became an input: four runs at 64x40, pixel for pixel the runs kept from then
-/// (`tests/fixtures/world/`); the edits change the image.
+/// The world the plain pipeline's node makes (the tests' world, 24 edits a value after the first)
+/// is the one kept: its first four values at 64x40, pixel for pixel the runs of
+/// `tests/fixtures/world/`; the edits change the image.
 #[test]
-fn a_world_given_through_the_input_equals_the_node_it_replaced() {
-    let mut p = mr_testing::fed(CompiledPipeline::compile(&pipeline_fed("plain"), &mr_parts::library()).unwrap());
-    p.feeder.set("world", "edits", 24.0).unwrap();
+fn the_worlds_node_gives_the_pictures_kept() {
+    let options = Options { deterministic: true, ..Options::default() };
+    let p = CompiledPipeline::compile_with(&mr_testing::going_on(&pipeline("plain"), 24.0), &mr_parts::library(), options);
+    let mut p = mr_testing::Running::going_on(p.unwrap());
     let mut images = vec![];
     for k in 0..4 {
         let image = run_at(&mut p, [64, 40]).unwrap().remove(0).1;
@@ -500,11 +493,11 @@ fn a_world_given_through_the_input_equals_the_node_it_replaced() {
 fn the_view_s_height_is_said_with_the_view_whatever_camera_reads_it() {
     let lib = mr_parts::library();
     let shot = |g: &BuiltPipeline| {
-        let mut p = mr_testing::fed(CompiledPipeline::compile(g, &lib).unwrap_or_else(|e| panic!("{e:?}")));
+        let mut p = mr_testing::running(CompiledPipeline::compile(g, &lib).unwrap_or_else(|e| panic!("{e:?}")));
         run_at(&mut p, [64, 40]).unwrap().remove(0).1
     };
     let with = |node: &str, height: Option<f64>| {
-        let mut g = pipeline_fed("spine");
+        let mut g = pipeline("spine");
         let view = g.inputs.iter_mut().find(|i| i.name == "view").expect("a view");
         view.fields.extend(height.map(|h| ("height".into(), h)));
         g.instances.iter_mut().find(|n| n.id == "cam").expect("a camera").node = node.into();
@@ -525,38 +518,38 @@ fn the_view_s_height_is_said_with_the_view_whatever_camera_reads_it() {
 #[test]
 fn the_size_changes_between_runs() {
     let lib = mr_parts::library();
-    let mut p = mr_testing::fed(CompiledPipeline::compile(&pipeline_fed("spine"), &lib).unwrap());
+    let mut p = mr_testing::running(CompiledPipeline::compile(&pipeline("spine"), &lib).unwrap());
     for s in [[40, 30], [16, 8], [16, 8], [40, 30], [7, 5]] {
         let got = run_at(&mut p, s).unwrap().remove(0).1;
         assert_eq!([got.w, got.h], s);
-        let mut fresh = mr_testing::fed(CompiledPipeline::compile(&pipeline_fed("spine"), &lib).unwrap());
+        let mut fresh = mr_testing::running(CompiledPipeline::compile(&pipeline("spine"), &lib).unwrap());
         assert!(run_at(&mut fresh, s).unwrap().remove(0).1 == got, "at {s:?}");
     }
 }
 
-/// How the world ideally looks enters through input nodes the pipeline feeds from the world (the
-/// test world: its colours, sky and side lights). A material's colour and the sky changed there
-/// change the run, on the CPU and on the GPU alike.
+/// How the world ideally looks reaches the shading as parts of its value: a material's colour and
+/// the sky set by hand, the tests' world's or changed, change the run, on the CPU and on the GPU
+/// alike.
 #[test]
-fn the_look_the_world_feeds_shades_the_run() {
+fn the_look_of_the_world_shades_the_run() {
     let lib = mr_parts::library();
     let s = [64, 40];
-    let (colours, sky) = ("world.materials.colours", "world.lighting.sky");
+    let (colours, sky) = ("colours", "sky");
     let changed: &[(&str, &str, f64)] = &[(colours, "r", 0.0), (colours, "b", 1.0), (sky, "r", 1.0), (sky, "yp", 0.5)];
     let shot = |name: &str, set: &[(&str, &str, f64)]| {
-        let made = mr_testing::compiled(&pipeline_fed(name), &lib, Options::default())?;
-        let mut p = mr_testing::fed(made.unwrap());
+        let made = mr_testing::compiled(&by_hand(&by_hand(&pipeline(name), "world.colours", colours), "world.sky", sky), &lib, Options::default())?;
+        let mut p = mr_testing::running(made.unwrap());
         mr_parts::set_size(&mut p, s).unwrap();
-        // What the world gives is set as a run begins: its fields are set over it after that.
-        p.run_once().unwrap();
+        give(&mut p, colours, mr_testing::part_of_the_world("materials.colours"));
+        give(&mut p, sky, mr_testing::part_of_the_world("lighting.sky"));
         for (input, field, v) in set {
-            p.compiled.set_input_field(input, field, *v).unwrap();
+            p.set_input_field(input, field, *v).unwrap();
         }
-        Some(mr_parts::images(&p.compiled.next_values().unwrap(), Some(s)).remove(0).1)
+        Some(mr_parts::images(&p.run_settled().unwrap(), Some(s)).remove(0).1)
     };
     let [plain, other] = [&[][..], changed].map(|set| shot("spine", set).expect("on the CPU"));
     assert!(plain.rgb != other.rgb, "the changed look left the run as it was");
-    for (what, set, want) in [("as fed", &[][..], &plain), ("with the look changed", changed, &other)] {
+    for (what, set, want) in [("as the world gives it", &[][..], &plain), ("with the look changed", changed, &other)] {
         let Some(got) = shot("spine walk.place=gpu prim.place=gpu shade.place=gpu", set) else {
             return eprintln!("SKIPPED on the GPU: none can be opened here");
         };
@@ -569,7 +562,7 @@ fn the_look_the_world_feeds_shades_the_run() {
 /// colour lack.
 #[test]
 fn a_pipeline_without_the_look_cannot_shade() {
-    let mut g = pipeline_fed("spine");
+    let mut g = pipeline("spine");
     g.edges.retain(|e| e.from.instance != "world" || !["shade", "surface"].contains(&e.to.instance.as_str()));
     let err = CompiledPipeline::compile(&g, &mr_parts::library()).err().expect("refused");
     let missing = |instance: &str, input: &str| err.iter().any(|e| *e == (Why::MissingInput, instance) && e.reason.contains(&format!("`{input}`")));
@@ -604,14 +597,14 @@ fn an_output_goes_to_every_sink_named() {
 #[test]
 fn an_output_empty_for_an_input_never_given_a_size_says_so_once() {
     let lib = mr_parts::library();
-    let mut g = pipeline_fed("spine");
+    let mut g = pipeline("spine");
     let (name, d) = mr_parts::dimensioned(&mr_parts::inputs_of(&g)).remove(0);
     let [w, h] = d.fields;
     let at = g.inputs.iter().position(|i| i.name == name).unwrap();
     g.inputs[at].fields.retain(|f| !d.fields.contains(&f.0.as_str()));
     let element = InputElement::of(&g.inputs[at].ty, &[]);
-    let fed = |g: &BuiltPipeline| mr_testing::fed(CompiledPipeline::compile(g, &lib).unwrap());
-    let run_at = |p: &mut mr_parts::feed::Fed| {
+    let fed = |g: &BuiltPipeline| mr_testing::running(CompiledPipeline::compile(g, &lib).unwrap());
+    let run_at = |p: &mut mr_testing::Running| {
         let o = p.run_once().unwrap().remove(0);
         (o.extent, o.words.len())
     };
@@ -652,10 +645,10 @@ fn the_same_pipeline_runs_headless_to_a_file_and_to_a_window() {
     use mr_parts::sink::{self, Sink};
     let lib = mr_parts::library();
     let path = "spine";
-    let g = mr_testing::pipeline_fed(path);
+    let g = mr_testing::pipeline(path);
     let size = [64, 40];
     let run = || {
-        let mut p = mr_testing::fed(CompiledPipeline::compile(&g, &lib).unwrap());
+        let mut p = mr_testing::running(CompiledPipeline::compile(&g, &lib).unwrap());
         mr_parts::set_size(&mut p, size).unwrap();
         p.run_once().unwrap()
     };
@@ -691,9 +684,7 @@ fn the_same_pipeline_runs_headless_to_a_file_and_to_a_window() {
     // The window's renderer on a thread gives the same words.
     let source = g.clone();
     let thread = RendererThread::start("window", move || CompiledPipeline::compile(&source, &mr_parts::library()).map_err(|e| format!("{e:?}")));
-    let mut inputs = mr_parts::sized(&g, size).unwrap();
-    inputs.extend(mr_testing::feeder(&mr_parts::inputs_of(&g)).values(&[]));
-    let shot = thread.shoot_with(vec![], inputs, true).wait().unwrap().outputs.unwrap();
+    let shot = thread.settled_shot(vec![], mr_parts::sized(&g, size).unwrap()).unwrap().outputs.unwrap();
     assert_eq!(shot[0].words, headless.words, "the window's renderer");
 
     // By the binary, the renderer as it is.
@@ -725,7 +716,7 @@ fn the_same_pipeline_runs_headless_to_a_file_and_to_a_window() {
     out(if always { &to_image } else { "--option=fuse=off" }, false);
     assert!(std::fs::read(dir.join("bin/image.ppm")).unwrap() == ppm, "the binary's image file");
     // A window is drawn on an adapter: told by a pipeline whose nodes run on one.
-    let gpu = mr_testing::pipeline_fed("plain walk.place=gpu prim.place=gpu shade.place=gpu");
+    let gpu = mr_testing::pipeline("plain walk.place=gpu prim.place=gpu shade.place=gpu");
     let adapter = mr_testing::compiled(&gpu, &lib, Default::default()).is_some();
     if !adapter {
         eprintln!("SKIPPED: no GPU adapter draws a window: the window connection left out, 1 of the sinks");

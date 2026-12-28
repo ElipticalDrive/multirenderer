@@ -39,7 +39,7 @@ use std::time::Instant;
 
 use mr_core::compile::{Format, Output, Shared};
 use mr_core::{Access, BuiltPipeline, Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Library, Merge, Options, Port, CompiledPipeline, Read, Stored, Value, Write};
-use mr_testing::{FedRuns, built, opened, pipeline_fed, show, unopened};
+use mr_testing::{Runs as _, built, opened, pipeline, show, unopened};
 use mr_core::pipeline::Part as _;
 
 mr_core::roles! { in { r#in, with } out { out, more } }
@@ -59,7 +59,7 @@ const VIEW: &str = "seen";
 /// The shipped pipeline with `prim.hits` given as a second output, and the view as a third where
 /// `view`.
 fn outputs(view: bool) -> BuiltPipeline {
-    let mut g = pipeline_fed("plain walk.place=gpu prim.place=gpu shade.place=gpu");
+    let mut g = pipeline("plain walk.place=gpu prim.place=gpu shade.place=gpu");
     show(&mut g, SECOND, "prim.hits");
     if view {
         show(&mut g, VIEW, "view");
@@ -68,15 +68,15 @@ fn outputs(view: bool) -> BuiltPipeline {
 }
 
 /// The pipeline compiled and fed with the tests' world; `None` where no device opens.
-fn compiled_pipeline(g: &BuiltPipeline) -> Option<mr_parts::Fed> {
+fn compiled_pipeline(g: &BuiltPipeline) -> Option<mr_testing::Running> {
     compiled(g, Options::default())
 }
 
 /// The pipeline compiled with `options` and fed with the tests' world; `None` where no device
 /// opens.
-fn compiled(g: &BuiltPipeline, options: Options) -> Option<mr_parts::Fed> {
+fn compiled(g: &BuiltPipeline, options: Options) -> Option<mr_testing::Running> {
     match CompiledPipeline::compile_with(g, &mr_parts::library(), options) {
-        Ok(p) => Some(mr_testing::fed(p)),
+        Ok(p) => Some(mr_testing::running(p)),
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");
             None
@@ -87,7 +87,7 @@ fn compiled(g: &BuiltPipeline, options: Options) -> Option<mr_parts::Fed> {
 
 /// One run with the view moved to `shift` (nothing moved when `None`): the outputs given,
 /// the values read back and the bytes downloaded.
-fn outputs_of(p: &mut mr_parts::Fed, shift: Option<f64>) -> (Vec<Output>, usize, usize) {
+fn outputs_of(p: &mut mr_testing::Running, shift: Option<f64>) -> (Vec<Output>, usize, usize) {
     if let Some(s) = shift {
         p.compiled().set_input_field("view", "shift", s).unwrap();
     }
@@ -96,7 +96,7 @@ fn outputs_of(p: &mut mr_parts::Fed, shift: Option<f64>) -> (Vec<Output>, usize,
 }
 
 /// [`outputs_of`], the outputs as their words by name, in their order.
-fn one_run(p: &mut mr_parts::Fed, shift: Option<f64>) -> (Vec<(String, Vec<u32>)>, usize, usize) {
+fn one_run(p: &mut mr_testing::Running, shift: Option<f64>) -> (Vec<(String, Vec<u32>)>, usize, usize) {
     let (o, read, bytes) = outputs_of(p, shift);
     (o.iter().map(|o| (o.name.clone(), o.words.to_vec())).collect(), read, bytes)
 }

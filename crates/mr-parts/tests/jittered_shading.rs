@@ -2,7 +2,7 @@
 //! points they meet: a floor lit evenly keeps its light, whatever place its pixels' rays go
 //! through. The points lie along the rays cast, whose camera the node casting them gives.
 use mr_core::{BuiltPipeline, CompiledPipeline};
-use mr_testing::{built, fed, run_stored, words};
+use mr_testing::{built, running, run_stored, words};
 use std::collections::BTreeMap;
 use mr_parts::parts::{ChangesVolume, LightShares, LitShading, QueryHits, ViewCamera, VolumeQuery};
 
@@ -53,7 +53,7 @@ fn lit(cast: Rays, points: &str) -> BuiltPipeline {
 
 /// Each pixel's colour in each of `count` runs of [`lit`].
 fn runs(cast: Rays, points: &str, count: usize) -> Vec<Vec<[f32; 3]>> {
-    let mut p = fed(CompiledPipeline::compile(&lit(cast, points), &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}")));
+    let mut p = running(CompiledPipeline::compile(&mr_testing::holding(&lit(cast, points), &mr_parts::library(), mr_testing::tests_world()), &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}")));
     let colours = |w: &[u32]| w.as_chunks::<3>().0.iter().map(|c| c.map(f32::from_bits)).collect();
     let mut run = || colours(&words::<BTreeMap<_, _>>(run_stored(&mut p, SCREEN).unwrap())["image"]);
     (0..count).map(|_| run()).collect()

@@ -7,9 +7,10 @@
 //! meshes' queries joined: where the CPU and the GPU differ, the triangles are met, exactly, at
 //! one distance.
 
+use mr_testing::Running;
 use mr_testing::exact::{compare, met};
 use mr_testing::unopened;
-use mr_parts::{Fed, image::Image, reach::Reach};
+use mr_parts::{image::Image, reach::Reach};
 use mr_core::{BuiltPipeline, Invalid, CompiledPipeline, Ray};
 use mr_testing::{built, placed};
 use mr_testing::parts::{QueryHits, QueryPair, QuerySamples, TrianglesQuery, TrianglesSource, ViewCamera};
@@ -24,7 +25,7 @@ const MESH: u32 = 7;
 /// shading in a unit on the GPU (the triangle query's open function compiled into them with
 /// its state).
 fn pipeline(name: &str, gpu: bool) -> BuiltPipeline {
-    let mut g = mr_testing::pipeline_fed(name);
+    let mut g = mr_testing::pipeline(name);
     if gpu {
         mr_testing::on_gpu(&mut g, |n| ["walk", "join", "prim", "shade"].contains(&n.id.as_str()));
     }
@@ -33,14 +34,14 @@ fn pipeline(name: &str, gpu: bool) -> BuiltPipeline {
 }
 
 /// The pipeline of `g` ([`opened`]).
-fn compiled(g: &BuiltPipeline) -> Option<Fed> {
+fn compiled(g: &BuiltPipeline) -> Option<Running> {
     opened(CompiledPipeline::compile(g, &mr_testing::library()))
 }
 
 /// The pipeline `made`, or `None` where its devices cannot be opened. Its world input, if any, fed
 /// the test world.
-fn opened(made: Result<CompiledPipeline, Vec<Invalid>>) -> Option<Fed> {
-    match made.map(mr_testing::fed) {
+fn opened(made: Result<CompiledPipeline, Vec<Invalid>>) -> Option<Running> {
+    match made.map(mr_testing::running) {
         Ok(p) => Some(p),
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");
@@ -73,7 +74,7 @@ fn around(centre: [f32; 3], r: f32) -> Vec<u32> {
 
 /// One run of `p` with its mesh set to `mesh`: the image and the hits (eight words each:
 /// t, cell, normal, material).
-fn one_run(p: &mut Fed, mesh: Option<&[u32]>) -> (Image, Vec<[u32; 8]>) {
+fn one_run(p: &mut Running, mesh: Option<&[u32]>) -> (Image, Vec<[u32; 8]>) {
     if let Some(m) = mesh {
         let element = p.input_element("mesh").unwrap().clone();
         p.set_input("mesh", &element, m.to_vec()).unwrap();

@@ -5,7 +5,7 @@
 //! sibling is held to its own code: the one of shader text crashes where it is called natively.
 use mr_core::{Library, Node, Options, pipeline::BuiltPipeline};
 use mr_testing::planted;
-use mr_testing::{fed, pipeline_fed, run_stored};
+use mr_testing::{running, pipeline, run_stored};
 
 const SIZES: [[u32; 2]; 2] = [[48, 31], [40, 26]];
 
@@ -49,7 +49,7 @@ fn words(g: &BuiltPipeline, lib: &Library) -> Option<Result<Vec<Vec<Vec<u32>>>, 
         Ok(p) => p,
         Err(e) => return Some(Err(mr_core::compile::said(&e))),
     };
-    let mut p = fed(p);
+    let mut p = running(p);
     let mut run = |s| run_stored(&mut p, s).unwrap_or_else(|e| panic!("{e:?}")).into_iter().map(|o| o.1.to_vec()).collect();
     Some(Ok(SIZES.iter().map(|&s| run(s)).collect()))
 }
@@ -66,14 +66,14 @@ fn a_stem_gives_what_the_node_written_for_both_gives_wherever_it_is_placed() {
     let on = |name: &str, ids: &[&str]| format!("{name}{}", ids.iter().map(|i| format!(" {i}.place=gpu")).collect::<String>());
     let (mut ran, mut failed) = (0, vec![]);
     for name in ["spine", "plain", "faces", "textured"] {
-        let g = pipeline_fed(name);
+        let g = pipeline(name);
         let ids = of_stems(&g, &stems);
         // Each on the CPU; each alone on the GPU, its readers and what it reads asked across; all there.
         let mut places = vec![vec![], ids.clone()];
         places.extend(ids.iter().map(|&id| vec![id]));
         for there in places {
             let name = on(name, &there);
-            let g = pipeline_fed(&name);
+            let g = pipeline(&name);
             let (Some(one), Some(two)) = (words(&g, &whole), words(&g, &lib)) else {
                 eprintln!("SKIPPED: {name}: its devices cannot be opened here");
                 continue;
@@ -104,7 +104,7 @@ fn a_stem_is_split_over_the_devices_of_two_siblings_and_one_of_them_is_not() {
     let (whole, (lib, stems)) = (mr_parts::library(), parted(true));
     let (mut ran, mut named) = (0, 0);
     for name in ["plain", "faces"] {
-        let g = pipeline_fed(name);
+        let g = pipeline(name);
         for id in of_stems(&g, &stems) {
             let split = on_both(&g, id);
             let (Some(one), Some(two)) = (words(&split, &whole), words(&split, &lib)) else {
@@ -136,7 +136,7 @@ fn a_stem_is_split_over_the_devices_of_two_siblings_and_one_of_them_is_not() {
 fn a_state_no_layout_is_named_of_is_not_asked_across() {
     let _keep = mr_core::Keep::new();
     let ((with, _), (without, _)) = (parted(true), parted(false));
-    let g = pipeline_fed("plain prim.place=gpu");
+    let g = pipeline("plain prim.place=gpu");
     let Some(ran) = words(&g, &with) else { return eprintln!("SKIPPED: its devices cannot be opened here") };
     assert!(ran.is_ok(), "asked across by the layout both keep");
     let e = words(&g, &without).expect("opened above").expect_err("no layout both keep");
@@ -149,9 +149,9 @@ fn a_sibling_named_stands_where_its_api_runs_alone() {
     let _keep = mr_core::Keep::new();
     let (lib, stems) = parted(true);
     for place in ["cpu", "gpu"] {
-        let g = pipeline_fed("plain");
+        let g = pipeline("plain");
         for id in of_stems(&g, &stems) {
-            let g = if place == "gpu" { pipeline_fed(&format!("plain {id}.place=gpu")) } else { g.clone() };
+            let g = if place == "gpu" { pipeline(&format!("plain {id}.place=gpu")) } else { g.clone() };
             let node = &g.instances.iter().find(|n| n.id == id).expect("it").node;
             for c in lib.siblings(node) {
                 let mut one = g.clone();
