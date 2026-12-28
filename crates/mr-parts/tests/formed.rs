@@ -3,7 +3,7 @@
 //! both read its finished result: a planted counter. And of each node of the library written so,
 //! the stand-alone form and the code built together, which calls the function its author wrote,
 //! give the same words: a shipped pipeline of the three run both ways. The stand-alone forms
-//! written by hand in the library are counted, and their number may only fall.
+//! written by hand in the library are counted, and their number may only fall; no node writes one.
 use mr_core::{BuiltPipeline, CompiledPipeline, Library, Node, Options};
 use mr_core::pipeline::{Builder, chain::{Chain, Effect}};
 use mr_parts::image::Image;
@@ -166,23 +166,42 @@ fn sources(dir: &std::path::Path, into: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// How many stand-alone forms the library's own code writes by hand: an `impl` of
-/// `DynInstance`. The attribute writes those of the functions it reads. What a node type's
-/// `tests/` plant is no node of the library.
+/// The files of Rust of the library's own code under each of `dirs`; what a node type's `tests/`
+/// plant is no node of the library.
+fn own_code(dirs: &[&str]) -> Vec<std::path::PathBuf> {
+    let parts = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![];
+    dirs.iter().for_each(|dir| sources(&parts.join(dir), &mut files));
+    let nodes = parts.join("nodes");
+    files.retain(|f| !f.strip_prefix(&nodes).is_ok_and(|f| f.iter().any(|c| c == "tests")));
+    files
+}
+
+/// Whether `line` begins a stand-alone form written by hand: an `impl` of `DynInstance`.
+fn by_hand(line: &str) -> bool {
+    line.strip_prefix("impl").is_some_and(|rest| rest.contains("DynInstance for ") && rest.starts_with(['<', ' ']))
+}
+
+/// No node of the library writes its stand-alone form by hand, at any depth of its text: the
+/// attribute writes it from the signatures the code built together is called by, so the two cannot
+/// state differently what a node does. ([`by_hand`] finds those there are elsewhere: the test
+/// below.)
+#[test]
+fn no_node_writes_its_stand_alone_form_by_hand() {
+    let files = own_code(&["nodes"]);
+    assert!(!files.is_empty(), "no node's code found");
+    let writes = |f: &std::path::PathBuf| std::fs::read_to_string(f).expect("read").lines().any(|l| by_hand(l.trim_start()));
+    let written: Vec<_> = files.iter().filter(|f| writes(f)).collect();
+    assert!(written.is_empty(), "written by hand, not by `mr_macros::functions`: {written:#?}");
+}
+
+/// How many stand-alone forms the library's own code writes by hand ([`by_hand`]). The attribute
+/// writes those of the functions it reads.
 const BY_HAND: usize = 23;
 
 #[test]
 fn the_stand_alone_forms_written_by_hand_only_become_fewer() {
-    let parts = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = vec![];
-    for dir in ["nodes", "src", "edges", "apis", "worlds"] {
-        sources(&parts.join(dir), &mut files);
-    }
-    let nodes = parts.join("nodes");
-    files.retain(|f| !f.strip_prefix(&nodes).is_ok_and(|f| f.iter().any(|c| c == "tests")));
-    let by_hand = |line: &str| {
-        line.strip_prefix("impl").is_some_and(|rest| rest.contains("DynInstance for ") && rest.starts_with(['<', ' ']))
-    };
+    let files = own_code(&["nodes", "src", "edges", "apis", "worlds"]);
     let count: usize = files.iter().map(|f| std::fs::read_to_string(f).expect("read").lines().filter(|l| by_hand(l)).count()).sum();
     assert!(count <= BY_HAND, "{count} stand-alone forms are written by hand, {BY_HAND} before: a function is written in one of the two forms");
     assert_eq!(count, BY_HAND, "fewer are written by hand: lower `BY_HAND` to {count}");

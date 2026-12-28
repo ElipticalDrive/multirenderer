@@ -248,7 +248,7 @@ const NODE: ThingKind = ThingKind {
         says("every top-level name of its WGSL is its own", Author, Test("node::every_top_level_name_of_a_nodes_wgsl_is_its_own")),
         says("a line of its code that chooses names what it declares", Author, Test("node::every_directive_of_a_nodes_code_names_what_it_declares")),
         says("its element function for the CPU takes its arguments in the order of its reads", Author, Test("scalar_calls::every_scalar_function_takes_its_arguments_in_the_order_of_its_reads")),
-        says("its hand-written call calls the element functions it names", Author, Test("scalar_calls::a_dynamic_form_calls_the_element_functions_its_node_names")),
+        says("its stand-alone form is written from its functions' signatures, none by hand", Author, Test("formed::no_node_writes_its_stand_alone_form_by_hand")),
         says("what it states of the data of its inputs and outputs is of one not every node of its type has", Author, Refusal {
             when: Listed, by: "mr_core::meta::same_misfit", ask: refused, said: "the type states that",
             planted: || {
