@@ -113,7 +113,13 @@ fn spine() -> Spine {
     let full = mr_testing::pipeline("plain");
     let (cam, store) = (mr_testing::unfed(&full), mr_testing::storage(&full));
     let ids = [cam, store, mr_testing::walk(&full), mr_testing::rays(&full)];
-    let kept: Vec<String> = ids.iter().map(|n| n.id.clone()).collect();
+    let mut kept: Vec<String> = ids.iter().map(|n| n.id.clone()).collect();
+    // And what holds a value one of them asks.
+    let asked = full.edges.iter().filter(|e| kept.contains(&e.to.instance)).map(|e| &e.from.instance);
+    let holds = |id: &&String| full.instances.iter().any(|n| n.id == **id) && mr_testing::holds(&full, id);
+    let mut holders: Vec<String> = asked.filter(holds).cloned().collect();
+    holders.retain(|id| !kept.contains(id));
+    kept.extend(holders);
     let rays = &kept[3];
     let read = full.edges.iter().find(|e| &e.from.instance == rays).expect("the rays feed a reader");
     let inputs: Vec<&String> = full.inputs.iter().map(|i| &i.name).collect();
@@ -162,7 +168,7 @@ impl Spine {
             if e.from.instance == self.store {
                 e.from.port = store.2.into();
             }
-            if e.to.instance == self.walk {
+            if e.to.instance == self.walk && e.from.instance == self.store {
                 e.to.port = walk.1.into();
             }
             if e.from.instance == self.walk {

@@ -32,7 +32,7 @@ fn answers() -> Vec<Known> {
             let right = (got.kept, got.added) == (kept, added);
             (!right).then(|| format!("{got:?}, not {kept:?} and {added:?}")).into_iter().collect()
         });
-        Known { name, at: vec![], runs: vec![KnownRun { inputs: (0..6).map(|_| None).collect(), expect: vec![Some(expect)] }] }
+        Known { name, at: vec![], runs: vec![KnownRun { inputs: (0..7).map(|_| None).collect(), expect: vec![Some(expect)] }] }
     };
     // What the direction and the origin's distance from the middle of its cell add along z.
     let (l, z) = (1.0 / 128.0, 0.0625 + 0.015625);
