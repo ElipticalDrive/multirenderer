@@ -704,12 +704,14 @@ fn a_paused_or_failed_run_is_marked_on_its_pictures() {
         };
         let state = |app: &App| app.editor.shown().unwrap().session.state();
         // Running, its tile's picture is of a frame at the size the tile asks (the first frames
-        // can be of the pipeline's own): the frames after it are the same.
+        // can be of the pipeline's own) and made of the whole world, which comes some runs after
+        // the first: the frames after it are the same.
         let sized = |app: &App, drawn: &[egui::Shape]| {
             pictured(&ctx, drawn).is_some_and(|p| Some(p) == app.editor.shown().unwrap().session.size())
         };
         let mut drawn = frame(&mut app);
-        while !(matches!(state(&app), State::Runs { .. }) && sized(&app, &drawn)) {
+        let whole = |app: &App| crate::common::whole(&app.editor.shown().unwrap().session);
+        while !(matches!(state(&app), State::Runs { .. }) && sized(&app, &drawn) && whole(&app)) {
             drawn = frame(&mut app);
         }
         // Running as shown: nothing marked, nothing any mark would say.

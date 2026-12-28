@@ -573,7 +573,12 @@ fn told(s: &Session) -> Option<*const mr_core::Status> {
 /// more to show ([`mr_core::Status`]). A world made inside a pipeline comes some runs after the
 /// first, so a frame not waited for may be one without it.
 fn rests(s: &Session, before: Option<*const mr_core::Status>) -> bool {
-    told(s) != before && s.status().is_some_and(|s| s.settled && s.holds_all)
+    told(s) != before && whole(s)
+}
+
+/// Whether what `s` runs is, as told last, made of all it was given with nothing more to show.
+pub fn whole(s: &Session) -> bool {
+    s.status().is_some_and(|s| s.settled && s.holds_all)
 }
 
 /// `words`, a picture of `size` come to rest; one of one colour, as one without its world is, is
