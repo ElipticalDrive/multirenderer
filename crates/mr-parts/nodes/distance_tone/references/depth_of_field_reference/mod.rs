@@ -9,8 +9,6 @@
 //! can differ where |t - focus| lies within rounding steps of a multiple of `range` (the
 //! technique rounds the subtraction and the products k `range` in f32, here the division and
 //! the subtraction are f64); the mean itself is the same correctly rounded number.
-mod known;
-
 use crate::edges::{
     camera_data,
     field,
@@ -57,7 +55,6 @@ pub fn node() -> Node {
         inputs: vec![field::port::<Rgb>(In::colour), field::parted::<ray_query::Hits>(In::hits), camera_data::port(In::view)],
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![field::focus::focus(16.0), field::focus::range(8.0), field::focus::reach(2.0)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance {
                 focus: k.get("focus"),

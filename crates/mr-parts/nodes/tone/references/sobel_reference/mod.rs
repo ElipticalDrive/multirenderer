@@ -4,8 +4,6 @@
 //! as (up + down) + 2 mid, and gy the difference of the rows below and above, each smoothed as
 //! (left + right) + 2 mid, all at indices clamped to the image, in f32; the pixel darkened to
 //! c · (1 - `strength` · min(|gx| + |gy|, 1)). `strength` 0 gives the pixel back.
-mod known;
-
 use crate::edges::field::knobs::outline;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
@@ -50,7 +48,6 @@ pub fn node() -> Node {
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![outline::strength(1.0)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { strength: k.get("strength").clamp(0.0, 1.0) as f32 })),
         )

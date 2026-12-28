@@ -5,7 +5,7 @@
 //! before they are given, by the rays a camera gives of them.
 use mr_core::{BuiltPipeline, Options, CompiledPipeline};
 use mr_testing::{built, made, placed, stored_words};
-use mr_parts::parts::{CameraSamples, ViewCamera};
+use mr_testing::parts::{CameraSamples, ViewCamera};
 
 /// Pixels across and down.
 const SIDE: u32 = 5;
@@ -30,7 +30,7 @@ fn rays(eye: [f32; 3], target: [f32; 3], gpu: bool) -> BuiltPipeline {
 
 /// The numbers of those rays; `None` where the device does not open here.
 fn given(eye: [f32; 3], target: [f32; 3], gpu: bool) -> Option<Vec<f32>> {
-    let mut p = made(&rays(eye, target, gpu), &mr_parts::library(), Options::default())?;
+    let mut p = made(&rays(eye, target, gpu), &mr_testing::library(), Options::default())?;
     Some(stored_words(&mut p)["rays"].iter().map(|&w| f32::from_bits(w)).collect())
 }
 
@@ -82,7 +82,7 @@ fn arbitrary_views_are_made_level_before_they_are_given() {
         s.output(probe.rays);
         s.output(view).named("given");
     });
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let steer = mr_parts::flown::steered(&g, &lib).remove(0).1;
     let given_by = mr_parts::flown::Given::of(&g, &lib).unwrap();
     let mut p = CompiledPipeline::compile(&g, &lib).unwrap();

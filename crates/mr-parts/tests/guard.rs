@@ -11,17 +11,17 @@
 //! was withheld fails, recorded or not; a library gaining a provider renames no key and adds none
 //! (a key names no provider), and a key recorded that a node checked no longer gives fails
 //! until recorded anew. Records here are made in the test, never written to the
-//! repository's. The techniques are planted ones ([`mr_parts::planted::changing`]): no part of the
+//! repository's. The techniques are planted ones ([`mr_testing::planted::changing`]): no part of the
 //! library changes what is checked here, or its cost.
 
-use mr_core::scoring::{Sampling, check};
+use mr_core::scoring::{Bench, Sampling, check};
 use mr_core::guard::{Judged, Records, Verdict, WORSE, beyond, beyond_loss, failures, key, tell_worse, unstated, worse};
-use mr_core::{Node, Departs, Library, Loss};
-use mr_parts::planted::changing::{self, GROWING, KEPT, ROUNDED, STATED, UNSTATED};
-use mr_testing::around::losing;
+use mr_core::{Node, Departs, Loss};
+use mr_testing::planted::changing::{self, GROWING, KEPT, ROUNDED, STATED, UNSTATED};
+use mr_testing::losing::losing;
 
 /// `lib` with node `name` stating `loss` ([`Node::loss`]).
-fn stating(mut lib: Library, name: &str, loss: Loss) -> Library {
+fn stating(mut lib: Bench, name: &str, loss: Loss) -> Bench {
     for (_, make) in lib.nodes_mut().iter_mut().filter(|(n, _)| *n == name) {
         let original = make.clone();
         *make = mr_core::node_maker(move || Node { loss, ..original() });
@@ -109,7 +109,7 @@ fn rounding_beyond_its_stated_bound_is_said_and_fails_nothing() {
 fn a_rounding_growing_with_a_knob_is_held_to_the_statement_of_its_value() {
     let lib = changing::library();
     let scores = check(&lib, GROWING, &sampling());
-    let ran = |lib: &Library| -> Vec<(f64, &str, Judged)> {
+    let ran = |lib: &Bench| -> Vec<(f64, &str, Judged)> {
         let judged = Records::default().judge(lib, &scores);
         assert!(failures(&judged).is_empty(), "{:?}", failures(&judged));
         let at = |s: &mr_core::scoring::Score| match s.departs[..] {
@@ -279,8 +279,8 @@ fn a_recorded_key_no_longer_given_fails_until_recorded_anew() {
     }
 
     // A key naming a part this library's types state nowhere is of another library: not
-    // judged; naming one they state (the tests' build plants `mark` in hits), it is gone.
-    for (part, judged) in [("a_planted_part", false), ("mark", true)] {
+    // judged; naming one they state (hits hold a `stretch`), it is gone.
+    for (part, judged) in [("a_planted_part", false), ("stretch", true)] {
         let mut other = records.clone();
         let named = with(&format!("hits gives no {part}"));
         other.scores.insert(named.clone(), other.scores[&k].clone());

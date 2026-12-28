@@ -8,7 +8,7 @@ use mr_core::{Across, Cells, DataCheck, Element, Port, Role, Stored, measure_of}
 /// What an edge carrying a list of `T` carries.
 pub type Value<T> = Arc<Vec<T>>;
 
-/// A port carrying a list of `T`, of the element's category and generators; stored, one element
+/// A port carrying a list of `T`, of the element's category; stored, one element
 /// per item. Each element stands alone, saying nothing of another, so a list divides into runs of
 /// whole elements by its stored form; a piece reads any distance into its neighbours. A type whose
 /// lists native code built together reads or writes adds [`CODE`] under that API.
@@ -17,7 +17,6 @@ pub fn port<T: Element>(role: impl Role) -> Port {
         .category(T::CATEGORY)
         .stored(stored::<T>())
         .splits_as_stored(Across::Anywhere)
-        .generators(T::GENERATORS)
 }
 
 /// The check that a list of `T` holds an item. An empty one is well formed: a reader for whom it

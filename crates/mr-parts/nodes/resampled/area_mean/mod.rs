@@ -115,11 +115,10 @@ pub fn node() -> Node {
         inputs: crate::nodes::resampled::inputs(),
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::to.extent(&camera_data::PIXELS))],
         code: vec![("wgsl", WGSL)],
-        cases: mr_core::Cases { own: vec![crate::nodes::resampled::sizes("scalar")], ..Default::default() },
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
     })
 }
 
 #[cfg(test)]
-#[path = "tests/area_mean.rs"]
+#[path = "../tests/area_mean.rs"]
 mod tests;

@@ -23,7 +23,7 @@ fn tri(a: [f32; 3], b: [f32; 3], c: [f32; 3], material: u16) -> Triangle {
 
 fn run(tris: Vec<Triangle>, asked: Vec<(Ray, f32, Option<Hit<Full>>)>) -> KnownRun {
     let tris: triangles::Value = tris.into();
-    KnownRun { inputs: vec![given(tris)], expect: vec![Some(ray_query::answers(asked))] }
+    KnownRun { inputs: vec![given(tris)], expect: vec![Some(ray_query::known::answers(asked))] }
 }
 
 fn hit(t: f32, cell: [i32; 3], orientation: [f32; 3], material: u16, w: [f32; 2], id: u32) -> Option<Hit<Full>> {
@@ -44,7 +44,7 @@ fn slanted(sign: f64) -> [f32; 3] {
     [16.0, 1.0, -4.0].map(|c: f64| (sign * c / 273f64.sqrt()) as f32)
 }
 
-pub fn answers() -> Vec<Known> {
+pub fn in_place() -> Vec<Known> {
     let modes = [("point_on_triangle_edge", "hit"), ("point_on_triangle_edge", "missed"), ("triangles_at_one_distance", "first_listed"), ("triangles_at_one_distance", "last_listed"), ("ray_in_triangle_plane", "missed"), ("ray_starts_on_triangle", "hit"), ("ray_starts_on_triangle", "missed")];
     let modes = modes.map(|(case, mode)| Known { name: "a mode worked by hand", at: vec![(case, mode)], runs: decided(case, mode) });
     own().into_iter().chain(modes).chain(free()).collect()
@@ -291,8 +291,8 @@ fn free() -> Vec<Known> {
 }
 
 /// The answers above with no instances connected, and those of a mesh's copies.
-pub fn of_copies() -> Vec<Known> {
-    let mut all = answers();
+pub fn answers() -> Vec<Known> {
+    let mut all = in_place();
     all.iter_mut().flat_map(|k| &mut k.runs).for_each(|f| f.inputs.push(None));
     let t = |dz: f32, material| tri([0.0, 0.0, 5.0 + dz], [4.0, 0.0, 5.0 + dz], [0.0, 4.0, 5.0 + dz], material);
     let up = |x, y| ray([x, y, 0.0], [0.0, 0.0, 1.0]);

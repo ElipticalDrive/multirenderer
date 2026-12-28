@@ -2,7 +2,7 @@
 //! the same run's set.
 use std::sync::Arc;
 
-use mr_core::scoring::Breach;
+use mr_core::Breach;
 use crate::edges::{
     contract,
     the_world::volume::{self, Change},

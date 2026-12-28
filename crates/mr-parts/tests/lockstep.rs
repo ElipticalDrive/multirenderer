@@ -18,7 +18,7 @@ use mr_core::{
     Access, Node, Domain, DynInstance, EdgeHow, Extent, FnDecl, BuiltPipeline, Io,
     KnobDecl, Library, Options, OutputRole, Port, CompiledPipeline, Read, Stored,
 };
-use mr_parts::planted;
+use mr_testing::planted;
 use mr_core::pipeline::{Gate, Input, NodeInstance, Output, Part as _, Pipeline};
 use mr_testing::built;
 

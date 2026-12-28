@@ -2,7 +2,7 @@
 use crate::edges::{
     ray_query::{
         self, Contact, Finds, Hit, Members, Reach, Rules,
-        mixed::{Resolve, free_of_each_ray, like, resolved},
+        mixed_tests::{Resolve, free_of_each_ray, like, resolved},
     },
     voxel_volume,
 };

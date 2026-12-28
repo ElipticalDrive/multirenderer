@@ -2,6 +2,7 @@
 //! (its node type, meaning, references, the library's refusals) makes no node again, so
 //! its cost grows with the number of nodes, not with its square. Counted by
 //! [`mr_core::Library::nodes_made`].
+use mr_core::scoring::Bench;
 use mr_core::{scoring, meta};
 
 #[test]
@@ -40,8 +41,8 @@ fn the_checker_makes_each_node_once() {
 /// nothing refused, and a copied technique scored as its original is in the library itself.
 #[test]
 fn a_library_of_copies_is_checked_like_the_library() {
-    let small = mr_parts::library();
-    let mut lib = mr_parts::library();
+    let small = mr_testing::library();
+    let mut lib = mr_testing::library();
     let judges = |c: &mr_core::Node| c.probes.is_some() || meta::meaning(&small, c) == Some(mr_core::Meaning::Reference);
     let copied: Vec<_> = small.nodes().iter().filter(|(_, make)| !judges(&make())).collect();
     for copy in 1..=2 {
@@ -73,7 +74,7 @@ fn a_library_of_copies_is_checked_like_the_library() {
     let sampling = scoring::Sampling { seeds: vec![1], runs: 2, ways: scoring::Sampling::WAYS };
     // Per placement the elements equal and their total, or why it was not scored.
     type Scored = Vec<(String, Result<(usize, usize), scoring::Unscored>)>;
-    let scored = |lib: &mr_core::Library, name: &str| -> Scored {
+    let scored = |lib: &Bench, name: &str| -> Scored {
         let scores = scoring::check(lib, name, &sampling);
         scores.into_iter().map(|s| (s.placement, s.outcome.map(|i| (i.equal, i.total)))).collect()
     };

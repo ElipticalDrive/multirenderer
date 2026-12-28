@@ -45,9 +45,8 @@
 //!
 //! The nodes a source defines ([`mr_core::Pipeline::own_instance`]) are added to the library
 //! its host compiles with ([`crate::assembled`]), and the worker reports them ([`reported`]).
-//! They meet the checks a library node meets, through the same functions, asked of the
-//! host's program by its argument [`CHECK`] ([`check`]; in this process: [`checks`]); a
-//! program's own node costs its own checks only.
+//! Another crate may build a program of its own of a source as a host is built, linked with what it
+//! names ([`build_with`]): so they meet the checks a library node meets, by code no host holds.
 use std::{
     env::consts::DLL_EXTENSION,
     fmt, fs,
@@ -59,12 +58,8 @@ use std::{
 
 use cargo_metadata::{CompilerMessage, Message, diagnostic::DiagnosticLevel};
 use mr_core::{
-    model::unstated,
     BuiltPipeline, Library, Options, CompiledPipeline, Worker,
-    scoring::{self, Sampling},
-    guard,
-    known::StateReads,
-    meta, on_disk,
+    on_disk,
     pipeline::{self, Assembled, Build, RENDERER, Settings},
     worker::{self, Reported},
 };
@@ -151,7 +146,7 @@ impl Host {
     }
 
     /// Its program, to serve its renderer.
-    fn started(&self) -> Command {
+    pub fn started(&self) -> Command {
         let mut command = Command::new(&self.program);
         command.env(SERVED, self.renderer());
         // The host finds its own libraries (its runpath, or beside it); those a caller run by cargo
@@ -257,13 +252,30 @@ fn said(message: String) -> Vec<Diagnostic> {
     vec![Diagnostic { error: true, file: None, line: 0, column: 0, message }]
 }
 
+/// A program of another crate's, built of a renderer's source as its host is ([`build_with`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Program<'a> {
+    /// What the name of its package begins with, apart from every other program's.
+    pub lead: &'a str,
+    /// The crates it links beside the core and this library, as lines of its manifest.
+    pub dependencies: &'a str,
+    /// What its build script does last: statements, with `sources` (the renderer's source alone),
+    /// this library's directory `parts` and the output directory `out` (a text) at hand, and the
+    /// module `nodes` (`build/nodes.rs`).
+    pub script: &'a str,
+    /// The program, below the module of the renderer's source, `renderer0`, and `own` ([`Own`]).
+    pub main: &'a str,
+}
+
 /// What is built of a pipeline's source.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Made {
+#[derive(Clone, Copy)]
+enum Made<'a> {
     /// A program serving it ([`main_of`]).
     Host,
     /// A library any program loads ([`crate::boxed`]).
     Box,
+    /// Another crate's program.
+    Program(Program<'a>),
 }
 
 /// A box built ([`crate::boxed`]).
@@ -284,8 +296,8 @@ pub fn build_box(source: &Path) -> Result<Boxed, Vec<Diagnostic>> {
 
 /// The host's build script: the workspace's (`root`'s `build.rs`), then what the nodes
 /// each of `sources` defines run ([`Own`]), written beside its output as `own.rs` (`fn own(K)`),
-/// where it changes; `of`: what the host is of.
-fn build_script(root: &Path, of: &Path, sources: &[PathBuf]) -> String {
+/// where it changes, then `more`; `of`: what the host is of.
+fn build_script(root: &Path, of: &Path, sources: &[PathBuf], more: &str) -> String {
     let (parts, core) = crates();
     let [code, nodes] = ["code.rs", "nodes.rs"].map(|f| parts.join("build").join(f));
     let mut watched: Vec<PathBuf> = crate::KINDS.iter().chain(&["src", "pipelines"]).map(|k| parts.join(k)).collect();
@@ -309,7 +321,7 @@ fn build_script(root: &Path, of: &Path, sources: &[PathBuf]) -> String {
          \x20   sources.iter().for_each(|s| nodes::beside(s, parts, Path::new(&out)));\n\
          \x20   let own = Path::new(&out).join(\"own.rs\");\n\
          \x20   if std::fs::read_to_string(&own).ok().as_deref() != Some(text.as_str()) {{\n        \
-         std::fs::write(&own, text).unwrap();\n    }}\n}}\n",
+         std::fs::write(&own, text).unwrap();\n    }}\n{more}}}\n",
         workspace = root.join("build.rs"),
         kinds = crate::KINDS,
     )
@@ -322,6 +334,12 @@ pub fn build(source: &Path) -> Result<Host, Vec<Diagnostic>> {
     let source = source.canonicalize().map_err(|e| said(format!("{}: {e}", source.display())))?;
     let mut hosts = built(&source, std::slice::from_ref(&source), Made::Host)?;
     Ok(hosts.remove(0))
+}
+
+/// Builds `program` of the renderer source `source`, as [`build`] builds its host.
+pub fn build_with(source: &Path, program: Program) -> Result<Host, Vec<Diagnostic>> {
+    let source = source.canonicalize().map_err(|e| said(format!("{}: {e}", source.display())))?;
+    Ok(built(&source, std::slice::from_ref(&source), Made::Program(program))?.remove(0))
 }
 
 /// The renderer sources of the directory `dir` (its `.rs` files), by name.
@@ -346,7 +364,11 @@ pub fn build_all(dir: &Path) -> Result<Vec<Host>, Vec<Diagnostic>> {
 fn built(of: &Path, sources: &[PathBuf], made: Made) -> Result<Vec<Host>, Vec<Diagnostic>> {
     let (root, target, profile) = workspace();
     let features = crate::code().features;
-    let lead = if made == Made::Box { "box" } else { "host" };
+    let (lead, dependencies, more) = match made {
+        Made::Host => ("host", "", ""),
+        Made::Box => ("box", "", ""),
+        Made::Program(p) => (p.lead, p.dependencies, p.script),
+    };
     let name = format!("{lead}-{}-{:016x}", word(&stem(of)), hash(&format!("{} {features:?}", of.display())));
     let dir = target.join("hosts").join(&name);
     fs::create_dir_all(&dir).map_err(|e| said(format!("{}: {e}", dir.display())))?;
@@ -354,7 +376,7 @@ fn built(of: &Path, sources: &[PathBuf], made: Made) -> Result<Vec<Host>, Vec<Di
     let at = |p: &str| root.join(p).display().to_string();
     // Its library has the package's name as an identifier.
     let (library, name) = match made {
-        Made::Host => (String::new(), name),
+        Made::Host | Made::Program(_) => (String::new(), name),
         Made::Box => {
             let target = name.replace('-', "_");
             (format!("[lib]\nname = {target:?}\ncrate-type = [\"cdylib\"]\n\n"), target)
@@ -362,7 +384,7 @@ fn built(of: &Path, sources: &[PathBuf], made: Made) -> Result<Vec<Host>, Vec<Di
     };
     let manifest = format!(
         "[package]\nname = {name:?}\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\nbuild = {:?}\n\n{library}\
-         [dependencies]\nmr-core = {{ path = {:?} }}\nmr-parts = {{ path = {:?}, features = {features:?} }}\n\n\
+         [dependencies]\nmr-core = {{ path = {:?} }}\nmr-parts = {{ path = {:?}, features = {features:?} }}\n{dependencies}\n\
          # Its build script reads the JSON of the nodes laid out beside a source.\n\
          [build-dependencies]\nserde_json = \"1\"\n\n\
          # Its own workspace, not the one around it.\n[workspace]\n{}",
@@ -377,11 +399,11 @@ fn built(of: &Path, sources: &[PathBuf], made: Made) -> Result<Vec<Host>, Vec<Di
         let main = format!("mr_parts::host::main::<renderer{k}::{RENDERER}>(own({k}))");
         served.push_str(&format!("        ({:?}, || {main}),\n", stem(source)));
     }
+    let main = if let Made::Program(p) = made { p.main.to_string() } else { format!("fn main() -> Result<(), String> {{\n    mr_parts::host::main_of(&[\n{served}    ])\n}}\n") };
     let main = format!(
         "//! The host of {}, made by mr_parts::host: it serves the struct `{RENDERER}` of the renderer\n\
          //! it is started for.\n{modules}\n\
-         include!(concat!(env!(\"OUT_DIR\"), \"/own.rs\"));\n\n\
-         fn main() -> Result<(), String> {{\n    mr_parts::host::main_of(&[\n{served}    ])\n}}\n",
+         include!(concat!(env!(\"OUT_DIR\"), \"/own.rs\"));\n\n{main}",
         of.display(),
     );
     let boxed = format!(
@@ -395,9 +417,9 @@ fn built(of: &Path, sources: &[PathBuf], made: Made) -> Result<Vec<Host>, Vec<Di
         of.display(),
         mr_box::SYMBOL,
     );
-    let (root_file, text) = if made == Made::Box { ("src/lib.rs", boxed) } else { ("src/main.rs", main) };
+    let (root_file, text) = if matches!(made, Made::Box) { ("src/lib.rs", boxed) } else { ("src/main.rs", main) };
     let lock = dir.join("Cargo.lock");
-    let script = build_script(&root, of, sources);
+    let script = build_script(&root, of, sources, more);
     let written = [(dir.join("Cargo.toml"), manifest), (dir.join(root_file), text), (dir.join("build.rs"), script)];
     fs::create_dir_all(dir.join("src")).map_err(|e| said(format!("{}: {e}", dir.display())))?;
     for (path, text) in &written {
@@ -688,98 +710,13 @@ pub fn far_side(host: &Host, options: &Options) -> Command {
     command
 }
 
-/// The argument asking a host's program for the checks of what its renderer defines
-/// ([`main`]).
-pub const CHECK: &str = "check";
-
-/// What a check of what a program defines says ([`checks`]).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Checked {
-    /// What each check gave: a score, or a check not made and why.
-    pub lines: Vec<String>,
-    /// Each failure, in words.
-    pub failures: Vec<String>,
-}
-
-/// The line of a host's program saying a failure ([`main`]).
-const FAILED: &str = "failed: ";
-
-/// The checks of what `a`'s program defines. Its nodes, each as a node of the library is
-/// checked: the library takes it ([`meta::refusal`]), every feature it declares can be on
-/// ([`scoring::never_on`]), what is warned of its knobs is said ([`unstated`]), it declares the
-/// state it reads ([`scoring::state_reads`]), it answers alike given back what it kept on disk
-/// ([`scoring::given_back`]), and, where it names its reference, or some judge the source it is,
-/// its check against that one at every placement its code offers ([`scoring::check`], over
-/// `sampling`), each score judged by the loss the node states alone ([`guard::beyond_loss`]:
-/// one not reachable on this machine is no failure). One no reference judges meets the first four.
-/// Each way it gives a node of its own is held to what it says it loses, as a type's is
-/// ([`scoring::own_way_round_trips`]), and so is each way of an edge type that only its own
-/// nodes state ([`scoring::own_type_round_trips`]). The library's own nodes are not
-/// checked again, nor scores held against the records (the library's).
-pub fn checks(a: &Assembled, sampling: &Sampling) -> Checked {
-    let (lib, mut out) = (&a.library, Checked::default());
-    for name in &a.own {
-        let c = lib.node(name).expect("assembled with the library");
-        if let Some(why) = meta::refusal(lib, name, &c).or_else(|| scoring::never_on(name, &c).err()) {
-            out.failures.push(why);
-            continue;
-        }
-        out.lines.extend(unstated(&format!("node `{name}`"), &c.knobs).into_iter().map(|w| format!("warning: {w}")));
-        match scoring::state_reads(lib, &c) {
-            Err(why) => {
-                out.failures.push(format!("{name}: reads its state without declaring it: {why}"));
-                continue;
-            }
-            Ok(StateReads::NotCovered(why)) => out.lines.push(format!("{name}: state reads not covered: {why}")),
-            Ok(_) => {}
-        }
-        if let Err(why) = scoring::given_back(lib, name, &c) {
-            out.failures.push(why);
-            continue;
-        }
-        if !scoring::has_reference(lib, &c) {
-            out.lines.push(format!("{name}: no reference judges it: checked by its declaration alone"));
-            continue;
-        }
-        for s in scoring::check(lib, name, sampling) {
-            match guard::beyond_loss(lib, &s) {
-                Some(why) => out.failures.push(format!("{s}: {why}")),
-                None => out.lines.push(s.to_string()),
-            }
-        }
-    }
-    for (ty, way, tried) in scoring::own_type_round_trips(lib, &a.own) {
-        match tried {
-            Ok(n) => out.lines.push(format!("`{ty}`: way `{way}` gives back every value of {n} tried")),
-            Err(why) => out.failures.push(format!("`{ty}`: way `{way}`: {why}")),
-        }
-    }
-    for (name, tried) in scoring::own_way_round_trips(&a.pipeline, lib) {
-        match tried {
-            Ok((ty, of)) => out.lines.push(format!("`{name}`: gives back every value of `{ty}` tried, of {of} ways of providing one")),
-            Err(why) => out.failures.push(format!("`{name}`: {why}")),
-        }
-    }
-    out
-}
-
 /// What a host's program runs, the nodes `R` defines running `own` (as its build derived
-/// it): asked [`CHECK`] (its first argument), the checks of what `R` defines
-/// ([`checks`], at the default sampling), each line said on its own (a failure's led by
-/// `failed: `), an error where one fails; asked [`FAR`], it serves `R` as a far machine; else it
-/// serves `R` as a worker ([`serve`]).
+/// it): asked [`FAR`] (its first argument), it serves `R` as a far machine; else it serves `R` as a
+/// worker ([`serve`]).
 pub fn main<R: Build>(own: Own) -> Result<(), String> {
     match std::env::args().nth(1).as_deref() {
-        Some(CHECK) => {}
-        Some(FAR) => return far::<R>(own),
-        _ => return serve::<R>(own),
-    }
-    let checked = checks(&made::<R>(&own, &Settings::default())?, &Sampling::default());
-    checked.lines.iter().for_each(|l| println!("{}", l.replace('\n', " ")));
-    checked.failures.iter().for_each(|f| println!("{FAILED}{}", f.replace('\n', " ")));
-    match checked.failures.len() {
-        0 => Ok(()),
-        n => Err(format!("{n} checks of what it defines failed")),
+        Some(FAR) => far::<R>(own),
+        _ => serve::<R>(own),
     }
 }
 
@@ -796,26 +733,6 @@ pub fn main_of(all: &[(&str, Main)]) -> Result<(), String> {
     };
     let names = || all.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", ");
     one.ok_or_else(|| format!("{SERVED} names none of its renderers ({})", names()))?.1()
-}
-
-/// The checks of what the renderer source `source` defines ([`checks`]), as the
-/// program of its host, built ([`build`]), makes them when asked [`CHECK`]; the build's
-/// diagnostics where it fails. A program that ends otherwise than its checks say is a failure.
-pub fn check(source: &Path) -> Result<Checked, Vec<Diagnostic>> {
-    let host = build(source)?;
-    let ran = host.started().arg(CHECK).output().map_err(|e| said(format!("{}: {e}", host.program.display())))?;
-    let mut checked = Checked::default();
-    for line in String::from_utf8_lossy(&ran.stdout).lines() {
-        match line.strip_prefix(FAILED) {
-            Some(f) => checked.failures.push(f.into()),
-            None => checked.lines.push(line.into()),
-        }
-    }
-    if ran.status.success() != checked.failures.is_empty() {
-        let stderr = String::from_utf8_lossy(&ran.stderr);
-        checked.failures.push(format!("its checks ended so ({}): {}", ran.status, stderr.trim()));
-    }
-    Ok(checked)
 }
 
 #[cfg(test)]

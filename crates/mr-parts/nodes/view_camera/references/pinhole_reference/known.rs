@@ -2,7 +2,7 @@
 //! image plane's height at distance 1 is tan 30° = 1/√3. Looking along +z (y up) the camera's right is
 //! -x (forward × up) and its up +y.
 use crate::edges::camera_data::View;
-use crate::edges::camera::exact::rays;
+use crate::edges::camera::known::rays;
 use mr_core::known::{KnownRun, Known, given};
 use mr_core::Ray;
 

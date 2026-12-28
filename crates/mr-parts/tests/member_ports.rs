@@ -16,7 +16,7 @@ use std::sync::{
 };
 
 use mr_core::EdgeFn;
-use mr_core::scoring::{Sampling, Score, check};
+use mr_core::scoring::{Bench, Sampling, Score, check};
 use mr_core::pipeline::{Part as _, Settings};
 use mr_core::{PortRole, picked};
 use mr_core::known::{self, Expect, KnownRun, Known, given};
@@ -26,7 +26,7 @@ use mr_core::{
     Port, Read, Stored, TypePart, Value, Write,
 };
 use mr_parts::passed;
-use mr_parts::planted::{self, nested};
+use mr_testing::planted::{self, nested};
 use mr_testing::{built, placed};
 
 mr_core::roles! { in { t, size, r#in, hint, a, b, now, before, beside, v } out { out, v, size } }
@@ -43,7 +43,7 @@ mr_core::parts! {
 const N: u32 = 16;
 
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 /// Values by index.
@@ -275,7 +275,6 @@ fn duo_variant(held: mr_core::PartBits) -> Port {
 fn duo(name: &'static str) -> Port {
     Port { name, ..duo_variant(0) }
         .parts(Parts { parts: DUO, variant: mr_core::variant(duo_variant), stated: &[], members: true, input_knobs: &[] })
-        .generators(&["duo_values"])
 }
 
 /// Each item of `duo.a` plus one, the last `off` more; the values alone where nothing is read.
@@ -322,7 +321,6 @@ fn up(is: &'static [(&'static str, &'static str)], off: u32) -> Node {
     Node {
         meta: is,
         tested: is.is_empty().then_some("up_reference"),
-        known: if generates { mr_core::known_maker(mr_core::known::none) } else { mr_core::known_maker(answers) },
         ..node(inputs, vec![duo("out").gives("a")], f, move |_| Box::new(Up { generates, off, ran: 0 }), "")
     }
 }
@@ -337,11 +335,11 @@ fn planted_type<T: Any>(inputs: Ports, outputs: Ports, fields: &'static [MetaFie
     NodeType { doc: "planted", is: Some(TypeId::of::<T>()), inputs, outputs, fields, ..Default::default() }
 }
 
-fn duo_library() -> Library {
+fn duo_library() -> Bench {
     fn ty<T: Any>(inputs: Ports) -> NodeType {
         planted_type::<T>(inputs, vec![("out", EdgeOf::of::<Listed>())], &[MetaField::IS_COMPARED])
     }
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     lib.types_mut().extend([
         ("planted_duo", (|| NodeType { fields: &[MetaField::IS_SOURCE], ..ty::<Duo>(vec![]) }) as fn() -> NodeType),
         ("planted_up", || ty::<Up>(vec![("in", EdgeOf::of::<Listed>())])),
@@ -352,15 +350,16 @@ fn duo_library() -> Library {
         ("up_right", mr_core::node_of::<Up>(|| up(UNSTATED, 0))),
         ("up_wrong", mr_core::node_of::<Up>(|| up(UNSTATED, 3))),
     ]);
-    lib
+    lib.feeding(&duo("duo"), &["duo_values"]).knowing("up_reference", answers)
 }
 
 /// A known answer states the member's value, word for word in its stored form: the right one
 /// is trusted, one giving another value is not.
 #[test]
 fn a_node_giving_one_stored_member_is_held_to_its_known_answers() {
-    assert_eq!(known::trust_reference(&up(&[("is", "reference")], 0)), Ok(2));
-    let why = known::trust(&up(UNSTATED, 3)).expect_err("another value");
+    let worked = known::known_maker(answers);
+    assert_eq!(known::trust_reference(&up(&[("is", "reference")], 0), &worked), Ok(2));
+    let why = known::trust(&up(UNSTATED, 3), &worked).expect_err("another value");
     assert!(why.contains("element 1: [9], expected [6]"), "{why}");
 }
 
@@ -370,14 +369,14 @@ fn a_node_giving_one_stored_member_is_held_to_its_known_answers() {
 fn a_node_giving_one_stored_member_is_seen_to_read_its_state() {
     let mut c = up(&[("is", "generator")], 0);
     c.functions[0].reads.clear();
-    let why = known::undeclared_state_reads(&mr_parts::library(), &c, &known::known_reads(&c), &|_, _| None).expect_err("unsaid");
+    let why = known::undeclared_state_reads(&mr_testing::library(), &c, &known::known_reads(&c, &known::known_maker(Vec::new)), &|_, _| None).expect_err("unsaid");
     assert!(why.contains("`out` differs"), "{why}");
     let mut c = up(UNSTATED, 0);
     c.new = mr_core::instance_maker(|k| {
         assert!(k.recompiled("precision").is_some(), "its member's knob reaches it");
         Box::new(Up { generates: false, off: 0, ran: 0 })
     });
-    assert_eq!(known::trust(&c), Ok(2));
+    assert_eq!(known::trust(&c, &known::known_maker(answers)), Ok(2));
 }
 
 /// The check compares the member given with the reference's, under the output's own name, and
@@ -446,9 +445,9 @@ impl DynInstance for Hinted {
 
 fn hinted(is: &'static [(&'static str, &'static str)], hint: Option<u32>) -> Node {
     let read = |input| Read::Input { input, how: Access::AtAny };
-    let mut inputs = vec![listed("in").generators(&["seeded_member"])];
+    let mut inputs = vec![listed("in")];
     if hint.is_some() {
-        inputs.push(list("hint").generators(&["seeded_words"]).optional());
+        inputs.push(list("hint").optional());
     }
     let f = FnDecl {
         reads: (0..inputs.len()).map(read).collect(),
@@ -459,11 +458,6 @@ fn hinted(is: &'static [(&'static str, &'static str)], hint: Option<u32>) -> Nod
     Node {
         meta: is,
         tested: is.is_empty().then_some("hinted_reference"),
-        known: match (is == REFERENCE, hint) {
-            (true, None) => mr_core::known_maker(answers),
-            (true, Some(_)) => mr_core::known_maker(unhinted),
-            _ => mr_core::known_maker(mr_core::known::none),
-        },
         ..node(inputs, vec![listed("out")], f, move |_| Box::new(Hinted(hint)), "")
     }
 }
@@ -480,8 +474,8 @@ const REFERENCE: &[(&str, &str)] = &[("is", "reference")];
 const UNSTATED: &[(&str, &str)] = &[];
 
 /// The planted library with the generators [`Hinted`] is fed by, its type naming the `hint` some
-/// nodes have.
-fn hinted_library() -> Library {
+/// nodes have, and the answers of its reference, which lacks that input.
+fn hinted_library() -> Bench {
     let mut lib = duo_library();
     lib.nodes_mut().retain(|(name, _)| !name.starts_with("up_"));
     let words = || planted_type::<Seeded<false>>(vec![], vec![("out", EdgeOf::of::<Vec<u32>>())], &[MetaField::IS_SOURCE]);
@@ -495,7 +489,9 @@ fn hinted_library() -> Library {
         ("seeded_member", mr_core::node_of::<Duo>(seeded::<true>)),
         ("seeded_words", mr_core::node_of::<Seeded<false>>(seeded::<false>)),
     ]);
-    lib
+    lib.feeding(&listed("in"), &["seeded_member"])
+        .feeding(&list("hint"), &["seeded_words"])
+        .knowing("hinted_reference", answers)
 }
 
 /// An optional input the reference lacks, of no feature, makes no other node type: the node is
@@ -520,24 +516,19 @@ fn an_optional_input_the_reference_lacks_is_fed_to_the_checked_node_alone() {
 }
 
 /// An optional input nothing can feed fails the check, naming the node, the input and why each
-/// generator its type lists does not: none given a value of the type, or none listed at all.
+/// generator its type is fed by does not: none given a value of the type, or none fed at all.
 /// Nothing is scored without it, unsaid.
 #[test]
 fn an_optional_input_no_generator_feeds_fails_the_check() {
     const OTHER: &[&str] = &["seeded_member", "absent"];
     for (generators, why) in [
         (OTHER, "`seeded_member` gives no value of it; `absent` is no generator of the library"),
-        (&[], "its type lists no generator"),
+        (&[], "no generator feeds its type"),
     ] {
-        let mut lib = hinted_library();
-        let starved = move || {
-            let mut c = hinted(UNSTATED, Some(0));
-            c.inputs.iter_mut().filter(|p| p.name == "hint").for_each(|p| p.generators = generators);
-            c
-        };
+        let mut lib = hinted_library().feeding(&list("hint"), generators);
         lib.nodes_mut().extend([
             ("hinted_reference", mr_core::node_of::<Up>(|| hinted(REFERENCE, None))),
-            ("hinted", mr_core::node_of::<Up>(starved)),
+            ("hinted", mr_core::node_of::<Up>(|| hinted(UNSTATED, Some(0)))),
         ]);
         let scores = check(&lib, "hinted", &Sampling { seeds: vec![1], runs: 1, ways: Sampling::WAYS });
         assert!(!scores.is_empty(), "no score");
@@ -555,39 +546,44 @@ fn an_optional_input_no_generator_feeds_fails_the_check() {
 fn an_optional_input_of_a_generator_nothing_feeds_fails_the_check() {
     const NONE: &[&str] = &[];
     const ITSELF: &[&str] = &["starved"];
+    fn roles() -> Vec<InputOf> {
+        [("over", EdgeOf::of::<Vec<u32>>()), ("hint", EdgeOf::of::<nested::A>()), ("more", EdgeOf::of::<nested::A>())].map(|(n, e)| InputOf::new(n, e)).into()
+    }
+    // Of the type of the hints, which nothing but what is named here feeds.
+    let hint = |name| Port { name, ..x_variant(1) };
     // What feeds the node, the generators of the starved one's hint, whether it needs another
     // input too that nothing feeds, and why the check fails, if it does.
     for (feeding, hints, needed, why) in [
-        (&["starved"][..], NONE, false, Some("its type lists no generator")),
+        (&["starved"][..], NONE, false, Some("no generator feeds its type")),
         (&["starved"], ITSELF, false, Some("`starved` gives no value of it")),
-        (&["over_starved"], NONE, false, Some("its type lists no generator")),
-        (&["seeded_member", "starved"], NONE, false, Some("its type lists no generator")),
+        (&["over_starved"], NONE, false, Some("no generator feeds its type")),
+        (&["seeded_member", "starved"], NONE, false, Some("no generator feeds its type")),
         (&["seeded_member", "starved"], NONE, true, None),
     ] {
-        let mut lib = hinted_library();
-        mr_testing::retyped(&mut lib, "planted_duo", || {
-            let mut ty = planted_type::<Duo>(vec![], vec![("out", EdgeOf::of::<Listed>())], &[MetaField::IS_SOURCE]);
-            ty.input_roles = ["over", "hint", "more"].map(|n| InputOf::new(n, EdgeOf::of::<Vec<u32>>())).into();
-            ty
-        });
-        let reading = |inputs: Vec<Port>| {
-            let mut c = seeded::<true>();
+        let mut lib = hinted_library().feeding(&listed("in"), feeding).feeding(&hint("hint"), hints).feeding(&list("over"), ITSELF);
+        for (ty, is) in lib.types_mut().iter_mut() {
+            match *ty {
+                "planted_duo" => *is = || NodeType { input_roles: roles(), ..planted_type::<Duo>(vec![], vec![("out", EdgeOf::of::<Listed>())], &[MetaField::IS_SOURCE]) },
+                "planted_words" => *is = || NodeType { input_roles: roles(), ..planted_type::<Seeded<false>>(vec![], vec![("out", EdgeOf::of::<Vec<u32>>())], &[MetaField::IS_SOURCE]) },
+                _ => {}
+            }
+        }
+        let reading = |c: Node, inputs: Vec<Port>| {
+            let mut c = c;
             c.functions[0].reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
             Node { inputs, ..c }
         };
-        let fed = move |is, hint| {
-            let mut c = hinted(is, hint);
-            c.inputs[0].generators = feeding;
-            c
+        let starving = move || [hint("hint").optional()].into_iter().chain(needed.then(|| hint("more"))).collect();
+        // It gives the words the one over it reads, or the member the node does.
+        let starved = match feeding.contains(&"over_starved") {
+            true => mr_core::node_of::<Seeded<false>>(move || reading(seeded::<false>(), starving())),
+            false => mr_core::node_of::<Duo>(move || reading(seeded::<true>(), starving())),
         };
         lib.nodes_mut().extend([
-            ("starved", mr_core::node_of::<Duo>(move || {
-                let more = needed.then(|| list("more").generators(NONE));
-                reading([list("hint").generators(hints).optional()].into_iter().chain(more).collect())
-            })),
-            ("over_starved", mr_core::node_of::<Duo>(move || reading(vec![listed("over").generators(ITSELF)]))),
-            ("hinted_reference", mr_core::node_of::<Up>(move || fed(REFERENCE, None))),
-            ("hinted", mr_core::node_of::<Up>(move || fed(UNSTATED, None))),
+            ("starved", starved),
+            ("over_starved", mr_core::node_of::<Duo>(move || reading(seeded::<true>(), vec![list("over")]))),
+            ("hinted_reference", mr_core::node_of::<Up>(|| hinted(REFERENCE, None))),
+            ("hinted", mr_core::node_of::<Up>(|| hinted(UNSTATED, None))),
         ]);
         let scores = check(&lib, "hinted", &Sampling { seeds: vec![1], runs: 1, ways: Sampling::WAYS });
         assert!(!scores.is_empty(), "no score");
@@ -608,6 +604,9 @@ fn an_optional_input_of_a_generator_nothing_feeds_fails_the_check() {
 fn a_node_wrong_only_where_an_optional_input_is_not_connected_is_found() {
     for (reference, more) in [(None, 0), (None, 3), (Some(0), 0), (Some(0), 3)] {
         let mut lib = hinted_library();
+        if reference.is_some() {
+            lib = lib.knowing("hinted_reference", unhinted);
+        }
         lib.nodes_mut().extend([
             ("hinted_reference", mr_core::node_of::<Up>(move || hinted(REFERENCE, reference))),
             ("hinted", mr_core::node_of::<Up>(move || hinted(UNSTATED, Some(more)))),
@@ -684,6 +683,19 @@ impl<const FIRST: usize> DynInstance for Apart<FIRST> {
     }
 }
 
+/// What the reference [`Apart`] gives, worked by hand.
+fn apart_answers() -> Vec<Known> {
+    let answer = |name, a: &[u32], b: &[u32], out: &[u32]| Known {
+        name,
+        at: vec![],
+        runs: vec![KnownRun {
+            inputs: vec![given(Listed(a.to_vec())), given(Listed(b.to_vec()))],
+            expect: vec![Some(Expect::stored(Listed(out.to_vec())))],
+        }],
+    };
+    vec![answer("two", &[5, 9], &[1, 2], &[4, 7]), answer("one", &[3], &[1], &[2])]
+}
+
 fn apart<const FIRST: usize>(is: &'static [(&'static str, &'static str)]) -> Node {
     let read = |input| Read::Input { input, how: Access::AtAny };
     let f = FnDecl {
@@ -692,23 +704,10 @@ fn apart<const FIRST: usize>(is: &'static [(&'static str, &'static str)]) -> Nod
         apis: vec![apis().0],
         ..FnDecl::new("apart", Domain::Once)
     };
-    let known = || {
-        let answer = |name, a: &[u32], b: &[u32], out: &[u32]| Known {
-            name,
-            at: vec![],
-            runs: vec![KnownRun {
-                inputs: vec![given(Listed(a.to_vec())), given(Listed(b.to_vec()))],
-                expect: vec![Some(Expect::stored(Listed(out.to_vec())))],
-            }],
-        };
-        vec![answer("two", &[5, 9], &[1, 2], &[4, 7]), answer("one", &[3], &[1], &[2])]
-    };
-    let port = |name| listed(name).generators(&["seeded_member"]);
-    let inputs = if FIRST == 0 { vec![port("a"), port("b")] } else { vec![port("b"), port("a")] };
+    let inputs = if FIRST == 0 { ["a", "b"] } else { ["b", "a"] }.map(listed).to_vec();
     Node {
         meta: is,
         tested: is.is_empty().then_some("apart_reference"),
-        known: mr_core::known_maker(if FIRST == 0 { known } else { mr_core::known::none }),
         ..node(inputs, vec![listed("out")], f, |_| Box::new(Apart::<FIRST>), "")
     }
 }
@@ -729,12 +728,22 @@ fn inputs_of_one_edge_type_pair_by_their_names_in_whatever_order() {
         ("apart_reference", mr_core::node_of::<Apart<0>>(|| apart::<0>(&[("is", "reference")]))),
         ("apart_other_order", mr_core::node_of::<Apart<0>>(|| apart::<1>(UNSTATED))),
     ]);
+    let lib = lib.feeding(&listed("a"), &["seeded_member"]).knowing("apart_reference", apart_answers);
     let scores = check(&lib, "apart_other_order", &Sampling { seeds: vec![1, 2], runs: 2, ways: Sampling::WAYS });
     assert!(!scores.is_empty(), "no score");
     for s in scores {
         let ideal = s.outcome.as_ref().unwrap_or_else(|e| panic!("{s}: {e}"));
         assert!(ideal.total > 0 && ideal.equal == ideal.total, "{s}");
     }
+}
+
+/// What [`minus`] gives, worked by hand.
+fn minus_answers() -> Vec<Known> {
+    let run = KnownRun {
+        inputs: vec![given(Listed(vec![5, 9])), given(Listed(vec![1, 2]))],
+        expect: vec![Some(Expect::stored(Listed(vec![4, 7])))],
+    };
+    vec![Known { name: "two", at: vec![], runs: vec![run] }]
 }
 
 /// Each item of its first input, read as the member `a` of a `duo`, less that of its second, a
@@ -747,29 +756,19 @@ fn minus(out: Port) -> Node {
         apis: vec![apis().0],
         ..FnDecl::new("less", In::a.items())
     };
-    let known = || {
-        let run = KnownRun {
-            inputs: vec![given(Listed(vec![5, 9])), given(Listed(vec![1, 2]))],
-            expect: vec![Some(Expect::stored(Listed(vec![4, 7])))],
-        };
-        vec![Known { name: "two", at: vec![], runs: vec![run] }]
-    };
-    Node {
-        known: mr_core::known_maker(known),
-        ..node(vec![duo("a").reads("a"), listed("b")], vec![out], f, |_| Box::new(Apart::<0>), "")
-    }
+    node(vec![duo("a").reads("a"), listed("b")], vec![out], f, |_| Box::new(Apart::<0>), "")
 }
 
 /// A node is handed, for its known answers, a member standing as its input at that input.
 #[test]
 fn known_answers_hand_a_member_standing_as_an_input_at_that_input() {
-    assert_eq!(known::trust(&minus(listed("out"))), Ok(1));
+    assert_eq!(known::trust(&minus(listed("out")), &known::known_maker(minus_answers)), Ok(1));
 }
 
 /// A node writes an output standing as one member at that output, known and in a pipeline.
 #[test]
 fn a_node_writes_an_output_standing_as_one_member() {
-    assert_eq!(known::trust(&minus(duo("out").gives("a"))), Ok(1));
+    assert_eq!(known::trust(&minus(duo("out").gives("a")), &known::known_maker(minus_answers)), Ok(1));
     let source = |out, off| Node { outputs: vec![out], ..up(&[("is", "generator")], off) };
     let mut lib = duo_library();
     lib.nodes_mut().extend([
@@ -890,6 +889,16 @@ fn ramp() -> Node {
     Node { code: vec![(apis().0, planted::RAMP)], ..c }
 }
 
+/// What [`read_tree`] gives, worked by hand.
+fn tree_answers() -> Vec<Known> {
+    let lists = known::by_member(vec![("x.a", given(nested::A(vec![2, 9]))), ("y.b", given(nested::B(vec![4, 1])))]);
+    let run = KnownRun {
+        inputs: vec![given(vec![2u32, 1]), given(vec![5u32, 6]), lists],
+        expect: vec![Some(Expect::stored(vec![40_205u32, 10_906]))],
+    };
+    vec![Known { name: "two", at: vec![], runs: vec![run] }]
+}
+
 /// The node of [`nested::nested`].
 fn read_tree() -> Node {
     let read = |input, how| Read::Input { input, how };
@@ -898,21 +907,12 @@ fn read_tree() -> Node {
         apis: vec![apis().0],
         ..planted::over_rows("nested", vec![], Out::out, apis())
     };
-    let known = || {
-        let lists = known::by_member(vec![("x.a", given(nested::A(vec![2, 9]))), ("y.b", given(nested::B(vec![4, 1])))]);
-        let run = KnownRun {
-            inputs: vec![given(vec![2u32, 1]), given(vec![5u32, 6]), lists],
-            expect: vec![Some(Expect::stored(vec![40_205u32, 10_906]))],
-        };
-        vec![Known { name: "two", at: vec![], runs: vec![run] }]
-    };
     let new = |k: &mr_core::Knobs| {
         let leaf = |member, part| k.member_read(k.member_read(In::t, member).expect("held"), part).expect("held");
         Box::new(nested::Nested { a: leaf("x", "a"), b: leaf("y", "b") }) as Box<dyn DynInstance>
     };
     let inputs = vec![list("size"), list("v"), tree("t").reads("x.a").reads("y.b")];
     Node {
-        known: mr_core::known_maker(known),
         code: vec![(apis().0, nested::CODE)],
         ..node(inputs, vec![list("out")], f, new, "")
     }
@@ -963,7 +963,7 @@ fn built_code_is_handed_two_members_in_different_members() {
 #[test]
 fn known_answers_give_two_members_in_different_members_by_their_names() {
     let c = read_tree();
-    assert_eq!(known::trust(&c), Ok(1));
+    assert_eq!(known::trust(&c, &known::known_maker(tree_answers)), Ok(1));
     let other = known::by_member(vec![("x.b", given(nested::B(vec![1])))]);
     let inputs = [given(vec![2u32, 1]), given(vec![5u32, 6]), other];
     let why = known::call(&c, &inputs.each_ref().map(Option::as_ref)).expect_err("no such member");
@@ -1037,18 +1037,18 @@ fn a_value_holding_two_of_three_parts_comes_back_from_its_split() {
     let out = || {
         Port { name: "out", ..three_variant(0) }
             .parts(Parts { parts: THREE, variant: mr_core::variant(three_variant), stated: &["z"], members: false, input_knobs: &[] })
-            .generators(&["planted_threes"])
             .gives("x")
             .gives("y")
     };
     let f = || FnDecl { writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], apis: vec![apis().0], ..FnDecl::new("threes", Domain::Once) };
     let held = |k: &mr_core::Knobs| THREE.iter().enumerate().filter(|(_, p)| k.gives(Out::out, p.name)).fold(0, |m, (b, _)| m | 1 << b);
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     lib.types_mut().push(("planted_three", || planted_type::<Three>(vec![], vec![("out", EdgeOf::of::<Three>())], &[MetaField::IS_SOURCE])));
     lib.nodes_mut().push((
         "planted_threes",
         mr_core::node_of::<Three>(move || Node { meta: &[("is", "generator")], ..node(vec![], vec![out()], f(), move |k| Box::new(Threes(held(k))), "") }),
     ));
+    let lib = lib.feeding(&out(), &["planted_threes"]);
     let tried = mr_core::scoring::split_round_trips(&lib);
     let (_, _, of) = tried.iter().find(|(n, ..)| *n == std::any::type_name::<Three>()).expect("the type's split tried");
     assert!(matches!(of, Ok(n) if *n > 0), "{of:?}");
@@ -1085,11 +1085,11 @@ impl<const OPEN: bool> DynInstance for Counting<OPEN> {
     }
 }
 
-/// A port of what [`Counting`] gives, fed by it.
+/// A port of what [`Counting`] gives.
 fn counted<const OPEN: bool>(name: &'static str) -> Port {
     match OPEN {
-        true => Port::of::<A>(name).functions(GET).category(Category::new("counted", "values by index")).generators(&["counting"]),
-        false => list(name).generators(&["counting"]),
+        true => Port::of::<A>(name).functions(GET).category(Category::new("counted", "values by index")),
+        false => list(name),
     }
 }
 
@@ -1130,6 +1130,17 @@ impl<const OPEN: bool> DynInstance for Since<OPEN> {
     }
 }
 
+/// What the reference [`Since`] gives, worked by hand.
+fn since_answers<const OPEN: bool>() -> Vec<Known> {
+    let value = |v: [u32; 2]| if OPEN { given(A(Arc::new(move |k| v[k as usize]))) } else { given(v.to_vec()) };
+    let answer = |name, now, before, out| Known {
+        name,
+        at: vec![],
+        runs: vec![KnownRun { inputs: vec![value(now), value(before)], expect: vec![Some(Expect::stored(Listed(vec![out])))] }],
+    };
+    vec![answer("one seed", [4, 9], [4, 7], 2), answer("two seeds", [4, 9], [5, 7], 1000)]
+}
+
 /// [`Since`], its inputs optional if `spared`.
 fn since<const OPEN: bool>(is: &'static [(&'static str, &'static str)], spared: bool, gives: (Option<u32>, Option<u32>)) -> Node {
     let read = |input| Read::Input { input, how: if OPEN { Access::Calls } else { Access::AtAny } };
@@ -1140,19 +1151,9 @@ fn since<const OPEN: bool>(is: &'static [(&'static str, &'static str)], spared: 
         ..FnDecl::new("since", Domain::Once)
     };
     let port = |name| if spared { counted::<OPEN>(name).optional() } else { counted::<OPEN>(name) };
-    let known = || {
-        let value = |v: [u32; 2]| if OPEN { given(A(Arc::new(move |k| v[k as usize]))) } else { given(v.to_vec()) };
-        let answer = |name, now, before, out| Known {
-            name,
-            at: vec![],
-            runs: vec![KnownRun { inputs: vec![value(now), value(before)], expect: vec![Some(Expect::stored(Listed(vec![out])))] }],
-        };
-        vec![answer("one seed", [4, 9], [4, 7], 2), answer("two seeds", [4, 9], [5, 7], 1000)]
-    };
     Node {
         meta: is,
         tested: is.is_empty().then_some("since_reference"),
-        known: mr_core::known_maker(if is == REFERENCE { known } else { mr_core::known::none }),
         own: if spared { mr_core::OwnFacts::default().before(In::before, In::now) } else { mr_core::OwnFacts::default() },
         ..node(vec![port("now"), port("before")], vec![listed("out")], f, move |_| Box::new(Since::<OPEN>(gives.0, gives.1)), "")
     }
@@ -1160,7 +1161,7 @@ fn since<const OPEN: bool>(is: &'static [(&'static str, &'static str)], spared: 
 
 /// The library with the reference [`Since`] and the technique `since` giving as `gives` says, its
 /// type, or if `spared` each of them, stating `before` to be the value of `now` of the run before.
-fn since_library<const OPEN: bool>(spared: bool, gives: (Option<u32>, Option<u32>)) -> Library {
+fn since_library<const OPEN: bool>(spared: bool, gives: (Option<u32>, Option<u32>)) -> Bench {
     fn edge<const OPEN: bool>() -> EdgeOf {
         if OPEN { EdgeOf::of::<A>() } else { EdgeOf::of::<Vec<u32>>() }
     }
@@ -1174,7 +1175,7 @@ fn since_library<const OPEN: bool>(spared: bool, gives: (Option<u32>, Option<u32
         ty.before = if SPARED { vec![] } else { vec![("before", "now")] };
         ty
     }
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     lib.types_mut().extend([
         ("planted_count", (|| planted_type::<Counting<OPEN>>(vec![], vec![("out", edge::<OPEN>())], &[MetaField::IS_SOURCE])) as fn() -> NodeType),
         ("planted_since", if spared { ty::<OPEN, true> } else { ty::<OPEN, false> }),
@@ -1184,11 +1185,11 @@ fn since_library<const OPEN: bool>(spared: bool, gives: (Option<u32>, Option<u32
         ("since_reference", mr_core::node_of::<Since<OPEN>>(move || since::<OPEN>(REFERENCE, spared, (None, None)))),
         ("since", mr_core::node_of::<Since<OPEN>>(move || since::<OPEN>(UNSTATED, spared, gives))),
     ]);
-    lib
+    lib.feeding(&counted::<OPEN>("now"), &["counting"]).knowing("since_reference", since_answers::<OPEN>)
 }
 
 /// The equal values and all of them of the check of `since`, with what fed each way.
-fn since_scored(lib: &Library) -> (usize, usize, Vec<Vec<String>>) {
+fn since_scored(lib: &Bench) -> (usize, usize, Vec<Vec<String>>) {
     let scores = check(lib, "since", &Sampling { seeds: vec![1, 2], runs: 3, ways: Sampling::WAYS });
     assert!(!scores.is_empty(), "no score");
     scores.iter().fold((0, 0, vec![]), |(equal, total, mut fed), s| {
@@ -1244,6 +1245,19 @@ impl DynInstance for Beside {
     }
 }
 
+/// What the reference [`Beside`] gives, worked by hand.
+fn beside_answers() -> Vec<Known> {
+    let answer = |name, now: u32, before: u32, beside: u32| Known {
+        name,
+        at: vec![],
+        runs: vec![KnownRun {
+            inputs: vec![given(vec![now]), given(vec![before]), given(Listed(vec![beside]))],
+            expect: vec![Some(Expect::stored(vec![now, before, beside]))],
+        }],
+    };
+    vec![answer("one", 1, 2, 3), answer("two", 6, 5, 4)]
+}
+
 fn beside(is: &'static [(&'static str, &'static str)], wrong_at: u32) -> Node {
     let read = |input| Read::Input { input, how: Access::AtAny };
     let f = FnDecl {
@@ -1252,23 +1266,10 @@ fn beside(is: &'static [(&'static str, &'static str)], wrong_at: u32) -> Node {
         apis: vec![apis().0],
         ..FnDecl::new("beside", Domain::Once)
     };
-    let known = || {
-        let answer = |name, now: u32, before: u32, beside: u32| Known {
-            name,
-            at: vec![],
-            runs: vec![KnownRun {
-                inputs: vec![given(vec![now]), given(vec![before]), given(Listed(vec![beside]))],
-                expect: vec![Some(Expect::stored(vec![now, before, beside]))],
-            }],
-        };
-        vec![answer("one", 1, 2, 3), answer("two", 6, 5, 4)]
-    };
-    let words = |name| list(name).generators(&["picked_words"]);
     Node {
         meta: is,
         tested: is.is_empty().then_some("beside_reference"),
-        known: mr_core::known_maker(if is == REFERENCE { known } else { mr_core::known::none }),
-        ..node(vec![words("now"), words("before"), listed("beside").generators(&["picked_listed"])], vec![list("out")], f, move |_| Box::new(Beside(wrong_at)), "")
+        ..node(vec![list("now"), list("before"), listed("beside")], vec![list("out")], f, move |_| Box::new(Beside(wrong_at)), "")
     }
 }
 
@@ -1279,7 +1280,7 @@ fn generator(doc: &'static str, n: Node) -> Node {
 
 /// As many cases as a check has places, numbered from `first`, each giving what `of` makes of its number.
 fn numbered<V>(first: u32, of: fn(u32) -> V) -> picked::Cases<V> {
-    (first..).take(picked::places()).map(|k| (&*String::leak(format!("case {k}")), of(k))).collect()
+    (first..).take(picked::PLACES).map(|k| (&*String::leak(format!("case {k}")), of(k))).collect()
 }
 
 /// Every case of a list is met by a run that is scored where an input is another's value of the
@@ -1290,7 +1291,7 @@ fn numbered<V>(first: u32, of: fn(u32) -> V) -> picked::Cases<V> {
 fn every_picked_case_is_scored_where_an_input_is_anothers_value_of_before() {
     let give = || FnDecl { apis: vec![apis().0], ..picked::give(mr_core::Out::Emit) };
     let scored = |wrong_at: u32| {
-        let mut lib = mr_parts::library();
+        let mut lib = mr_testing::library();
         lib.types_mut().extend([
             ("planted_words", (|| planted_type::<Counting<false>>(vec![], vec![("out", EdgeOf::of::<Vec<u32>>())], &[MetaField::IS_SOURCE])) as fn() -> NodeType),
             ("planted_listed", || planted_type::<Duo>(vec![], vec![("out", EdgeOf::of::<Listed>())], &[MetaField::IS_SOURCE])),
@@ -1300,17 +1301,17 @@ fn every_picked_case_is_scored_where_an_input_is_anothers_value_of_before() {
                 NodeType { before: vec![("before", "now")], ..planted_type::<Beside>(inputs, vec![words("out")], &[MetaField::IS_COMPARED]) }
             }),
         ]);
-        let words = |name| list(name).generators(&["picked_words"]);
         lib.nodes_mut().extend([
-            ("picked_words", mr_core::node_of::<Counting<false>>(move || generator("Picked words.", picked::node(words("out"), give(), 1.0, vec![], |_| numbered(1, |k| vec![k]))))),
+            ("picked_words", mr_core::node_of::<Counting<false>>(move || generator("Picked words.", picked::node(list("out"), give(), 1.0, vec![], |_| numbered(1, |k| vec![k]))))),
             ("picked_listed", mr_core::node_of::<Duo>(move || generator("Picked lists.", picked::node(listed("out"), give(), 1.0, vec![], |_| numbered(101, |k| Listed(vec![k])))))),
             ("beside_reference", mr_core::node_of::<Beside>(|| beside(REFERENCE, 0))),
-            ("beside", mr_core::node_of::<Beside>(move || {
-                let mut c = beside(UNSTATED, wrong_at);
-                c.cases.own = vec![picked::OwnCases::of("now", words("out"), give(), numbered(201, |k| vec![k]))];
-                c
-            })),
+            ("beside", mr_core::node_of::<Beside>(move || beside(UNSTATED, wrong_at))),
         ]);
+        let lib = lib
+            .feeding(&list("now"), &["picked_words"])
+            .feeding(&listed("beside"), &["picked_listed"])
+            .knowing("beside_reference", beside_answers)
+            .owning("beside", vec![mr_core::scoring::OwnCases::of("now", list("out"), give(), numbered(201, |k| vec![k]))]);
         let scores = check(&lib, "beside", &Sampling::default());
         assert!(!scores.is_empty(), "no score");
         scores.iter().fold((0, 0), |(equal, total), s| {
@@ -1320,6 +1321,6 @@ fn every_picked_case_is_scored_where_an_input_is_anothers_value_of_before() {
     };
     let (equal, total) = scored(0);
     assert!(total > 0 && equal == total, "{equal} of {total}");
-    let unmet = |first: u32| (first..).take(picked::places()).filter(|&k| scored(k).0 == total).collect::<Vec<u32>>();
+    let unmet = |first: u32| (first..).take(picked::PLACES).filter(|&k| scored(k).0 == total).collect::<Vec<u32>>();
     assert_eq!([1, 101, 201].map(unmet), [const { Vec::<u32>::new() }; 3], "cases no scored run meets, per list");
 }

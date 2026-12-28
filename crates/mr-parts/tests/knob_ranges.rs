@@ -191,7 +191,7 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
     const REFERENCE: &str = "sobel_reference";
     const PLANTED: &str = "planted_outline";
     const PASSES: KnobDecl = KnobDecl { name: "passes", default: Some(1.0), doc: "planted", range: Some((1.0, 3.0)), step: 1.0, ..KnobDecl::NONE };
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let r = lib.node(REFERENCE).unwrap();
     // How the reference's maker is given its knobs: as they are, and with `strength` read but at
     // its default.
@@ -220,7 +220,7 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
             let mut c = Node { new, ..r.clone() };
             c.knobs.extend(passes.map(|_| PASSES));
             if technique {
-                (c.meta, c.tested, c.known) = (&[], Some(REFERENCE), mr_core::known_maker(Vec::new));
+                (c.meta, c.tested) = (&[], Some(REFERENCE));
             }
             c
         })
@@ -253,7 +253,7 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
 fn a_knob_read_in_a_producer_is_read() {
     const UNUSED: KnobDecl = KnobDecl { name: "unused", default: Some(0.0), doc: "planted", ..KnobDecl::NONE };
     for source in ["picked_changes", "random_changes", "passing_cells", "stated_cells"] {
-        let mut lib = mr_parts::library();
+        let mut lib = mr_testing::library();
         let mut c = lib.node(source).unwrap();
         c.knobs.push(UNUSED);
         mr_testing::remade(&mut lib, source, mr_core::node_maker(move || c.clone()));

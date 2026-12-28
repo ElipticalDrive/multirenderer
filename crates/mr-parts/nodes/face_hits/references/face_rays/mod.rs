@@ -3,8 +3,6 @@
 //! kept; a miss where none is met. It covers its type's corner cases ([`face_hits::TIE`], [`EDGE`])
 //! by knobs of their names; left free, those met at equal t by `rank` in the order of the set, and
 //! at an edge first the side the ray falls on as it is cast.
-mod known;
-
 use crate::edges::{
     camera_data,
     camera::{self, Camera, Cast, EDGE},
@@ -91,7 +89,6 @@ pub fn node() -> Node {
             EDGE.knob(0.0),
             ray_query::rank_knob(0.0),
         ],
-        known: mr_core::known_maker(known::answers),
         cases: mr_core::Cases {
             covers: vec![Covers::of(face_hits::TIE), Covers::of(EDGE)],
             rank: Some(ray_query::RANK),

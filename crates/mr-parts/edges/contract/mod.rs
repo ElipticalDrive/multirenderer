@@ -1,7 +1,7 @@
-//! A list of breaches of an edge type's contract (`mr_core::scoring::Breach`, one per item
+//! A list of breaches of an edge type's contract (`mr_core::Breach`, one per item
 //! probed, in the items' order), for a contract node probing a type that is a set of
 //! items.
-use mr_core::scoring::Breach;
+use mr_core::Breach;
 use mr_core::{Category, Port, Role};
 
 use crate::list;

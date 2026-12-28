@@ -3,10 +3,10 @@
 //! of both. None looks straight up or down (a view has no right there).
 use super::View;
 use super::motion::Motion;
-use mr_core::scoring::Sampling;
+use mr_core::picked::RUNS;
 
-/// The views, of an output of `w` by `h`, each with why it is there. A run of a check gives as many
-/// as it has places, one after another half a second apart, each told the motion that led there from
+/// The views, of an output of `w` by `h`, each with why it is there. The runs of a seed give [`RUNS`]
+/// of them, one after another half a second apart, each told the motion that led there from
 /// the one before, but for the third, which is told none: a jump. The first of a run is told that
 /// from the first of all, which is where a check of a history standing still comes from.
 pub(crate) fn picked(w: u32, h: u32) -> Vec<(&'static str, View)> {
@@ -26,7 +26,7 @@ pub(crate) fn picked(w: u32, h: u32) -> Vec<(&'static str, View)> {
         ("along the diagonal of cells, corner to corner", view([8.0, 8.0, 8.0], [0.0, 0.0, 0.0], 60.0, 0.0, u32::MAX)),
     ];
     for i in 1..views.len() {
-        let place = i % Sampling::RUNS;
+        let place = i % RUNS;
         let before = views[if place == 0 { 0 } else { i - 1 }].1;
         views[i].1.motion = Motion::led(&views[i].1, &[before], 500_000, 1, place == 2);
     }

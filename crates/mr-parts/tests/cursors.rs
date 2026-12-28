@@ -19,7 +19,8 @@ use mr_core::{
     BuiltPipeline, Io, Library, Options, OutputRole, Port, Read, TypeFn, Write,
 };
 use mr_parts::passed;
-use mr_parts::{image::Image, planted};
+use mr_parts::image::Image;
+use mr_testing::planted;
 use mr_testing::{built, placed};
 use mr_core::pipeline::Part as _;
 
@@ -74,7 +75,7 @@ const CURSOR: TypeFn = TypeFn {
 };
 
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 fn table(name: &'static str) -> Port {

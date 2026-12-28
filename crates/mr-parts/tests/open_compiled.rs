@@ -14,7 +14,7 @@ use mr_core::{
     CompiledPipeline, Read,
 };
 use mr_parts::image::Image;
-use mr_parts::planted::{self, once};
+use mr_testing::planted::{self, once};
 use mr_testing::{built, edge_mut, end, link};
 use mr_core::pipeline::Part as _;
 use mr_parts::parts::{ChangesVolume, LightListSource, LightShares, LitShading, QueryHits, ViewCamera, VolumeQuery};

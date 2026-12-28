@@ -251,8 +251,8 @@ fn late_edges_from_one_output_each_carry_its_value() {
 /// show the empty value.
 #[test]
 fn a_late_value_read_by_a_writer_compiled_into_its_reader() {
-    let lib = mr_parts::planted::bare::library();
-    let one = mr_testing::behind_the_output(&lib, &pipeline("plain"), mr_parts::planted::bare::HALVED);
+    let lib = mr_testing::planted::bare::library();
+    let one = mr_testing::behind_the_output(&lib, &pipeline("plain"), mr_testing::planted::bare::HALVED);
     let (post_id, node) = (mr_testing::shown(&one).id.as_str(), mr_testing::shown(&one).node.as_str());
     let out = one.outputs[0].1.to_string();
     // The edges into the shown node, again into the second; the one from a node, from the first.
@@ -386,11 +386,11 @@ fn linked() -> mr_core::Library {
 }
 
 /// Planted: `sized` (an image's size, its knobs `w` and `h`), `ramp` (over that image) and over it
-/// too ten times `last` plus `x` ([`mr_parts::planted::tens`]), `last` stating that it starts as
+/// too ten times `last` plus `x` ([`mr_testing::planted::tens`]), `last` stating that it starts as
 /// `x` (`tens`) or nothing (`tens_undeclared`).
 fn starting() -> mr_core::Library {
     use mr_core::{Access, Node, DynInstance, KnobDecl, Knobs};
-    use mr_parts::planted::{self, tens};
+    use mr_testing::planted::{self, tens};
     const RAMP: &str = "
 fn $self.ramp(px: vec2<u32>, extent: vec2<u32>) -> u32 {
     return ((px.y * extent.x + px.x) * 7u + 3u) % 61u;

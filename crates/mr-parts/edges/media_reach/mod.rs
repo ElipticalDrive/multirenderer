@@ -7,5 +7,5 @@ crate::held::edge! {
         /// How far along a ray media are gathered.
         fn far;
     }
-    "media reach", "How far from the eye the world's media are seen.", from "farthest_media" in "scalar"
+    "media reach", "How far from the eye the world's media are seen.", in "scalar"
 }

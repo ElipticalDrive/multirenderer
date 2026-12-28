@@ -95,18 +95,11 @@ def camel(n):
     return "".join(w.capitalize() for w in n.split("_"))
 
 
-def technique(text):
-    """The `text` of a reference as a technique's compared with it: without its known answers."""
-    if m := re.search(r"known_maker\((\w+)\),\n", text):
-        # Answers of the file's own.
-        text = re.sub(rf"^{DOC}fn {m[1]}\(\).*?^\}}\n\n|^use mr_core::known::.*?;\n", "", text, flags=re.M | re.S)
-    return re.sub(r"^mod known;\n+|^ *known: mr_core::known_maker\(.*\),\n", "", text, flags=re.M)
-
-
 def tested(text):
     """The unit tests `text` of a reference as those of a technique copied from it: without each that calls its
     known answers, which stay behind; empty where none is left."""
     known = r"(?<!::)\bknown::|\bsuper::known::"
+    text = re.sub(r"^use crate::checks::[\w:]*known;\n", "", text, flags=re.M)
     left = re.sub(rf"^{DOC}#\[test\]\nfn .*?^\}}\n\n?", lambda m: "" if re.search(known, m[0]) else m[0], text, flags=re.M | re.S)
     return left.rstrip("\n") + "\n" if "#[test]" in left else ""
 
@@ -137,8 +130,7 @@ def self_check():
             continue
         text = found[0].read_text()
         text = alone(text, found[1]) if found[1] else text
-        made = technique(text) if is_ == "reference" else text
-        if CALL.search(made) or len(DECLARES.findall(made)) != 1 or is_ == "reference" and "known_maker" in made:
+        if CALL.search(text) or len(DECLARES.findall(text)) != 1:
             bad.append(n)
         # A reference's copy names it, and is one no more.
         at, says = said(n, "copied")
@@ -341,7 +333,7 @@ for f in files:
     text = f.read_text()
     text = alone(text, function) if function and f == main else text
     text = tested(text) if reference and f == own else text
-    new = named(technique(text) if reference else text)
+    new = named(text)
     if own and own not in files:
         # None of its unit tests is left.
         new = re.sub(r'^#\[cfg\(test\)\]\n#\[path = "[^"]*tests/\w+\.rs"\]\nmod tests;\n\n?', "", new, flags=re.M)

@@ -8,7 +8,7 @@
   stored values element by element, closures by calling both with generated arguments. A node
   that is lossy by design scores lower against its type's reference instead of failing someone
   else's.
-- Generators are the edge type's own ([Edge types](edge-types.md)). One of them is its simple
+- The checks say which generators feed an edge type ([Edge types](edge-types.md)). One is its simple
   reference generator, which feeds a set of test cases picked by hand to try the various behaviours,
   rather than generating cases. In a check every input is fed by its type's reference generator,
   while one input at a time is tried against the type's other generators (owner, 2026-12-23): inputs
@@ -20,7 +20,7 @@
   case to a type's picked cases where the type's contract needs it, and else to the node's own.
 - A technique may have test cases of its own, as long as they raise no annoying false alarms (owner,
   2026-12-24). **◇** A node states them for an input of its own, each with its reason. They are
-  fed after what the input's type lists, once, in that node's check alone, the other inputs fed
+  fed after what feeds the input's type, once, in that node's check alone, the other inputs fed
   as usual, and a difference found there names the case and its reason. No other node is fed
   them, and one stating none is checked as before. So the type's list keeps what the type's contract
   needs, and nobody pays for a case only another needs.
@@ -29,14 +29,14 @@
   type's or a node's own, holds no more cases than a check has places for (its seeds times its
   runs): a longer one, some case of which no check would meet, is refused, with the advice to state
   on a node what that node alone needs.
-- **◇** A type made from other types' values lists generators too, reading other generators' values:
+- **◇** A type made from other types' values is fed by generators too, reading other generators' values:
   the function of a reference of a node type giving it, or, where the type is read where no
   reference has code, the simplest technique's. The function stands in the type's directory and the
   node of that node type declares it from there, so that node's known answers or check
-  vouch for the generator. A type lists the fewest that together meet its corner cases and optional
+  vouch for the generator. A type is fed by the fewest that together meet its corner cases and optional
   functions. But for a node's own cases in its own check, nothing else feeds a check: a part
-  added to the library feeds none until a type lists it. A type read by some input and listing no
-  generator is refused by name with the library's metadata (proposal, 2026-12-23).
+  added to the library feeds none until it is said to feed a type. A type read by some input and fed
+  by no generator is refused by name by the library's tests (proposal, 2026-12-23).
 - A node whose loss is rounding states, per device, the largest difference it was seen at, in
   rounding steps (proposal accepted by the owner, 2026-12-07); a score beyond it, or on a device
   with no bound stated, is said beside the score and fails nothing: tests measure (owner,

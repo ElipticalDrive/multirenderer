@@ -16,14 +16,6 @@ pub fn node_of<T: Any>(f: impl Fn() -> Node + Send + Sync + 'static) -> MakeNode
     node_maker(move || Node { is: Some(TypeId::of::<T>()), ..f() })
 }
 
-/// Gives a node's hand-checked cases ([`Node::known`]).
-pub type MakeKnown = std::sync::Arc<dyn Fn() -> Vec<crate::known::Known> + Send + Sync>;
-
-/// `f` held as a [`MakeKnown`].
-pub fn known_maker(f: impl Fn() -> Vec<crate::known::Known> + Send + Sync + 'static) -> MakeKnown {
-    std::sync::Arc::new(f)
-}
-
 /// Makes a node in the dynamic code from its knobs ([`Node::new`]).
 pub type MakeInstance = std::sync::Arc<dyn Fn(&Knobs) -> Box<dyn DynInstance> + Send + Sync>;
 

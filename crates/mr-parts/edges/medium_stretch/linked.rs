@@ -48,12 +48,12 @@ fn answers() -> Vec<Known> {
 #[test]
 fn a_feature_changing_nothing_is_stated_by_the_code_alone() {
     const EMPTY: &str = "$with transparency\n$end\n";
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library().knowing("lit_medium_reference", answers);
     // Reads the sky's light with what lets light through too, where it tells the same, and says
     // so; its reference as it is.
     let mut told = lib.node("told_stretch").unwrap();
     let through = lib.node("lit_shade").unwrap().inputs.iter().flat_map(mr_core::Port::features).find(|f| f.name == "transparency").unwrap();
-    let truth = Node { meta: &[("is", "reference"), ("scattering", "told")], known: mr_core::known_maker(answers), ..told.clone() };
+    let truth = Node { meta: &[("is", "reference"), ("scattering", "told")], ..told.clone() };
     mr_testing::remade(&mut lib, "lit_medium_reference", mr_core::node_maker(move || truth.clone()));
     for input in &mut told.inputs {
         *input = match input.name {

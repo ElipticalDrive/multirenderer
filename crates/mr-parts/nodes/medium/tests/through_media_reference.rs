@@ -1,3 +1,4 @@
+use crate::checks::nodes::medium::references::through_media_reference::known;
 use super::*;
 use crate::edges::media_reach;
 
@@ -12,7 +13,7 @@ fn media_end_where_their_reach_does() {
     };
     let c = Node { new: mr_core::instance_maker(without), ..c };
     for k in known::near() {
-        let k = crate::held::asking(&c, k, "media_reach", media_reach::held(4.0));
+        let k = crate::held_tests::asking(&c, k, "media_reach", media_reach::held(4.0));
         mr_core::known::run(&c, &k).unwrap_or_else(|e| panic!("{e}"));
     }
 }

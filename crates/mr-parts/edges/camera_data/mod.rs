@@ -83,7 +83,7 @@ impl View {
     /// The empty value of the type (its stored form read from no words): standing above the
     /// corner of the test world, looking at its middle, an output of no pixels, a field of view
     /// of 60 degrees, no lens shift, a height of 32 cells.
-    pub(crate) const EMPTY: View = View { eye: [-10.0, 20.0, -10.0], target: [16.0, 4.0, 16.0], w: 0, h: 0, fov: 60.0, shift: 0.0, height: 32.0, number: 0, motion: motion::Motion { moment: 0, terms: [[0.0; 5]; motion::MOST] } };
+    pub const EMPTY: View = View { eye: [-10.0, 20.0, -10.0], target: [16.0, 4.0, 16.0], w: 0, h: 0, fov: 60.0, shift: 0.0, height: 32.0, number: 0, motion: motion::Motion { moment: 0, terms: [[0.0; 5]; motion::MOST] } };
 
     /// Its stored form: eye, then target, each x y z as `f32` bits, then width and height, then
     /// field of view, shift and height as `f32` bits, then its motion ([`motion::Motion`]).
@@ -182,7 +182,7 @@ pub const PIXELS: mr_core::Shape = mr_core::Shape::new("pixels", |words| {
 /// those fields. Where it holds the view's number ([`NUMBER`], asked by `.reads(NUMBER)` on a
 /// reader's input), that comes last (field `number`), in WGSL a `ViewNumbered`.
 pub fn port(role: impl Role) -> Port {
-    Port { name: role.name(), ..variant(0) }.generators(&["picked_pose", "random_pose"])
+    Port { name: role.name(), ..variant(0) }
 }
 
 /// What a view needs to be one: finite numbers, and a point looked at that is not the eye, which

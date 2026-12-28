@@ -1,3 +1,4 @@
+use crate::checks::nodes::light_shares::generators::sampled_shares::known;
 use super::*;
 use crate::edges::light_reach;
 
@@ -5,7 +6,7 @@ use crate::edges::light_reach;
 #[test]
 fn a_light_reaches_as_far_as_it_is_asked_to() {
     let c = reference();
-    let farther = |k| crate::held::asking(&c, k, "light_reach", light_reach::held(2000.0));
+    let farther = |k| crate::held_tests::asking(&c, k, "light_reach", light_reach::held(2000.0));
     mr_core::known::run(&c, &farther(known::far(0.0))).unwrap_or_else(|e| panic!("{e}"));
     assert!(mr_core::known::run(&c, &farther(known::far(1.0))).is_err());
 }

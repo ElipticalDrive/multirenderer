@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use crate::edges::voxel_volume::{self, VoxelVolume};
-use crate::planted::around;
+use crate::around::around;
 use mr_core::scoring::{Sampling, check, has_reference};
 use mr_core::meta::meaning;
 use mr_core::{Node, Cursor, Library, Meaning};
@@ -78,7 +78,7 @@ fn planted(name: &str, empty: bool, cursor: bool) -> Node {
 
 /// Per probe output of the planted storage's scores on the CPU: (output, equal, total).
 fn scores(empty: bool, cursor: bool) -> Vec<(String, usize, usize)> {
-    let mut lib = crate::library();
+    let mut lib = crate::checks::library();
     let name = storage(&lib);
     println!("planted in {name}");
     let make = mr_core::node_maker(move || planted(name, empty, cursor));

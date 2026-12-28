@@ -23,7 +23,7 @@ use mr_core::pipeline::{End, GateSpec, Timing};
 use mr_core::compile::Output;
 use mr_core::{BuiltPipeline, Invalid, Library, Options, Value, Why};
 use mr_parts::Fed;
-use mr_parts::planted::within;
+use mr_testing::planted::within;
 
 const SIZE: [u32; 2] = [48, 32];
 const RUNS: usize = 3;
@@ -37,7 +37,7 @@ fn compile(g: &BuiltPipeline, fuse: bool, edits: f64) -> Option<Result<Fed, Vec<
         p.feeder.set("world", "edits", edits).unwrap();
         p
     };
-    compiled(g, &mr_parts::library(), options).map(|made| made.map(mr_testing::fed).map(edited))
+    compiled(g, &mr_testing::library(), options).map(|made| made.map(mr_testing::fed).map(edited))
 }
 
 /// The next run of `p`, settled.
@@ -140,7 +140,7 @@ fn observed_with_every_timing() {
     within(std::time::Duration::from_secs(60), || (), || {
         let edits = 24.0;
         let g = pipeline("plain");
-        let lib = mr_parts::library();
+        let lib = mr_testing::library();
         let (mut late, mut late_open, mut gated) = (0, 0, 0);
         for k in 0..g.edges.len() {
             let edge = shown(&g.edges[k]);
@@ -319,7 +319,7 @@ fn open(lib: &Library, g: &BuiltPipeline, e: &End) -> bool {
 
 #[test]
 fn an_open_edge_is_called_from_outside() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let mut agreed = 0;
     for name in ["plain", "faces.rs", "spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
         let edits = 24.0;
@@ -581,7 +581,7 @@ fn probed(probe: &mr_core::Node, args: &[Option<String>], got: &[Output], open: 
 
 #[test]
 fn open_functions_a_producer_reads_are_observed() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     // The world (unchanging after its first value) streamed to the storage, and beside them
     // in the world's producer a second storage and a walk over it: the open functions on the
     // edge between those two are the producer's, called in its runs.

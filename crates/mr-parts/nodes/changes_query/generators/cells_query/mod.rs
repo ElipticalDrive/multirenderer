@@ -1,7 +1,5 @@
 //! The reference query over changes: the non-empty cells kept in (z, y, x) order, each ray
 //! through the edge type's shared reference walk (the nearest box along the ray).
-mod known;
-
 use std::collections::BTreeMap;
 
 use crate::edges::{
@@ -64,13 +62,12 @@ pub fn reference() -> Node {
         inputs: vec![crate::edges::the_world::port(In::changes).reads("volume").passive()],
         outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION)],
         knobs: vec![ray_query::CONTACT.knob(0.0), ray_query::CROSSING.knob(0.0), ray_query::TIE.knob(0.0), ray_query::rank_knob(0.0)],
-        known: mr_core::known_maker(known::answers),
         cases: Rules::cases(),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance(BTreeMap::new(), Allowed::of(k)))))
     })
 }
 
-/// The generator the type lists: the reference itself, so that its known answers vouch for what
+/// The generator that feeds the type: the reference itself, so that its known answers vouch for what
 /// it feeds.
 pub fn node() -> Node {
     reference()

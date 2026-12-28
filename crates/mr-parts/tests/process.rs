@@ -9,7 +9,7 @@
 //! and dropped like any other. The workers are this test binary run again
 //! (`CHILD` says what to serve). Names no node: a crash is injected by wrapping a node instance's
 //! node found from the pipeline.
-use mr_parts::planted::within;
+use mr_testing::planted::within;
 use mr_testing::{around::around, compiled, opened, pipeline, outputs_at, sized};
 use std::{
     env, fs,

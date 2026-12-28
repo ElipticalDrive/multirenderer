@@ -117,3 +117,10 @@ impl std::str::FromStr for NodeTypes {
         resolved("node type", text, NodeTypes::ALL, |t| t.name())
     }
 }
+
+/// The node `node`, of the node type `ty`, as the Rust value a pipeline places ([`Nodes`]), where it
+/// is one.
+pub fn typed(node: &str, ty: &mr_core::NodeType) -> Option<mr_core::pipeline::Typed> {
+    let node: Nodes = node.parse().ok()?;
+    Some(mr_core::pipeline::Typed { module: module_path!(), value: node.value(), inputs: ty.input_names(), outputs: ty.output_names() })
+}

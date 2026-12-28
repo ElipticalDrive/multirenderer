@@ -2,6 +2,8 @@
 //! ([`Cone`]): how wide the ray is where it starts and how much wider it grows per unit of
 //! distance, each camera stating its own two numbers. A reader of the footprint takes it from the
 //! hit (the part `footprint` of hits, given by whoever casts the ray), never from the camera data.
+#[cfg(test)]
+pub mod known;
 pub mod exact;
 pub mod moving;
 
@@ -161,7 +163,7 @@ pub fn port(role: impl Role) -> Port {
              fn $self.value.bounds(lo: vec3<f32>, hi: vec3<f32>, screen: vec2<u32>) -> vec4<u32> { return vec4<u32>(0u); }\n",
         )],
         offers: &[],
-    }).generators(&["picked_camera", "random_camera"])
+    })
 }
 
 /// The camera there is before there was one. It sees no point, and none of its rays meets anything:

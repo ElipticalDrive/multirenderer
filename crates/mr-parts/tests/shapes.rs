@@ -8,7 +8,7 @@
 //! index and emitting; a once function reading that state and an input at any index.
 //!
 //! The same kinds of readers fed through a pure writer of one value over the same grid (the
-//! node objects and their scalar code planted in the library, `mr_parts::planted`), the edge
+//! node objects and their scalar code planted in the library, `mr_testing::planted`), the edge
 //! marked `fuse`: compiled fused and built by the scalar API, every output they write equal to
 //! the pipeline's with the edges marked `apart`, a planted mismatch caught.
 //! The grid reader and its writer also in wgsl on the GPU: fused, equal to apart and the CPU.
@@ -42,7 +42,7 @@ use mr_core::{
     Role as _, Access, ApiType, Combine, Node, Domain, DynInstance, EdgeHow, Extent, FnDecl, GridSize,
     BuiltPipeline, InputRole, Io, Options, Port, CompiledPipeline, Read, Stored, Value, Write, Why,
 };
-use mr_parts::planted;
+use mr_testing::planted;
 use mr_testing::recorded::{Sources, recording};
 use mr_testing::{built, placed};
 use mr_core::pipeline::{Part, Placed};
@@ -78,7 +78,7 @@ const C: usize = 150;
 
 /// The library's native API and its API holding words (whose code the shapes give), by their
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 fn upload(v: &Value) -> Vec<u32> {

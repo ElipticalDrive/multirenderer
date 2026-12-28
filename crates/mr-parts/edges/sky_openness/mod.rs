@@ -71,7 +71,6 @@ pub fn port(role: impl Role) -> Port {
         .code("scalar", concat!(module_path!(), "::{open}"))
         .functions(FUNCTIONS)
         .category(Category::new("sky openness", "Asked at a point of a surface, how much of the sky's light on its side reaches it.").carrying(&[SKY_SEEN]))
-        .generators(&["told_openness"])
 }
 
 /// What a reader was answered at one point, stored (for probes comparing them).

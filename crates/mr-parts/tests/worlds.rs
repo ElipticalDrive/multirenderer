@@ -68,7 +68,7 @@ fn a_second_world_input_is_refused_naming_both() {
     assert!(*why == (mr_core::Why::Twice, "second") && why.reason.contains(&format!("`{first}`")), "{why:?}");
     let views = second("camera data").1;
     assert!(views.iter().all(|e| e.why != mr_core::Why::Twice), "{views:?}");
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let worlds = |g: &BuiltPipeline| g.inputs.iter().filter(|i| i.ty == "world").count();
     let most = (0..400).map(|seed| worlds(&mr_core::sample::sample(&lib, seed))).max();
     assert_eq!(most, Some(1));

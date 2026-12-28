@@ -1,4 +1,9 @@
-//! What the crates' tests share: the shipped renderers' pipelines, a pipeline's runs at a size.
+//! What the crates' tests share: the library with what checks its parts ([`library`]), the shapes
+//! planted ([`planted`]), the shipped renderers' pipelines, a pipeline's runs at a size. A library of its
+//! own beside the parts', which the code built at run time may call too.
+//!
+//! What checks a part lies beside it and is found there (`build.rs`); its text is of the parts'
+//! crate, so what that crate has stands here by its name too.
 
 // Not by its file's name, which is an edge type's too: a path through it would read as naming that.
 #[path = "contract.rs"]
@@ -9,8 +14,14 @@ pub mod divided;
 pub mod drawn;
 pub mod exact;
 pub mod holders;
+pub mod hosted;
+pub mod losing;
 pub mod numbered;
+// The library's own text over a list of its own: every node, the probes among them.
+#[path = "../../mr-parts/src/parts.rs"]
+pub mod parts;
 pub mod plain;
+pub mod planted;
 pub mod ports;
 pub mod recorded;
 pub mod scaled;
@@ -18,6 +29,7 @@ pub mod scaled;
 use std::collections::BTreeSet;
 
 use mr_core::compile::{Output, Shared};
+use mr_core::scoring::Bench;
 use mr_core::pipeline::{
     EdgeSpec, End, GateSpec, GroupSpec, INPUT_PORT, Input, InputSpec, NodeInstance, InstanceSpec, PLACE, Part,
     Placed, Settings, Pipeline, Timing, Unit,
@@ -27,6 +39,43 @@ use mr_core::{
     CompiledPipeline, compile::StoredOutput, Why,
 };
 use mr_parts::{Fed, Feeder, image::Image};
+
+#[allow(unused_imports)]
+use mr_parts::*;
+
+include!(concat!(env!("OUT_DIR"), "/checking.rs"));
+// What the tests beside a probe say of it, whose crate it is else.
+#[cfg(test)]
+use crate as checks;
+
+/// The library with what checks its parts: their known answers, the cases of their own, what feeds
+/// each edge type, and the probes among its nodes.
+pub fn library() -> Bench {
+    static CODE: std::sync::OnceLock<std::sync::Arc<mr_core::far::Code>> = std::sync::OnceLock::new();
+    let on = mr_parts::library().with_code(CODE.get_or_init(|| std::sync::Arc::new(code())).clone());
+    checked(on.into())
+}
+
+/// [`mr_parts::typed`], of the probes too.
+pub fn typed(library: &Library, node: &str) -> Option<mr_core::pipeline::Typed> {
+    parts::typed(node, &mr_core::meta::type_of(library, &library.node(node)?)?.1)
+}
+
+/// A test procedure, as its JSON states it: one of a node type (`nodes/TYPE/tests/`), or one every type
+/// shares (at the root of `nodes/`), which those of the types call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Procedure {
+    /// Its path in the library, without the extension.
+    pub at: &'static str,
+    /// What it does.
+    pub does: &'static str,
+    /// What it judges: a node against its reference, or either alone.
+    pub judges: &'static str,
+    /// The gate it runs in.
+    pub gate: &'static str,
+    /// The nodes whose JSON names it: none of a shared one.
+    pub of: &'static [&'static str],
+}
 
 mr_core::roles! {
     in { camera, changes, direct, hits, lights, materials, query, share, side, sky, surface, view, volume }
@@ -128,13 +177,13 @@ pub fn placed<'s, P: Placed<'s>>(instance: P, unit: Option<Unit<'s>>) -> P {
 pub fn on_gpu(g: &mut BuiltPipeline, which: impl Fn(&mr_core::pipeline::InstanceSpec) -> bool) {
     let words: Vec<String> = g.instances.iter().filter(|n| which(n)).map(|n| format!("{}.{PLACE}=gpu", n.id)).collect();
     let settings = Settings::parse(words.iter().map(String::as_str)).expect("settings of node instances by name");
-    settings.apply(g, &mr_parts::library(), &[]).unwrap_or_else(|e| panic!("{e}"));
+    settings.apply(g, &library(), &[]).unwrap_or_else(|e| panic!("{e}"));
 }
 
 /// Puts on the device every node instance of `g` whose node has code for one ([`on_gpu`]); the
 /// others, which could not run there, stay.
 pub fn all_on_gpu(g: &mut BuiltPipeline) {
-    let lib = mr_parts::library();
+    let lib = library();
     let native = |api: &str| lib.apis().iter().any(|(n, d)| *n == api && d.facts.native);
     on_gpu(g, |n| lib.node(&n.node).is_some_and(|c| c.code.iter().any(|(api, _)| !native(api))));
 }
@@ -339,7 +388,7 @@ pub fn world_uses() -> BTreeSet<&'static str> {
 /// output lacks. (Whoever runs a pipeline asks for all its world uses and is refused where one is
 /// lacking, [`Feeder::asked`]: a test of many pipelines under one world leaves those out.)
 pub fn asking(g: &BuiltPipeline, uses: &BTreeSet<&'static str>) -> (BuiltPipeline, Vec<&'static str>) {
-    let lib = mr_parts::library();
+    let lib = library();
     let (_, outputs) = mr_core::features::apply(g, &lib).unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
     let lacks = |f: &str| outputs.iter().any(|o| o.unsupported.contains(&f)) || !outputs.iter().any(|o| o.supported.contains(&f));
     let mut made = g.clone();
@@ -571,7 +620,7 @@ pub fn made(g: &BuiltPipeline, lib: &Library, options: Options) -> Option<Compil
 pub fn run_changing(pipelines: &[(String, BuiltPipeline)]) -> Vec<Result<bool, String>> {
     const RUNS: usize = 3;
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = library();
     mr_core::scoring::each_at_once(pipelines, |(name, g)| -> Result<bool, String> {
         let wait = Options::default();
         let Some(made) = compiled(g, &lib, wait) else {
@@ -596,7 +645,7 @@ pub fn run_changing(pipelines: &[(String, BuiltPipeline)]) -> Vec<Result<bool, S
 /// node type, joined by the same edges with the same marks, whatever nodes run them, where, and
 /// at what knobs and fields.
 pub fn same_pipelines(pipelines: &[(String, BuiltPipeline)]) -> Vec<String> {
-    let lib = mr_parts::library();
+    let lib = library();
     let made = lib.made();
     let mut stands = std::collections::BTreeMap::new();
     let mut same = vec![];
@@ -757,7 +806,7 @@ pub fn hits8(words: &[u32], count: usize) -> Vec<[u32; 8]> {
 
 /// Planted: technique `name` of `lib`, with code for an API that is not native, that code made not to
 /// build (its native form sound): that API, the library planted and the library with it mended.
-pub fn unbuildable(lib: &Library, name: &str) -> (&'static str, Library, Library) {
+pub fn unbuildable(lib: &Bench, name: &str) -> (&'static str, Bench, Bench) {
     let native = |a: &str| lib.apis().iter().any(|(n, d)| *n == a && d.facts.native);
     let c = lib.node(name).expect("listed");
     let api = c.code.iter().map(|(a, _)| *a).find(|a| !native(a)).expect("code for an API not native");
@@ -769,7 +818,7 @@ pub fn unbuildable(lib: &Library, name: &str) -> (&'static str, Library, Library
 }
 
 /// `lib` with node `name` replaced by `c`.
-fn with(lib: &Library, name: &str, c: mr_core::Node) -> Library {
+fn with(lib: &Bench, name: &str, c: mr_core::Node) -> Bench {
     let mut l = lib.clone();
     remade(&mut l, name, mr_core::node_maker(move || c.clone()));
     l
@@ -853,14 +902,15 @@ pub struct Branch {
 
 impl Branch {
     /// `lib` with the technique broken or mended, and of the parts giving the type only the
-    /// two, made generators its input lists, the one offering first or second.
-    pub fn library(&self, lib: &Library, broken: bool, offering_first: bool) -> Library {
-        let mut c = if broken { self.broken.clone() } else { self.mended.clone() };
+    /// two, made generators feeding its input, the one offering first or second.
+    pub fn library(&self, lib: &Bench, broken: bool, offering_first: bool) -> Bench {
+        let c = if broken { self.broken.clone() } else { self.mended.clone() };
         let order = if offering_first { [self.offering, self.plain] } else { [self.plain, self.offering] };
-        for input in c.inputs.iter_mut().filter(|i| i.name == self.input) {
-            input.generators = Box::leak(Box::new(order));
+        let mut l = lib.clone();
+        for input in c.inputs.iter().filter(|i| i.name == self.input) {
+            l = l.feeding(input, &order);
         }
-        let mut l = with(lib, self.name, c);
+        l = with(&l, self.name, c);
         let ty = self.ty;
         l.nodes_mut().retain(|(n, m)| *n == self.offering || *n == self.plain || *n == self.name || !m().outputs.iter().any(|o| o.ty == ty));
         for (_, m) in l.nodes_mut().iter_mut().filter(|(n, _)| order.contains(n)) {
@@ -974,7 +1024,7 @@ pub struct Unheld {
 
 impl Unheld {
     /// `lib` with the technique broken or mended.
-    pub fn library(&self, lib: &Library, broken: bool) -> Library {
+    pub fn library(&self, lib: &Bench, broken: bool) -> Bench {
         with(lib, self.name, if broken { self.broken.clone() } else { self.mended.clone() })
     }
 }
@@ -982,7 +1032,7 @@ impl Unheld {
 /// `lib` with technique `name` given one open function more, listing no API to run in, so its code
 /// offers no placement (an open function runs where its callers do: no API has code for all of
 /// them).
-pub fn unplaceable(lib: &Library, name: &str) -> Library {
+pub fn unplaceable(lib: &Bench, name: &str) -> Bench {
     let mut c = lib.node(name).expect("listed");
     c.functions.push(mr_core::FnDecl { pure: false, ..mr_core::FnDecl::new("planted_nowhere", mr_core::Domain::Open) });
     with(lib, name, c)
@@ -1081,7 +1131,7 @@ fn alias_port(p: &mut mr_core::Port, from: &'static str, to: &'static str) {
 /// engines holding words. With the API's own name and that of the copy.
 pub fn twice() -> (Library, &'static str, &'static str) {
     let mut lib = mr_parts::library();
-    let from = mr_parts::planted::apis(&lib).1;
+    let from = planted::apis(&lib).1;
     let decl = lib.apis().iter().find(|(n, _)| *n == from).expect("listed").1.clone();
     let to: &'static str = Box::leak(format!("{from}-again").into_boxed_str());
     for c in lib.nodes_mut().iter_mut() {
@@ -1137,7 +1187,7 @@ pub fn formless(lib: &Library) -> (&'static str, &'static str, Library, Library)
     fn stated() -> mr_core::NodeType {
         mr_core::NodeType { fields: &[mr_core::MetaField::IS_REFERENCE], ..ty() }
     }
-    let native = mr_parts::planted::apis(lib).0;
+    let native = planted::apis(lib).0;
     let node = || {
         let new = mr_core::instance_maker(|_| -> Box<dyn mr_core::DynInstance> { panic!("planted: never made") });
         let give = mr_core::FnDecl {
@@ -1230,7 +1280,7 @@ pub fn knobbed(g: &BuiltPipeline, knobs: &[(&str, &str, f64)]) -> BuiltPipeline 
 /// `(input, setting, value)` of `settings` set first on the input the feeder feeds; `None` where
 /// a device `g` needs cannot be opened.
 pub fn images(g: &BuiltPipeline, settings: &[(&str, &str, f64)], s: [u32; 2], count: usize) -> Option<Vec<Image>> {
-    let mut p = match CompiledPipeline::compile(g, &mr_parts::library()).map(fed) {
+    let mut p = match CompiledPipeline::compile(g, &library()).map(fed) {
         Ok(p) => p,
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");

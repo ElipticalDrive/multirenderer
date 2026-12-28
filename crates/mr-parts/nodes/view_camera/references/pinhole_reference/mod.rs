@@ -1,8 +1,6 @@
 //! The reference of cameras made of camera data: a pinhole at the eye looking at the target (y up), with
 //! the camera data's field of view and lens shift,
 //! written for clarity in `f64`, each ray rounded to `f32` last.
-mod known;
-
 use std::sync::Arc;
 
 use crate::edges::{
@@ -85,7 +83,6 @@ pub fn node() -> Node {
     NodeInstance::node("scalar", Node {
         inputs: vec![camera_data::port(In::view)],
         outputs: vec![camera::port(Out::camera)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(new))
     })
 }

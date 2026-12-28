@@ -7,8 +7,6 @@
 //! medium keeps plus what it adds, as the node giving them says. Without the feature `media` the
 //! colour as it is. A ray meeting an edge of cells exactly (the corner case [`EDGE`]) meets the
 //! cells of the side it is cast on all along, or is answered on any.
-mod known;
-
 use crate::edges::{
     camera::{Camera, EDGE},
     media_reach::MediaReach,
@@ -109,7 +107,6 @@ pub fn node() -> Node {
         outputs: vec![medium::colour()],
         own: medium::own(),
         knobs: vec![medium::cells_knob(64.0), EDGE.knob(0.0), ray_query::rank_knob(0.0)],
-        known: mr_core::known_maker(known::answers),
         cases: mr_core::Cases { covers: vec![mr_core::Covers::of(EDGE)], rank: Some(ray_query::RANK), ..Default::default() },
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { follows: Follows::of(k), any_side: k.get("ray_through_cell_edge") > 0.0, rank: k.get("rank") as usize })),

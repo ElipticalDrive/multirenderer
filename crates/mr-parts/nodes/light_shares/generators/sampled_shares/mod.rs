@@ -11,8 +11,6 @@
 //! feature `transparency` the surfaces a ray meets are listed, up to `layers` of them, and the
 //! ray brings the product in f64 of the shares they let through, refined by their textures with
 //! the feature `textures`; without it every surface stops a ray.
-mod known;
-
 use crate::edges::{
     light_reach::LightReach,
     light_share::{self, Shares},
@@ -104,7 +102,6 @@ pub fn reference() -> Node {
             light_share::port(crate::truth::Out::truth).gives(light_share::COLOUR).truth_of(Out::share),
         ],
         knobs: vec![knobs::soft_shadows::rays(8.0), layers_knob(8.0)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance {
                 rays: (k.get("rays") as u32).clamp(1, MOST),
@@ -117,7 +114,7 @@ pub fn reference() -> Node {
     }))
 }
 
-/// The generator the type lists: the reference's contract alone, so that its known answers vouch
+/// The generator that feeds the type: the reference's contract alone, so that its known answers vouch
 /// for what it feeds.
 pub fn node() -> Node {
     let mut node = reference();

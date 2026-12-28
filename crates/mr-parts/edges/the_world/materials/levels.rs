@@ -370,7 +370,6 @@ pub fn output(role: impl Role) -> Port {
     ))
         .stored(Stored { types: TYPES, fields: FIELDS, checks: Some(&[LAID]), ..Stored::new(1, upload, download) })
         .code("wgsl", FOOTPRINT_WGSL)
-        .generators(&["texture_levels"])
 }
 
 fn upload(v: &mr_core::Value) -> Vec<u32> {

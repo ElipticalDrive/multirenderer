@@ -45,10 +45,10 @@ impl Run {
 
     /// [`Run::new`] compiled with `options`, skipping what did not change on or off.
     fn with(pipeline: &str, options: Options, skips: bool) -> Option<Run> {
-        let g = asking(&mr_testing::pipeline(pipeline), &mr_parts::library(), skips);
+        let g = asking(&mr_testing::pipeline(pipeline), &mr_testing::library(), skips);
         // Built code in place from the first run: no build swapped in between runs.
         let wait = Options { ..options };
-        let mut p = match CompiledPipeline::compile_with(&g, &mr_parts::library(), wait) {
+        let mut p = match CompiledPipeline::compile_with(&g, &mr_testing::library(), wait) {
             Ok(p) => p,
             Err(e) if unopened(&e) => {
                 eprintln!("SKIPPED {pipeline}: {e:?}");
@@ -258,7 +258,7 @@ fn runs_when_the_view_moves(reading: bool) -> usize {
         faces.instance().read(In::view, view);
         s.output(faces.faces).named("faces");
     });
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     let mut c = lib.node("exposed_faces").unwrap();
     c.inputs.extend(lib.node("pinhole_camera").unwrap().inputs.into_iter().filter(|p| p.name == "view"));
     if reading {
@@ -417,7 +417,7 @@ const NEED_THEIR_STATE: &[(&str, &str)] = &[
 fn a_state_made_of_a_value_given_whole_is_not_made_again_while_it_stands() {
     let _keep = mr_core::Keep::new();
     // What feeds a node may be a generator, which stands in a pipeline as a technique.
-    let shipped = mr_parts::library();
+    let shipped = mr_testing::library().into_library();
     let lib = shipped.nodes().iter().fold(shipped.clone(), |lib, (name, make)| with(&lib, name, make()));
     let (mut shown, mut again, mut left) = (0, vec![], vec![]);
     for (name, make) in lib.nodes() {
@@ -497,7 +497,7 @@ fn written_every_run(c: &Node) -> Node {
     });
     let new = c.new.clone();
     c.new = mr_core::instance_maker(move |k| {
-        mr_parts::planted::around(new(k), move |inner, f, io| if f != last { inner.call(f, io) })
+        mr_testing::planted::around(new(k), move |inner, f, io| if f != last { inner.call(f, io) })
     });
     c
 }
@@ -608,7 +608,7 @@ fn differs(skipping: &Given, all: &Given) -> Option<usize> {
 #[test]
 fn a_function_folding_changes_gives_the_same_not_run_over_an_empty_one() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let (mut shown, mut alone, mut wrong) = (0, 0, vec![]);
     let folding: Vec<(&str, Node)> = lib.nodes().iter().map(|(name, make)| (*name, make())).filter(|c| !folds(&c.1).is_empty()).collect();
     let on_host = folding.iter().find(|(_, c)| c.functions.iter().all(|f| f.apis == ["scalar"])).expect("one whose state is on the host");
@@ -660,7 +660,7 @@ impl DynInstance for Counting {
 #[test]
 fn a_function_counting_its_runs_planted_as_pure_is_found() {
     let _keep = mr_core::Keep::new();
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     let mut c = lib.node("exposed_faces").unwrap();
     let faces = c.outputs[0].stored.unwrap();
     c.new = mr_core::instance_maker(move |_| Box::new(Counting(0, faces)));
@@ -869,7 +869,7 @@ fn a_storage_lets_go_of_the_cells_that_left() {
     const THREADS: usize = 8;
     let _keep = mr_core::Keep::new();
     // What feeds a node may be a generator, which stands in a pipeline as a technique.
-    let shipped = mr_parts::library();
+    let shipped = mr_testing::library().into_library();
     let lib = shipped.nodes().iter().fold(shipped.clone(), |lib, (name, make)| with(&lib, name, make()));
     let judged = |(name, make): &(&'static str, mr_core::MakeNode)| {
         let c = make();
@@ -903,7 +903,7 @@ fn a_storage_lets_go_of_the_cells_that_left() {
 #[test]
 fn a_node_holding_more_with_every_change_is_found() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let c = lib.node("exposed_faces").unwrap();
     assert!(keeps_changes(&lib, "exposed_faces", &c));
     let of = c.new.clone();
@@ -924,7 +924,7 @@ fn a_node_holding_more_with_every_change_is_found() {
 /// Every node given back what it kept on disk answers as when it makes that anew.
 #[test]
 fn a_node_given_back_what_it_kept_answers_as_made_anew() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let wrong: Vec<String> = lib.made().parts.iter().filter_map(|p| scoring::given_back(&lib, p.name, &p.node).err()).collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

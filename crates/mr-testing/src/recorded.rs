@@ -58,9 +58,9 @@ impl Backend for Recording {
     }
 }
 
-/// The library, every API's back end recording the sources it builds into `sources`.
+/// The library with its probes, every API's back end recording the sources it builds into `sources`.
 pub fn library(sources: &Sources) -> Library {
-    recording(mr_parts::library(), sources, |_| true)
+    recording(crate::library().into_library(), sources, |_| true)
 }
 
 /// `lib`, the back ends of its APIs `which` takes recording the sources they build into

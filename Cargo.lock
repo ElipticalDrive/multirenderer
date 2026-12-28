@@ -1973,7 +1973,6 @@ dependencies = [
  "mr-box",
  "mr-core",
  "mr-macros",
- "mr-parts",
  "mr-seeded",
  "mr-testing",
  "naga",
@@ -1994,8 +1993,10 @@ name = "mr-testing"
 version = "0.1.0"
 dependencies = [
  "mr-core",
+ "mr-macros",
  "mr-parts",
  "mr-seeded",
+ "serde_json",
 ]
 
 [[package]]

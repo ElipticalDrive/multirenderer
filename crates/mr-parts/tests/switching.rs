@@ -27,7 +27,7 @@ use mr_core::{
 };
 use mr_core::pipeline::{Gate, NodeInstance, Output, Part as _, Pipeline, Timing};
 use mr_parts::passed;
-use mr_parts::planted;
+use mr_testing::planted;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use mr_testing::{built, set_field};
@@ -333,7 +333,7 @@ fn words(name: &'static str) -> Port {
 
 /// The native API and one holding words, of the library.
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 fn first(io: &Io, input: In) -> u32 {
@@ -892,7 +892,7 @@ const FEW: [u32; 2] = [4, 3];
 
 /// Over the image 1 where made with `shine`, else 0, by a feature bringing no input.
 fn flagging() -> Node {
-    const CODE: &str = "$with shine\nmr_parts::planted::asked::{Asked::<1>::asked}\n$else\nmr_parts::planted::asked::{Asked::<0>::asked}\n$end\n";
+    const CODE: &str = "$with shine\nmr_testing::planted::asked::{Asked::<1>::asked}\n$else\nmr_testing::planted::asked::{Asked::<0>::asked}\n$end\n";
     let f = FEATURES[0];
     let new = mr_core::instance_maker(move |k| Box::new(planted::asked::Asker(u32::from(k.with(f.name)))));
     let inputs = vec![planted::list("size", apis()), bag("x").reads_with("more", f), Port { name: "view", ..glance(0) }.reads(f.name)];

@@ -7,7 +7,6 @@
 //! (`ray_query::panes::exactly`). Beside it the truth those few rays estimate: the same share over
 //! every direction of the surface's side ([`directions::about`], as dense as the cosine to its
 //! orientation), each ray as long in the world as a diagonal's.
-mod known;
 #[cfg(test)]
 #[path = "../../tests/openness_reference.rs"]
 mod tests;
@@ -96,7 +95,6 @@ pub fn node() -> Node {
         inputs: sky_opennesses::ports(),
         outputs: vec![sky_openness::port(Out::openness), sky_openness::port(crate::truth::Out::truth).truth_of(Out::openness)],
         knobs: vec![knobs::occlusion_rays::occlusion_rays(4.0), knobs::occlusion_rays::reach(2.0), layers_knob(8.0)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance {
                 rays: (k.get("occlusion_rays") as u32).clamp(1, 8),

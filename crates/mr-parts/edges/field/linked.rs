@@ -3,8 +3,8 @@
 //! reaches mr-testing, which the unit tests may not (`tests/one_library.rs`).
 use mr_core::pipeline::Part as _;
 use mr_core::{Access, CompiledPipeline, Domain, FnDecl, Node, Options, OutputRole as _, Read, Role as _};
-use mr_parts::edges::field::planted as sorted;
-use mr_parts::planted::{self, once};
+use mr_testing::edges::field::planted as sorted;
+use mr_testing::planted::{self, once};
 use mr_testing::built;
 
 mr_core::roles! { in { } out { set } }

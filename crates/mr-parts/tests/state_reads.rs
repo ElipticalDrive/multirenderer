@@ -8,13 +8,14 @@
 //! state its node instance builds unsaid leaves that state not kept up, as nothing says it reads
 //! it, so the world is never shown: a planted one does, and is refused naming its node and
 //! function.
+use mr_core::scoring::Bench;
 use mr_core::known::StateReads;
 use mr_core::{
     Node, Domain, DynInstance, FnDecl, BuiltPipeline, Io, Library, OutputRole, Port, Read, Stored,
     Write, scoring, known,
 };
 use mr_parts::image::Image;
-use mr_parts::planted::changing;
+use mr_testing::planted::changing;
 
 mr_core::roles! { out { out } }
 
@@ -60,9 +61,9 @@ fn counter(declares: bool, reads_it: bool) -> Node {
     }
 }
 
-/// [`known::undeclared_state_reads`] on the reads of `c`'s known answers.
+/// [`known::undeclared_state_reads`] of `c`, which has no known answers.
 fn on_known(c: &Node) -> Result<StateReads, String> {
-    known::undeclared_state_reads(&mr_parts::library(), c, &known::known_reads(c), &|_, _| None)
+    known::undeclared_state_reads(&mr_testing::library(), c, &known::known_reads(c, &known::known_maker(Vec::new)), &|_, _| None)
 }
 
 #[test]
@@ -94,11 +95,11 @@ fn a_node_without_known_answers_is_run_on_generated_inputs() {
     let lib = changing::library();
     let c = with_input(&changing::source());
     assert_eq!(on_known(&c), Ok(StateReads::NotCovered("`tick` declare no read of its state, and no reads are given to run them on".into())));
-    let why = scoring::state_reads(&lib, &c).expect_err("caught on generated inputs");
+    let why = scoring::state_reads(&lib, "planted", &c).expect_err("caught on generated inputs");
     assert!(why.contains("`tick`"), "{why}");
     let mut alone = counter(false, true);
     alone.inputs = vec![numbers()];
-    let not = scoring::state_reads(&lib, &alone);
+    let not = scoring::state_reads(&lib, "planted", &alone);
     assert!(matches!(&not, Ok(StateReads::NotCovered(why)) if why.contains("no generator")), "{not:?}");
 }
 
@@ -151,8 +152,8 @@ impl DynInstance for Elsewhere {
 /// function in question is such is named not covered.
 #[test]
 fn a_function_without_native_code_is_passed_over() {
-    let lib = mr_parts::library();
-    let device = mr_parts::planted::apis(&lib).1;
+    let lib = mr_testing::library();
+    let device = mr_testing::planted::apis(&lib).1;
     let mut c = counter(false, false);
     c.outputs.push(Port { name: "asked", ..numbers() });
     c.functions.push(FnDecl {
@@ -162,11 +163,11 @@ fn a_function_without_native_code_is_passed_over() {
         ..FnDecl::new("asked", Domain::Once)
     });
     c.new = mr_core::instance_maker(|_| Box::new(Elsewhere(0)));
-    assert_eq!(scoring::state_reads(&lib, &c), Ok(StateReads::Compared { runs: 1 }));
+    assert_eq!(scoring::state_reads(&lib, "planted", &c), Ok(StateReads::Compared { runs: 1 }));
     c.functions[1].reads.clear();
-    assert_eq!(scoring::state_reads(&lib, &c), Ok(StateReads::Compared { runs: 1 }), "one in question passed over");
+    assert_eq!(scoring::state_reads(&lib, "planted", &c), Ok(StateReads::Compared { runs: 1 }), "one in question passed over");
     c.functions[0].apis = vec![device];
-    let not = scoring::state_reads(&lib, &c);
+    let not = scoring::state_reads(&lib, "planted", &c);
     assert!(matches!(&not, Ok(StateReads::NotCovered(why)) if why.contains("no native API")), "{not:?}");
 }
 
@@ -188,7 +189,7 @@ fn open_reader(lib: &Library, g: &BuiltPipeline) -> (&'static str, usize) {
 }
 
 /// `lib` with function `f` of node `name` declaring no read of its state.
-fn unsaid(lib: &Library, name: &'static str, f: usize) -> Library {
+fn unsaid(lib: &Bench, name: &'static str, f: usize) -> Bench {
     let mut lib = lib.clone();
     for (_, make) in lib.nodes_mut().iter_mut().filter(|(n, _)| *n == name) {
         let original = make.clone();
@@ -216,7 +217,7 @@ fn edited(lib: &Library, g: &BuiltPipeline) -> Vec<Image> {
 /// shown; the check of state reads refuses it, naming the node and the function.
 #[test]
 fn an_open_function_reading_its_state_unsaid_shows_no_world_and_is_refused() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let g = mr_testing::pipeline("spine walk=brute_walk");
     let (name, f) = open_reader(&lib, &g);
     let planted = unsaid(&lib, name, f);
@@ -228,7 +229,7 @@ fn an_open_function_reading_its_state_unsaid_shows_no_world_and_is_refused() {
         assert!(b.matching(g) < 0.9, "run {i}: the planted {name} shows the world");
     }
     let function = lib.node(name).unwrap().functions[f].name;
-    let declared = scoring::state_reads(&lib, &lib.node(name).unwrap());
+    let declared = scoring::state_reads(&lib, name, &lib.node(name).unwrap());
     assert!(declared.is_ok(), "{name} as it is: {declared:?}");
     let all = scoring::undeclared_state_reads(&planted);
     let (_, why) = all.iter().find(|(n, _)| *n == name).expect("checked");
@@ -241,7 +242,7 @@ const LEFT_OUT: &[(&str, &str)] = &[];
 
 #[test]
 fn every_node_of_the_library_declares_the_state_it_reads() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     assert!(lib.nodes().len() > 10);
     let all = scoring::undeclared_state_reads(&lib);
     for (name, r) in &all {

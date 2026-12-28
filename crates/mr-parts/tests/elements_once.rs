@@ -1,6 +1,6 @@
 //! A caller of open functions over `Domain::Once` (one call a run, no index), with planted
 //! nodes defined here (their node instance objects and element functions in
-//! `mr_parts::planted::once`): a table giving `pick(k) = 7 k + 3`, and a caller returning
+//! `mr_testing::planted::once`): a table giving `pick(k) = 7 k + 3`, and a caller returning
 //! `pick(5) + pick(7)`. On the CPU apart (the table's value called at run time through its
 //! dynamic code) and fused (the caller built with the table's own value compiled in, calling
 //! none through the dynamic code), and on the GPU apart and fused: each run's value is the one
@@ -21,7 +21,7 @@ use mr_core::{
     OutputRole, Port, CompiledPipeline, Read, Write,
 };
 use mr_parts::passed;
-use mr_parts::planted::{self, once};
+use mr_testing::planted::{self, once};
 use mr_testing::{built, placed};
 use mr_core::pipeline::Part as _;
 
@@ -40,7 +40,7 @@ fn direct() -> u32 {
 }
 
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 fn list(name: &'static str) -> Port {

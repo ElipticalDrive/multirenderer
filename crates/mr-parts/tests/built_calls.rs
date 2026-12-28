@@ -8,8 +8,9 @@
 //!
 //! `scalar_calls` holds the same of the pipelines of the checks, the generators among their node
 //! instances, and takes minutes.
+use mr_core::scoring::Bench;
 use mr_core::sample::sample_from;
-use mr_core::{ApiDecl, Backend, Bind, Built, BuiltPipeline, CompiledPipeline, Invalid, Library, Options, Plan, Why};
+use mr_core::{ApiDecl, Backend, Bind, Built, BuiltPipeline, CompiledPipeline, Invalid, Options, Plan, Why};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -47,10 +48,10 @@ fn on_the_host(mut g: BuiltPipeline) -> BuiltPipeline {
 #[test]
 fn every_function_is_called_as_its_author_wrote_it() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let backend = mr_testing::fusing_backend(&lib).expect("a native API that fuses");
     let asked = Asked::default();
-    let noting: Library = {
+    let noting: Bench = {
         let mut lib = lib.clone();
         let fuses = |a: &&mut (&'static str, ApiDecl)| a.1.facts.native && a.1.facts.fuses;
         for (_, api) in lib.apis_mut().iter_mut().filter(fuses) {

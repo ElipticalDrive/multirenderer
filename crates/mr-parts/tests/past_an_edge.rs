@@ -27,7 +27,7 @@ fn library() -> Library {
             let (origin, dir) = ([-1.0 - 7.0 * U, 1.0 - 1025.0 / 16777216.0, -1.0 - 2.0 * U], [1.0, 1.0 / 32768.0, 1.0]);
             let mut instance = new(k);
             instance.take_words(vec![[origin, dir, [0.0; 3], [0.0; 3]].concat().into_iter().chain([0.0; 2]).map(f32::to_bits).collect()]);
-            mr_testing::around::dropping(instance, |f, _| f == 0)
+            mr_testing::losing::dropping(instance, |f, _| f == 0)
         }),
         // Not its scalar code, made for its own node.
         code: c.code.iter().copied().filter(|(api, _)| *api != "scalar").collect(),

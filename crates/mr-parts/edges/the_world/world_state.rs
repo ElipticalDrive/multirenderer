@@ -257,7 +257,6 @@ pub fn port(role: impl Role) -> Port {
         .stored(Stored { fields: FIELDS, shared: Some("u32"), checks: Some(&[STATED]), ..Stored::new(1, up, down) })
         .changes(newest)
         .together(together)
-        .generators(&["picked_states", "random_state"])
 }
 
 /// What a state says of one cell, as a probe stores it: the same however its boxes are cut and

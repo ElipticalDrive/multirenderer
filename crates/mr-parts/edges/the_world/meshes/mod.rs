@@ -230,7 +230,7 @@ fn variant(held: PartBits) -> Port {
 /// A port carrying mesh changes (as declared: holding no part). What its receivers say back is a
 /// [`world_state`](super::world_state).
 pub fn port(role: impl Role) -> Port {
-    Port { name: role.name(), ..variant(0) }.generators(&["picked_meshes", "random_meshes"])
+    Port { name: role.name(), ..variant(0) }
 }
 
 /// The mesh and the placements a world stating `W` of its own gives, as changes; asked of one stating

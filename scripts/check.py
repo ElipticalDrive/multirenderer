@@ -30,8 +30,8 @@ Default: spec layout build clippy test. `layout`: the lint of where everything l
 (`scripts/spec.py`), and of the scripts beside it over made cases (`--self-check`), the skeletons of
 `scripts/new_node.py` built too where the change touches what makes them (`SKELETONS`). `build`: the workspace and its tests in the `verify` profile
 (optimised, debug assertions and overflow checks on), warnings count as failures. `clippy`:
-clippy over the workspace, then over the program alone, without the parts planted for tests, every
-warning a failure. Clippy brings the cross-check of one Windows
+clippy over the workspace, then over the program alone, without what only the tests' dependencies
+bring, every warning a failure. Clippy brings the cross-check of one Windows
 target with it (code gated by platform is otherwise seen by CI alone), begun beside clippy where
 memory allows. `test`: the workspace's tests in the
 `verify` profile, the binding tests among them, each test file (a module of its crate's one test
@@ -39,7 +39,7 @@ target) in processes of its own; `test FILE...` only those test files, `FILE::TE
 `test edits spine` for `crates/*/tests/{edits,spine}.rs`), for a step's own tests; a name may
 carry its directory and `.rs` (dropped), one matching no test file of the workspace is an
 error before anything is built, and a run of names in which no test ran fails. `release`:
-the release build of the program, no part planted for tests in it. `windows`: zero-warning
+the release build of the program. `windows`: zero-warning
 cross-checks for both Windows targets (installed by `rust-toolchain.toml`) when named (or by `all`). `all`: everything. `one NAME...`: the
 nodes named alone, side by side, each by its own test (`nodes::NAME`, of tests/nodes.rs), the one the whole run
 runs: the procedure its JSON names, of its node type's `tests/`, which holds it to its known answers and to its
@@ -61,8 +61,8 @@ once all of it passed (`--no-record`: not; a worse one too, the record's diff sh
 of a node whose JSON states no loss (`Node::loss`; the test says
 `unstated loss:`) printed loudly, last. Nothing is built after the tests' own build: that is what
 `target/verify` holds then.
-`records`: the scan of the score records against what the checks give now, by the binary built
-with the feature `planted` as the tests build the library, every node checked: each node whose record lacks keys its checks
+`records`: the scan of the score records against what the checks give now, by the binary, every
+node checked: each node whose record lacks keys its checks
 give now (`no record yet`), and each failure of the guard (failed, gone, comparing less than
 recorded, or on fewer elements than now, so on older inputs), per node; it fails on any (record anew: `node NAME`; a gone key or one
 comparing less: `multirenderer scores record NAME`). Worse scores are said and fail nothing.
@@ -119,7 +119,7 @@ release = ends.keep()
 if sys.argv[1:2] == ["ends"]:
     sys.exit(ends.main(sys.argv[2:], __file__))
 # What cargo builds for the program as it is shipped: it and the crates it is made of, not the
-# whole workspace, whose mr-testing asks for the parts planted for tests.
+# whole workspace, whose tests ask more of the crates outside it.
 PROGRAM = ["-p", "multirenderer"]
 logs = ROOT / "target" / "logs"
 logs.mkdir(parents=True, exist_ok=True)
@@ -335,19 +335,19 @@ def place(names, waits_for, at=None, available=available_gb, say=print, shared=F
             time.sleep(1)
 
 
-# `target/verify` holds one library of a name, whatever features it was built with: the program's own
-# build puts the one without the parts planted for tests there, and a test process started then
-# dies of an undefined symbol. All else built there is of the whole workspace: one library.
+# `target/verify` holds one library of a name, whatever features the crates outside it were built with:
+# the program's own build puts the one without what the tests ask of them there, and a test process
+# started then dies of an undefined symbol. All else built there is of the whole workspace: one library.
 LIBRARY = [("library.lock", 0)]
 
 
 def library_kept():
     """Keeps the tests' library in `target/verify` until closed; any number of runs at once."""
-    return place(LIBRARY, "this tree's build of the program without the planted parts", ROOT / "target", shared=True)
+    return place(LIBRARY, "this tree's build of the program alone", ROOT / "target", shared=True)
 
 
 def program_left():
-    """Leaves the program without the parts planted for tests in `target/verify`, once no test of
+    """Leaves the program as built alone in `target/verify`, once no test of
     this tree runs. Not in a worktree: the tests' build left a program there that starts."""
     if (ROOT / ".git").is_dir():
         with place(LIBRARY, "the tests running in this tree, whose library the program's build replaces", ROOT / "target"):
@@ -1099,12 +1099,9 @@ def panicked(t):
         print("  " + "\n  ".join(l[:400] for l in lines[:12]) + ("\n  ..." if len(lines) > 12 else ""))
 
 
-def planted():
-    """The binary built again with the `planted` feature, as the tests build the library: its
-    records then hold the keys the tests compare (hits state a planted part `mark` there, so
-    each technique giving hits has variants a plain build has not). True if it failed."""
-    s, t = cargo(["build", "-q", "--workspace", "--profile", "verify", "--features", "mr-parts/planted"],
-                 logs / "test-rebuild.log")
+def rebuilt():
+    """The binary built again, of the whole workspace as the tests' libraries are. True if it failed."""
+    s, t = cargo(["build", "-q", "--workspace", "--profile", "verify"], logs / "test-rebuild.log")
     return s != 0 and compiled("rebuild", s, t)
 
 
@@ -1163,7 +1160,7 @@ def scan_self_check():
 def records_scan():
     """`records` (see the doc); the exit status."""
     with library_kept():
-        if planted():
+        if rebuilt():
             return 1
         r = subprocess.run([str(ROOT / "target/verify/multirenderer"), "scores"], cwd=ROOT, capture_output=True, text=True)
     (logs / "records-scan.log").write_text(r.stdout + r.stderr)
@@ -1402,8 +1399,8 @@ def step(w):
     elif w == "clippy":
         s, t = cargo(["clippy", "--workspace", "--all-targets", "--message-format=short", "--", "-D", "warnings"], logs / "clippy.log")
         rc |= compiled("clippy", s, t)
-        # The program alone: beside the tests, the library holds the parts planted for them, so a
-        # crate of the program naming one passes above and fails only as shipped.
+        # The program alone: beside the tests, a crate outside it has the features they ask for, so
+        # a crate of the program needing one passes above and fails only as shipped.
         s, t = cargo(["clippy", *PROGRAM, "--message-format=short", "--", "-D", "warnings"], logs / "clippy-program.log")
         rc |= compiled("clippy of the program", s, t)
     elif w == "test":

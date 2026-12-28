@@ -10,8 +10,6 @@
 //! point moved off the face; summed and multiplied in f64, and rounded once. Where the pixel's ray
 //! meets an edge of cells exactly (the corner case [`EDGE`]) the hit point lies on it, and what is
 //! asked there is asked on the side the ray is cast, or on any.
-mod known;
-
 use crate::edges::{
     arriving_light::Arriving,
     camera::{Camera, EDGE},
@@ -135,7 +133,6 @@ pub fn node() -> Node {
         outputs: vec![lit_shading::colour().sized(In::view.extent(&camera_data::PIXELS))],
         own: lit_shading::own(),
         knobs: vec![layers_knob(8.0), EDGE.knob(0.0), ray_query::rank_knob(0.0)],
-        known: mr_core::known_maker(known::answers),
         cases: mr_core::Cases { covers: vec![mr_core::Covers::of(EDGE)], rank: Some(ray_query::RANK), ..Default::default() },
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance {

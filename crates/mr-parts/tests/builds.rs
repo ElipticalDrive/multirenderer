@@ -15,7 +15,8 @@
 //! where no other process changes a library or a build. Names no node and no API of the parts.
 use mr_testing::{built, run_at, placed, pipeline};
 use mr_parts::passed;
-use mr_parts::{Fed, planted};
+use mr_parts::{Fed};
+use mr_testing::planted;
 use mr_parts::libraries::{Running, made_of, running};
 use std::env::consts::{DLL_EXTENSION, DLL_SUFFIX};
 use std::fs;

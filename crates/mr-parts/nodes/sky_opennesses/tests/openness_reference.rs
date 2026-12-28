@@ -1,11 +1,12 @@
 //! A technique for openness is scored against the openness itself: one whose rays all go to one
 //! side is exact by the contract of a reference casting the same ones, and further from its truth
 //! than one casting the rays of the reference as it is; and eight of those are nearer it than four.
+use crate::checks::nodes::sky_opennesses::references::openness_reference::known;
 use crate::edges::{
     ray_query::{self, Finds, Plain, RayQuery},
     sky_openness::{self, Openness},
 };
-use crate::planted::around;
+use crate::around::around;
 use mr_core::scoring::{Sampling, TRUTH, check};
 use mr_core::{Node, Departs, Ray};
 
@@ -43,7 +44,7 @@ fn own() -> &'static str {
 /// own; trusted by the known answers of its truth, those of its contract being its own rays'.
 fn sided() -> Node {
     let made = whole();
-    let (new, known) = (made.new.clone(), made.known.clone());
+    let new = made.new.clone();
     Node {
         code: vec![],
         new: mr_core::instance_maker(move |k| {
@@ -56,20 +57,24 @@ fn sided() -> Node {
                 _ => inner.call(function, io),
             })
         }),
-        known: mr_core::known_maker(move || known().into_iter().filter(|k| k.runs.iter().all(|f| f.expect[0].is_none())).collect()),
         ..made
     }
+}
+
+/// The known answers of [`sided`]: those saying nothing of the contract, whose rays are its own.
+fn answers_of_the_truth() -> Vec<mr_core::known::Known> {
+    known::answers().into_iter().filter(|k| k.runs.iter().all(|f| f.expect[0].is_none())).collect()
 }
 
 /// Of the points, the share a technique casting the rays of the contract of `reference` answers
 /// less than half or more than twice the truth, with four rays (the default) and with eight; it is
 /// exact by that contract. With its scores as recorded, at four.
-fn far(reference: fn() -> Node) -> ([f64; 2], Vec<mr_core::guard::Recorded>) {
-    let mut lib = crate::library();
+fn far(reference: fn() -> Node, known: fn() -> Vec<mr_core::known::Known>) -> ([f64; 2], Vec<mr_core::guard::Recorded>) {
+    let mut lib = crate::checks::library().knowing(own(), known);
     let (_, make) = lib.nodes_mut().iter_mut().find(|(n, _)| *n == own()).expect("in the library");
     *make = mr_core::node_maker(reference);
     lib.nodes_mut().push(("a_planted_technique", mr_core::node_maker(move || {
-        let mut c = Node { meta: &[], tested: Some(own()), known: mr_core::known_maker(Vec::new), code: vec![], ..reference() };
+        let mut c = Node { meta: &[], tested: Some(own()), code: vec![], ..reference() };
         c.outputs.truncate(1);
         c.functions.truncate(1);
         c
@@ -90,8 +95,8 @@ fn far(reference: fn() -> Node) -> ([f64; 2], Vec<mr_core::guard::Recorded>) {
 #[test]
 fn rays_to_one_side_are_further_from_the_true_openness() {
     let (([own, eight], recorded), ([wrong, _], sided)) = std::thread::scope(|s| {
-        let own = s.spawn(|| far(whole));
-        let wrong = far(sided);
+        let own = s.spawn(|| far(whole, known::answers));
+        let wrong = far(sided, answers_of_the_truth);
         (own.join().expect("scored"), wrong)
     });
     assert!(own > 0.0 && wrong > 1.4 * own, "far from the truth: by its own rays {own}, by those to one side {wrong}");
@@ -122,7 +127,7 @@ fn rays_to_one_side_are_further_from_the_true_openness() {
 /// Made without some of its features, the node gives the answers of the rest.
 #[test]
 fn each_feature_left_out_gives_its_answers() {
-    for (without, answers) in [("textures", super::known::untextured()), ("transparency", super::known::opaque())] {
+    for (without, answers) in [("textures", known::untextured()), ("transparency", known::opaque())] {
         let c = super::node();
         let new = c.new.clone();
         let c = Node { new: mr_core::instance_maker(move |k| new(&mr_core::Knobs { without: vec![without], ..k.clone() })), ..c };

@@ -10,14 +10,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use mr_core::{BuiltPipeline, Library};
+use mr_core::BuiltPipeline;
+use mr_core::scoring::Bench;
 use mr_parts::World;
 
 /// What the kinds' things are found in.
 #[derive(Clone)]
 pub struct Seen {
     /// The library: nodes, node types, APIs, and the edge types their ports are of.
-    pub library: Library,
+    pub library: Bench,
     /// The worlds, by name.
     pub worlds: Vec<(&'static str, World)>,
     /// The pipelines, by name.
@@ -27,7 +28,7 @@ pub struct Seen {
 impl Seen {
     /// All that is shipped.
     pub fn shipped() -> Seen {
-        Seen { library: mr_parts::library(), worlds: mr_parts::worlds(), pipelines: crate::shipped() }
+        Seen { library: crate::library(), worlds: mr_parts::worlds(), pipelines: crate::shipped() }
     }
 }
 
@@ -274,7 +275,7 @@ fn runs(test: &str) -> bool {
 
 /// Whether `at` is a test procedure every node type shares, and the one some node names calls it.
 fn called(at: &str) -> bool {
-    let (shared, named): (Vec<&mr_parts::Procedure>, Vec<_>) = mr_parts::PROCEDURES.iter().partition(|p| p.of.is_empty());
+    let (shared, named): (Vec<&crate::Procedure>, Vec<_>) = crate::PROCEDURES.iter().partition(|p| p.of.is_empty());
     let call = format!("{}::test(", at.rsplit('/').next().unwrap_or(at));
     let code = |at: &str| read(root().join("crates/mr-parts").join(format!("{at}.rs")));
     shared.iter().any(|p| p.at == at) && named.iter().any(|p| code(p.at).contains(&call))

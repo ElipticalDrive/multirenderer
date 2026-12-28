@@ -4,8 +4,6 @@
 //! of the one in the other, along each side, and the weights of the two sides multiply. The mean is
 //! the exact sum of the weighted colours over the weights' sum, rounded once
 //! ([`rounded`](field::mean::rounded)). A picture of no pixels gives black.
-mod known;
-
 use crate::edges::{camera_data::{self, View}, field};
 use crate::image::Rgb;
 use crate::nodes::resampled::{In, Out};
@@ -40,7 +38,6 @@ pub fn node() -> Node {
     NodeInstance::node("scalar", Node {
         inputs: crate::nodes::resampled::inputs(),
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::to.extent(&camera_data::PIXELS))],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
     })
 }

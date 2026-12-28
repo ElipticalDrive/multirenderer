@@ -3,8 +3,6 @@
 //! strength at the point is fainter than the view lets count, or where the surface does not look
 //! towards it; else its strength times n . d times its share seen from there, each an f32 one as the
 //! lights and the shares state them, summed in f64.
-mod known;
-
 use crate::edges::{
     direct_light::Direct,
     faintest_light::FaintestLight,
@@ -61,7 +59,6 @@ pub fn node() -> Node {
     crate::featured::by_view(NodeInstance::node("scalar", Node {
         inputs: direct_lights::ports(),
         outputs: vec![direct_lights::direct()],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { coloured: k.with(COLOURED_SHADOWS.name) })))
     }))
 }

@@ -84,7 +84,7 @@ pub struct Rect {
 
 /// The unit square: the corners of a face, in their order, as places on it, and the coordinates
 /// of a face stating none.
-pub(crate) const SQUARE: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+pub const SQUARE: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
 /// The mapping of one face: the texture's number and its corners' coordinates in the texture
 /// (in the order of [`SQUARE`]), made by [`Face::of`].
@@ -392,7 +392,7 @@ impl Textures {
 
     /// [`Textures::packed`], and per datum named in `data` its mapping as `faces` gives the
     /// images': a picture used as data is packed as any other.
-    pub(crate) fn packed_with(pictures: &[Picture], faces: &[[Option<u32>; 6]], data: &[(&str, &[[Option<u32>; 6]])]) -> Textures {
+    pub fn packed_with(pictures: &[Picture], faces: &[[Option<u32>; 6]], data: &[(&str, &[[Option<u32>; 6]])]) -> Textures {
         let mut at = vec![];
         let w = pictures.iter().fold(0, |x, p| {
             at.push(x);

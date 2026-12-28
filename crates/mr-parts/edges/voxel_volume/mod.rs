@@ -9,9 +9,9 @@ use mr_core::{
     ApiType, Category, Cursor, Difference, EdgeFn, Element, Field, Number, OutputRole, Passed, Port, Role, TypeFn,
 };
 
+#[cfg(test)]
+pub mod known;
 pub mod kept;
-#[cfg(feature = "planted")]
-pub mod planted;
 pub(crate) mod stepping;
 
 pub trait VoxelVolume {
@@ -226,9 +226,7 @@ pub fn open(v: &Value) -> &(dyn VoxelVolume + Send + Sync) {
 /// A port carrying a voxel volume. Its empty value: no cell (empty bounds, material 0
 /// everywhere).
 pub fn port(role: impl Role) -> Port {
-    // The grid, with code on every device, offering `empty`; and the cells in an ordered map,
-    // offering no optional function.
-    declared_port(role).generators(&["dense_volume", "cells_volume"])
+    declared_port(role)
 }
 
 /// The type's port as declared, but for its generators, which [`port`] adds.
@@ -409,25 +407,6 @@ impl VoxelVolume for Given {
     fn material(&self, cell: [i32; 3]) -> u16 {
         self.cells.iter().find(|(c, _)| *c == cell).map_or(0, |(_, m)| *m)
     }
-}
-
-/// For known answers: cells asked with the material expected of each; the bounds must hold
-/// every non-empty one (they may be larger).
-pub fn answers(asked: Vec<([i32; 3], u16)>) -> mr_core::known::Expect {
-    mr_core::known::Expect::asked(move |v: &Value| {
-        let (lo, hi) = v.bounds();
-        let mut differ = vec![];
-        for &(cell, want) in &asked {
-            let got = v.material(cell);
-            if got != want {
-                differ.push(format!("cell {cell:?}: material {got}, expected {want}"));
-            }
-            if want != 0 && !(0..3).all(|a| lo[a] <= cell[a] && cell[a] < hi[a]) {
-                differ.push(format!("cell {cell:?} outside the bounds {lo:?}..{hi:?}"));
-            }
-        }
-        differ
-    })
 }
 
 pub fn edge_type() -> crate::EdgeType {

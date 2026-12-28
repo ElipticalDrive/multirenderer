@@ -1,5 +1,5 @@
 //! A planted reader requiring the optional function `empty` of a volume, over a grid, compiled into
-//! the library so that code the scalar API builds can call it (`linked.rs`).
+//! mr-testing so that code the scalar API builds can call it (`linked.rs`).
 use mr_core::{DynInstance, Io};
 
 use super::{Value, VoxelVolume};

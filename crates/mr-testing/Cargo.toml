@@ -5,8 +5,8 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
-# What the crates' tests share: the shipped pipelines read, a pipeline's images at a size. A
-# dev-dependency only, so each test binary links what it uses and none warns of the rest.
+# What the checks are made of: the library with what checks its parts, the shapes planted, and what
+# the crates' tests share. The parts' library names nothing of it.
 
 [lints]
 workspace = true
@@ -14,6 +14,16 @@ workspace = true
 [dependencies]
 mr-core.workspace = true
 mr-seeded.workspace = true
-# The parts planted for tests are named here. A build of the whole workspace so has them in the
-# library; one of the program alone (`cargo build`) has not.
-mr-parts = { workspace = true, features = ["planted"] }
+mr-macros.workspace = true
+mr-parts.workspace = true
+
+[build-dependencies]
+# Reads what the JSON beside a node's code says (../mr-parts/build/nodes.rs).
+serde_json = "1"
+
+[lib]
+# A Rust dylib, as the parts' library is: code built at run time links what is planted here.
+crate-type = ["dylib"]
+# What of a part tests it alone is run in the library's own unit tests.
+test = false
+doctest = false

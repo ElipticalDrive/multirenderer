@@ -51,8 +51,6 @@ impl Element for Tile {
         Field { name: "y1", word: 3, number: Number::U32 },
     ];
     const TYPES: &'static [ApiType] = &[ApiType { api: "wgsl", name: "Tile", decls: WGSL }];
-    /// The whole image cut up, and only the tiles still to ask, some of the image left out.
-    const GENERATORS: &'static [&'static str] = &["image_tiles"];
     #[inline]
     fn write(&self, out: &mut Vec<u32>) {
         out.extend([self.x0, self.y0, self.x1, self.y1]);

@@ -7,7 +7,7 @@
 //! refused.
 use mr_core::{Options, CompiledPipeline};
 use mr_testing::{all_on_gpu, built, compiled, run_stored, link, on_gpu, set_field, pipeline, unopened};
-use mr_parts::parts::{
+use mr_testing::parts::{
     ChangesQuery, ChangesVolume, LightReaches, LightShares, Nodes, QueryHits, ShareSamples, ViewCamera,
     VolumeQuery,
 };
@@ -109,7 +109,7 @@ fn off(got: &[f32], want: &[f32]) -> bool {
 #[test]
 fn a_wall_beyond_the_light_s_reach_shadows_nothing() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let want = hidden(&lib, 2000.0);
     for (technique, gpu) in [(Nodes::LightShares(LightShares::LightRays), false), (Nodes::LightShares(LightShares::LightRays), true)] {
         let of = |reach| shares(&lib, technique, (Some(Nodes::ChangesVolume(ChangesVolume::DenseGrid)), VOLUME, Nodes::VolumeQuery(VolumeQuery::Dda)), reach, gpu);
@@ -124,7 +124,7 @@ fn a_wall_beyond_the_light_s_reach_shadows_nothing() {
 #[test]
 fn the_longest_rays_meet_what_stands_far_and_end() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = lib.made();
     let alike = |of: Nodes| {
         let ty = made.type_name(made.part(of.name()).expect("listed")).expect("typed");
@@ -188,7 +188,7 @@ fn picture(name: &str, fields: &[(&str, f64)], reach: f64, parts: &[(&str, &str)
         all_on_gpu(&mut g);
     }
     let options = Options::default();
-    let p = compiled(&g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{name} {parts:?}: {e:?}"));
+    let p = compiled(&g, &mr_testing::library(), options)?.unwrap_or_else(|e| panic!("{name} {parts:?}: {e:?}"));
     let mut p = fed(p, panes);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.into_iter().map(f32::from_bits).collect())
@@ -252,7 +252,7 @@ fn along_x(g: &mr_core::BuiltPipeline, reach: f64, feed: fn(&str) -> Option<mr_p
     }
     mr_testing::instance_mut(&mut g, "view_reach").knobs.push(("distance".into(), reach));
     let options = Options::default();
-    let p = compiled(&g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
+    let p = compiled(&g, &mr_testing::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
     let mut p = fed(p, feed);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.as_chunks::<3>().0.iter().map(|c| c.map(f32::from_bits)).collect())
@@ -312,7 +312,7 @@ fn a_reach_set_while_running_shows_as_compiled_at_its_value() {
                 if gpu {
                     all_on_gpu(&mut g);
                 }
-                compiled(&g, &mr_parts::library(), Options::default()).map(|p| fed(p.unwrap_or_else(|e| panic!("{holder}: {e:?}")), panes))
+                compiled(&g, &mr_testing::library(), Options::default()).map(|p| fed(p.unwrap_or_else(|e| panic!("{holder}: {e:?}")), panes))
             };
             let (Some(mut set), Some(mut at)) = (made(None), made(Some(near))) else { continue };
             let shown = |p: &mut mr_parts::Fed| mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(p, SCREEN).unwrap());

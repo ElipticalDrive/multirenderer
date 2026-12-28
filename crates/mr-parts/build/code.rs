@@ -11,8 +11,8 @@
 //! of its stem beside it, where it has one; [`source_part`]). Its digest
 //! is of its files' names (relative, joined by `/`) and bytes, a text's line ends `\r\n` read as
 //! `\n`: so two checkouts of the same source agree, on Linux and on Windows, wherever they lie.
-//! Tests (a file named `linked.rs` or ending in `tests.rs`, a directory `tests/`) are no part of
-//! what runs.
+//! What checks a part ([`test`], and a directory of [`CHECKS`]) is no part of what runs; the probes
+//! are, of a library built to be checked ([`Parts::with_probes`]).
 //!
 //! What a part runs: itself, the core, and each part a text of it names, and so on: after each
 //! `crate::` (or `mr_parts::`, as code it makes for elsewhere names the crate), the path, a group
@@ -70,10 +70,20 @@ pub fn compared(bytes: Vec<u8>) -> Vec<u8> {
     }
 }
 
-/// Whether a file of this name is a test: no part of what runs.
+/// Whether a file of this name is of the checks: no part of what runs.
 pub fn test(name: &str) -> bool {
-    name == "linked.rs" || name.ends_with("tests.rs")
+    CHECKING.contains(&name) || name.ends_with("tests.rs")
 }
+
+/// The files checking the part they lie in, by name: its known answers, the cases of its own a node is
+/// checked by, the generators an edge type is fed by, what is planted to test it, and its tests
+/// linked with the library.
+pub const CHECKING: [&str; 5] = ["known.rs", "own_cases.rs", "fed.rs", "planted.rs", "linked.rs"];
+
+/// The directory of a node type holding the nodes made for its checks alone.
+pub const PROBES: &str = "probes";
+/// The directories of a part that are of its checks.
+pub const CHECKS: [&str; 2] = ["tests", PROBES];
 
 /// Every file of `dir` and below it but tests and hidden ones, each named relative to `base`
 /// (joined by `/`), with its bytes as compared.
@@ -81,7 +91,7 @@ fn files(dir: &Path, base: &Path, out: &mut Files) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let (path, name) = (e.path(), e.file_name().to_string_lossy().to_string());
-        if name.starts_with('.') || test(&name) || name == "tests" && path.is_dir() {
+        if name.starts_with('.') || test(&name) || CHECKS.contains(&name.as_str()) && path.is_dir() {
             continue;
         }
         if path.is_dir() {
@@ -190,6 +200,16 @@ impl Parts {
     /// The parts of the crate at `root` (its directories of `kinds`, `src/` and `pipelines/`),
     /// the core at `core`, and the renderer sources `sources` ([`source_part`]).
     pub fn of(root: &Path, kinds: &[&str], core: &Path, sources: &[&Path]) -> Parts {
+        Parts::found(root, kinds, core, sources, &CHECKS)
+    }
+
+    /// Those of the crate at `root` ([`Parts::of`]) and its probes.
+    pub fn with_probes(root: &Path, kinds: &[&str], core: &Path) -> Parts {
+        Parts::found(root, kinds, core, &[], &["tests"])
+    }
+
+    /// The parts, without the nodes of the directories `without` of their types.
+    fn found(root: &Path, kinds: &[&str], core: &Path, sources: &[&Path], without: &[&str]) -> Parts {
         let mut made: Vec<(String, Files)> = vec![];
         let mut one = |name: String, dirs: &[PathBuf], single: &[PathBuf], base: &Path| {
             let mut all = vec![];
@@ -207,7 +227,8 @@ impl Parts {
             for name in names(&root.join(kind), |p| p.join("mod.rs").is_file() || p.join("contract.rs").is_file()) {
                 let dir = root.join(kind).join(&name);
                 one(format!("{kind}/{name}"), std::slice::from_ref(&dir), &[], root);
-                for json in jsons(&dir) {
+                let within = |json: &Path| json.parent().and_then(Path::file_name).is_some_and(|p| without.iter().any(|w| p == *w));
+                for json in jsons(&dir).into_iter().filter(|j| !within(j)) {
                     let own = json.with_extension("");
                     let part = relative(&own, root);
                     one(part.clone(), std::slice::from_ref(&own), &[json.clone(), own.with_extension("rs")], root);
@@ -315,19 +336,30 @@ pub fn names(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<String> {
     names
 }
 
-/// The code `parts` derives, as Rust: `code()` giving the library's (`mr_core::far::Code`: each
-/// part's digest, each node's parts run, the core run by every pipeline, the library built
-/// with `features`), and `PIPELINES_RUN`, per renderer of `pipelines/` by name, the parts the
-/// nodes it defines run.
+/// The code `parts` derives, as Rust: that of its nodes ([`written_nodes`]), and `PIPELINES_RUN`, per
+/// renderer of `pipelines/` by name, the parts the nodes it defines run.
 pub fn written(parts: &Parts, features: &[String]) -> String {
-    let mut digests = String::new();
-    let mut runs = String::new();
     let mut pipelines = String::new();
-    for (name, (digest, _)) in &parts.found {
-        digests.push_str(&format!("        ({name:?}, {digest:?}),\n"));
+    for name in parts.found.keys() {
         if let Some(pipeline) = name.strip_prefix("pipelines/").and_then(|p| p.strip_suffix(".rs")) {
             pipelines.push_str(&format!("    ({pipeline:?}, &{:?}),\n", parts.runs(name)));
         }
+    }
+    written_nodes(parts, features)
+        + &format!(
+            "\n/// Per renderer of `pipelines/`, by name, the parts the nodes it defines run.\n\
+             const PIPELINES_RUN: &[(&str, &[&str])] = &[\n{pipelines}];\n"
+        )
+}
+
+/// The code `parts` derives of a library's nodes, as Rust: `code()` (`mr_core::far::Code`: each
+/// part's digest, each node's parts run, the core run by every pipeline, the library built with
+/// `features`).
+pub fn written_nodes(parts: &Parts, features: &[String]) -> String {
+    let mut digests = String::new();
+    let mut runs = String::new();
+    for (name, (digest, _)) in &parts.found {
+        digests.push_str(&format!("        ({name:?}, {digest:?}),\n"));
     }
     for (node, run) in self::runs(parts) {
         runs.push_str(&format!("        ({node:?}, &{run:?}),\n"));
@@ -335,9 +367,7 @@ pub fn written(parts: &Parts, features: &[String]) -> String {
     format!(
         "/// What the code of the library's parts is, as the build derived it.\n\
          pub fn code() -> mr_core::far::Code {{\n    mr_core::far::Code::of(\n        &[\n{digests}        ],\n        \
-         &[\n{runs}        ],\n        &[{CORE:?}],\n        &{features:?},\n    )\n}}\n\n\
-         /// Per renderer of `pipelines/`, by name, the parts the nodes it defines run.\n\
-         const PIPELINES_RUN: &[(&str, &[&str])] = &[\n{pipelines}];\n"
+         &[\n{runs}        ],\n        &[{CORE:?}],\n        &{features:?},\n    )\n}}\n"
     )
 }
 

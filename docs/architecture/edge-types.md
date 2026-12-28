@@ -38,7 +38,7 @@ far.
 - **◇** Its one declaration says all that its edges are, can and cannot do, so nothing of it is found
   only in the code driving them: its mode ([G12]); what is called over them, each function by its
   name, arguments, result, and whether it is called one at a time or gives a closure called at will;
-  its stored form and other ways into a stream ([T23]); its splits ([T20]); its generators ([T11]);
+  its stored form and other ways into a stream ([T23]); its splits ([T20]);
   its parts and its empty value; and what is said back over them ([G36]), or that nothing is. What a
   node calls or gives over an edge is held to that before any code is made.
 - **◇** What follows from the declaration is never stated a second time. A value with a stored form
@@ -73,9 +73,11 @@ far.
   value of the type a node instance writes passes through it, on an output or to a reader fused with it, on
   every device; the system applies it knowing only that the type states one, and no node
   writing the type does it itself (derived from the colour form, 2026-12-11).
-- An edge type supplies its own generators (owner, 2026-12-23), declared with it beside its stored
-  form and comparison: their code stands under the node type each is a node of (the architect,
-  2026-12-27), and the edge type lists them, for each part a reader may read its reference generator first. How a check uses them: [Q11].
+- An edge type lists no generators: how the values a check feeds are made is up to the checks, which
+  may name a generator, a node like any other, under the node type it is of (the architect,
+  2026-12-27, 2026-12-28). Which feed a type is said once, by the checks, in a file beside it that
+  nothing of the library reads, for each part a reader may read its reference generator first. How a
+  check uses them: [Q11].
 
 ## What crosses an edge
 

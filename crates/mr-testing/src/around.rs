@@ -1,38 +1,82 @@
-//! A node instance around another ([`around`], the library's: its own tests plant with it too), for
-//! a node with something planted in its calls: made to fail, to give wrong values, watched,
-//! timed.
-use mr_core::{DynInstance, Io, Library};
-use mr_parts::planted::changing::{self, KEPT, TAKE};
+//! A node instance around another ([`around`]), for a node with something planted in its calls: made to
+//! fail, to give wrong values, watched, timed. Of the core alone, so the library's own unit tests are
+//! built with it too.
+use mr_core::{DynInstance, GridSize, Io, Knobs, Splitting};
 
-pub use mr_parts::planted::around;
-
-/// The node instance `inner` with calls dropped: `drop` says before each whether it is, given the
-/// function and what the call sees.
-pub fn dropping(inner: Box<dyn DynInstance>, mut drop: impl FnMut(usize, &Io) -> bool + Send + 'static) -> Box<dyn DynInstance> {
-    around(inner, move |inner, f, io| {
-        if !drop(f, io) {
-            inner.call(f, io);
-        }
-    })
+/// [`around`].
+struct Around<F> {
+    inner: Box<dyn DynInstance>,
+    call: F,
 }
 
-/// The planted library ([`changing::library`]), [`KEPT`] missing the runs' readings `drops`
-/// says, given the check's seed (a knob `seed`, which every check sets; its range its default alone, so
-/// that no end of it is a setting of its own) and how many calls taking them came before.
-pub fn losing(drops: fn(u32, usize) -> bool) -> Library {
-    let mut lib = changing::library();
-    let mut c = lib.node(KEPT).expect("listed");
-    if !c.knobs.iter().any(|k| k.name == "seed") {
-        c.knobs.push(mr_core::KnobDecl { name: "seed", default: Some(0.0), doc: "the check's seed", range: Some((0.0, 0.0)), ..Default::default() });
+// A method the trait gives a default is forwarded too: left out, the node inside would lose it
+// in silence.
+#[deny(clippy::missing_trait_methods)]
+impl<F: FnMut(&mut dyn DynInstance, usize, &mut Io) + Send + 'static> DynInstance for Around<F> {
+    fn call(&mut self, function: usize, io: &mut Io) {
+        (self.call)(&mut *self.inner, function, io);
     }
-    let new = c.new.clone();
-    c.new = mr_core::instance_maker(move |k| {
-        let (seed, mut calls) = (k.get("seed") as u32, 0);
-        dropping(new(k), move |f, _| {
-            calls += (f == TAKE) as usize;
-            f == TAKE && drops(seed, calls - 1)
-        })
-    });
-    crate::remade(&mut lib, KEPT, mr_core::node_maker(move || c.clone()));
-    lib
+    fn coded(&mut self) -> &mut dyn std::any::Any {
+        self.inner.coded()
+    }
+    fn extents(&self) -> Vec<Option<[u32; 2]>> {
+        self.inner.extents()
+    }
+    fn number(&self) -> Option<(u64, u64)> {
+        self.inner.number()
+    }
+    fn read_over(&self, input: usize) -> Option<GridSize> {
+        self.inner.read_over(input)
+    }
+    fn hands_on(&self) -> bool {
+        self.inner.hands_on()
+    }
+    fn joins(&self) -> Option<&Splitting> {
+        self.inner.joins()
+    }
+    fn splits(&self) -> Option<&Splitting> {
+        self.inner.splits()
+    }
+    fn set_knobs(&mut self, knobs: &Knobs) {
+        self.inner.set_knobs(knobs);
+    }
+    fn goes_on_untold(&mut self) {
+        self.inner.goes_on_untold();
+    }
+    fn words_version(&self) -> u64 {
+        self.inner.words_version()
+    }
+    fn words(&self) -> Vec<Vec<u32>> {
+        self.inner.words()
+    }
+    fn words_since(&self, since: u64) -> Vec<Option<Vec<u32>>> {
+        self.inner.words_since(since)
+    }
+    fn grow(&mut self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<Vec<Vec<u32>>> {
+        self.inner.grow(read)
+    }
+    fn grow_reads(&self) -> Vec<usize> {
+        self.inner.grow_reads()
+    }
+    fn refusal_reads(&self) -> Vec<usize> {
+        self.inner.refusal_reads()
+    }
+    fn refused(&self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<String> {
+        self.inner.refused(read)
+    }
+    fn takes_words(&self) -> bool {
+        self.inner.takes_words()
+    }
+    fn take_words(&mut self, words: Vec<Vec<u32>>) {
+        self.inner.take_words(words);
+    }
+    fn begin_anew(&mut self) -> Result<(), String> {
+        self.inner.begin_anew()
+    }
+}
+
+/// A node whose calls are `call`, given the node instance `inner`, the function called and what the
+/// call sees; everything else asked of it is asked of `inner`.
+pub fn around(inner: Box<dyn DynInstance>, call: impl FnMut(&mut dyn DynInstance, usize, &mut Io) + Send + 'static) -> Box<dyn DynInstance> {
+    Box::new(Around { inner, call })
 }

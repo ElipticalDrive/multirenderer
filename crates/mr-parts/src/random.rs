@@ -11,7 +11,7 @@ use crate::reach::Reach;
 use mr_core::Ray;
 
 /// A well mixed word of `x`.
-pub(crate) fn hash(mut x: u32) -> u32 {
+pub fn hash(mut x: u32) -> u32 {
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb_352d);
     x ^= x >> 15;
@@ -20,12 +20,13 @@ pub(crate) fn hash(mut x: u32) -> u32 {
 }
 
 /// A well mixed word of a seed and a cell `(a, b, c)`.
-pub(crate) fn hash3(seed: u32, a: i32, b: i32, c: i32) -> u32 {
+pub fn hash3(seed: u32, a: i32, b: i32, c: i32) -> u32 {
     hash(hash(hash(seed.wrapping_mul(0x9e37_79b9) ^ a as u32).wrapping_add(b as u32)) ^ c as u32)
 }
 
 /// The WGSL of [`hash`] and [`hash3`], word for word the same: `fn $self.hash(x: u32) -> u32`
 /// and `fn $self.hash3(seed: u32, a: i32, b: i32, c: i32) -> u32` (WGSL's u32 products wrap).
+#[macro_export]
 macro_rules! hash_wgsl {
     () => {
         "fn $self.hash(x0: u32) -> u32 {
@@ -42,7 +43,7 @@ fn $self.hash3(seed: u32, a: i32, b: i32, c: i32) -> u32 {
 "
     };
 }
-pub(crate) use hash_wgsl;
+pub use hash_wgsl;
 
 /// The word of run `run` of a generator of seed `seed`, from which its numbers of that run
 /// are drawn.
@@ -103,6 +104,7 @@ pub fn exact(w: u32, range: u32) -> f32 {
 
 /// [`exact`] in WGSL: `fn $self.exact(w: u32, range: u32) -> f32`, calling `$self.hash`
 /// ([`hash_wgsl!`]).
+#[macro_export]
 macro_rules! exact_wgsl {
     () => {
         "// random::exact: a whole number of up to 24 bits times 2^-m, no rounding.
@@ -114,7 +116,7 @@ fn $self.exact(w: u32, range: u32) -> f32 {
 "
     };
 }
-pub(crate) use exact_wgsl;
+pub use exact_wgsl;
 
 /// Point `i` of seed `seed` as a probe of what is found at surfaces asks it: a point of the box of
 /// `range` cells each side of the origin ([`exact`]), moved onto a side of the cell it lies in and
@@ -136,6 +138,7 @@ pub fn off_a_face(i: u32, seed: u32, range: u32) -> ([f32; 3], [f32; 3]) {
 /// [`off_a_face`] in WGSL: `fn $self.off_a_face(i: u32, seed: u32, range: u32) -> mat2x3<f32>` (the
 /// point, then the orientation), calling `$self.hash` and `$self.exact` ([`hash_wgsl!`],
 /// [`exact_wgsl!`]).
+#[macro_export]
 macro_rules! off_a_face_wgsl {
     () => {
         "fn $self.off_a_face(i: u32, seed: u32, range: u32) -> mat2x3<f32> {
@@ -153,7 +156,7 @@ macro_rules! off_a_face_wgsl {
 "
     };
 }
-pub(crate) use off_a_face_wgsl;
+pub use off_a_face_wgsl;
 
 /// [`exact`]'s grid for `range` (at most 2^23): how many steps reach `range`, and the step, `2^-m` with `m` the
 /// largest that keeps twice the steps within 24 bits (as WGSL computes it: `m = 23 -
@@ -208,7 +211,7 @@ pub fn ray(i: u32, seed: u32, range: u32, aim: bool) -> (Ray, Reach) {
 
 /// An end of what a touching ray may meet (both ends of its reach count), asked of ray `i` of seed
 /// `seed`.
-enum End {
+pub enum End {
     /// Up to exactly the `t` it meets something at.
     Last,
     /// Starting exactly where this ray, along an axis, meets something, on that axis (the index).
@@ -220,7 +223,7 @@ enum End {
 /// The end ray `i` of seed `seed` is asked at: one in four the last, one in four each of the
 /// first two, along a random axis from a point of the box of `range` cells each side of the origin,
 /// off any grid (so it meets faces, not edges).
-fn end(i: u32, seed: u32, range: u32) -> Option<End> {
+pub fn end(i: u32, seed: u32, range: u32) -> Option<End> {
     let s = hash(seed);
     let r = |k: u32| hash(s ^ (16 * i + k));
     let e = r(10);
@@ -241,7 +244,7 @@ fn end(i: u32, seed: u32, range: u32) -> Option<End> {
 /// something is: so the end is the query's own number to the bit. As drawn where nothing is met. A
 /// start is taken to the nearest 1/1024 on the axis it was found along, which undoes the rounding
 /// of `t` for a face on that grid; its other coordinates are the drawn ones.
-pub(crate) fn at_an_end(
+pub fn at_an_end(
     i: u32,
     seed: u32,
     range: u32,

@@ -5,8 +5,6 @@
 //! Run round by round until no child is left, every pixel of the tiles first given has been cast
 //! once. The volume is not read: without culling nothing needs its bounds. A ray meeting an edge of
 //! cells exactly (the corner case [`EDGE`]) falls on the side it is cast, or is answered on any.
-mod known;
-
 use crate::edges::{
     camera::{self, Camera, EDGE},
     camera_data,
@@ -74,7 +72,6 @@ pub fn node() -> Node {
         inputs: vec![camera::port(In::camera), voxel_volume::port(In::volume), ray_query::port(In::query), tiles::port(In::tiles).starts_as(In::first), camera_data::port(In::view), tiles::port(In::first).optional(), view_reach::port(In::view_reach)],
         outputs: vec![tiles::port(Out::children).work(), hits.sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![EDGE.knob(0.0), ray_query::rank_knob(0.0)],
-        known: mr_core::known_maker(known::answers),
         cases: mr_core::Cases { covers: vec![mr_core::Covers::of(EDGE)], rank: Some(ray_query::RANK), ..Default::default() },
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { any_side: k.get("ray_through_cell_edge") > 0.0, rank: k.get("rank") as usize, held: ray_query::held_out(k, Out::hits) })),

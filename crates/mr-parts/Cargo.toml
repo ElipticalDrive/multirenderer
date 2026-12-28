@@ -40,17 +40,12 @@ windows-sys.workspace = true
 # A Rust dylib: generated builds link against this same compiled library and are loaded at run time.
 crate-type = ["dylib"]
 
-[features]
-# Shapes planted by the crate's own tests, compiled into the library so built code can call them.
-planted = []
-
 [build-dependencies]
 # Reads what the JSON beside a node's code says (build/nodes.rs).
 serde_json = "1"
 
 [dev-dependencies]
 serde_json = "1"
-mr-parts = { path = ".", features = ["planted"] }
 mr-seeded.workspace = true
 mr-testing.workspace = true
 # The shader translator wgpu uses (the workspace's patched copy), to validate shaders without a GPU.

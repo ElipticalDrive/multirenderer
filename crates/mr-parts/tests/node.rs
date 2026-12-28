@@ -15,6 +15,7 @@
 //! node's WGSL written `$self.NAME`; no WGSL names an element whose name goes by the parts
 //! a value holds (`$type.PORT` does); a new value of a subtype taken with its reference
 //! (a planted reference and technique of it, no type touched), one no reference states refused.
+use mr_core::scoring::Bench;
 use crate::naming;
 
 use std::collections::BTreeSet;
@@ -42,19 +43,19 @@ fn the_library_takes_it() {
     if kind != naming::NODE {
         return;
     }
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let c = lib.node(&name).unwrap_or_else(|| panic!("`{name}` is in no library"));
     if let Some(why) = mr_core::meta::refusal(&lib, &name, &c) {
         panic!("{name}: the library refuses it: {why}");
     }
     let mine = format!("`{name}`");
-    let all = mr_core::meta::refused(&lib).into_iter().chain(mr_core::meta::unfed(&lib));
+    let all = mr_core::meta::refused(&lib).into_iter().chain(lib.unfed());
     let refused: Vec<String> = all.filter(|r| r.contains(&mine)).collect();
     assert!(refused.is_empty(), "{name}: the library refuses:\n{}", refused.join("\n"));
     if let Err(why) = mr_core::scoring::given_back(&lib, &name, &c) {
         panic!("{why}");
     }
-    match mr_core::scoring::state_reads(&lib, &c) {
+    match mr_core::scoring::state_reads(&lib, &name, &c) {
         Err(why) => panic!("{name}: reads its state without declaring it: {why}"),
         Ok(mr_core::known::StateReads::NotCovered(why)) => println!("{name}: state reads not covered: {why}"),
         Ok(_) => {}
@@ -140,7 +141,7 @@ fn the_parts_of_its_type() {
 /// The library's API whose text is a shader, by what the API states of itself (this file names
 /// no API).
 fn text_api(lib: &mr_core::Library) -> &'static str {
-    mr_parts::planted::apis(lib).1
+    mr_testing::planted::apis(lib).1
 }
 
 /// A second API of text code, sorted before the rest, does not take the lint's place.
@@ -656,7 +657,7 @@ fn stating(c: &mr_core::Node, field: &'static str, value: &'static str) -> mr_co
 fn a_new_job_arrives_with_its_reference() {
     use mr_core::Meaning;
     const NEW: &str = "planted_new";
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = lib.made();
     let subtype_of = |p: &mr_core::meta::MadeNode| made.types[p.ty?].1.fields.iter().find(|f| f.subtype).map(|f| f.name);
     let values = |p: &mr_core::meta::MadeNode, field: &str| -> BTreeSet<&'static str> {
@@ -681,7 +682,7 @@ fn a_new_job_arrives_with_its_reference() {
     let c = mr_core::Node { tested: Some("reference_b"), ..p.node.clone() };
     planted.nodes_mut().push(("technique_b", mr_core::node_maker(move || c.clone())));
     assert_eq!(mr_core::meta::job(&planted.made(), &planted.node("technique_b").unwrap()), [(field, NEW)]);
-    let types = |l: &mr_core::Library| l.types().iter().map(|(n, f)| (*n, *f as usize)).collect::<Vec<_>>();
+    let types = |l: &Bench| l.types().iter().map(|(n, f)| (*n, *f as usize)).collect::<Vec<_>>();
     assert_eq!(types(&planted), types(&lib), "no node type changed");
     assert_eq!(mr_core::meta::refused(&planted), Vec::<String>::new());
     let sampling = mr_core::scoring::Sampling { seeds: vec![1], runs: 1, ways: 1 };

@@ -4,7 +4,7 @@
 //! both and asked across them, each time giving the words the node written once for both gives. A
 //! sibling is held to its own code: the one of shader text crashes where it is called natively.
 use mr_core::{Library, Node, Options, pipeline::BuiltPipeline};
-use mr_parts::planted;
+use mr_testing::planted;
 use mr_testing::{fed, pipeline, run_stored};
 
 const SIZES: [[u32; 2]; 2] = [[48, 31], [40, 26]];

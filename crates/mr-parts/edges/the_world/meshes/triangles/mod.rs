@@ -842,7 +842,7 @@ pub(crate) fn held_out(k: &mr_core::Knobs, output: impl OutputRole) -> mr_core::
 
 /// A port carrying triangles (as declared: holding no part); stored, one `Triangle` per item.
 pub fn port(role: impl Role) -> Port {
-    Port { name: role.name(), ..variant(0) }.generators(&["picked_triangles", "random_triangles"])
+    Port { name: role.name(), ..variant(0) }
 }
 
 /// The mesh of `plain` holding the parts set in `held`: with the coordinates, triangle `k`'s from

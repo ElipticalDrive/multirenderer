@@ -1,7 +1,7 @@
 //! The reference of what is seen: the ray of every pixel, cut in `f64` at every plane between cells it
 //! crosses up to the view's reach; the middle of each stretch between two cuts says which cell it
 //! runs through, and the first that hides ends it.
-use crate::nodes::world_sight::{self, Looks, Scene, Seen, known};
+use crate::nodes::world_sight::{self, Looks, Scene, Seen};
 use crate::edges::{camera::Camera, voxel_volume::VoxelVolume};
 use mr_core::{Node, Ray};
 
@@ -43,7 +43,6 @@ pub type NodeInstance = world_sight::NodeInstance<EveryPixel>;
 
 pub fn node() -> Node {
     Node {
-        known: mr_core::known_maker(|| known::answers(&[])),
         ..world_sight::node(
             vec![("scalar", concat!(module_path!(), "::{NodeInstance::look}"))],
             vec![],

@@ -16,9 +16,9 @@ use mr_core::{
 };
 use mr_core::{Port, CompiledPipeline, Stored};
 
-use mr_parts::edges::voxel_volume::{Value, VoxelVolume, planted, port};
+use mr_parts::edges::voxel_volume::{Value, VoxelVolume, port};
 use mr_parts::nodes::changes_volume::generators::cells_volume;
-use mr_parts::planted as shapes;
+use mr_testing::{edges::voxel_volume::planted, planted as shapes};
 
 mr_core::roles! { in { r#in: Value, v, volume, size, changes } out { out: Value, v, size, volume } }
 

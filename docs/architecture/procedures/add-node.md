@@ -11,7 +11,7 @@ node. A further reference of a type is added in the same way, copied from a refe
    `--gives ROLE` (`ROLE:EDGE` where the role is new to the type), its languages by `--apis`; `--help` says the rest. One that is kin to another
    is copied from it instead, `--like PATTERN`: that copy builds and passes PATTERN's checks until it
    is rewritten, and of a reference it is a technique compared with it, so a new reference is moved to
-   `references/`, says no `reference` and states known answers itself. Either way each place to write is marked
+   `references/`, says no `reference` and has known answers beside it (`known.rs`). Either way each place to write is marked
    (`// NEW(NAME) code:`, `doc:`, `fact:`, `test:`), and a mark left standing fails `binding`.
 2. Its unit test first, in the type's `tests/NAME.rs`, which the node's file names
    (`#[cfg(test)] #[path = "tests/NAME.rs"] mod tests;`): its scalar function against the reference it

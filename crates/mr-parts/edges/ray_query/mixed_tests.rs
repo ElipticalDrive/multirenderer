@@ -2,7 +2,7 @@
 //! mode of a free case and the next by another, one giving an answer of no mode.
 use std::any::Any;
 
-use mr_core::scoring::{Sampling, Score, check};
+use mr_core::scoring::{Bench, Sampling, Score, check};
 use mr_core::{Cases, Node, DynInstance, Keeps, Knobs, Ray};
 
 use super::{CONTACTS, Hit, Members, WRONG_CELL};
@@ -34,11 +34,11 @@ pub(crate) fn resolved<O: Members>(resolve: Resolve, ray: &Ray, modes: impl Fn(u
 /// `case`; which reference it is compared with, who lists it says.
 pub(crate) fn like(reference: Node, new: fn(&Knobs) -> Box<dyn DynInstance>, case: &'static str, mode: &'static str) -> Node {
     let cases = Cases { keeps: vec![Keeps { case, mode, ..Default::default() }], ..Cases::default() };
-    Node { doc: "Planted technique.", new: mr_core::instance_maker(new), meta: &[], knobs: vec![], known: mr_core::known_maker(mr_core::known::none), cases, ..reference }
+    Node { doc: "Planted technique.", new: mr_core::instance_maker(new), meta: &[], knobs: vec![], cases, ..reference }
 }
 
 /// The scores of planted technique `name`.
-fn scores(lib: &mr_core::Library, name: &str) -> Vec<Score> {
+fn scores(lib: &Bench, name: &str) -> Vec<Score> {
     let s = check(lib, name, &Sampling { seeds: vec![1, 2], runs: 3, ways: Sampling::WAYS });
     for s in &s {
         println!("{s}");
@@ -81,7 +81,7 @@ fn made(scores: &[Score]) -> Vec<Made> {
 /// which rays its modes differ at depends on the parts held (a part such as the orientation may
 /// differ alone), so the variants differ in it. `T` is the struct of the techniques' node type.
 pub(crate) fn free_of_each_ray<T: Any>(mixed: fn() -> Node, decided: [fn() -> Node; 2], off: fn() -> Node) {
-    let mut lib = crate::library();
+    let mut lib = crate::checks::library();
     let of_type = |p: &&mr_core::meta::MadeNode| p.node.is == Some(std::any::TypeId::of::<T>());
     let tested = lib.made().parts.iter().filter(of_type).find(|p| p.meaning == Some(mr_core::Meaning::Reference)).map(|p| p.name);
     let judged = |make: fn() -> Node| mr_core::node_of::<T>(move || Node { tested, ..make() });

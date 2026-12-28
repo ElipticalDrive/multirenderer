@@ -167,7 +167,7 @@ viewed! {
     /// through one colour more than another colours the light behind it. Without it a share is one
     /// number. It concerns the share alone: a technique giving shares states the part `colour` it
     /// gives, a reader of shares reads that part only with it (`edges::light_share`).
-    pub(crate) const COLOURED_SHADOWS: Feature = Feature {
+    pub const COLOURED_SHADOWS: Feature = Feature {
         name: "coloured_shadows",
         doc: "the share of a light seen from a point one number per colour, a coloured pane colouring the light behind it; without it: one number",
         concerns: &[LIGHT_SEEN],
@@ -195,7 +195,7 @@ pub const fn part(f: Feature) -> TypePart {
 /// features ([`mr_core::Parts::stated`](field@mr_core::Parts::stated), the view's) reads every
 /// one of them that a port of `c` declares ([`mr_core::Port::features`]), so `c` is made with
 /// those its view holds (`mr_core::features`), none where it holds none. Nothing of its work reads the view for it.
-pub(crate) fn by_view(mut c: mr_core::Node) -> mr_core::Node {
+pub fn by_view(mut c: mr_core::Node) -> mr_core::Node {
     let own: Vec<&'static str> = c.inputs.iter().chain(&c.outputs).flat_map(mr_core::Port::features).map(|f| f.name).collect();
     for input in &mut c.inputs {
         let stated = input.parts.as_ref().map_or(&[][..], |p| p.stated);

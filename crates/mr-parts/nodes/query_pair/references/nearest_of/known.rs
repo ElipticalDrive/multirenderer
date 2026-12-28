@@ -30,7 +30,7 @@ fn case(first: Option<Hit<Full>>, second: Option<Hit<Full>>, reach: Reach, want:
     };
     KnownRun {
         inputs: vec![by_member(vec![("0", given(q(first))), ("1", given(q(second)))])],
-        expect: vec![Some(ray_query::answers(vec![(ray, reach, want)]))],
+        expect: vec![Some(ray_query::known::answers(vec![(ray, reach, want)]))],
     }
 }
 

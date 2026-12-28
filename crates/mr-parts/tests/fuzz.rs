@@ -6,18 +6,17 @@
 //! difference at one seed are reported, the kind at many seeds is a finding; a seed counts once;
 //! a run started again continues. Records, findings and distributions here are made in the test's
 //! own directory, never the repository's. The technique is a planted one
-//! ([`mr_parts::planted::changing`]): no library part changes what is fuzzed here, or its cost.
+//! ([`mr_testing::planted::changing`]): no library part changes what is fuzzed here, or its cost.
 use mr_testing::Scratch;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use mr_core::scoring::{Sampling, check};
+use mr_core::scoring::{Bench, Sampling, check};
 use mr_core::fuzz::scores::{Distributions, histogram, quantile, ranges, seeds};
 use mr_core::fuzz::{self, Fuzz, Fuzzed, LEVEL, Limit, Replayed, Set, first_seed};
 use mr_core::guard::{Checked, DifferenceKind, Output, Records, failures};
-use mr_core::Library;
-use mr_parts::planted::changing::{self, KEPT};
-use mr_testing::around::losing;
+use mr_testing::planted::changing::{self, KEPT};
+use mr_testing::losing::losing;
 
 /// Whether the call of the state update is dropped: the check's seed, and how many calls came
 /// before it.
@@ -34,14 +33,14 @@ fn dir(name: &str) -> Scratch {
 }
 
 /// The record of `name`'s scores at the fixed seeds, through its text form.
-fn records(lib: &Library, name: &str) -> Records {
+fn records(lib: &Bench, name: &str) -> Records {
     let mut r = Records::default();
     let judged = r.judge(lib, &check(lib, name, &Sampling::default()));
     r.take(&judged);
     Records::parse(&r.text()).unwrap()
 }
 
-fn fuzz_of<'a>(lib: &'a Library, fixed: &'a Records, name: &'static str, dir: &std::path::Path) -> Fuzz<'a> {
+fn fuzz_of<'a>(lib: &'a Bench, fixed: &'a Records, name: &'static str, dir: &std::path::Path) -> Fuzz<'a> {
     Fuzz {
         lib,
         fixed,

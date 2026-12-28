@@ -8,11 +8,12 @@
 //! and a join; and so does one open functions read, where they are made again behind a gate or an asynchronous edge.
 //! The precision its view asks is met or refused: a precision the numbers of the colour cannot
 //! hold at the headroom, and a writer whose stated rounding loss is more than half a step of it.
+use mr_core::scoring::Bench;
 use std::sync::Arc;
 
 use mr_core::pipeline::{Edge, Gate, Pipeline};
-use mr_core::{Access, BuiltPipeline, Node, Departs, Domain, DynInstance, Empty, FnDecl, Io, KnobDecl, Library, Loss, Options, Port, CompiledPipeline, Read, Stored, Write, Why};
-use mr_parts::planted::{BRIGHT, bare};
+use mr_core::{Access, BuiltPipeline, Node, Departs, Domain, DynInstance, Empty, FnDecl, Io, KnobDecl, Loss, Options, Port, CompiledPipeline, Read, Stored, Write, Why};
+use mr_testing::planted::{BRIGHT, bare};
 use mr_core::pipeline::generic::{Join, Split};
 
 mr_core::roles! { in { r#in, colour, view } out { out, colour } }
@@ -279,7 +280,7 @@ impl DynInstance for Asked {
 
 /// The planted writers of bare colour, and planted readers giving the words they read, as they
 /// are: `seen` a colour's, `over` a colour's by open functions, `asked` those of such functions.
-fn library() -> Library {
+fn library() -> Bench {
     let mut lib = bare::library();
     let native = lib.native_apis();
     let part = |input: Port, output: Port, (read, out, domain), make: fn() -> Box<dyn DynInstance>| {

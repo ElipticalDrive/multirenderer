@@ -8,7 +8,7 @@ use std::sync::Arc;
 use mr_core::{
     Access, Cases, Node, Domain, DynInstance, EdgeOf, FnDecl, InputOf, InputRole, KnobDecl,
     Library, Loss, Meaning, MetaField, MetaValue, NodeType, OutputOf, OutputRole, OwnFacts, Port,
-    PortRole, Read, Role, Stored, Value, Write, known, known_maker, meta, instance_maker,
+    PortRole, Read, Role, Stored, Value, Write, known, meta, instance_maker,
 };
 use mr_core::pipeline::Pipeline;
 
@@ -28,11 +28,11 @@ fn download(_: &[u32], _: Option<Value>, _: mr_core::PartBits) -> Value {
     Box::new(())
 }
 
-/// Every field of two nodes, the makers by identity, the known answers by what they give.
+/// Every field of two nodes, the makers by identity.
 fn same(a: &Node, b: &Node) -> bool {
     let d = |c: &Node| {
         format!(
-            "{} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {}",
+            "{} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
             c.doc,
             c.inputs,
             c.outputs,
@@ -42,8 +42,7 @@ fn same(a: &Node, b: &Node) -> bool {
             c.meta,
             c.tested,
             c.cases,
-            c.loss,
-            (c.known)().len()
+            c.loss
         )
     };
     d(a) == d(b) && Arc::ptr_eq(&a.new, &b.new)
@@ -90,8 +89,7 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
         layout: None,
         listed: None,
         probes: None,
-        known: known_maker(known::none),
-        cases: Cases { covers: vec![], rank: None, keeps: vec![], own: vec![] },
+        cases: Cases { covers: vec![], rank: None, keeps: vec![] },
         loss: Loss::None,
         settles: None,
         unlisted: None,
@@ -304,8 +302,8 @@ fn a_known_answer_that_expects_nothing_or_stands_twice_is_refused() {
             let expect = vec![out.map(|v| known::Expect::Stored(Box::new(v)))];
             known::Known { name, at: vec![], runs: vec![known::KnownRun { inputs: vec![], expect }] }
         };
-        let known = known_maker(move || answers.iter().map(known).collect());
-        known::trust(&Node { known, ..stating(&[]) }).expect_err("refused")
+        let known = known::known_maker(move || answers.iter().map(known).collect());
+        known::trust(&stating(&[]), &known).expect_err("refused")
     };
     let said = trust(&[("asks", Some(1)), ("empty", None)]);
     assert!(said == "empty expects nothing of any output", "{said}");
@@ -699,7 +697,7 @@ fn a_node_states_what_is_so_of_its_own_roles() {
 }
 
 /// An edge type is of the library by its declaration: one no node carries is among the
-/// types an input node may be of, its knobs are among those declared, its generators are asked
+/// types an input node may be of, its knobs are among those declared, what feeds it is asked
 /// for, and what is wrong with it is refused and warned of, each naming it.
 #[test]
 fn an_edge_type_no_node_carries_is_walked() {
@@ -707,7 +705,7 @@ fn an_edge_type_no_node_carries_is_walked() {
         let knob = |name| mr_core::InputKnob { knob: mr_core::KnobDecl { name, ..mr_core::KnobDecl::NONE }, apply: |_, _, _| {}, member: "", recompiles: false, widens: false };
         let stored = Stored { input_knobs: names.map(knob).to_vec().leak(), checks: Some(&[]), ..Stored::new(1, upload, download) };
         let category = mr_core::Category::new("lone numbers", "A number nobody carries.");
-        let port = Port::of::<u32>("").category(category).stored(stored).generators(&["absent"]).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back();
+        let port = Port::of::<u32>("").category(category).stored(stored).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back();
         Library::new(vec![], vec![], vec![]).with_edges(vec![("lone", vec![port])])
     }
     let sound = lone(["low", "high"]);
@@ -715,7 +713,8 @@ fn an_edge_type_no_node_carries_is_walked() {
     assert_eq!(meta::refused(&sound), Vec::<String>::new());
     assert!(meta::knobs(&sound).iter().any(|(of, knobs)| of == "edge type `lone numbers`" && knobs.len() == 2));
     assert!(meta::warned(&sound).iter().any(|w| w.contains("edge type `lone numbers`")), "{:?}", meta::warned(&sound));
-    assert_eq!(meta::unfed(&sound), ["edge type `lone numbers` lists `absent`, which is no generator of the library"]);
+    let fed = mr_core::scoring::Bench::from(sound.clone()).feeding(&sound.edges()[0].1[0], &["absent"]);
+    assert_eq!(fed.unfed(), ["edge type `lone numbers` is fed by `absent`, which is no generator of the library"]);
     let twice = meta::refused(&lone(["low", "low"]));
     assert!(matches!(&twice[..], [why] if why.contains("edge type `lone numbers`") && why.contains("`low`")), "{twice:?}");
     let nothing = Library::new(vec![], vec![], vec![]).with_edges(vec![("mute", vec![])]);

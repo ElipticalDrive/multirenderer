@@ -2,6 +2,7 @@
 //! `write` and
 //! `read` calling them; and a way a pipeline gives one of them (`mr_core::choice`): picked by a
 //! named setting as a stated one is, no other node nor the library changed by it.
+use mr_core::scoring::Bench;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -82,8 +83,8 @@ impl DynInstance for Gives {
 const GIVEN: [u32; 4] = [3, 1, 4_000_000_000, 5];
 
 /// The library with a source of numbers whose type states the ways `port` does.
-fn library(port: fn(&'static str) -> Port) -> Library {
-    let mut lib = mr_parts::library();
+fn library(port: fn(&'static str) -> Port) -> Bench {
+    let mut lib = mr_testing::library();
     lib.nodes_mut().push((Planted::PlantedNumbers.name(), mr_core::node_maker(move || source(port))));
     lib
 }
@@ -104,7 +105,7 @@ fn both(name: &'static str) -> Port {
 
 #[test]
 fn every_way_of_every_type_gives_its_values_back() {
-    let all = mr_core::scoring::way_round_trips(&mr_parts::library());
+    let all = mr_core::scoring::way_round_trips(&mr_testing::library());
     let failed: Vec<_> = all.iter().filter(|(_, _, r)| !matches!(r, Ok(n) if *n > 0)).collect();
     assert!(all.len() > 1 && failed.is_empty(), "{} ways; failed: {failed:#?}", all.len());
     // A way a type states of its own is among them, beside the one its stored form gives.
@@ -279,7 +280,7 @@ fn turned() -> Pipeline {
 #[test]
 fn a_pipelines_own_way_is_chosen_by_a_named_setting_and_read_back() {
     let plain = library(both);
-    let mut a = turned().assembled(plain.clone()).unwrap();
+    let mut a = turned().assembled(plain.clone().into_library()).unwrap();
     let outputs = |p: &mut CompiledPipeline| -> Vec<Vec<u32>> { p.next_stored().unwrap().into_iter().map(|o| o.1.to_vec()).collect() };
     // Given and not chosen: every value is what it is with the stated ways alone.
     let stated = outputs(&mut compiled(&a.pipeline, &a.library));
@@ -358,7 +359,7 @@ fn a_choice_that_cannot_be_given_is_refused_by_name() {
             instance.value(source.out(Out::numbers));
             s.output(instance.stream).named("o");
         }
-        let a = s.assembled(lib.clone()).unwrap();
+        let a = s.assembled(lib.clone().into_library()).unwrap();
         CompiledPipeline::refused(&a.pipeline, &a.library, Options::default())
     };
     let way = mr_core::way::<Turned>;
@@ -375,7 +376,7 @@ fn a_choice_that_cannot_be_given_is_refused_by_name() {
         assert!(all.len() == 1 && all[0] == (why, "instance") && all[0].reason.contains(named), "{why:?}, {named}: {all:?}");
     }
     // Compiled with a library not holding it.
-    let a = turned().assembled(lib.clone()).unwrap();
+    let a = turned().assembled(lib.clone().into_library()).unwrap();
     let all = CompiledPipeline::refused(&a.pipeline, &lib, Options::default());
     assert!(all.iter().any(|e| *e == (Why::Unknown, "written") && e.reason.contains("`way turned`")), "{all:?}");
 }
@@ -405,7 +406,7 @@ fn a_pipelines_own_way_that_loses_what_it_says_it_keeps_is_caught_by_its_name() 
         let instance = s.add(Write).named("instance").choice(choice);
         instance.value(source.out(Out::numbers));
         s.output(instance.stream).named("o");
-        mr_parts::host::checks(&s.assembled(library(both)).unwrap(), &mr_core::scoring::Sampling::default())
+        mr_testing::hosted::checks(&s.assembled(library(both).into_library()).unwrap(), &mr_core::scoring::Sampling::default())
     };
     let lossy = checked(mr_core::way::<Lossy>());
     assert!(lossy.failures.len() == 1 && ["`way lossy`", "`planted numbers`", "loses nothing"].iter().all(|w| lossy.failures[0].contains(w)), "{lossy:?}");
@@ -424,7 +425,7 @@ fn the_ways_of_an_edge_type_a_pipelines_own_node_carries_are_held_to_what_they_s
         let s = Pipeline::default();
         let own = s.own_instance("own_numbers", move || source(port)).named("source");
         s.output(own.out(Out::numbers)).named("o");
-        let checked = mr_parts::host::checks(&s.assembled(mr_parts::library()).unwrap(), &mr_core::scoring::Sampling::default());
+        let checked = mr_testing::hosted::checks(&s.assembled(mr_parts::library()).unwrap(), &mr_core::scoring::Sampling::default());
         let of_the_type = |all: &[String]| all.iter().filter(|l| l.starts_with("`planted numbers`")).cloned().collect::<Vec<_>>();
         (of_the_type(&checked.failures), of_the_type(&checked.lines))
     };
@@ -449,7 +450,7 @@ fn a_node_of_no_known_type_set_by_a_modes_name_is_refused_for_the_type_alone() {
         let read = if in_pipeline { read.knob("way", "shifted") } else { read };
         read.stream(written.stream);
         s.output(read.value).named("o");
-        let mut a = s.assembled(lib.clone()).unwrap_or_else(|e| panic!("{e}"));
+        let mut a = s.assembled(lib.clone().into_library()).unwrap_or_else(|e| panic!("{e}"));
         Settings::parse(settings.iter().copied()).unwrap().apply(&mut a.pipeline, &a.library, &[]).unwrap_or_else(|e| panic!("{e}"));
         CompiledPipeline::refused(&a.pipeline, &a.library, Options::default())
     };
@@ -482,7 +483,7 @@ fn a_node_given_another_way_of_the_same_name_is_made_anew() {
         let instance = s.add(Write).named("instance").choice(choice).knob("way", "turned");
         instance.value(source.out(Out::numbers));
         s.output(instance.stream).named("o");
-        s.assembled(library(both)).unwrap()
+        s.assembled(library(both).into_library()).unwrap()
     };
     let (one, other) = (made(mr_core::way::<Turned>()), made(mr_core::way::<TurnedBack>()));
     let mut p = CompiledPipeline::compile_with(&one.pipeline, &one.library, Options::default()).unwrap();

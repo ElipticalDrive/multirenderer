@@ -4,8 +4,6 @@
 //! material's picture lies on. Where levels are given and the ray has a footprint, the picture is
 //! read at the level that footprint chooses, or as the mean of samples along it, the footprint
 //! found in f64 (`materials::levels`); else the nearest texel.
-mod known;
-
 use crate::cone::Cone;
 use crate::edges::{
     surface_colour::{self, Surface},
@@ -87,7 +85,6 @@ pub fn node() -> Node {
     crate::featured::by_view(NodeInstance::node("scalar", Node {
         inputs: surface_colours::ports(),
         outputs: vec![surface_colour::port(Out::surface)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| {
             let most = if k.with(MIP_LEVELS.name) { levels::most(k) } else { 1 };
             Box::new(NodeInstance { fractional: k.with(FRACTIONAL_COORDINATES.name), mesh_textures: k.with(MESH_TEXTURES.name), most })

@@ -3,8 +3,6 @@
 #[cfg(test)]
 #[path = "../../tests/cells_volume.rs"]
 mod tests;
-mod known;
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -86,13 +84,12 @@ pub fn reference() -> Node {
         outputs: vec![voxel_volume::port(Out::volume), voxel_volume::kept::held_port(&changes), voxel_volume::kept::state_port(&changes)],
         inputs: vec![changes.clone(), voxel_volume::kept::asked_port(&changes)],
         own: kept::own_facts(),
-        known: mr_core::known_maker(known::answers),
         asks: kept::asking(&changes),
         ..Node::new(mr_core::instance_maker(|_| Box::<NodeInstance>::default()))
     })
 }
 
-/// The generator the type lists: the reference itself, so that its known answers vouch for what
+/// The generator that feeds the type: the reference itself, so that its known answers vouch for what
 /// it feeds.
 pub fn node() -> Node {
     reference()

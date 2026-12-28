@@ -29,11 +29,12 @@
 //! Of the nodes that could be taken, the one whose name hashes highest with a number drawn
 //! for the choice is, and what else is drawn is drawn whatever there is to take: a node
 //! more in the library changes the pipelines it is drawn into and no other ([`draws`]). An input
-//! node is one of them, however many generators its type lists.
+//! node is one of them, however many generators feed its type.
 
 use std::any::TypeId;
 
 use crate::asking::Modes;
+use crate::scoring::Bench;
 use crate::{
     Access, Node, Domain, Failure, InputElement, InputValue, Library, Meaning, Mode, Need, Out, CompiledPipeline, Read, UnitSpec, Write,
     scoring::{Place, nodes, edge, instance, placements, regions, staying},
@@ -168,7 +169,7 @@ fn carried(port: &crate::Port) -> bool {
 }
 
 /// The pipeline of `seed` over the nodes of `lib`, of at most [`INSTANCES`] node instances.
-pub fn sample(lib: &Library, seed: u64) -> BuiltPipeline {
+pub fn sample(lib: &Bench, seed: u64) -> BuiltPipeline {
     sample_of(lib, seed, INSTANCES)
 }
 
@@ -178,7 +179,7 @@ pub fn sample(lib: &Library, seed: u64) -> BuiltPipeline {
 /// A pipeline some edge of which carries parts to a reader that its provider's port does not state
 /// it gives (the part rule refuses it as unfit) is drawn again, from the seed and the number of
 /// the attempt, up to [`REDRAWS`] times: the pipeline stays a function of the seed alone.
-pub fn sample_of(lib: &Library, seed: u64, instances: usize) -> BuiltPipeline {
+pub fn sample_of(lib: &Bench, seed: u64, instances: usize) -> BuiltPipeline {
     let mut g = BuiltPipeline::default();
     for drawn in draws(lib, seed, instances) {
         g = drawn;
@@ -191,7 +192,7 @@ pub fn sample_of(lib: &Library, seed: u64, instances: usize) -> BuiltPipeline {
 
 /// The attempts at the pipeline of `seed`, in order, of which [`sample_of`] is the first not
 /// refused: each the same over a library with a node more unless it holds that node.
-pub fn draws(lib: &Library, seed: u64, instances: usize) -> impl Iterator<Item = BuiltPipeline> + '_ {
+pub fn draws(lib: &Bench, seed: u64, instances: usize) -> impl Iterator<Item = BuiltPipeline> + '_ {
     (0..=REDRAWS).map(move |attempt| draw(lib, seed, instances, attempt, None))
 }
 
@@ -199,7 +200,7 @@ pub fn draws(lib: &Library, seed: u64, instances: usize) -> impl Iterator<Item =
 /// the library holds: as [`sample`] draws one otherwise, one giving no stored output drawn again
 /// too. `None` where no node instance is drawn of it (it is no node, or a generator) or every
 /// attempt was refused.
-pub fn sample_from(lib: &Library, name: &str, seed: u64) -> Option<BuiltPipeline> {
+pub fn sample_from(lib: &Bench, name: &str, seed: u64) -> Option<BuiltPipeline> {
     let made = lib.made();
     let first = made.parts.iter().position(|p| p.name == name && p.meaning != Some(Meaning::Generator))?;
     (0..=REDRAWS).map(|attempt| draw(lib, seed, INSTANCES, attempt, Some(first))).find(|g| !g.outputs.is_empty() && !parts_not_given(g, lib))
@@ -216,7 +217,7 @@ fn parts_not_given(g: &BuiltPipeline, lib: &Library) -> bool {
 }
 
 /// One attempt at the pipeline of `seed`, grown from the node of index `from` where given.
-fn draw(lib: &Library, seed: u64, instances: usize, attempt: u64, from: Option<usize>) -> BuiltPipeline {
+fn draw(lib: &Bench, seed: u64, instances: usize, attempt: u64, from: Option<usize>) -> BuiltPipeline {
     let instances = instances.max(2);
     // Each list with two members, the second bound as an input nobody needs is.
     let parts: Vec<(&'static str, Node)> = nodes(lib).into_iter().map(|(n, c)| (n, crate::lists::fed(&c).into_owned())).collect();
@@ -225,7 +226,7 @@ fn draw(lib: &Library, seed: u64, instances: usize, attempt: u64, from: Option<u
     // What an input node standing for a generator that `input` lists carries, if one can
     // (module doc).
     let fed = |input: &crate::Port| {
-        let listed = input.generators.iter().filter_map(|g| parts.iter().position(|(n, _)| n == g));
+        let listed = lib.feeds(input).iter().filter_map(|g| parts.iter().position(|(n, _)| n == g));
         let free = listed.filter(|&p| generator(p) && parts[p].1.inputs.is_empty());
         free.flat_map(|p| &parts[p].1.outputs).find(|o| o.ty == input.ty && carried(o))
     };
@@ -486,8 +487,8 @@ pub fn sizes(seed: u64, steps: usize, inputs: usize, most: u32) -> Vec<Vec<[u32;
 }
 
 /// Values for the input nodes of a pipeline, run by run, as the generators of the library make
-/// them: each input fed by the first generator its type lists
-/// ([`Port::generators`](field@crate::Port::generators)) giving it with nothing to read, seeded,
+/// them: each input fed by the first generator feeding its type
+/// ([`Bench::feeds`]) giving it with nothing to read, seeded,
 /// run as a pipeline of its own whose value holds exactly the parts the input holds
 /// ([`CompiledPipeline::input_element`]).
 pub struct Feeds {
@@ -497,7 +498,7 @@ pub struct Feeds {
 impl Feeds {
     /// For the input nodes of `compiled`, of the parts of `lib`, the generators' knob `seed` set
     /// from `seed`.
-    pub fn new(lib: &Library, compiled: &CompiledPipeline, seed: u64) -> Result<Feeds, String> {
+    pub fn new(lib: &Bench, compiled: &CompiledPipeline, seed: u64) -> Result<Feeds, String> {
         let made = lib.made();
         let mut runs = vec![];
         for (input, ty) in compiled.inputs() {
@@ -505,8 +506,8 @@ impl Feeds {
             let port = crate::input::stored_type(lib, &ty)?;
             // A generator giving one member of a type of members gives that member's type.
             let gives = |c: &Node| c.outputs.iter().find(|o| o.typed() == port.ty).cloned();
-            let free = port.generators.iter().filter_map(|g| made.part(g)).filter(|p| p.meaning == Some(Meaning::Generator) && p.node.inputs.is_empty());
-            let (part, out) = free.filter_map(|p| Some((p, gives(&p.node)?))).next().ok_or(format!("`{ty}` lists no generator giving it"))?;
+            let free = lib.feeds(&port).iter().filter_map(|g| made.part(g)).filter(|p| p.meaning == Some(Meaning::Generator) && p.node.inputs.is_empty());
+            let (part, out) = free.filter_map(|p| Some((p, gives(&p.node)?))).next().ok_or(format!("no generator giving `{ty}` feeds it"))?;
             let mut fed = BuiltPipeline::default();
             fed.instances.push(instance("g", part.name, &part.node, None, None, seed as u32));
             fed.outputs.push(("value".into(), End { instance: "g".into(), port: out.name.into() }));

@@ -489,11 +489,12 @@ fn a_node_that_cannot_be_given_back_what_it_kept_is_refused() {
 #[test]
 fn a_node_ignoring_part_of_what_it_kept_is_caught() {
     let one_run = |changes: &[u32], out: u32| KnownRun { inputs: vec![given(Steps(changes.to_vec())), None], expect: vec![Some(Expect::stored(Sum(vec![out]))), None] };
-    let known = crate::known_maker(move || vec![Known { name: "added up", at: vec![], runs: vec![one_run(&[1, 20], 21), one_run(&[], 21), one_run(&[4], 25)] }]);
+    let known = crate::known::known_maker(move || vec![Known { name: "added up", at: vec![], runs: vec![one_run(&[1, 20], 21), one_run(&[], 21), one_run(&[4], 25)] }]);
     // How often it made its value itself is no answer.
     let checked = |c: Node| {
-        let c = Node { outputs: vec![sum("out")], known: known.clone(), new: alone(c.new.clone()), functions: vec![FnDecl { writes: vec![Write::State, Write::Output { port: 0, how: Out::One }], ..c.functions[0].clone() }], ..c };
-        crate::scoring::given_back(&of(vec![("store", c.clone())]), "store", &c)
+        let c = Node { outputs: vec![sum("out")], new: alone(c.new.clone()), functions: vec![FnDecl { writes: vec![Write::State, Write::Output { port: 0, how: Out::One }], ..c.functions[0].clone() }], ..c };
+        let known = known.clone();
+        crate::scoring::given_back(&crate::scoring::Bench::from(of(vec![("store", c.clone())])).knowing("store", move || known()), "store", &c)
     };
     assert_eq!(checked(keeps(1, false)), Ok(6), "of run 0, 1 and 2: those from there on");
     let why = checked(keeps(1, true)).expect_err("caught");
@@ -502,8 +503,7 @@ fn a_node_ignoring_part_of_what_it_kept_is_caught() {
     let part = |_: &crate::Knobs| Box::new(Part(Store { sum: 0, built: 0, whole: 1, by: 1, beside: false })) as Box<dyn DynInstance>;
     let why = checked(Node { new: crate::instance_maker(part), ..keeps(1, false) }).expect_err("caught");
     assert!(why.contains("in that run"), "{why}");
-    let silent = Node { known: crate::known_maker(Vec::new), ..keeps(1, false) };
-    assert!(crate::scoring::given_back(&library(), "store", &silent).expect_err("not compared").contains("known answers"));
+    assert!(crate::scoring::given_back(&library().into(), "store", &keeps(1, false)).expect_err("not compared").contains("known answers"));
 }
 
 /// A maker of the node instance without its second output.

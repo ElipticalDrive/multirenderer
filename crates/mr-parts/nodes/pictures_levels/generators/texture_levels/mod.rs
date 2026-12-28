@@ -4,8 +4,6 @@
 //! states them (`levels::made`). What the shaders taking pictures read to show a texture far
 //! away by the mean of its texels under the pixel, with the feature mip levels. The levels are
 //! made by their definition: it is the reference of its type.
-mod known;
-
 use std::sync::Arc;
 
 use crate::edges::the_world::{self, materials::{levels, pictures}};
@@ -28,12 +26,11 @@ pub fn reference() -> Node {
     NodeInstance::node("scalar", Node {
         inputs: vec![the_world::port(In::pictures).reads("materials.pictures").goes_on(pictures::THERE, "no levels of that texture")],
         outputs: vec![levels::output(Out::levels)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
     })
 }
 
-/// The generator the type lists: the reference itself, so that its known answers vouch for what
+/// The generator that feeds the type: the reference itself, so that its known answers vouch for what
 /// it feeds.
 pub fn node() -> Node {
     reference()

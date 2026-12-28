@@ -30,22 +30,22 @@ ALLOWED = {"D": "D", "S": "DS", "L": "DSL", "B": "DSB", "P": "DSLBW", "W": "DLW"
 RECORDED = {
     "B->H": 6,
     "D->B": 1,
-    "D->T": 3,
-    "L->B": 11,
-    "L->H": 25,
-    "L->T": 35,
-    "L->X": 14,
+    "L->B": 4,
+    "L->H": 24,
+    "L->X": 12,
     "S->B": 1,
     "W->X": 3,
 }
 
 CORE_D = {"model", "math", "choice", "backend", "wire"}
-CORE_T = {"scoring", "sample", "fuzz", "known", "picked", "guard", "requested", "speed"}
+CORE_T = {"scoring", "sample", "fuzz", "known", "guard", "requested", "speed"}
 CORE_H = {"renderer", "worker"}
-SRC_T = {"picked", "planted", "probe", "same_bits"}
+SRC_T = {"probe", "same_bits"}
 SRC_H = {"display", "feed", "flown", "host", "libraries", "motion", "paced", "paint", "sink", "view_number"}
 SRC_B = {"boxed"}
-TEST_NAMES = {"tests.rs", "known.rs", "planted.rs", "checked.rs", "shared_tests.rs"}
+# What checks a node or an edge type, by its file's name: beside what it checks, or in `probes/`; and
+# the procedures the types share, at the root of `nodes/`.
+TEST_NAMES = {"tests.rs", "known.rs", "own_cases.rs", "fed.rs", "planted.rs", "checked.rs", "linked.rs", "shared_tests.rs"}
 
 
 def part_of(rel):
@@ -63,7 +63,8 @@ def part_of(rel):
         return "T" if top in CORE_T else "H" if top in CORE_H else "B" if top != "lib" else "X"
     top = rel[1]
     if top in ("nodes", "edges", "apis", "worlds"):
-        return "T" if name in TEST_NAMES else "W" if top == "worlds" else "L"
+        checks = name in TEST_NAMES or "probes" in rel[2:-1] or top == "nodes" and len(rel) == 3
+        return "T" if checks else "W" if top == "worlds" else "L"
     if top == "pipelines":
         return "P"
     if top == "src":

@@ -1,7 +1,7 @@
 //! Known answers, derived by hand, most with the default height, 32 cells: half of it is
 //! 16. Looking along +z (y up) the camera's right is -x (forward x up) and its up +y.
 use crate::edges::camera_data::View;
-use crate::edges::camera::exact::rays;
+use crate::edges::camera::known::rays;
 use mr_core::known::{KnownRun, Known, given};
 use mr_core::Ray;
 

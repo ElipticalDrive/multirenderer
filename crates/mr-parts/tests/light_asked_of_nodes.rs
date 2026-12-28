@@ -9,7 +9,7 @@ use mr_core::scoring::{Sampling, TRUTH, check};
 use mr_core::pipeline::{BuiltPipeline, Part, Placed};
 use mr_core::{Node, Library, Options, CompiledPipeline, Why};
 use mr_testing::{built, edge_mut, end, run_stored, link, on_gpu, settled_at, unopened};
-use mr_parts::parts::{
+use mr_testing::parts::{
     ArrivingLights, ArrivingSamples, ChangesVolume, LightListSource, LightReaches, LightShares, LitShading, Nodes,
     OpennessSamples, PicturesLevels, QueryHits, ShareSamples, SkyOpennesses, TransmissionSource, ViewCamera, VolumeQuery,
 };
@@ -111,7 +111,7 @@ fn samples(words: &[u32]) -> Vec<(f32, [f32; 3])> {
 #[test]
 fn a_share_is_compiled_into_its_reader_in_the_form_it_asks() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     for features in [&[][..], &[("extent", 1)], &[("extent", 1), ("transparency", 1)]] {
         let both = [vec![], vec![COLOURED]].map(|more| {
             let g = asking(LightShares::LightRays, &[features, &more].concat());
@@ -140,7 +140,7 @@ fn a_share_is_compiled_into_its_reader_in_the_form_it_asks() {
 #[test]
 fn a_share_is_compiled_into_a_shader() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     for more in [vec![], vec![COLOURED]] {
         let mut g = asking(LightShares::LightRays, &more);
         let cpu = said(&g, &lib, true).expect("runs on the CPU");
@@ -158,7 +158,7 @@ fn a_share_is_compiled_into_a_shader() {
 /// rays reads none of, are not made for it.
 #[test]
 fn what_a_provider_does_not_read_is_not_made() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     for fuse in [false, true] {
         let s = said(&asking(LightShares::LightRays, &[]), &lib, fuse).expect("runs on the CPU");
         assert!(s.ran.iter().any(|f| f.starts_with("read.")), "{:?}", s.ran);
@@ -170,7 +170,7 @@ fn what_a_provider_does_not_read_is_not_made() {
 /// the levels of pictures, asked by who says a surface's colour, on the CPU built together or not.
 #[test]
 fn what_feeds_a_shading_s_feature_is_not_made_without_it() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let shading = |on: i32| {
         built(|s| {
             let view = s.input("camera data").named("view").field("w", 64).field("h", 40).field("textures", 1);
@@ -206,7 +206,7 @@ fn what_feeds_a_shading_s_feature_is_not_made_without_it() {
 /// named; where they are not it is taken, and gives what one giving them gives.
 #[test]
 fn a_technique_without_the_colours_is_refused_where_they_are_requested() {
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     let made = lib.node("light_rays").expect("in the library");
     let grey = move || {
         let mut c: Node = made.clone();
@@ -227,7 +227,7 @@ fn a_technique_without_the_colours_is_refused_where_they_are_requested() {
 #[test]
 fn a_technique_goes_with_what_stands_for_the_rest_of_the_light() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     // Each a generator of its edge type: written in a file of its own, naming none.
     for (name, id) in [("hard_shares", "share"), ("told_openness", "openness"), ("told_arriving", "arriving")] {
         let picture = |feature: &str| {
@@ -250,7 +250,7 @@ fn a_technique_goes_with_what_stands_for_the_rest_of_the_light() {
 /// follow: at one value both give the same, at another both give something else, the same again.
 #[test]
 fn a_changed_reach_changes_a_technique_and_its_reference_alike() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let around = |node: Nodes, probe: Nodes, (taken, given): (In, Out), reach: f64| {
         let g = built(|s| {
             let view = s.input("camera data").named("view").field("w", 64).field("h", 40);
@@ -305,7 +305,7 @@ fn a_changed_reach_changes_a_technique_and_its_reference_alike() {
 /// lights seen whole (by the same rays among no cells) lie from them.
 #[test]
 fn a_shadow_technique_reaches_the_points_of_a_medium() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let shipped = mr_testing::pipeline("spine-lit-medium view.media=1");
     let picture = |technique: &str, cells: bool| {
         let mut g = shipped.clone();
@@ -340,7 +340,7 @@ fn a_shadow_technique_reaches_the_points_of_a_medium() {
 /// of a walk no medium is given to, which one not asking them needs none of.
 #[test]
 fn a_medium_told_no_shares_is_refused() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = |media: i32, without: &str| {
         let mut g = mr_testing::pipeline(&format!("spine-lit-medium view.media={media}"));
         g.edges.retain(|e| e.to != end(without));
@@ -362,7 +362,7 @@ fn a_medium_told_no_shares_is_refused() {
 #[test]
 fn a_technique_for_shares_is_scored_against_the_share_itself() {
     let sampling = Sampling { seeds: vec![1], ..Sampling::default() };
-    let scores = check(&mr_parts::library(), "light_rays", &sampling);
+    let scores = check(&mr_testing::library(), "light_rays", &sampling);
     let scored = scores.iter().filter_map(|s| s.outcome.as_ref().ok().map(|i| (s, i)));
     let mut seen = [0; 2];
     for (score, ideal) in scored {
@@ -380,7 +380,7 @@ fn a_technique_for_shares_is_scored_against_the_share_itself() {
 /// reads it.
 #[test]
 fn a_truth_of_shares_nothing_reads_is_not_worked_out() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let calls = |g: &BuiltPipeline| CompiledPipeline::compile_with(g, &lib, Options { fuse: false, ..Options::default() }).unwrap_or_else(|e| panic!("{e:?}")).calls();
     let mut g = asking(LightShares::ShareReference, &[]);
     let contract = calls(&g);
@@ -398,7 +398,7 @@ fn a_truth_of_shares_nothing_reads_is_not_worked_out() {
 #[test]
 fn media_between_surfaces_are_asked_of_the_same_node() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = |between: i32, media: i32, [shade, seen]: [&str; 2], told: bool| {
         let mut g = mr_testing::pipeline(&format!("spine-lit-medium view.media={media}"));
         g.inputs.iter_mut().find(|i| i.name == "view").expect("a view").fields.extend([("transparency".into(), 1.0), ("media_between_surfaces".into(), between.into())]);

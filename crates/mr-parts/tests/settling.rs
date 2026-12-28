@@ -3,15 +3,15 @@
 //! that a fault of a late run, a result settling, and an error that adds up each show in the
 //! means over the ranges of runs, the worst run named. One stating nothing is recorded as it
 //! was, to the byte, and nothing of it is ever a failure. The nodes are planted
-//! ([`mr_parts::planted::changing`]).
+//! ([`mr_testing::planted::changing`]).
 use mr_core::scoring::settling::{Course, SETTLING, Settled};
-use mr_core::scoring::{Sampling, Score, check};
+use mr_core::scoring::{Bench, Sampling, Score, check};
 use mr_core::guard::{Records, failures};
-use mr_core::{Node, Library, meta};
-use mr_parts::planted::changing::{self, CALMING, EXCITED, KEPT, NEARING, STEP, SUMMED, TIRED, TIRING};
+use mr_core::{Node, meta};
+use mr_testing::planted::changing::{self, CALMING, EXCITED, KEPT, NEARING, STEP, SUMMED, TIRED, TIRING};
 
 /// [`changing::library`], its node `name` stating that it settles within `runs`.
-fn stating(name: &str, runs: Option<u32>) -> Library {
+fn stating(name: &str, runs: Option<u32>) -> Bench {
     let mut lib = changing::library();
     for (_, make) in lib.nodes_mut().iter_mut().filter(|(n, _)| *n == name) {
         let original = make.clone();
@@ -20,7 +20,7 @@ fn stating(name: &str, runs: Option<u32>) -> Library {
     lib
 }
 
-fn checked(lib: &Library, name: &str) -> Vec<Score> {
+fn checked(lib: &Bench, name: &str) -> Vec<Score> {
     let scores = check(lib, name, &Sampling::default());
     scores.iter().for_each(|s| assert!(s.outcome.as_ref().is_ok_and(|i| i.total > 0) || s.outcome.as_ref().is_err_and(|e| e.unreachable), "{name}: {:?}", s.outcome));
     scores
@@ -86,7 +86,7 @@ fn a_blend_of_an_eighth_nears_its_result_as_worked_by_hand() {
 /// its reference in every run.
 #[test]
 fn a_shipped_history_settles() {
-    let scores = checked(&mr_parts::library(), "temporal_accumulate");
+    let scores = checked(&mr_testing::library(), "temporal_accumulate");
     let all: Vec<&Settled> = scores.iter().filter_map(|s| s.outcome.as_ref().ok()).flat_map(|i| &i.outputs).filter_map(|o| o.settled.as_ref()).collect();
     assert!(!all.is_empty());
     for s in all {
@@ -115,7 +115,7 @@ fn an_error_of_what_is_fed_back_shows() {
 /// lacking them or holding others fails nothing and says both.
 #[test]
 fn stating_nothing_leaves_the_record_as_it_was() {
-    let recorded = |lib: &Library| {
+    let recorded = |lib: &Bench| {
         let mut records = Records::default();
         let judged = records.judge(lib, &checked(lib, KEPT));
         assert!(failures(&judged).is_empty());

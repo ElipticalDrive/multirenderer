@@ -45,7 +45,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::Library;
-use crate::scoring::{Sampling, check};
+use crate::scoring::{Bench, Sampling, check};
 use crate::guard::{Checked, Output, Records, Recorded, node_of, key, line, recorded};
 use scores::{Distributions, EQUAL, kind, ranges, summary};
 
@@ -337,7 +337,7 @@ pub struct Limit {
 /// A fuzz run's setting.
 pub struct Fuzz<'a> {
     /// The library the nodes are of.
-    pub lib: &'a Library,
+    pub lib: &'a Bench,
     /// The scores recorded at the fixed seeds.
     pub fixed: &'a Records,
     /// The nodes fuzzed, in the order ties go.
@@ -522,7 +522,7 @@ pub enum Replayed {
 
 /// Checks each finding again: its node at its seeds and runs, the scores of its key
 /// judged as a set at `level`.
-pub fn replay(lib: &Library, record: &Distributions, fixed: &Records, found: &[Finding], level: f64) -> Vec<Replayed> {
+pub fn replay(lib: &Bench, record: &Distributions, fixed: &Records, found: &[Finding], level: f64) -> Vec<Replayed> {
     let _keep = crate::Keep::new();
     found
         .iter()

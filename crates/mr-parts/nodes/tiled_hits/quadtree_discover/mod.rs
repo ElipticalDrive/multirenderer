@@ -4,8 +4,6 @@
 //! `Hit::miss(gives)`. Work that creates work: its children reach its own tiles by an iterated edge.
 //! What the camera sees of the volume's bounds is its state, made once a run (`sight`) and
 //! read per tile.
-mod known;
-
 use crate::edges::{
     camera::{self, Camera},
     field,
@@ -149,7 +147,6 @@ pub fn node() -> Node {
         outputs: vec![tiles::port(Out::children).work(), hits.sized(In::view.extent(&camera_data::PIXELS))],
         code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| {
             let held = ray_query::held_out(k, Out::hits);
             Box::new(NodeInstance { held, seen: [0; 4], version: 0 })

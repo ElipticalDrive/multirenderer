@@ -5,7 +5,7 @@
 //! `multirenderer show` lists each output's supported and left-out features; every shipped
 //! pipeline supports per output what its views request. With planted parts
 //! and the planted features `shine` and `gleam`, requested by a view each featured part reads
-//! (`mr_parts::planted::sight`): two outputs of one pipeline support different sets, traced
+//! (`mr_testing::planted::sight`): two outputs of one pipeline support different sets, traced
 //! through a carrying node, one of a type no feature concerns asked nothing (else refused); an
 //! input asks its writer for a feature its own node supports in another kind of information alone;
 //! a feature read through a part nothing on the path gives, where something could, is refused, so a
@@ -18,6 +18,7 @@
 //! with both; open functions of a node made with a feature or without it cross every timing of an
 //! edge as themselves, and a node made again for its open functions is made with the features its
 //! view requests.
+use mr_core::scoring::Bench;
 use mr_testing::{gated, group_of, input_instance, recorded, show, wired};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,7 +29,7 @@ use mr_core::{
     InputElement, InputRole, Io, InformationKind, Library, Options, OutputRole, Port, CompiledPipeline, Read, Stored,
     UnitSpec, Value, Write, Why, Invalid,
 };
-use mr_parts::planted;
+use mr_testing::planted;
 use mr_core::pipeline::{Edge, Gate, Input, NodeInstance, Part as _, Pipeline, Timing};
 use mr_testing::{built, placed, set_field};
 
@@ -395,7 +396,7 @@ fn isolated_renderers_lit_and_unlit_give_what_they_give_here() {
 }
 
 // ---- Planted parts and the planted features `shine` and `gleam`, requested by a view
-// (`input v : Vec<Sight<0>> shine=1`, `mr_parts::planted::sight`) each featured part reads.
+// (`input v : Vec<Sight<0>> shine=1`, `mr_testing::planted::sight`) each featured part reads.
 
 /// The planted kind of information the planted features concern, carried by [`Words`].
 const LOOK: InformationKind = InformationKind { name: "look", doc: "planted" };
@@ -2058,7 +2059,7 @@ fn a_node_object_is_one_type_for_every_set_of_its_features() {
 fn a_technique_is_scored_through_each_features_path() {
     const REFERENCE: &str = "material_shade";
     const FEATURE: &str = "lighting";
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let r = lib.node(REFERENCE).unwrap();
     let technique = |wrong_on: bool| {
         let r = r.clone();
@@ -2089,7 +2090,7 @@ fn a_technique_is_scored_through_each_features_path() {
                     }
                 })
             });
-            Node { meta: &[], tested: Some(REFERENCE), known: mr_core::known_maker(Vec::new), new, ..r.clone() }
+            Node { meta: &[], tested: Some(REFERENCE), new, ..r.clone() }
         })
     };
     let sampling = mr_core::scoring::Sampling { seeds: vec![1], runs: 1, ways: 1 };
@@ -2112,7 +2113,7 @@ fn a_technique_is_scored_through_each_features_path() {
     let mut more = r.clone();
     more.inputs.push(Port { name: "planted_more", ..r.inputs[0].clone() }.only_with(feature).optional());
     let mut planted = lib.clone();
-    planted.nodes_mut().push(("planted_more", mr_core::node_maker(move || Node { meta: &[], tested: Some(REFERENCE), known: mr_core::known_maker(Vec::new), ..more.clone() })));
+    planted.nodes_mut().push(("planted_more", mr_core::node_maker(move || Node { meta: &[], tested: Some(REFERENCE), ..more.clone() })));
     mr_testing::retyped(&mut planted, "shading", || mr_testing::naming("shading", "planted_more", "hits"));
     let scores = mr_core::scoring::check(&planted, "planted_more", &sampling);
     for left_out in [true, false] {
@@ -2168,7 +2169,7 @@ impl DynInstance for Small {
 fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
     const REFERENCE: &str = "material_shade";
     const FEATURE: &str = "lighting";
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let r = lib.node(REFERENCE).unwrap();
     // `c` as made by `new`, given its own maker, a node made without the feature by the second.
     type Making = fn(Box<dyn DynInstance>, Box<dyn DynInstance>, &Node) -> Box<dyn DynInstance>;
@@ -2182,12 +2183,12 @@ fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
                 new((of.new)(k), (of.new)(&without), &of)
             });
             match technique {
-                true => Node { meta: &[], tested: Some(REFERENCE), known: mr_core::known_maker(Vec::new), new: instance, ..r.clone() },
+                true => Node { meta: &[], tested: Some(REFERENCE), new: instance, ..r.clone() },
                 false => Node { new: instance, ..r.clone() },
             }
         })
     };
-    let told = |lib: &Library| told_of(lib, "planted_shade", 2, &[FEATURE]);
+    let told = |lib: &Bench| told_of(lib, "planted_shade", 2, &[FEATURE]);
     let ignoring: Making = |_, without, _| without;
     let small: Making = |with, without, of| Box::new(Small { with, without, output: of.outputs[0].clone() });
     let heeding: Making = |with, _, _| with;
@@ -2216,7 +2217,7 @@ fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
 
 /// What the check of node `name`, `runs` runs of one seed, tells of the features and knobs
 /// `of`, failing or not; that it fails for nothing but a feature or knob.
-pub(crate) fn told_of(lib: &Library, name: &str, all_runs: usize, of: &[&str]) -> Vec<String> {
+pub(crate) fn told_of(lib: &Bench, name: &str, all_runs: usize, of: &[&str]) -> Vec<String> {
     let scores = mr_core::scoring::check(lib, name, &mr_core::scoring::Sampling { seeds: vec![1], runs: all_runs, ways: 4 });
     let judged = mr_core::guard::Records::default().judge(lib, &scores);
     let failed = mr_core::guard::failures(&judged);
@@ -2229,13 +2230,13 @@ pub(crate) fn told_of(lib: &Library, name: &str, all_runs: usize, of: &[&str]) -
 /// many either way.
 #[test]
 fn a_feature_another_hides_is_shown_with_that_one_left_out() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let c = lib.node("through_media").unwrap();
     assert!(!c.own.hides.is_empty());
     let silent = Node { own: mr_core::OwnFacts { hides: vec![], ..c.own.clone() }, ..c.clone() };
     let mut unsaid = lib.clone();
     mr_testing::remade(&mut unsaid, "through_media", { let c = silent.clone(); mr_core::node_maker(move || c.clone()) });
-    let told = |lib: &Library| told_of(lib, "through_media", 4, &["transparency", "cells"]);
+    let told = |lib: &Bench| told_of(lib, "through_media", 4, &["transparency", "cells"]);
     assert_eq!(told(&lib), Vec::<String>::new());
     let said = told(&unsaid);
     println!("{said:#?}");

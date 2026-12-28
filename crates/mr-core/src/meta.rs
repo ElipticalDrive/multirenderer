@@ -4,7 +4,7 @@
 //! a field by name: a type's fields says what each value means.
 use std::any::TypeId;
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 pub(crate) mod judged;
 
@@ -459,47 +459,6 @@ fn undecided(lib: &Library, made: &Made, name: &str, c: &Node) -> Option<String>
     }
 }
 
-/// What of `lib` no check could feed, or would be fed otherwise than its type says, each in
-/// plain words: an input of a type listing no generator giving it
-/// ([`Port::generators`](field@crate::Port::generators)), a name listed that is no
-/// generator of the library, and a generator in no type's list that states not why
-/// ([`Node::unlisted`]), or one stating so though it is in one. Asked of a whole library (one made
-/// for a test may hold types nothing is checked with).
-pub fn unfed(lib: &Library) -> Vec<String> {
-    let made = lib.made();
-    let mut out: Vec<String> = vec![];
-    let mut say = |why: String| {
-        if !out.contains(&why) {
-            out.push(why);
-        }
-    };
-    let listed = |p: &Port| -> Vec<&MadeNode> { p.generators.iter().filter_map(|g| made.part(g)).filter(|q| q.meaning == Some(Meaning::Generator)).collect() };
-    for p in made.edges.iter().chain(made.parts.iter().flat_map(|p| &p.node.inputs)) {
-        let known = listed(p);
-        for g in p.generators.iter().filter(|g| !known.iter().any(|q| q.name == **g)) {
-            say(format!("edge type `{}` lists `{g}`, which is no generator of the library", p.category_name()));
-        }
-    }
-    for p in &made.parts {
-        for i in &p.node.inputs {
-            if !listed(i).iter().any(|q| q.node.outputs.iter().any(|o| o.typed() == i.typed())) {
-                say(format!("node `{}`: its input `{}` is of edge type `{}`, which lists no generator giving it: no check can feed it", p.name, i.name, i.category_name()));
-            }
-        }
-    }
-    let ports = made.edges.iter().chain(made.parts.iter().flat_map(|p| p.node.inputs.iter().chain(&p.node.outputs)));
-    let named: BTreeSet<&str> = ports.flat_map(|p| p.generators).copied().collect();
-    for p in &made.parts {
-        let forgotten = p.meaning == Some(Meaning::Generator) && !named.contains(p.name);
-        match p.node.unlisted {
-            None if forgotten => say(format!("generator `{}` is in no edge type's list, so no check is fed by it, and it states not why (`Node::unlisted`)", p.name)),
-            Some(_) if !forgotten => say(format!("node `{}` states why no edge type lists it, but it is no generator or one lists it", p.name)),
-            _ => {}
-        }
-    }
-    out
-}
-
 /// Why the library refuses node `name` (`c`), if it does: it states no declared node type, its
 /// ports are not its type's, its metadata does not fit its type's fields, its type's fields offers
 /// no value carrying a meaning ([`offers_meaning`]), it reads a part only with a feature none of
@@ -512,7 +471,7 @@ pub fn refusal(lib: &Library, name: &str, c: &Node) -> Option<String> {
     misfit(&made, lib, name, c).or_else(|| {
         let (t, ty) = &made.types[made.type_at(c)?];
         let why = checks(&made, t, ty).1.into_iter().next();
-        why.map(|why| format!("node `{name}`: {why}")).or_else(|| undecided(lib, &made, name, c)).or_else(|| judged::own_misfit(lib, name, c))
+        why.map(|why| format!("node `{name}`: {why}")).or_else(|| undecided(lib, &made, name, c))
     })
 }
 

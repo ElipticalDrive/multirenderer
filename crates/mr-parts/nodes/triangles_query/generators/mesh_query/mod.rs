@@ -8,7 +8,6 @@
 //! As the reference it may be given instances: it then tries each triangle of each copy, placed as
 //! it is reached ([`instances::each`]). The generator takes none; its hits hold their place in the
 //! texture map too, by what the triangles' corners hold ([`mapped`]).
-mod known;
 pub mod mapped;
 #[cfg(test)]
 #[path = "../../tests/mesh_query.rs"]
@@ -89,7 +88,6 @@ pub fn reference() -> Node {
             ray_query::rank_knob(0.0),
             ray_query::behind_knob(ray_query::BEHIND as f64),
         ],
-        known: mr_core::known_maker(known::of_copies),
         cases: mr_core::Cases {
             covers: CASES.map(Covers::of).to_vec(),
             rank: Some(ray_query::RANK),
@@ -112,7 +110,7 @@ impl Mapping {
     }
 }
 
-/// The generator the type lists: the reference itself (of a mesh in place), each hit's place in the
+/// The generator that feeds the type: the reference itself (of a mesh in place), each hit's place in the
 /// texture map given as the reference of that gives it, so that the known answers of the two vouch
 /// for what it feeds.
 pub fn node() -> Node {
@@ -123,7 +121,6 @@ pub fn node() -> Node {
         outputs: of.outputs.iter().cloned().map(|query| mapped.iter().fold(query, |q, part| q.gives(part))).collect(),
         functions: vec![],
         code: vec![],
-        known: mr_core::known_maker(Vec::new),
         new: mr_core::instance_maker(|k| {
             // Asked for: built code is handed the parts its node asks for alone.
             k.holds(In::triangles, triangles::COORDINATES);

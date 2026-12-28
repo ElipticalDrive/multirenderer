@@ -5,7 +5,7 @@
 //! and on the GPU where a technique has code there.
 use mr_core::{Options, CompiledPipeline};
 use mr_testing::{built, on_gpu, recorded, unopened};
-use mr_parts::parts::{
+use mr_testing::parts::{
     ArrivingLights, ArrivingSamples, ChangesQuery, ChangesVolume, LightShares, LitShading, Nodes,
     OpennessSamples, QueryHits, SkyOpennesses, ViewCamera, VolumeQuery,
 };

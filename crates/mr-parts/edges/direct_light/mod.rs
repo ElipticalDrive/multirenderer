@@ -21,7 +21,6 @@ pub fn port(role: impl Role) -> Port {
         .code("scalar", concat!(module_path!(), "::{open}"))
         .functions(FUNCTIONS)
         .category(Category::new("direct light", "Asked at a point of a surface, the light the world's lights bring straight to it.").carrying(&[LIGHT_DIRECT]))
-        .generators(&["told_direct"])
 }
 
 pub fn edge_type() -> crate::EdgeType {

@@ -3,8 +3,6 @@
 //! Its output, the contract, is worked in f32 in the order written (`white` read as f32), each
 //! sum, product and quotient one correctly rounded operation; beside it, its truth: the same
 //! worked in f64 and rounded to f32 once.
-mod known;
-
 use crate::edges::field::knobs::white;
 use crate::edges::{
     camera_data,
@@ -49,7 +47,6 @@ pub fn node() -> Node {
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS)), field::port::<Rgb>(crate::truth::Out::truth).carries(In::colour).truth_of(Out::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![white::white(2.0)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { white: k.get("white") })))
     })
 }

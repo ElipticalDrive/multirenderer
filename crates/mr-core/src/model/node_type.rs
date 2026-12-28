@@ -9,7 +9,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Meaning {
     /// A reference of its type: written for clarity, trusted through its known answers
-    /// ([`Node::known`]) before anything is scored against it; it may also stand in for
+    /// ([`crate::known`]) before anything is scored against it; it may also stand in for
     /// its outputs' types as an input of another check. A source (no inputs) has nothing to be
     /// compared with: its type's references are those of the node types its type declares
     /// ([`NodeType::checked_by`]), taking its outputs, which only probe that a value keeps its edge type's contract (the contract's

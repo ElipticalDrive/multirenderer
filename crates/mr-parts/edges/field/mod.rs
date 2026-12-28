@@ -4,13 +4,13 @@
 //! `Field<u32>` never bind to each other), and what is written here is written once for all
 //! of them.
 pub use crate::divide;
+#[cfg(test)]
+pub mod known;
 pub mod knobs;
 pub mod focus;
 pub(crate) mod history;
 pub mod map;
 pub use crate::mean;
-#[cfg(feature = "planted")]
-pub mod planted;
 pub mod window;
 
 use std::sync::Arc;
@@ -86,7 +86,7 @@ pub fn port<T: Element>(role: impl Role) -> Port {
         form: T::FORM.map(|knobs| mr_core::Form { name: T::SHARED.unwrap_or(std::any::type_name::<T>()), apply: form::<T>, knobs, lacks: T::FORM_LACKS, leaves: T::FORM_LEAVES }),
         combine: T::COMBINE,
         ..Stored::new(T::WORDS, upload::<T>, download::<T>)
-    }).splits::<Field<T>>().splits::<Interleaved<Field<T>>>().generators(T::GENERATORS)
+    }).splits::<Field<T>>().splits::<Interleaved<Field<T>>>()
 }
 
 /// How a field divides: in [`bands`], or its rows dealt out in turn ([`Interleaved`]). A piece
@@ -130,7 +130,7 @@ fn parted_variant<F: Family>(held: mr_core::PartBits) -> Port {
 /// A port carrying fields of the elements of family `F` (as declared: holding no part): each
 /// edge's value holds the parts its readers read ([`mr_core::Parts`]), its elements those of `F`
 /// holding them.
-pub(crate) fn parted<F: Family>(role: impl Role) -> Port {
+pub fn parted<F: Family>(role: impl Role) -> Port {
     Port { name: role.name(), ..parted_variant::<F>(0) }
 }
 

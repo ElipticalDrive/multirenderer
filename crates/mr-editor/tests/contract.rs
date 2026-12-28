@@ -27,7 +27,7 @@ fn the_table_points_at_what_exists() {
 
 /// The editor's kinds are found in its own tables, none in a library.
 fn nothing() -> Seen {
-    Seen { library: mr_core::Library::new(vec![], vec![], vec![]), worlds: vec![], pipelines: vec![] }
+    Seen { library: mr_core::Library::new(vec![], vec![], vec![]).into(), worlds: vec![], pipelines: vec![] }
 }
 
 /// `Ok` where no other of `all` than the `at`th is called `name`.

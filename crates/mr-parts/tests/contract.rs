@@ -11,7 +11,7 @@ use mr_core::{
     DynInstance, EdgeOf, Feature, FnDecl, InputOf, InputRole, Io, Keeps, KnobDecl, Library, Loss,
     MakeNodeType, Meaning, MetaField, MetaValue, Mode, Need, NodeType, Options, OutputOf,
     OutputRole, OwnFacts, Parts, Port, Rank, Read, Region, Shape, Stored, Takes, TypePart, Value,
-    Write, node_maker, guard, known_maker, meta, instance_maker, variant,
+    Write, node_maker, guard, meta, instance_maker, variant,
 };
 use mr_parts::World;
 use mr_testing::gated;
@@ -313,7 +313,7 @@ const REFERENCE: ThingKind = ThingKind {
     name: "reference",
     ty: "mr_core::Meaning::Reference",
     dir: "",
-    made_of: &["Cases", "Rank", "Covers", "Keeps"],
+    made_of: &["Breach", "Cases", "Rank", "Covers", "Keeps"],
     all: |seen| meaning(seen, Meaning::Reference),
     promises: &[
         rule("Q9", Author, Review),
@@ -373,7 +373,7 @@ const KNOWN_ANSWER: ThingKind = ThingKind {
     dir: "",
     made_of: &[],
     all: |seen| {
-        let of = |p: &meta::MadeNode| (p.node.known)().into_iter().map(|k| Thing::new(format!("{}: {}", p.name, k.name), k)).collect::<Vec<_>>();
+        let of = |p: &meta::MadeNode| seen.library.known(p.name)().into_iter().map(|k| Thing::new(format!("{}: {}", p.name, k.name), k)).collect::<Vec<_>>();
         seen.library.made().parts.iter().flat_map(of).collect()
     },
     promises: &[
@@ -462,14 +462,14 @@ const EDGE_TYPE: ThingKind = ThingKind {
                     let ways: Vec<&str> = q.ways().iter().map(|w| w.name()).collect();
                     let stored = q.stored.as_ref().map(|s| (s.words, s.types));
                     let called: Vec<&str> = q.called().map(|f| f.name).collect();
-                    format!("{:?} {:?} {splits:?} {ways:?} {stored:?} {called:?} {}", q.category, q.generators, q.one_input)
+                    format!("{:?} {splits:?} {ways:?} {stored:?} {called:?} {}", q.category, q.one_input)
                 };
                 let made = seen.library.made();
                 let other = made.parts.iter().find(|c| ports(c).any(|q| q.ty == p.ty && q.held == p.held && said(q) != said(p)));
                 kept(other.is_none(), format!("a port of `{}` says otherwise", other.map_or("", |c| c.name)))
             },
             planted: || {
-                let seen = passing(|c| c.outputs[0].generators = &["other"]);
+                let seen = passing(|c| c.outputs[0].one_input = true);
                 let first = edge_types(&seen).remove(0);
                 (seen, Thing::new("number", first))
             },
@@ -497,13 +497,16 @@ const EDGE_TYPE: ThingKind = ThingKind {
                 stating(Port::of::<u32>("").modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back().stored(stored), false)
             },
         }),
-        says("it lists a generator giving it", Author, Refusal {
-            when: Listed, by: "mr_core::meta::unfed", ask: unfed, said: "which lists no generator giving it",
+        says("a generator giving it feeds it, by a file beside it", Author, Refusal {
+            when: Listed, by: "mr_core::scoring::Bench::unfed", ask: unfed, said: "which no generator giving it feeds",
             planted: || passing(|_| {}),
         }),
-        says("a name it lists is a generator of the library", Author, Refusal {
-            when: Listed, by: "mr_core::meta::unfed", ask: unfed, said: "lists `absent`, which is no generator of the library",
-            planted: || passing(|c| c.inputs[0].generators = &["absent"]),
+        says("what is said to feed it is a generator of the library", Author, Refusal {
+            when: Listed, by: "mr_core::scoring::Bench::unfed", ask: unfed, said: "is fed by `absent`, which is no generator of the library",
+            planted: || {
+                let seen = passing(|_| {});
+                Seen { library: seen.library.feeding(&passer().inputs[0], &["absent"]), ..seen }
+            },
         }),
         says("every word of its element is of a node it names", Author, Test("measures::every_stored_type_names_every_word_of_its_element")),
         says("a name of its WGSL at top level is declared once among all of them", Author, Test("node::every_top_level_wgsl_name_of_the_edge_types_and_the_prelude_is_declared_once")),
@@ -573,11 +576,11 @@ const GENERATOR: ThingKind = ThingKind {
     all: |seen| meaning(seen, Meaning::Generator),
     promises: &[
         rule("T11", Author, Refusal {
-            when: Listed, by: "mr_core::meta::unfed", ask: unfed, said: "`one` is in no edge type's list, so no check is fed by it, and it states not why",
+            when: Listed, by: "mr_core::scoring::Bench::unfed", ask: unfed, said: "`one` feeds no edge type, so no check is fed by it, and it states not why",
             planted: || library(vec![Node { meta: &[("is", "generator")], ..passer() }], passes, vec![]),
         }),
-        says("it states why no type lists it only where none does", Author, Refusal {
-            when: Listed, by: "mr_core::meta::unfed", ask: unfed, said: "`one` states why no edge type lists it, but",
+        says("it states why it feeds no type only where it feeds none", Author, Refusal {
+            when: Listed, by: "mr_core::scoring::Bench::unfed", ask: unfed, said: "`one` states why it feeds no edge type, but",
             planted: || passing(|c| c.unlisted = Some("planted")),
         }),
         rule("Q11", Author, Test("references::the_first_generator_of_each_type_gives_picked_cases_alone")),
@@ -971,7 +974,7 @@ fn refused(seen: &Seen) -> Vec<String> {
 }
 
 fn unfed(seen: &Seen) -> Vec<String> {
-    meta::unfed(&seen.library)
+    seen.library.unfed()
 }
 
 fn refused_worlds(seen: &Seen) -> Vec<String> {
@@ -979,7 +982,7 @@ fn refused_worlds(seen: &Seen) -> Vec<String> {
 }
 
 fn untrusted(seen: &Seen) -> Vec<String> {
-    seen.library.made().parts.iter().filter_map(|p| known::trust_reference(&p.node).err()).collect()
+    seen.library.made().parts.iter().filter_map(|p| known::trust_reference(&p.node, &seen.library.known(p.name)).err()).collect()
 }
 
 // The planted: nodes of a node type `passing` (a number in, a number out), sound but for the
@@ -1059,7 +1062,7 @@ const fn feature(doc: &'static str) -> Feature {
 /// What is seen of `parts`, their node type `ty` and the APIs `apis` alone.
 fn library(parts: Vec<Node>, ty: MakeNodeType, apis: Vec<(&'static str, ApiDecl)>) -> Seen {
     let parts = ["one", "two", "three"].into_iter().zip(parts).map(|(n, c)| (n, node_maker(move || c.clone()))).collect();
-    Seen { library: Library::new(parts, vec![("passing", ty)], apis), worlds: vec![], pipelines: vec![] }
+    Seen { library: Library::new(parts, vec![("passing", ty)], apis).into(), worlds: vec![], pipelines: vec![] }
 }
 
 /// A node with `fault` put in.
@@ -1109,9 +1112,10 @@ fn running(facts: ApiFacts, fault: impl FnOnce(&mut Node)) -> Seen {
 
 /// A reference with `fault` put in, giving the known answers `known`.
 fn answering(fault: impl FnOnce(&mut Node), known: fn() -> Vec<Known>) -> Seen {
-    let mut c = Node { known: known_maker(known), ..reference() };
+    let mut c = reference();
     fault(&mut c);
-    library(vec![c], passes, vec![])
+    let seen = library(vec![c], passes, vec![]);
+    Seen { library: seen.library.knowing("one", known), ..seen }
 }
 
 /// A known answer of [`passer`], which it passes.

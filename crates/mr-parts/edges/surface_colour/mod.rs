@@ -23,7 +23,6 @@ pub fn port(role: impl Role) -> Port {
         .code("scalar", concat!(module_path!(), "::{open}"))
         .functions(FUNCTIONS)
         .category(Category::new("surface colour", "Asked where a ray met a surface, the surface's own colour.").carrying(&[SURFACE_COLOUR]))
-        .generators(&["told_surface"])
 }
 
 pub fn edge_type() -> crate::EdgeType {

@@ -23,7 +23,10 @@ impl NodeInstance {
     #[function(gives = Out::samples)]
     fn samples(&self, extent: [u32; 2], faces: &faces::Value) -> impl Fn([u32; 2]) -> Sample {
         let probed = probe::Probed::of(probe::seen(faces.iter().map(|f| (f.cell, f.normal, f.material))), self.seed);
-        move |px| Sample::from(probed.sample(px[1] * extent[0] + px[0]))
+        move |px| {
+            let probe::Met { t, seen } = probed.sample(px[1] * extent[0] + px[0]);
+            Sample { t, cell: seen.cell, normal: seen.normal, material: seen.material.into(), copies: seen.copies }
+        }
     }
 }
 

@@ -17,12 +17,12 @@ fn ray(origin: [f32; 3], dir: [f32; 3]) -> Ray {
 
 fn run(changes: Vec<([i32; 3], u16)>, asked: Vec<(Ray, f32, Option<Hit<Full>>)>) -> KnownRun {
     let changes: volume::Value = Arc::new(changes.into_iter().map(|(cell, material)| Change { cell, material }).collect());
-    KnownRun { inputs: vec![given(changes)], expect: vec![Some(ray_query::answers(asked))] }
+    KnownRun { inputs: vec![given(changes)], expect: vec![Some(ray_query::known::answers(asked))] }
 }
 
 pub fn answers() -> Vec<Known> {
     // The modes of its corner cases, as every walk reference decides them.
-    let modes = ray_query::worked::answers(|cells| {
+    let modes = ray_query::known::walks::answers(|cells| {
         let changes: volume::Value = Arc::new(cells.iter().map(|&(cell, material)| Change { cell, material }).collect());
         given(changes)
     });

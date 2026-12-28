@@ -133,7 +133,7 @@ impl std::fmt::Display for Settled {
 
 /// A node to be measured settling at the placement and policy of its check.
 pub(super) struct Settling<'a> {
-    pub(super) lib: &'a Library,
+    pub(super) lib: &'a Bench,
     pub(super) c: &'a Node,
     pub(super) r: &'a Node,
     pub(super) modes: &'a [(&'static str, Mode)],

@@ -8,11 +8,11 @@ use mr_core::meta::meaning;
 use crate::nodes::Tested;
 
 pub fn test(of: &Tested, name: &str) {
-    let c = of.node(name);
+    let (c, known) = (of.node(name), of.lib.known(name));
     let passed = match meaning(&of.lib, &c) {
-        Some(Meaning::Reference) => trust_reference(&c),
-        _ if (c.known)().is_empty() => return println!("{name}: gives no known answers"),
-        _ => trust(&c),
+        Some(Meaning::Reference) => trust_reference(&c, &known),
+        _ if known().is_empty() => return println!("{name}: gives no known answers"),
+        _ => trust(&c, &known),
     };
     let n = passed.unwrap_or_else(|e| panic!("{name} is untrusted: {e}"));
     println!("{name}: {n} known answers passed");

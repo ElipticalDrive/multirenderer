@@ -1,6 +1,9 @@
 //! A set of faces: unit squares on the cell grid, each one side of a cell, facing out of it,
 //! with that cell's material. A producer gives at least every face through which the solid
 //! world can be seen (faces hidden behind others may be included); a face appears at most once.
+#[cfg(test)]
+pub mod known;
+
 use mr_core::{ApiType, Category, Difference, Element, Field, Number, Port, Role, math::rounding_steps};
 
 use crate::list;
@@ -23,14 +26,14 @@ impl Face {
 }
 
 /// Where the ray from `o` along `d` meets `f` from its front, if it does
-/// ([`crate::probe::meet`], the exact test shared by the references and probes of faces).
+/// ([`crate::side::meet`], the exact test shared by the references and probes of faces).
 pub(crate) fn meet(f: &Face, o: [f32; 3], d: [f32; 3]) -> Option<f32> {
-    crate::probe::meet(f.cell, f.normal, o, d)
+    crate::side::meet(f.cell, f.normal, o, d)
 }
 
 /// Orders faces of equal t for references and probes: by cell (z, y, x), then normal.
-pub(crate) fn tie_key(f: &Face) -> ([i32; 3], [i8; 3]) {
-    crate::probe::tie_key(f.cell, f.normal)
+pub fn tie_key(f: &Face) -> ([i32; 3], [i8; 3]) {
+    crate::side::tie_key(f.cell, f.normal)
 }
 
 /// What a faces edge carries: this run's set.
@@ -56,7 +59,6 @@ impl Element for Face {
         Field { name: "material", word: 6, number: Number::U32 },
     ];
     const TYPES: &'static [ApiType] = &[ApiType { api: "wgsl", name: "Face", decls: WGSL }];
-    const GENERATORS: &'static [&'static str] = &["every_face"];
     #[inline]
     fn write(&self, out: &mut Vec<u32>) {
         let [x, y, z] = self.cell.map(|c| c as u32);
@@ -87,13 +89,6 @@ pub struct Sample {
     pub normal: [i8; 3],
     pub material: u32,
     pub copies: u32,
-}
-
-impl From<crate::probe::Met> for Sample {
-    fn from(m: crate::probe::Met) -> Self {
-        let crate::probe::Met { t, seen } = m;
-        Sample { t, cell: seen.cell, normal: seen.normal, material: seen.material as u32, copies: seen.copies }
-    }
 }
 
 const SAMPLE_WGSL: &str = "struct FaceSample { t: f32, cx: i32, cy: i32, cz: i32, nx: i32, ny: i32, nz: i32, material: u32, copies: u32 }\n";
@@ -146,16 +141,6 @@ impl Element for Sample {
     });
 }
 
-
-/// For known answers: the set expected, in any order, each face once.
-pub fn answers(mut want: Vec<Face>) -> mr_core::known::Expect {
-    want.sort_by_key(tie_key);
-    mr_core::known::Expect::asked(move |set: &Value| {
-        let mut got = set.to_vec();
-        got.sort_by_key(tie_key);
-        if got == want { vec![] } else { vec![format!("{got:?}, expected {want:?}")] }
-    })
-}
 
 pub fn edge_type() -> crate::EdgeType {
     crate::EdgeType::of(port).grid_of::<Sample>()

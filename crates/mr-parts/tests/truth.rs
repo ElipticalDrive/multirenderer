@@ -5,7 +5,7 @@
 //! compared with it, exact on the contract and as far from the truth everywhere as the type's own
 //! measure says those words are apart (two float steps are up to four of a colour's). A
 //! reference giving no truth leaves the scores of its techniques without the kind. The technique
-//! and its reference are planted ones ([`mr_parts::planted::changing`]).
+//! and its reference are planted ones ([`mr_testing::planted::changing`]).
 //!
 //! The library's own nodes giving a truth work it out in a function of its own, so a pipeline reading only
 //! the contract never runs it: held of each by its test (`nodes/truth.rs`).
@@ -16,18 +16,18 @@
 
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
-use mr_core::scoring::{Sampling, TRUTH, Score, check};
+use mr_core::scoring::{Bench, Sampling, TRUTH, Score, check};
 use mr_core::{Node, DynInstance, Element, Io, Library, Meaning, OutputRole};
 use mr_parts::image::Rgb;
-use mr_parts::planted::Words;
-use mr_parts::planted::changing::{self, KEPT, WHOLE};
+use mr_testing::planted::Words;
+use mr_testing::planted::changing::{self, KEPT, WHOLE};
 use mr_testing::around::around;
 
 mr_core::roles! { in { colour } out { truth, levels, colour } }
 
 /// The library with reference `r` giving a truth every word two above its output's, and a copy of
 /// `r` (its own truth not stated) compared with it, named `copy`; and the largest distance of the truths given so far, in the type's own steps.
-fn planted(r: &'static str, copy: &'static str) -> (Library, Arc<AtomicU64>) {
+fn planted(r: &'static str, copy: &'static str) -> (Bench, Arc<AtomicU64>) {
     let far = Arc::<AtomicU64>::default();
     let mut lib = changing::library();
     let original = lib.nodes().iter().find(|(n, _)| *n == r).unwrap().1.clone();
@@ -159,7 +159,7 @@ fn run_by(lib: &mut Library, name: &str, new: fn(Words) -> Box<dyn DynInstance>)
 
 /// The mean distances of node `name` of `lib` from the truth of what it is fed and those of
 /// what it is fed, (output, before), at its first setting; none measured: none.
-fn towards(lib: &Library, name: &str) -> Option<(u64, u64)> {
+fn towards(lib: &Bench, name: &str) -> Option<(u64, u64)> {
     let score = check(lib, name, &Sampling::default()).remove(0);
     let ideal = score.outcome.unwrap_or_else(|e| panic!("{name}: {e}"));
     ideal.outputs.iter().flat_map(|o| &o.towards).map(|t| t.means()).next()
@@ -187,7 +187,7 @@ fn greyer(c: &[Rgb], _: [u32; 2]) -> Vec<Rgb> {
 #[test]
 fn an_effect_is_measured_against_the_truth_of_what_it_is_fed() {
     // The library's vignette stating that it brings what it is fed nearer the truth.
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     let mut stating = lib.node("vignette").unwrap();
     stating.outputs[0] = stating.outputs[0].clone().towards(In::colour);
     mr_testing::remade(&mut lib, "vignette", mr_core::node_maker(move || stating.clone()));

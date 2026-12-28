@@ -14,6 +14,7 @@ use mr_parts::boxes::Cuboid;
 use mr_parts::edges::the_world::{self, volume, world_state::{self, Entry, Mark, State}};
 use mr_parts::edges::voxel_volume::{self, VoxelVolume, kept};
 use mr_core::pipeline::generic::{Read, Write};
+use mr_core::scoring::Bench;
 use mr_core::pipeline::Part as _;
 
 mr_core::roles! { in { volume, changes, asked, heuristic } out { materials } }
@@ -49,8 +50,8 @@ impl DynInstance for Asks {
 }
 
 /// The library with the node asking a volume at every cell of a box.
-fn asking() -> Library {
-    let mut lib = mr_parts::library();
+fn asking() -> Bench {
+    let mut lib = mr_testing::library();
     let native: Vec<&str> = lib.native_apis();
     let asks = move || Node {
         inputs: vec![voxel_volume::port(In::volume)],
@@ -593,7 +594,7 @@ impl<const DROPS: bool> kept::Layout for Kept<DROPS> {
 }
 
 /// The library with [`Kept`] as a technique of the type of the storages.
-fn planting<const DROPS: bool>() -> Library {
+fn planting<const DROPS: bool>() -> Bench {
     let mut lib = asking();
     let (saves, judge) = saving(&lib)[0];
     let is = lib.node(saves).unwrap().is;
@@ -611,7 +612,7 @@ fn planting<const DROPS: bool>() -> Library {
 /// is right in both.
 #[test]
 fn a_storage_dropping_a_cell_when_saving_is_caught_by_its_name() {
-    let judged = |lib: &Library| {
+    let judged = |lib: &Bench| {
         let storage = *saving(lib).iter().find(|s| s.0 == "a_planted_storage").unwrap();
         let sampling = mr_core::scoring::Sampling { seeds: vec![1], ..Default::default() };
         let scores = mr_core::scoring::check(lib, storage.0, &sampling);

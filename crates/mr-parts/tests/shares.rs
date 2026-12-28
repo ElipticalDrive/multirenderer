@@ -4,12 +4,13 @@
 //! it runs and by the check of every type's split. Of a type stating several algorithms each is
 //! checked, and a node reading a split's pieces is given the cells the one named gives, over a grid
 //! and over items. (In rounds: rounds.rs.)
+use mr_core::scoring::Bench;
 use mr_core::pipeline::{Part as _, Pipeline};
 use mr_core::{
-    Access, Cells, Node, Domain, DynInstance, FnDecl, BuiltPipeline, InputRole, Io, Library, Port,
+    Access, Cells, Node, Domain, DynInstance, FnDecl, BuiltPipeline, InputRole, Io, Port,
     CompiledPipeline, Write,
 };
-use mr_parts::planted::{self, Division, EveryNth, divided};
+use mr_testing::planted::{self, Division, EveryNth, divided};
 use mr_testing::{built, unopened};
 use mr_core::pipeline::generic::{Join, Split};
 
@@ -50,8 +51,8 @@ fn $self.placed(px: vec2<u32>, extent: vec2<u32>, v: u32) -> u32 {
 }
 ";
 
-fn library<D: Division>() -> Library {
-    let mut lib = mr_parts::library();
+fn library<D: Division>() -> Bench {
+    let mut lib = mr_testing::library();
     let apis = planted::apis(&lib);
     let run = Domain::Grid(In::size.extent(&planted::ROWS));
     let writes = vec![Write::Output { port: 0, how: mr_core::Out::One }];
@@ -190,7 +191,7 @@ fn a_type_whose_shares_are_not_each_cell_once_is_refused() {
 /// Each algorithm of one port is checked, and named: its second alone is wrong.
 #[test]
 fn each_algorithm_of_a_type_is_checked() {
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     let other = Node { outputs: vec![divided::<Twice>(list::<EveryNth>("out"))], ..planted::size(&SIZE, planted::apis(&lib)) };
     lib.nodes_mut().push(("other", mr_core::node_maker(move || other.clone())));
     let tried = mr_core::scoring::split_round_trips(&lib);
@@ -317,7 +318,7 @@ fn a_second_split_of_a_type_is_checked_too() {
     let apis = planted::apis(&lib);
     let other = Node { outputs: vec![list::<Twice>("out")], ..planted::size(&SIZE, apis) };
     lib.nodes_mut().push(("other", mr_core::node_maker(move || other.clone())));
-    let lists = |lib: &Library| -> Vec<Result<usize, String>> {
+    let lists = |lib: &Bench| -> Vec<Result<usize, String>> {
         let tried = mr_core::scoring::split_round_trips(lib);
         tried.into_iter().filter(|(n, ..)| *n == std::any::type_name::<Vec<u32>>()).map(|(_, _, r)| r).collect()
     };

@@ -5,8 +5,6 @@
 //! flat colour the texel at the place on the side hit, where the material has a picture there.
 //! With mip levels too (levels fed): the texel of the level the ray's footprint at the hit
 //! chooses, as every shader reads pictures (`materials::Seen::surface`).
-mod known;
-
 use crate::edges::{
     faintest_light::FaintestLight,
     the_world::lighting::{lights::{self, Light}, sky::{self, Lights}},
@@ -60,7 +58,6 @@ pub fn node() -> Node {
     crate::featured::by_view(NodeInstance::node("scalar", Node {
         inputs: shading::ports(crate::edges::the_world::port(In::sky).reads("lighting.sky")),
         outputs: vec![shading::colour()],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { reading: materials::Reading::of(k), lighting: k.with(LIGHTING.name) })),
         )

@@ -12,7 +12,7 @@ fn case(
     name: &'static str, w: u32, h: u32, colours: Vec<impl Into<Rgb>>, levels: Vec<[u8; 3]>,
 ) -> Known {
     let levels: Vec<Rgb8> = levels.into_iter().map(Rgb8::of).collect();
-    field::map::case::<Rgb, Rgb8, _>(name, View { w, h, ..View::EMPTY }, colours, levels)
+    field::known::case::<Rgb, Rgb8, _>(name, View { w, h, ..View::EMPTY }, colours, levels)
 }
 
 pub fn answers() -> Vec<Known> {

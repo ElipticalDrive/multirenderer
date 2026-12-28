@@ -16,14 +16,15 @@ type](add-edge-type.md) too.
    metadata's form:
    `IS_COMPARED` for a type that is checked, `IS_SOURCE` for one that makes what others read.
    - Its name is one no other code says as a string or before `::`: `binding` refuses each place.
-   - An edge type no input took before lists a generator from now on ([its page](add-edge-type.md)).
+   - An edge type no input took before is fed by a generator from now on ([its page](add-edge-type.md)).
    - An edge type whose values can say one thing in several forms (a state, its boxes cut
      otherwise) has a probe, a node in `probes/` stating `probes`, giving what is said.
 2. Its reference, [a node](add-node.md) in `references/`: the plainest code
    that does the job, on the CPU alone, with two known answers at least, worked by hand and
    expecting different outcomes. A known answer states every input of the reference, `None` for one
    left unconnected; it is run with every feature the reference has, so an input that exists only
-   with a feature is given.
+   with a feature is given. They stand beside it, `references/NAME/known.rs` (`pub fn answers()`),
+   which the checks find there: the reference's own code names nothing of them.
 3. A technique, if there is one yet: a node of the type whose JSON names that reference.
 4. Its test procedures lie in `tests/`, each a program testing any node given to it (`pub fn test(of:
    &Tested, name: &str)`) with its JSON beside it; a node's JSON names one. The skeleton brings

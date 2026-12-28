@@ -643,12 +643,12 @@ const ITEMS: u32 = 200;
 const GRID: [u32; 2] = [256, 1];
 
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 /// A list of words; `items`: one that splits, as its stored form, into runs of items, or [`Dealt`].
 fn words(name: &'static str, items: bool) -> mr_core::Port {
-    let p = mr_parts::planted::list(name, apis());
+    let p = mr_testing::planted::list(name, apis());
     if items { p.splits_as_stored(mr_core::Across::Never).splits::<Dealt>() } else { p }
 }
 
@@ -765,7 +765,7 @@ fn an_item_keeps_its_index_in_a_share() {
 
 /// Over the items `in`, scattering into the grid `size` gives, as `how` into `outputs`.
 fn over_items(outputs: Vec<mr_core::Port>, how: Combine, new: fn(&mr_core::Knobs) -> Box<dyn DynInstance>) -> Node {
-    let extent = In::size.extent(&mr_parts::planted::FLAT);
+    let extent = In::size.extent(&mr_testing::planted::FLAT);
     let writes = (0..outputs.len()).map(|port| Write::Output { port, how: mr_core::Out::Scatter(how) }).collect();
     let outputs = outputs.into_iter().map(|o| o.sized(extent)).collect();
     let reads = vec![In::r#in.read(Access::AtOwn)];
@@ -779,23 +779,23 @@ fn over_items(outputs: Vec<mr_core::Port>, how: Combine, new: fn(&mr_core::Knobs
     }
 }
 
-/// Each item summed into `count` and `weight` as their types state ([`mr_parts::planted::sum`]).
+/// Each item summed into `count` and `weight` as their types state ([`mr_testing::planted::sum`]).
 fn items_sum() -> Node {
-    use mr_parts::planted::{Count, Weight, elements};
+    use mr_testing::planted::{Count, Weight, elements};
     let outputs = vec![elements::<Count>("count", apis(), "u32"), elements::<Weight>("weight", apis(), "f32")];
     over_items(outputs, Combine::Stated, |_| Box::new(SumItems))
 }
 
-/// Each item into `count` and `weight` at [`mr_parts::planted::sum_of`].
+/// Each item into `count` and `weight` at [`mr_testing::planted::sum_of`].
 struct SumItems;
 
 impl DynInstance for SumItems {
     fn call(&mut self, _: usize, io: &mut Io) {
-        use mr_parts::planted::{Count, Weight};
+        use mr_testing::planted::{Count, Weight};
         let n = (io.extent[0] * io.extent[1]) as usize;
         let (mut counts, mut weights) = (vec![Count(0); n], vec![Weight(0.0); n]);
         for &v in io.read::<Vec<u32>>(In::r#in) {
-            let (i, c, w) = mr_parts::planted::sum_of(v);
+            let (i, c, w) = mr_testing::planted::sum_of(v);
             counts[i as usize].0 += c.0;
             weights[i as usize].0 += w.0;
         }
@@ -808,7 +808,7 @@ impl DynInstance for SumItems {
 fn items_ordered() -> Node {
     let mut c = items_sum();
     let extent = c.outputs[0].extent;
-    c.outputs[0] = mr_core::Port { extent, ..mr_parts::planted::elements::<mr_parts::planted::Ordered>("count", apis(), "u32") };
+    c.outputs[0] = mr_core::Port { extent, ..mr_testing::planted::elements::<mr_testing::planted::Ordered>("count", apis(), "u32") };
     c
 }
 

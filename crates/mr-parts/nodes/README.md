@@ -4,10 +4,13 @@ One directory per node type, named by the type (lower snake case):
   share may also lie in a file beside it. The nodes of the type alone name it.
 - its nodes, each one file, `NAME.rs`, or a directory, `NAME/mod.rs`, where it has several. Where
   it lies says what it is: a technique in the type's directory itself, a reference in
-  `references/`, a generator in `generators/`, a probe in `probes/`.
+  `references/`, a generator in `generators/`, a probe in `probes/`, which the checks alone are built with.
 - beside each node's code, `NAME.json`: what it does in one sentence (`does`), the reference it is
   compared with (`reference`, a path; `null`: untested), and the other facts `build/layout.json`
   lists. What it says is said nowhere in the code: a declaration stating it too is refused.
+- beside a node's code, found there by the checks alone and named by nothing of the library, of a node
+  that is a directory: `known.rs`, its known answers (`pub fn answers()`), which a reference has; `own_cases.rs`,
+  the cases it is checked by beyond what its inputs' types are fed (`pub fn cases()`).
 - `tests/`: its test procedures, each a Rust program testing any node given to it, `pub fn test(of:
   &Tested, name: &str)`, with a JSON beside it (`does`, `judges`, `gate`). Each node's JSON names one
   (`procedure`), of its own type, which calls the shared ones it wants. Then the unit tests of a
@@ -19,8 +22,8 @@ At the root of `nodes/` lie the test procedures any type's may call: `known_answ
 `against_reference`. A node is tested by none for where it lies: what every node of a type must pass
 its type's procedure calls. The build writes a test per node, `nodes::NAME`, red alone where the node fails.
 
-No code of the library outside a node's own files names the node, but for a generator: the edge
-types list it and nodes may share its code. The shipped pipelines (`pipelines/`)
+No code of the library outside a node's own files names the node, but for a generator, whose
+code nodes may share; what checks an edge type names those feeding it (`fed.rs`). The shipped pipelines (`pipelines/`)
 and the tests, which state pipelines, name any. Two nodes of one name are refused, whatever their types.
 
 A node's code has `pub fn node() -> mr_core::Node`, its ports and knobs, and its functions, methods

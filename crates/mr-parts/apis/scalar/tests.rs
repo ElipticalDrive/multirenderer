@@ -83,7 +83,7 @@ fn a_build_without_a_toolchain_says_what_installs_it() {
     std::fs::write(&core, b"core").unwrap();
     let rustc: &'static std::path::Path = Box::leak(rustc.into_boxed_path());
     let t = Toolchain { rustc, core: Running::of(&core), parts: Running::of(&core), deps: vec![], key: 0 };
-    let said = compile(&t, "", false, &lib, 1).expect_err("no compiler");
+    let said = compile(&t, &[], "", false, &lib, 1).expect_err("no compiler");
     assert_eq!(said, format!("the Rust toolchain is not found: `{}` is missing; `install.py` installs it", rustc.display()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -104,7 +104,7 @@ fn a_library_replaced_while_the_compiler_runs_is_told() {
         let replace = replaced.map_or(String::new(), |l| format!("cp '{0}' '{0}.new'; mv '{0}.new' '{0}'; ", l.display()));
         let text = format!("#!/bin/sh\n{replace}while [ \"$1\" != -o ]; do shift; done; echo built > \"$2\"; exit {}\n", u8::from(fails));
         let t = Toolchain { rustc: stand_in(&script, &text), core: Running::of(&core), parts: Running::of(&parts), deps: vec![], key: 0 };
-        let made = compile(&t, "", false, &lib, 1);
+        let made = compile(&t, &[], "", false, &lib, 1);
         match (replaced, made) {
             (None, made) => std::fs::remove_file(made.unwrap()).unwrap(),
             (Some(l), made) => {
@@ -136,7 +136,7 @@ fn a_failed_build_says_what_the_compiler_and_the_linker_said() {
     let t = Toolchain { rustc, core: running(), parts: running(), deps: vec![], key: 0 };
     let told = |said: &str| {
         std::fs::write(&words, said).unwrap();
-        let why = compile(&t, "the source", false, &lib, 1).expect_err("the compiler failed");
+        let why = compile(&t, &[], "the source", false, &lib, 1).expect_err("the compiler failed");
         why.strip_suffix("\n--- source ---\nthe source").unwrap_or_else(|| panic!("{why}")).to_string()
     };
     let warning = "warning: unused variable: `x`\n --> a.rs:2:49\n  |\n2 | let x = 3;\n  |     ^ help: prefix it\n\n".repeat(20);
@@ -160,4 +160,12 @@ fn a_failed_build_says_what_the_compiler_and_the_linker_said() {
     assert!(cut.contains("undefined symbol: é"), "{cut}");
     assert_eq!(std::fs::read_to_string(place).unwrap(), long);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The crates a source names are what its paths begin with, a `::` before them or none; never what
+/// stands within a path.
+#[test]
+fn the_crates_a_source_names_begin_its_paths() {
+    let text = "use a::b;\nlet x = f(::c::d::e, <T as ::g::H>::i(1), y::<::j::K>::l(), a::m);";
+    assert_eq!(super::crates_named(text), ["a", "c", "g", "y", "j"]);
 }

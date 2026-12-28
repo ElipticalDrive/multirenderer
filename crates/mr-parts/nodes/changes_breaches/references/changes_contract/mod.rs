@@ -1,12 +1,10 @@
 //! The reference of world-change sources: changes have nothing to be compared with, so this
 //! only probes that each run's set keeps the contract of world changes
 //! (`volume::breaches`, the test living with the edge type), one breach code per item.
-mod known;
-
 use std::sync::Arc;
 
 use crate::nodes::changes_breaches::{In, Out};
-use mr_core::scoring::Breach;
+use mr_core::Breach;
 use crate::edges::{
     contract,
     the_world::volume::{self},
@@ -29,7 +27,6 @@ pub fn node() -> Node {
     NodeInstance::node("scalar", Node {
         inputs: vec![crate::edges::the_world::port(In::changes).reads("volume").passive()],
         outputs: vec![contract::port(Out::breaches)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
     })
 }

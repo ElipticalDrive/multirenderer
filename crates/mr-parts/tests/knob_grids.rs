@@ -12,7 +12,7 @@ use mr_core::{
     Access, BuiltPipeline, Combine, Node, Domain, DynInstance, EdgeHow, FnDecl, GridSize,
     InputRole, Io, KnobDecl, KnobShape, Library, Options, Port, CompiledPipeline, Read, Write, Why,
 };
-use mr_parts::planted::{self, laid};
+use mr_testing::planted::{self, laid};
 use mr_testing::{built, placed};
 use mr_core::pipeline::generic::{Join, Split};
 use mr_core::pipeline::Part as _;
@@ -72,7 +72,7 @@ fn sized(inputs: Vec<Port>, outputs: Vec<Port>, functions: Vec<FnDecl>, new: fn(
     }
 }
 
-/// [`mr_parts::planted::laid`].
+/// [`mr_testing::planted::laid`].
 const LAID: &str = "
 fn $self.lay(px: vec2<u32>, extent: vec2<u32>) -> u32 {
     return u32($knob.start) + px.y * extent.x + px.x;

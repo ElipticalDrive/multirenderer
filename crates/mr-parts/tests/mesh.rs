@@ -12,7 +12,7 @@ use mr_testing::unopened;
 use mr_parts::{Fed, image::Image, reach::Reach};
 use mr_core::{BuiltPipeline, Invalid, CompiledPipeline, Ray};
 use mr_testing::{built, placed};
-use mr_parts::parts::{QueryHits, QueryPair, QuerySamples, TrianglesQuery, TrianglesSource, ViewCamera};
+use mr_testing::parts::{QueryHits, QueryPair, QuerySamples, TrianglesQuery, TrianglesSource, ViewCamera};
 
 mr_core::roles! { in { query } out {} }
 
@@ -34,7 +34,7 @@ fn pipeline(name: &str, gpu: bool) -> BuiltPipeline {
 
 /// The pipeline of `g` ([`opened`]).
 fn compiled(g: &BuiltPipeline) -> Option<Fed> {
-    opened(CompiledPipeline::compile(g, &mr_parts::library()))
+    opened(CompiledPipeline::compile(g, &mr_testing::library()))
 }
 
 /// The pipeline `made`, or `None` where its devices cannot be opened. Its world input, if any, fed
@@ -263,7 +263,7 @@ fn rays(seed: u32) -> Vec<(Ray, Reach)> {
 fn joined_meshes_differ_between_apis_only_where_their_triangles_are_met_at_one_distance() {
     // Its many pipelines find the devices open.
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let pipeline = |gpu: bool, seed: u32| {
         built(|s| {
             let gpu = gpu.then(|| s.unit(&["gpu"]));

@@ -2,10 +2,10 @@
 //! planted writer of a bare colour above any top (`bright`) and a planted reader halving it
 //! (`half`), neither forming what it writes, give their colours saturated at 2^headroom, below
 //! zero kept: by each node's own code, fused and on the GPU, alike.
-//! Both are of [`mr_parts::planted::bare`], their ports found by what they are.
+//! Both are of [`mr_testing::planted::bare`], their ports found by what they are.
 use mr_core::{Node, BuiltPipeline, Options, CompiledPipeline, Why};
-use mr_parts::planted;
-use mr_parts::planted::bare::{bright, found, half, library};
+use mr_testing::planted;
+use mr_testing::planted::bare::{bright, found, half, library};
 use mr_testing::{built, placed};
 use mr_core::pipeline::Part as _;
 

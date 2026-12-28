@@ -8,5 +8,5 @@ crate::held::edge! {
         /// How far a ray towards a light with a direction alone goes.
         fn far;
     }
-    "light reach", "How far from a point a thing may stand and still shadow it from a light that has a direction alone, as the sun.", from "farthest_shadow" in "scalar"
+    "light reach", "How far from a point a thing may stand and still shadow it from a light that has a direction alone, as the sun.", in "scalar"
 }

@@ -66,9 +66,13 @@ pub struct Part {
 pub const NODE: &str = "node";
 
 impl Part {
-    /// Whether `file` is one of its own.
+    /// Whether `file` is one of its own: in its directory, or a node's tests, which lie in its node
+    /// type's `tests/` by its name.
     pub fn holds(&self, file: &Path) -> bool {
-        file.starts_with(&self.at) || file.with_extension("") == self.at
+        let tests = || file.parent().filter(|p| p.ends_with("tests")).and_then(Path::parent);
+        file.starts_with(&self.at)
+            || file.with_extension("") == self.at
+            || self.kind == NODE && file.file_stem() == self.at.file_name() && tests().is_some_and(|ty| self.at.starts_with(ty))
     }
 
     /// The file holding its code.
@@ -279,7 +283,9 @@ pub fn violations_of(root: &Path, only: Option<(&str, &str)>) -> Vec<String> {
                 continue;
             }
             let user = match part.kind {
-                "edges" => under("nodes") || under("worlds") || source,
+                // What feeds an edge type where it is checked is the checks' code: it says the types of
+                // the values fed, which may be another's of values of its own.
+                "edges" => under("nodes") || under("worlds") || source || under("edges") && file.ends_with("fed.rs"),
                 "apis" => under("nodes") || under("edges"),
                 "nodes" => source,
                 // An element listing its generators may be the library's own (`src/`).

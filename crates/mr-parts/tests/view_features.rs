@@ -17,8 +17,8 @@ use mr_core::{
     InputRole, Io, InformationKind, Knobs, Library, Options, Port, CompiledPipeline, Read, Stored, Value, Write, Why,
     Invalid,
 };
-use mr_parts::planted;
-use mr_parts::planted::sight::Sight;
+use mr_testing::planted;
+use mr_testing::planted::sight::Sight;
 
 mr_core::roles! { in { x, glow, gleam, view, a, b, size } out { v, out, view, size } }
 
@@ -37,7 +37,7 @@ const SHINE: Feature = Feature { name: "shine", doc: "planted", concerns: &[LOOK
 const GLEAM: Feature = Feature { name: "gleam", doc: "planted", concerns: &[LOOK] };
 
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 // ---- The planted types.

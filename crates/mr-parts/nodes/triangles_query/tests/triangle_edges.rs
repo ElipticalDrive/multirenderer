@@ -5,7 +5,7 @@
 //! coordinates put such points outside (before: 7 rays of 12288 on the CPU, 11 on the GPU).
 use mr_testing::exact::{compare, met};
 use mr_testing::{built, placed};
-use mr_parts::parts::{QuerySamples, TrianglesQuery, TrianglesSource};
+use mr_testing::parts::{QuerySamples, TrianglesQuery, TrianglesSource};
 
 const SIZE: [u32; 2] = [32, 32];
 
@@ -30,7 +30,7 @@ fn run(gpu: bool) -> Option<Vec<Run>> {
             p.view(view);
             s.output(p.hits).named("h");
         });
-        let lib = mr_parts::library();
+        let lib = mr_testing::library();
         let p = match mr_core::CompiledPipeline::compile_with(&g, &lib, Default::default()) {
             Err(e) if mr_testing::unopened(&e) => return None,
             made => made,

@@ -262,7 +262,7 @@ fn dropping(words: &[u32], reuse: Option<mr_core::Value>, held: mr_core::PartBit
 
 #[test]
 fn every_type_stating_a_split_gives_its_values_back_word_for_word() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let all = mr_core::scoring::split_round_trips(&lib);
     let failed: Vec<_> = all.iter().filter(|(_, _, r)| !matches!(r, Ok(n) if *n > 0)).collect();
     assert!(all.len() > 1 && failed.is_empty(), "{} splits; failed: {failed:#?}", all.len());

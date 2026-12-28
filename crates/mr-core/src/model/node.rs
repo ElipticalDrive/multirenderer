@@ -57,9 +57,6 @@ pub struct Node {
     /// fed by generators; none for any other node. The checks find a type's probe by it,
     /// never by the order of the library or by its other inputs' types.
     pub probes: Option<usize>,
-    /// Hand-checked cases with known answers ([`crate::known`]): a reference is trusted
-    /// through them; others give [`crate::known::none`].
-    pub known: MakeKnown,
     /// Its corner cases ([`Cases`]): on a reference, the ones it covers; on a technique, the
     /// answer it gives to each.
     pub cases: Cases,
@@ -72,9 +69,8 @@ pub struct Node {
     /// is then also measured over that many runs of inputs standing still from the second
     /// ([`crate::scoring::settling`]); none: it is not.
     pub settles: Option<u32>,
-    /// Of a generator that no edge type lists ([`crate::Port::generators`](field@crate::Port::generators)),
-    /// so that no check is fed by it: why. One in no list that states none is refused
-    /// ([`crate::meta::unfed`]), as forgotten.
+    /// Of a generator no check is fed by: why. One that feeds none and states none is refused by the
+    /// checks, as forgotten.
     pub unlisted: Option<&'static str>,
     /// Of a node a pipeline defines, what tells it in another run of the pipeline; set by
     /// [`crate::Pipeline::assembled`].
@@ -149,7 +145,7 @@ impl OwnFacts {
 
 /// The node `n` as its code declares it, held to state nothing the JSON beside its code says: what it
 /// does, its type, what it is within it, its reference, what it loses against it, how long it settles
-/// and why no edge type lists it; nor what its file's name says, its API and stem. One stating any is refused, naming it ([`Node::misnamed`]).
+/// and why it feeds no edge type; nor what its file's name says, its API and stem. One stating any is refused, naming it ([`Node::misnamed`]).
 pub fn unsaid(n: Node) -> Node {
     let stated = [
         ("doc", !n.doc.is_empty()),
@@ -336,9 +332,6 @@ pub struct Cases {
     pub rank: Option<Rank>,
     /// On a technique: the answer it gives to each case it states, by the case's name.
     pub keeps: Vec<Keeps>,
-    /// Cases of its own for its inputs, one list an input at most: what its check feeds it beside
-    /// what its inputs' types list, and no other node's does ([`crate::picked::OwnCases`]).
-    pub own: Vec<crate::picked::OwnCases>,
 }
 
 /// A reference's rank: with the cases left free set to their free answers ([`Case::any`]), it
@@ -517,7 +510,7 @@ impl Node {
     }
 
     /// A node whose node instances `new` makes, stating nothing else: not what it does, no node
-    /// type, ports, knobs, functions, code or metadata, no known answers ([`crate::known::none`]),
+    /// type, ports, knobs, functions, code or metadata,
     /// no cases, no loss, no time to settle. A declaration states what differs from it
     /// (`..Node::new(new)`); what the JSON beside a node's code says is stated there alone
     /// ([`unsaid`]).
@@ -539,7 +532,6 @@ impl Node {
             layout: None,
             listed: None,
             probes: None,
-            known: crate::known_maker(crate::known::none),
             cases: Cases::default(),
             loss: Loss::None,
             settles: None,

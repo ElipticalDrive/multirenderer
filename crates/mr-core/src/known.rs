@@ -76,9 +76,12 @@ pub fn by_member(members: Vec<(&'static str, Option<Value>)>) -> Option<Value> {
     given(ByMember(members))
 }
 
-/// For a node without known answers.
-pub fn none() -> Vec<Known> {
-    vec![]
+/// Gives the known answers of a node ([`crate::scoring::Bench::known`]).
+pub type MakeKnown = std::sync::Arc<dyn Fn() -> Vec<Known> + Send + Sync>;
+
+/// `f` held as a [`MakeKnown`].
+pub fn known_maker(f: impl Fn() -> Vec<Known> + Send + Sync + 'static) -> MakeKnown {
+    std::sync::Arc::new(f)
 }
 
 /// The extents of the grids function `f` of `c` scatters into, per output.
@@ -319,13 +322,13 @@ pub enum StateReads {
     NotCovered(String),
 }
 
-/// The reads [`undeclared_state_reads`] runs `c` on: its known answers' inputs; none for a
-/// node without inputs; empty for one with inputs and no known answers.
-pub fn known_reads(c: &Node) -> Vec<Vec<Option<Value>>> {
+/// The reads [`undeclared_state_reads`] runs `c` on: the inputs of its known answers
+/// `known`; none for a node without inputs; empty for one with inputs and no known answers.
+pub fn known_reads(c: &Node, known: &MakeKnown) -> Vec<Vec<Option<Value>>> {
     if c.inputs.is_empty() {
         return vec![vec![]];
     }
-    let known = catch_unwind(AssertUnwindSafe(|| (c.known)())).unwrap_or_default();
+    let known = catch_unwind(AssertUnwindSafe(|| known())).unwrap_or_default();
     known.into_iter().flat_map(|k| k.runs.into_iter().map(|f| f.inputs)).collect()
 }
 
@@ -524,16 +527,16 @@ pub fn given_back(lib: &crate::Library, c: &Node, all_runs: &[Vec<Option<Value>>
     }
 }
 
-/// Runs every known answer of `c`: how many passed, or why it is not trusted (it has none, one
+/// Runs every one of `known`, the known answers of `c`: how many passed, or why it is not trusted (it has none, one
 /// failed or expects nothing, or two have one name and settings).
-pub fn trust(c: &Node) -> Result<usize, String> {
-    passed(c).map(|all| all.len())
+pub fn trust(c: &Node, known: &MakeKnown) -> Result<usize, String> {
+    passed(c, known).map(|all| all.len())
 }
 
-/// The known answers of `c`, every one passed; or why it is not trusted ([`trust`]): one that
+/// The answers of `known`, every one passed by `c`; or why it is not trusted ([`trust`]): one that
 /// expects nothing and two of one name and settings are refused too.
-fn passed(c: &Node) -> Result<Vec<Known>, String> {
-    let all = catch_unwind(AssertUnwindSafe(|| (c.known)())).map_err(|p| format!("giving its known answers panicked: {}", said(&p)))?;
+fn passed(c: &Node, known: &MakeKnown) -> Result<Vec<Known>, String> {
+    let all = catch_unwind(AssertUnwindSafe(|| known())).map_err(|p| format!("giving its known answers panicked: {}", said(&p)))?;
     if all.is_empty() {
         return Err("no known answers".into());
     }
@@ -560,8 +563,8 @@ pub const FEWEST: usize = 2;
 /// answers at least, and one covering each mode of each corner case it covers
 /// ([`crate::Cases::covers`]), else techniques stating that mode would be held to something
 /// unproved. The one rule, for the check of every node as for the library's tests.
-pub fn trust_reference(c: &Node) -> Result<usize, String> {
-    let all = passed(c)?;
+pub fn trust_reference(c: &Node, known: &MakeKnown) -> Result<usize, String> {
+    let all = passed(c, known)?;
     let n = all.len();
     if n < FEWEST {
         return Err(format!("{n} known answer(s): a reference needs {FEWEST} at least, so that one planted in another's place is caught"));

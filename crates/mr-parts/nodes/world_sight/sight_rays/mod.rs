@@ -4,7 +4,7 @@
 //! not said to be seen (lossy by design): at the defaults, a view 1080 pixels and 60 degrees high has
 //! its rays 9 cells from each other at 1000 cells, well within a box.
 use crate::edges::voxel_volume::stepping::Dda;
-use crate::nodes::world_sight::{self, Looks, Scene, Seen, known};
+use crate::nodes::world_sight::{self, Looks, Scene, Seen};
 use crate::reach::Reach;
 use crate::edges::{camera::Camera, voxel_volume::VoxelVolume};
 use mr_core::{Node, KnobDecl, Ray, Spacing};
@@ -87,7 +87,6 @@ pub type NodeInstance = world_sight::NodeInstance<Coarse>;
 
 pub fn node() -> Node {
     Node {
-        known: mr_core::known_maker(|| known::answers(&[("apart", "1")])),
         ..world_sight::node(
             vec![("scalar", concat!(module_path!(), "::{NodeInstance::look}"))],
             vec![APART],

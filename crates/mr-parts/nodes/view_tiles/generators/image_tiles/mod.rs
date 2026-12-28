@@ -9,7 +9,6 @@ use crate::edges::{
 };
 use crate::setting;
 use crate::nodes::view_tiles::{In, Out};
-use mr_core::known::{Expect, KnownRun, Known, given};
 use mr_core::Node;
 
 struct NodeInstance {
@@ -30,36 +29,19 @@ impl NodeInstance {
     }
 }
 
-/// Known answers, at the default tile edge, 64 pixels.
-fn answers() -> Vec<Known> {
-    let tile = |x0, y0, x1, y1| Tile { x0, y0, x1, y1 };
-    let case = |name, w, h, tiles: Vec<Tile>| Known {
-        name,
-        at: vec![],
-        runs: vec![KnownRun { inputs: vec![given(View { w, h, ..View::EMPTY })], expect: vec![Some(Expect::stored(Arc::new(tiles) as tiles::Value))] }],
-    };
-    vec![
-        case("an image smaller than a tile: one tile, cut short", 5, 3, vec![tile(0, 0, 5, 3)]),
-        case("a row of tiles, the last cut short", 130, 64, vec![tile(0, 0, 64, 64), tile(64, 0, 128, 64), tile(128, 0, 130, 64)]),
-        case("rows top to bottom, the last cut short", 64, 65, vec![tile(0, 0, 64, 64), tile(0, 64, 64, 65)]),
-        case("no pixels: no tiles", 0, 0, vec![]),
-    ]
-}
-
 /// The reference, as the node of its node type declares it.
 pub fn reference() -> Node {
     NodeInstance::node("scalar", Node {
         inputs: vec![camera_data::port(In::view)],
         outputs: vec![tiles::port(Out::tiles)],
         knobs: vec![setting::size("size", 64.0, (8.0, 1024.0), "edge of a tile, pixels (at least 1)")],
-        known: mr_core::known_maker(answers),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { size: (k.get("size") as u32).max(1) })),
         )
     })
 }
 
-/// The generator the type lists: the reference itself, so that its known answers vouch for what
+/// The generator that feeds the type: the reference itself, so that its known answers vouch for what
 /// it feeds.
 pub fn node() -> Node {
     reference()

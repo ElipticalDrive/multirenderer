@@ -11,7 +11,7 @@ use mr_core::known::Known;
 fn case(
     name: &'static str, w: u32, h: u32, colours: Vec<impl Into<Rgb>>, out: Vec<impl Into<Rgb>>,
 ) -> Known {
-    field::map::case::<Rgb, Rgb, _>(name, View { w, h, ..View::EMPTY }, colours, out)
+    field::known::case::<Rgb, Rgb, _>(name, View { w, h, ..View::EMPTY }, colours, out)
 }
 
 pub fn answers() -> Vec<Known> {

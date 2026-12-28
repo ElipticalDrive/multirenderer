@@ -1,7 +1,7 @@
 //! Checks of nodes, each against the reference it names, through the compiler like
 //! any pipeline (so code of every API is checked where it runs), their ports paired by name. For
 //! each way of feeding the node the check builds one pipeline: chains of
-//! generators, those the inputs' types list (each where the compiler puts it or at the
+//! generators, those feeding the inputs' types ([`Bench::feeds`]; each where the compiler puts it or at the
 //! node's placement), make the inputs, which the node and
 //! the reference both read; each stored output of the two is compared
 //! element by element, and each open output (or stored one whose type has a probe) is first
@@ -39,18 +39,22 @@
 //! ([`settling`]).
 //! A feature the node declares and gives the same without, on every input of the check, is
 //! told, as is a knob giving the same at every value tried, and one no code reads ([`shows`]).
+pub mod bench;
+pub mod own_cases;
 pub mod settling;
 pub mod shows;
 
 use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
 
+pub use bench::Bench;
+pub use own_cases::OwnCases;
 use crate::guard::Lacking;
 pub use crate::meta::judged::stated;
 use crate::meta::judged::{before_in, carried, covering, decided, deciding, iterations, judges, pairing, tried_at_its_ends};
 
 use crate::{
-    ApiType, Cells, Node, Difference, Element, Library, Measure, Mode, Need, Region, Options, CompiledPipeline, Stored, Takes, Meaning, Rank, UnitSpec, Value, Why,
+    Cells, Node, Difference, Library, Measure, Mode, Need, Region, Options, CompiledPipeline, Stored, Takes, Meaning, Rank, UnitSpec, Value, Why,
     pipeline::{EdgeSpec, End, BuiltPipeline, GateSpec, Kept, InstanceSpec, Timing},
 };
 
@@ -71,46 +75,13 @@ impl Sampling {
     /// The ways tried unless another number is given.
     pub const WAYS: usize = 64;
     /// The runs of a check unless another number is given.
-    pub const RUNS: usize = 4;
+    pub const RUNS: usize = crate::picked::RUNS;
 }
 
 impl Default for Sampling {
     fn default() -> Sampling {
         Sampling { seeds: vec![1, 2, 3], runs: Sampling::RUNS, ways: Sampling::WAYS }
     }
-}
-
-/// The element of a contract's output (a source type's reference, [`Meaning::Reference`]): one value probed, 0 where it keeps
-/// its edge type's contract, else the code of the breach, which the edge type's test states.
-/// Its measure has one kind, a breach, whatever the code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Breach(pub u32);
-
-impl Breach {
-    fn differ(a: &Breach, b: &Breach) -> Vec<Difference> {
-        if a == b { vec![] } else { vec![Difference { kind: "breach", steps: None }] }
-    }
-}
-
-impl Element for Breach {
-    const WORDS: usize = 1;
-    const TYPES: &'static [ApiType] = &[];
-    /// An unsigned 32-bit integer, which every API holding words has.
-    const SHARED: Option<&'static str> = Some("u32");
-    const CATEGORY: crate::Category = crate::Category::new(
-        "breaches",
-        "Codes of the ways a value breaks its type's contract, none where it keeps it.",
-    );
-    const FIELDS: &'static [crate::Field] = &[crate::Field { name: "breach", word: 0, number: crate::Number::U32 }];
-    #[inline]
-    fn write(&self, out: &mut Vec<u32>) {
-        out.push(self.0);
-    }
-    #[inline]
-    fn read(words: &[u32]) -> Breach {
-        Breach(words[0])
-    }
-    const MEASURE: Option<fn(&Self, &Self) -> Vec<Difference>> = Some(Breach::differ);
 }
 
 /// One node checked at one placement.
@@ -989,7 +960,7 @@ pub fn checked(lib: &Library) -> Vec<&'static str> {
 /// its code offers; and lists the techniques no reference covers.
 /// The scores in the library's order, as checked one after the other: the nodes are
 /// checked at once by [`each_at_once`].
-pub fn check_all(lib: &Library, sampling: &Sampling) -> (Vec<Score>, Vec<&'static str>) {
+pub fn check_all(lib: &Bench, sampling: &Sampling) -> (Vec<Score>, Vec<&'static str>) {
     let made = lib.made();
     let (covered, uncovered): (Vec<_>, Vec<_>) =
         made.parts.iter().filter(|p| checked_by_all(&made, p)).partition(|p| !references_in(&made, &p.node).is_empty());
@@ -1189,21 +1160,22 @@ pub fn unchecked(lib: &Library) -> Vec<&'static str> {
     made.parts.iter().filter(|p| p.meaning.is_none() && fits(p)).map(|p| p.name).collect()
 }
 
-/// A value of the type of `port` made by the first generator its type lists giving what it
+/// A value of the type of `port` made by the first generator feeding it that gives what it
 /// reads.
-fn generated(made: &crate::meta::Made, port: &crate::Port) -> Option<Value> {
+fn generated(lib: &Bench, port: &crate::Port) -> Option<Value> {
     /// `within`: the generators whose inputs are being made, none of them taken again.
-    fn give(made: &crate::meta::Made, port: &crate::Port, within: &[&str]) -> Option<Value> {
-        let free = port.generators.iter().filter(|g| !within.contains(g));
+    fn give(lib: &Bench, port: &crate::Port, within: &[&str]) -> Option<Value> {
+        let made = lib.made();
+        let free = lib.feeds(port).iter().filter(|g| !within.contains(g));
         free.filter_map(|g| Some((g, made.part(g)?))).filter(|(_, p)| p.meaning == Some(Meaning::Generator)).find_map(|(g, p)| {
             let at = p.node.outputs.iter().position(|o| o.typed() == port.typed() && covers(o, port))?;
             let within = [within, &[*g]].concat();
-            let own: Vec<Option<Value>> = p.node.inputs.iter().map(|i| give(made, i, &within)).collect();
+            let own: Vec<Option<Value>> = p.node.inputs.iter().map(|i| give(lib, i, &within)).collect();
             let own: Vec<Option<&Value>> = own.iter().map(Option::as_ref).collect();
             crate::known::call(&p.node, &own).ok()?.swap_remove(at)
         })
     }
-    give(made, port, &[])
+    give(lib, port, &[])
 }
 
 /// The probe of edge type `ty` and the input it probes: the one probe stating
@@ -1217,26 +1189,26 @@ pub fn probe_of(made: &crate::meta::Made, ty: TypeId) -> Option<(&crate::meta::M
 /// A value of open functions of the type of `port` as words: what the probe of its type
 /// ([`probe_of`]) gives of it (its stored outputs, one after another), its other
 /// inputs made by generators; `None` without such a probe or where it fails.
-fn probed(made: &crate::meta::Made, port: &crate::Port, v: &Value) -> Option<Vec<u32>> {
-    let (probe, at) = probe_of(made, port.typed())?;
+fn probed(lib: &Bench, port: &crate::Port, v: &Value) -> Option<Vec<u32>> {
+    let made = lib.made();
+    let (probe, at) = probe_of(&made, port.typed())?;
     let pc = &probe.node;
-    let others: Vec<Option<Value>> = pc.inputs.iter().enumerate().map(|(k, i)| if k == at { None } else { generated(made, i) }).collect();
+    let others: Vec<Option<Value>> = pc.inputs.iter().enumerate().map(|(k, i)| if k == at { None } else { generated(lib, i) }).collect();
     let inputs: Vec<Option<&Value>> = others.iter().enumerate().map(|(k, o)| if k == at { Some(v) } else { o.as_ref() }).collect();
     let outputs = crate::known::call(pc, &inputs).ok()?;
     let words: Vec<u32> = pc.outputs.iter().zip(&outputs).filter_map(|(o, v)| Some((o.stored_form()?.upload)(v.as_ref()?))).flatten().collect();
     Some(words)
 }
 
-/// [`crate::known::undeclared_state_reads`] of `c` on its known answers' inputs
+/// [`crate::known::undeclared_state_reads`] of node `name` (`c`) on its known answers' inputs
 /// ([`crate::known::known_reads`]); for a node with inputs and no known answers, on one
-/// value of each input made by the first generator its type lists giving it (an input no
+/// value of each input made by the first generator feeding its type that gives it (an input no
 /// generator gives left unconnected where it need not be; not covered where it must be). A
 /// function without code for a native API is not run ([`crate::known::undeclared_state_reads`]). Its
 /// open outputs are seen through a probe of their type ([`probed`]).
-pub fn state_reads(lib: &Library, c: &Node) -> Result<crate::known::StateReads, String> {
-    let made = lib.made();
-    let seen = |port: &crate::Port, v: &Value| probed(&made, port, v);
-    let known = crate::known::known_reads(c);
+pub fn state_reads(lib: &Bench, name: &str, c: &Node) -> Result<crate::known::StateReads, String> {
+    let seen = |port: &crate::Port, v: &Value| probed(lib, port, v);
+    let known = crate::known::known_reads(c, &lib.known(name));
     if !known.is_empty() {
         return crate::known::undeclared_state_reads(lib, c, &known, &seen);
     }
@@ -1247,13 +1219,13 @@ pub fn state_reads(lib: &Library, c: &Node) -> Result<crate::known::StateReads, 
             inputs.push(None);
             continue;
         }
-        match (generated(&made, port), port.need) {
+        match (generated(lib, port), port.need) {
             (Some(v), _) => inputs.push(Some(v)),
             (None, crate::Need::Always) => {
                 return Ok(if crate::known::silent(c).is_empty() {
                     crate::known::StateReads::Declared
                 } else {
-                    crate::known::StateReads::NotCovered(format!("no known answers, and no generator its type lists gives its input `{}` ({})", port.name, port.category_name()))
+                    crate::known::StateReads::NotCovered(format!("no known answers, and no generator feeding its type gives its input `{}` ({})", port.name, port.category_name()))
                 });
             }
             (None, _) => inputs.push(None),
@@ -1266,29 +1238,29 @@ pub fn state_reads(lib: &Library, c: &Node) -> Result<crate::known::StateReads, 
 /// ([`Port::kept_as`](fn@crate::Port::kept_as)), as when it makes that anew: how many of its values were
 /// compared ([`crate::known::given_back`]), on its known answers' inputs, else on those of a
 /// reference of its type, by the inputs' names; none where it keeps nothing.
-pub fn given_back(lib: &Library, name: &str, c: &Node) -> Result<usize, String> {
+pub fn given_back(lib: &Bench, name: &str, c: &Node) -> Result<usize, String> {
     if c.inputs.iter().all(|p| p.kept_as.is_none()) {
         return Ok(0);
     }
     let made = lib.made();
-    let mut runs = crate::known::known_reads(c);
-    for r in references_in(&made, c) {
-        let r = decl(lib, r).expect("listed");
+    let mut runs = crate::known::known_reads(c, &lib.known(name));
+    for named in references_in(&made, c) {
+        let r = decl(lib, named).expect("listed");
         if !runs.is_empty() {
             break;
         }
         let at: Vec<Option<usize>> = c.inputs.iter().map(|p| r.inputs.iter().position(|q| q.name == p.name && q.typed() == p.typed())).collect();
         let of = |mut given: Vec<Option<Value>>| at.iter().map(|k| given.get_mut((*k)?)?.take()).collect();
-        runs = crate::known::known_reads(&r).into_iter().map(of).collect();
+        runs = crate::known::known_reads(&r, &lib.known(named)).into_iter().map(of).collect();
     }
-    crate::known::given_back(lib, c, &runs, &|port, v| probed(&made, port, v)).map_err(|why| format!("node `{name}`: {why}"))
+    crate::known::given_back(lib, c, &runs, &|port, v| probed(lib, port, v)).map_err(|why| format!("node `{name}`: {why}"))
 }
 
 /// Every node of the library with what the check of undeclared state reads made of it
 /// ([`state_reads`]): `Err` where it writes its state and reads it without declaring it.
-pub fn undeclared_state_reads(lib: &Library) -> Vec<(&'static str, Result<crate::known::StateReads, String>)> {
+pub fn undeclared_state_reads(lib: &Bench) -> Vec<(&'static str, Result<crate::known::StateReads, String>)> {
     let made = lib.made();
-    made.parts.iter().map(|p| (p.name, state_reads(lib, &p.node))).collect()
+    made.parts.iter().map(|p| (p.name, state_reads(lib, p.name, &p.node))).collect()
 }
 
 /// A node with the knobs it gets: `seed` where declared.
@@ -1394,7 +1366,7 @@ type Way = (BuiltPipeline, String, &'static str);
 /// it and as it does not; the shares are checked to hold together every cell once. A type nothing
 /// gives is checked over values its stored form makes of drawn words; one of no stored form to
 /// compare by fails, saying so.
-pub fn split_round_trips(lib: &Library) -> Vec<(&'static str, &'static str, Result<usize, String>)> {
+pub fn split_round_trips(lib: &Bench) -> Vec<(&'static str, &'static str, Result<usize, String>)> {
     let Some(place) = beside_the_system(lib) else { return vec![] };
     let mut seen: Vec<(TypeId, crate::split::Identity)> = vec![];
     let mut out = vec![];
@@ -1415,7 +1387,7 @@ pub fn split_round_trips(lib: &Library) -> Vec<(&'static str, &'static str, Resu
 }
 
 /// [`split_round_trips`] of the type of `port`, splitting as `split`.
-fn round_trips(lib: &Library, port: &crate::Port, split: &crate::Splitting, place: &Place) -> Result<usize, String> {
+fn round_trips(lib: &Bench, port: &crate::Port, split: &crate::Splitting, place: &Place) -> Result<usize, String> {
     let (values, of) = values_of(lib, port, place).map_err(|e| format!("it states a split and {e}"))?;
     for (from, form, words) in &values {
         // Of a value holding other parts than the port, that split of the variant holding those.
@@ -1432,7 +1404,7 @@ type Valued = (String, Stored, Vec<u32>);
 /// Values of the type of `port` to check what the type states by, and how many ways of providing
 /// one there were. Those the type's generators give (as a node's inputs are given theirs); of
 /// a type nothing gives, those its stored form makes of drawn words, as those values hold them.
-fn values_of(lib: &Library, port: &crate::Port, place: &Place) -> Result<(Vec<Valued>, usize), String> {
+fn values_of(lib: &Bench, port: &crate::Port, place: &Place) -> Result<(Vec<Valued>, usize), String> {
     let stored = port.stored_form().ok_or("no stored form to compare its values by")?;
     let ways = providers(lib, port, &[], &[], place, 0, 4, false)?;
     let mut out = vec![];
@@ -1462,7 +1434,7 @@ fn values_of(lib: &Library, port: &crate::Port, place: &Place) -> Result<(Vec<Va
 /// value, or within what the way states it loses; or the first that was not, naming the values of
 /// the way's knobs. Each value is written at the knobs' defaults, and at each mode of each knob, or
 /// each end of its range, the others at theirs.
-pub fn way_round_trips(lib: &Library) -> Vec<(String, &'static str, Result<usize, String>)> {
+pub fn way_round_trips(lib: &Bench) -> Vec<(String, &'static str, Result<usize, String>)> {
     let types = crate::input::stored_types(lib).into_iter().filter(|(_, p)| p.stored.is_some());
     ways_back(lib, types.map(|(_, port)| (port.ways(), port)).collect())
 }
@@ -1470,7 +1442,7 @@ pub fn way_round_trips(lib: &Library) -> Vec<(String, &'static str, Result<usize
 /// [`way_round_trips`] of the ways that only the nodes `own` of `lib`, a pipeline's own,
 /// state: those a port of theirs (or a member of one) has and the library's edge type of its type,
 /// if it declares one, has not.
-pub fn own_type_round_trips(lib: &Library, own: &[String]) -> Vec<(String, &'static str, Result<usize, String>)> {
+pub fn own_type_round_trips(lib: &Bench, own: &[String]) -> Vec<(String, &'static str, Result<usize, String>)> {
     let made = lib.made();
     let mut found: Vec<(Vec<crate::Streaming>, crate::Port)> = vec![];
     for part in made.parts.iter().filter(|p| own.iter().any(|o| o == p.name)) {
@@ -1491,7 +1463,7 @@ pub fn own_type_round_trips(lib: &Library, own: &[String]) -> Vec<(String, &'sta
 }
 
 /// [`way_round_trips`] of the ways given with each port, over values of its type.
-fn ways_back(lib: &Library, types: Vec<(Vec<crate::Streaming>, crate::Port)>) -> Vec<(String, &'static str, Result<usize, String>)> {
+fn ways_back(lib: &Bench, types: Vec<(Vec<crate::Streaming>, crate::Port)>) -> Vec<(String, &'static str, Result<usize, String>)> {
     let Some(place) = beside_the_system(lib) else { return vec![] };
     let mut out = vec![];
     for (ways, port) in types {
@@ -1517,7 +1489,7 @@ pub type OwnWay = Result<(String, usize), String>;
 /// [`way_round_trips`] of the ways the pipeline of `pipeline` gives nodes of its own
 /// ([`crate::way`]), picked by them or not: each by its name in `lib`, which holds them, once per type
 /// whose values it turns; or why it turns none of its node's.
-pub fn own_way_round_trips(pipeline: &BuiltPipeline, lib: &Library) -> Vec<(String, OwnWay)> {
+pub fn own_way_round_trips(pipeline: &BuiltPipeline, lib: &Bench) -> Vec<(String, OwnWay)> {
     let Some(place) = beside_the_system(lib) else { return vec![] };
     let held = |(port, way): (crate::Port, crate::Streaming)| {
         let ty = port.category_name();
@@ -1622,7 +1594,7 @@ const DEPTH: usize = 6;
 /// try ([`ways_of`]); with `truth`, by those giving the truth of what they give too. Refused where a
 /// generator among them has an input nothing feeds ([`unfed`]).
 #[allow(clippy::too_many_arguments)]
-fn providers(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region], place: &Place, seed: u32, cap: usize, truth: bool) -> Result<Vec<Provided>, String> {
+fn providers(lib: &Bench, port: &crate::Port, inside: &[Region], made: &[Region], place: &Place, seed: u32, cap: usize, truth: bool) -> Result<Vec<Provided>, String> {
     ways_of(lib, port, inside, made, place, DEPTH, seed, cap, truth, &mut HashMap::new())
 }
 
@@ -1654,7 +1626,7 @@ pub(crate) fn covers(out: &crate::Port, input: &crate::Port) -> bool {
 /// inside the regions asked.
 type Giver<'a> = (&'a crate::meta::MadeNode, usize, Vec<(String, f64)>);
 
-/// Generator `name`, listed by the type of input `port`, as one providing it inside `inside`, one
+/// Generator `name`, said to feed the type of input `port`, as one providing it inside `inside`, one
 /// giving the truth of what it gives too only with `truth`; else why it does not.
 fn giver<'a>(made: &'a crate::meta::Made, name: &str, port: &crate::Port, inside: &[Region], truth: bool) -> Result<Giver<'a>, String> {
     let Some(p) = made.part(name).filter(|p| p.meaning == Some(Meaning::Generator)) else {
@@ -1676,23 +1648,23 @@ fn giver<'a>(made: &'a crate::meta::Made, name: &str, port: &crate::Port, inside
 
 /// Why nothing provides input `port` inside `inside` ([`ways_of`] gave no way): of each generator its
 /// type lists, why it does not.
-fn unprovided(lib: &Library, port: &crate::Port, inside: &[Region]) -> String {
+fn unprovided(lib: &Bench, port: &crate::Port, inside: &[Region]) -> String {
     let made = lib.made();
     let why = |name: &&str| match giver(&made, name, port, inside, false) {
         Err(why) => format!("`{name}` {why}"),
         Ok(_) => format!("`{name}` cannot be fed itself, an input it needs having no value, its inputs none of the same data or {DEPTH} generators standing before it"),
     };
-    match port.generators {
-        [] => "its type lists no generator".into(),
-        all => format!("of the generators its type lists {}", all.iter().map(why).collect::<Vec<_>>().join("; ")),
+    match lib.feeds(port) {
+        [] => "no generator feeds its type".into(),
+        all => format!("of the generators feeding its type {}", all.iter().map(why).collect::<Vec<_>>().join("; ")),
     }
 }
 
 /// Refuses that nothing provides input `port` of `who` (`c`, at `modes`) inside `inside`, naming both
-/// and why each generator its type lists does not ([`unprovided`]): one rule for the node
+/// and why each generator feeding its type does not ([`unprovided`]): one rule for the node
 /// checked, the probes of what it gives and the generators it is fed by. One a feature left out takes
 /// away is not there to be fed; any other is, needed or not: a score made without it would not say so.
-fn unfed(lib: &Library, who: &str, c: &Node, modes: &[(&'static str, Mode)], port: &crate::Port, inside: &[Region]) -> Result<(), String> {
+fn unfed(lib: &Bench, who: &str, c: &Node, modes: &[(&'static str, Mode)], port: &crate::Port, inside: &[Region]) -> Result<(), String> {
     if !port.exists(|f| !left_without(c, modes, f)) {
         return Ok(());
     }
@@ -1701,8 +1673,8 @@ fn unfed(lib: &Library, who: &str, c: &Node, modes: &[(&'static str, Mode)], por
     Err(format!("{who}: nothing provides its input `{}` ({}){at}: {}", port.name, port.category_name(), unprovided(lib, port, inside)))
 }
 
-/// [`providers`], the ways found kept in `known`. The providers are the generators the input's
-/// type lists ([`crate::Port::generators`](field@crate::Port::generators)) giving what it reads
+/// [`providers`], the ways found kept in `known`. The providers are the generators feeding the input's
+/// type ([`Bench::feeds`]) giving what it reads
 /// and staying inside `inside`, in its order, and no other library part: adding one
 /// changes no check's inputs. One giving the truth of what it gives too is there for that truth:
 /// it is among them only with `truth`, where that is asked.
@@ -1715,7 +1687,7 @@ fn unfed(lib: &Library, who: &str, c: &Node, modes: &[(&'static str, Mode)], por
 /// way is the reference generator's; a generator's own inputs are made the same way, inside the
 /// regions of their type among `made`, else anywhere.
 #[allow(clippy::too_many_arguments)]
-fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region], place: &Place, depth: usize, seed: u32, cap: usize, truth: bool, known: &mut Found) -> Result<Vec<Provided>, String> {
+fn ways_of(lib: &Bench, port: &crate::Port, inside: &[Region], made: &[Region], place: &Place, depth: usize, seed: u32, cap: usize, truth: bool, known: &mut Found) -> Result<Vec<Provided>, String> {
     if depth == 0 {
         return Ok(vec![]);
     }
@@ -1727,7 +1699,7 @@ fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region]
     }
     let unit = place.unit.as_ref().map(|(k, _)| k.as_str());
     let lib_made = lib.made();
-    let generators: Vec<Giver> = port.generators.iter().filter_map(|name| giver(&lib_made, name, port, inside, truth).ok()).collect();
+    let generators: Vec<Giver> = lib.feeds(port).iter().filter_map(|name| giver(&lib_made, name, port, inside, truth).ok()).collect();
     let mut firsts: Vec<Provided> = vec![];
     let mut rest: Vec<Provided> = vec![];
     for (p, o, stay) in generators {
@@ -2086,7 +2058,7 @@ fn enters(lib: &Library, g: &BuiltPipeline, e: &EdgeSpec) -> bool {
 /// probes' code) and the node goes where the compiler puts it. A stored output's probe without code
 /// there goes where the compiler puts it too: the value is carried to it.
 #[allow(clippy::too_many_arguments)]
-fn pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, place: &Place, seed: u32, cap: usize, whole: bool, modes: &[(&'static str, Mode)], setup: &Setup) -> Result<Candidates, String> {
+fn pipelines(lib: &Bench, name: &str, c: &Node, reference: &str, r: &Node, place: &Place, seed: u32, cap: usize, whole: bool, modes: &[(&'static str, Mode)], setup: &Setup) -> Result<Candidates, String> {
     if probes_contract(c, r) {
         let sets = contract_pipelines(lib, name, c, reference, r, place, seed, whole, modes).into_iter().map(|g| (g, vec![], Together::of(lib, &[], &[]))).collect();
         return Ok(Candidates { sets, shown: vec![], alike: vec![] });
@@ -2286,9 +2258,9 @@ fn pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, pla
         }
         let (mut ways, mut own): (Vec<Way>, Vec<bool>) = ways.into_iter().unzip();
         // The cases it states of its own after its type's, once: not again inside a corner case's
-        // regions. Its generators are listed in its own check alone ([`crate::picked::with_own`]).
+        // regions. Its generators are listed in its own check alone ([`own_cases::with_own`]).
         let mut cases = None;
-        let stated = c.cases.own.iter().filter(|o| o.input == input.name && setup.made.is_empty());
+        let stated = lib.own(name).iter().filter(|o| o.input == input.name && setup.made.is_empty());
         for o in stated.filter(|o| generator(lib, o.name(name))) {
             let giver = lib.node(o.name(name)).expect("listed");
             let Some(stay) = staying(&giver.outputs[0], &inside) else { continue };
@@ -2639,7 +2611,7 @@ impl Candidates {
 /// compiler puts it; without, only `r` is placed there (so open functions run there). A source
 /// declaring a knob `seed` (a generator) is set to `seed`, as where it feeds another's check.
 #[allow(clippy::too_many_arguments)]
-fn contract_pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, place: &Place, seed: u32, whole: bool, modes: &[(&'static str, Mode)]) -> Vec<BuiltPipeline> {
+fn contract_pipelines(lib: &Bench, name: &str, c: &Node, reference: &str, r: &Node, place: &Place, seed: u32, whole: bool, modes: &[(&'static str, Mode)]) -> Vec<BuiltPipeline> {
     let unit = place.unit.as_ref().map(|(k, _)| k.as_str());
     let at = (unit, Some(place.api));
     let ways = if whole { vec![(at, at), (at, (None, None))] } else { vec![((None, None), at)] };
@@ -2675,7 +2647,7 @@ fn contract_pipelines(lib: &Library, name: &str, c: &Node, reference: &str, r: &
 /// known answers passed (else one score saying why it is untrusted). Besides its inputs
 /// sampled as usual, once more per corner case of the reference with values made to exercise
 /// it ([`crate::Case::made`]).
-pub fn check(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score> {
+pub fn check(lib: &Bench, name: &str, sampling: &Sampling) -> Vec<Score> {
     let start = std::time::Instant::now();
     let scores = crate::tally::time("check", Some(crate::tally::key(name)), || check_untallied(lib, name, sampling));
     recycle_after_span();
@@ -2689,16 +2661,16 @@ pub fn check(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score> {
 /// many runs it is measured how the node settles there, if it is ([`settling`]).
 type Judged = (Vec<(&'static str, Mode)>, Place, Policy, Option<u32>);
 
-fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score> {
+fn check_untallied(lib: &Bench, name: &str, sampling: &Sampling) -> Vec<Score> {
     // Made anew: a test may plant what its function gives between checks.
     let c = lib.node(name).unwrap_or_else(|| panic!("no node `{name}`"));
     // Its many pipelines find their devices open.
     let _keep = crate::Keep::new();
     let unscored = |reference: &str, e: String| Score { node: name.into(), reference: reference.into(), placement: "-".into(), modes: vec![], departs: vec![], regions: vec![], made: None, cases: vec![], free: vec![], untested: vec![], unfed: vec![], variant: vec![], end: false, extreme: None, shows: vec![], outcome: Err(Unscored::failed(e)) };
-    if let Some(why) = crate::meta::refusal(lib, name, &c) {
+    if let Some(why) = lib.refusal(name, &c) {
         return vec![unscored("-", why)];
     }
-    if let Err(why) = state_reads(lib, &c) {
+    if let Err(why) = state_reads(lib, name, &c) {
         return vec![unscored("-", format!("node `{name}`: {why}"))];
     }
     if let Err(why) = never_on(name, &c) {
@@ -2708,7 +2680,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
         return vec![unscored("-", "no reference of its type".into())];
     }
     // Fed the cases it states of its own too, by generators no other check has.
-    let own = crate::picked::with_own(lib, name, &c);
+    let own = own_cases::with_own(lib, name, &c);
     let lib = own.as_ref().unwrap_or(lib);
     let places = placements(lib, &c);
     if places.is_empty() {
@@ -2742,7 +2714,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
                     let t = match crate::meta::refusal(lib, policy.reference, &r) {
                         Some(why) => Err(why),
                         None => unpaired(lib, name, &c, policy.reference, &r)
-                            .and_then(|()| crate::known::trust_reference(&r).map_err(|e| format!("its reference is untrusted: {e}"))),
+                            .and_then(|()| crate::known::trust_reference(&r, &lib.known(policy.reference)).map_err(|e| format!("its reference is untrusted: {e}"))),
                     };
                     if let Err(e) = &t {
                         work.push(Ok(unscored(policy.reference, e.clone())));
@@ -3277,7 +3249,7 @@ fn refused(refusals: &[Vec<crate::Invalid>]) -> Unscored {
 /// arising only from a mix of two inputs' generators is found by adding the case to a type's
 /// reference generator, or, where one node alone needs it, to its own
 /// ([`crate::Cases::own`]): fed after its input's other ways, once.
-fn ways(lib: &Library, c: &Node, modes: &[(&'static str, Mode)], candidates: &Candidates, options: Options) -> Result<Vec<Run>, Unscored> {
+fn ways(lib: &Bench, c: &Node, modes: &[(&'static str, Mode)], candidates: &Candidates, options: Options) -> Result<Vec<Run>, Unscored> {
     let mut refusals: Vec<Vec<crate::Invalid>> = vec![];
     let mut tried = std::collections::BTreeSet::new();
     // The pipelines compiled, for `MR_CHECK_WAYS`.
@@ -3485,7 +3457,7 @@ fn variant(c: &Node, choices: &[(crate::Test, bool)], all: &[&Choices]) -> Vec<S
 /// `settles`, how `c` settles over that many runs is measured too, fed as in its first way, and
 /// said with that way's score.
 #[allow(clippy::too_many_arguments)]
-fn check_at(lib: &Library, name: &str, c: &Node, reference: &str, r: &Node, place: &Place, sampling: &Sampling, modes: &[(&'static str, Mode)], setup: &Setup, settles: Option<u32>) -> Vec<(Vec<String>, Result<Ideal, Unscored>)> {
+fn check_at(lib: &Bench, name: &str, c: &Node, reference: &str, r: &Node, place: &Place, sampling: &Sampling, modes: &[(&'static str, Mode)], setup: &Setup, settles: Option<u32>) -> Vec<(Vec<String>, Result<Ideal, Unscored>)> {
     let options = Options { fuse: false, ..Options::default() };
     let compared = |o: &crate::Port| probes_contract(c, r) || pairing(o, &r.outputs).is_some();
     let open = c.outputs.iter().any(|o| o.stored_form().is_none() && compared(o));
@@ -3569,7 +3541,7 @@ fn joined(scored: Vec<(Vec<String>, Result<Ideal, Unscored>)>) -> Vec<(Vec<Strin
 /// Run `way` of a check of `c` (chosen for the first seed, its pipeline's code made for it) run for
 /// every seed and run, the pipelines of each seed by `candidates`.
 #[allow(clippy::too_many_arguments)]
-fn run_way(c: &Node, contract: bool, mut way: Run, sampling: &Sampling, setup: &Setup, options: Options, lib: &Library, modes: &[(&'static str, Mode)], candidates: &Making) -> Result<Ideal, Unscored> {
+fn run_way(c: &Node, contract: bool, mut way: Run, sampling: &Sampling, setup: &Setup, options: Options, lib: &Bench, modes: &[(&'static str, Mode)], candidates: &Making) -> Result<Ideal, Unscored> {
     let mut kept = Ideal::default();
     // As many ranks as were needed so far: the last gives no answer that is new.
     let mut ranks = setup.rank.map_or(1, |r| (r.most + 1).min(2));
@@ -3752,14 +3724,14 @@ fn remains(ours: &[u32], held: &Stored, full: &[u32], whole: &Stored) -> Option<
 /// unfused, the generators feeding it among its node instances: the pipeline holds the plan its node
 /// instance is built from. An error says why the node has no such pipeline (the reasons a check
 /// leaves it unscored for).
-pub fn check_compiled(lib: &Library, name: &str) -> Result<crate::CompiledPipeline, String> {
+pub fn check_compiled(lib: &Bench, name: &str) -> Result<crate::CompiledPipeline, String> {
     Ok(first_way(lib, name, false)?.0)
 }
 
 /// The plan of the same pipeline as [`check_compiled`] makes, compiled fused as a run makes it:
 /// the plan its fused functions are built from (an open function of a node inside the build of
 /// its caller, whichever node that is).
-pub fn fused_check_plan(lib: &Library, name: &str) -> Result<crate::backend::Plan, String> {
+pub fn fused_check_plan(lib: &Bench, name: &str) -> Result<crate::backend::Plan, String> {
     let (_, fed) = first_way(lib, name, true)?;
     let fed = fed.expect("made for a fused pipeline");
     let compiled_pipeline = CompiledPipeline::compile_with(&fed, lib, Options::default()).map_err(|e| e.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))?;
@@ -3768,7 +3740,7 @@ pub fn fused_check_plan(lib: &Library, name: &str) -> Result<crate::backend::Pla
 
 /// The first way of the check of `name` ([`check_compiled`]) compiled unfused, and where `fed`
 /// the pipeline it was made from.
-fn first_way(lib: &Library, name: &str, fed: bool) -> Result<(crate::CompiledPipeline, Option<BuiltPipeline>), String> {
+fn first_way(lib: &Bench, name: &str, fed: bool) -> Result<(crate::CompiledPipeline, Option<BuiltPipeline>), String> {
     let c = lib.node(name).ok_or_else(|| format!("no node `{name}`"))?;
     if let Some(why) = crate::meta::refusal(lib, name, &c) {
         return Err(why);

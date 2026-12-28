@@ -170,8 +170,3 @@ pub(crate) fn misfit(made: &Made, name: &str, c: &Node) -> Option<String> {
     };
     Some(format!("node `{name}` states that it settles within {runs} runs: {why}"))
 }
-
-/// Why the cases node `name` (`c`) states of its own are refused, if they are.
-pub(crate) fn own_misfit(lib: &Library, name: &str, c: &Node) -> Option<String> {
-    c.cases.own.iter().find_map(|o| o.refused(lib, c).map(|why| format!("node `{name}` states cases of its own for `{}`: {why}", o.input)))
-}

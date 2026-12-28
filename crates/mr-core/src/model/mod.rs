@@ -4,6 +4,8 @@
 use std::any::{Any, TypeId};
 
 mod port;
+mod breach;
+pub mod picked;
 mod type_parts;
 mod type_fns;
 mod edge_fn;
@@ -41,6 +43,7 @@ pub(crate) mod stream;
 pub mod tally;
 
 pub use port::*;
+pub use breach::Breach;
 pub use type_parts::*;
 pub use type_fns::*;
 pub use edge_fn::*;

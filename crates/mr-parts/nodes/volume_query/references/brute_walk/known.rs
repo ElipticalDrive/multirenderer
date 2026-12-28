@@ -16,12 +16,12 @@ fn ray(origin: [f32; 3], dir: [f32; 3]) -> Ray {
 
 fn case(name: &'static str, volume: Given, asked: Vec<(Ray, f32, Option<Hit<Full>>)>) -> Known {
     let volume: voxel_volume::Value = Arc::new(volume);
-    Known { name, at: vec![], runs: vec![KnownRun { inputs: vec![given(volume)], expect: vec![Some(ray_query::answers(asked))] }] }
+    Known { name, at: vec![], runs: vec![KnownRun { inputs: vec![given(volume)], expect: vec![Some(ray_query::known::answers(asked))] }] }
 }
 
 pub fn answers() -> Vec<Known> {
     // The modes of its corner cases, as every walk reference decides them.
-    let modes = ray_query::worked::answers(|cells| {
+    let modes = ray_query::known::walks::answers(|cells| {
         let volume: voxel_volume::Value = Arc::new(Given { bounds: ([-1; 3], [4; 3]), cells: cells.to_vec() });
         given(volume)
     });

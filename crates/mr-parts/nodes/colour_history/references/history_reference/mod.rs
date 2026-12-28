@@ -4,8 +4,6 @@
 //! `w c` and `-w last`, each product with its error by a fused multiply-add) and rounded to f32
 //! once ([`field::mean::rounded_sum`]); the colour itself where the view does not go on from the
 //! run before's ([`colour_history`](crate::nodes::colour_history)).
-mod known;
-
 use crate::edges::field::knobs::history;
 use crate::edges::{
     camera_data::{self, View, motion},
@@ -58,7 +56,6 @@ pub fn node() -> Node {
         inputs: vec![field::port::<Rgb>(In::colour), crate::nodes::colour_history::last(), camera_data::port(In::view)],
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![history::weight(0.25), history::tolerance()],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { weight: k.get("weight") as f32, tolerance: k.get("tolerance") as f32, terms: motion::terms(k), before: None, off: 0.0 })))
     })
 }

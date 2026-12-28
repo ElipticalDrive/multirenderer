@@ -1,8 +1,9 @@
 //! Another API in the library changes nothing for what does not name it, wherever it is listed: a
 //! native one on the system's own device, which no node has code for, is planted first in the
 //! list and last, and every answer that rests on an API is as without it.
+use mr_core::scoring::Bench;
 use mr_core::{BuiltPipeline, Node, Domain, FnDecl, Library, Out, CompiledPipeline, Topology, Write, scoring};
-use mr_parts::planted;
+use mr_testing::planted;
 use mr_testing::{end, input_instance, instance_of};
 
 /// A node whose code is its own object's alone, so runs in every native API.
@@ -32,7 +33,7 @@ fn run(lib: &Library) -> String {
 }
 
 /// Every answer resting on an API of `lib`, each with what it is of.
-fn answers(lib: &Library) -> Vec<(&'static str, String)> {
+fn answers(lib: &Bench) -> Vec<(&'static str, String)> {
     let placed = |c: &Node| scoring::placements(lib, c).into_iter().map(|p| (p.unit, p.api)).collect::<Vec<_>>();
     let places: Vec<_> = lib.made().parts.iter().map(|p| (p.name, placed(&p.node))).collect();
     vec![
@@ -48,7 +49,7 @@ fn answers(lib: &Library) -> Vec<(&'static str, String)> {
 
 #[test]
 fn another_native_api_without_code_changes_no_answer_wherever_it_is_listed() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let without = answers(&lib);
     assert!(without[4].1.starts_with("Ok"), "{}", without[4].1);
     let mut changed = vec![];

@@ -10,6 +10,11 @@ not a node carries it. What a type offers beyond its port is a field of that dec
 the language of an API that makes pictures on a window's device (`Observer::code`), which shows the
 same without reading the values back.
 
+Beside it lies what checks it, which the checks alone find and no code of the library names:
+`fed.rs`, which nodes feed the type where a check reads it (`pub fn fed()`); `known.rs`, what the
+known answers of the nodes giving it share; `planted.rs`, nodes made up for its tests; `linked.rs`, its tests
+linked with the library as another crate is.
+
 A stored form may state the type's own measure of difference between two elements
 (`Stored::measure`, for an element type `Element::MEASURE`): the kinds it tells apart (a wrong
 cell, rounding steps of a float) by which checks score techniques against references. Without
@@ -34,7 +39,7 @@ its values as an eye and a point looked at.
 
 An edge type may state regions of its values (`mr_core::Region`: a name and a test of a value,
 such as `camera::BETWEEN`), which techniques accept and generators stay inside (`Port::within`);
-and its contract's test (a breach code per value, `mr_core::scoring::Breach`), which a reference of the source type (`mr_core::Meaning::Reference`, a node taking what
+and its contract's test (a breach code per value, `mr_core::Breach`), which a reference of the source type (`mr_core::Meaning::Reference`, a node taking what
 the sources give) runs to check them.
 
 A query that only makes a pipeline faster is an optional function of its type

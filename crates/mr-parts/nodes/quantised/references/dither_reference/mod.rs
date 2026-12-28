@@ -1,8 +1,6 @@
 //! The reference of quantising a view's colours to 8 bits: ordered dithering by the 4x4 Bayer
 //! matrix, written out as a table, one pixel at a time: each channel taken into [0, 1], in f64,
 //! to floor(255 c + (M + 1/2) / 16), M the table's entry at the pixel's column and row modulo 4.
-mod known;
-
 use crate::edges::{
     camera_data,
     colour8::Rgb8,
@@ -34,7 +32,6 @@ pub fn node() -> Node {
     NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
         outputs: vec![field::port::<Rgb8>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
     })
 }

@@ -639,7 +639,7 @@ fn size(arg: Option<&String>) -> Result<Option<[u32; 2]>, String> {
 /// What the library refuses (a node of no declared node type, metadata not fitting its
 /// type's form), or refused of the worlds, printed; an error when there is any.
 fn refused() -> Result<(), String> {
-    let mut refused = mr_core::meta::refused(&mr_parts::library());
+    let mut refused = mr_core::meta::refused(&mr_testing::library());
     refused.extend(mr_parts::refused_worlds(&mr_parts::worlds()));
     for r in &refused {
         eprintln!("refused: {r}");
@@ -652,7 +652,7 @@ fn refused() -> Result<(), String> {
 /// node reads its state without declaring it.
 fn state_reads() -> Result<(), String> {
     let mut found = 0;
-    for (name, r) in mr_core::scoring::undeclared_state_reads(&mr_parts::library()) {
+    for (name, r) in mr_core::scoring::undeclared_state_reads(&mr_testing::library()) {
         match r {
             Err(why) => {
                 found += 1;
@@ -696,9 +696,7 @@ fn newer_source() -> Option<std::path::PathBuf> {
 /// `names` (none: every technique); `record`: the scores written into it, the
 /// gone keys dropped, only the files of the nodes checked written. A worse one is said and
 /// fails nothing. Fails when a check failed, or one is gone or compares less and is not
-/// recorded anew. The record holds what the tests compare: written by a
-/// build with the feature `planted` (as the tests are built), whose library states a
-/// part more; a plain build neither judges nor drops the keys naming it.
+/// recorded anew.
 fn scores(record: bool, names: &[String]) -> Result<(), String> {
     if record && let Some(source) = newer_source() {
         return Err(format!("this binary is older than {}: it would record the keys of another library; build it first (`scripts/check.py node NAME` does)", source.display()));
@@ -715,7 +713,7 @@ fn scores(record: bool, names: &[String]) -> Result<(), String> {
         ways,
         ..mr_core::scoring::Sampling::default()
     };
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     if let Some(n) = names.iter().find(|n| lib.node(n).is_none()) {
         return Err(format!("`{n}` is no node"));
     }
@@ -790,7 +788,7 @@ fn fuzz(names: &[String]) -> Result<(), String> {
         return Ok(());
     }
     let records = mr_core::guard::Records::load(&root.join(mr_core::guard::NODE_SCORES))?;
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let path = root.join(fuzz::FINDINGS);
     let level = option("level")?.unwrap_or(fuzz::LEVEL);
     if given("--replay") {

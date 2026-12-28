@@ -7,5 +7,5 @@ crate::held::edge! {
         /// How far along its ray a pixel sees.
         fn far;
     }
-    "view reach", "How far from the eye things are seen, also behind what lets light through.", from "farthest_seen" in "scalar"
+    "view reach", "How far from the eye things are seen, also behind what lets light through.", in "scalar"
 }

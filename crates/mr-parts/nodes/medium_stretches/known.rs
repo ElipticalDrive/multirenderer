@@ -39,8 +39,7 @@ pub(crate) fn case(name: &'static str, ms: &[Medium], sky: Lights, ls: &[Light],
 
 /// The known answers without lighting, of a node taking `lit` inputs of light, none given: of the
 /// light exp(-its depth) is kept, whatever share of it the medium scatters, and none added.
-#[cfg(test)]
-pub(crate) fn unlit(lit: usize) -> Vec<Known> {
+pub fn unlit(lit: usize) -> Vec<Known> {
     let media = [
         Medium::everywhere(0.02),
         Medium::everywhere(0.0),

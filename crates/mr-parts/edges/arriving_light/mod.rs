@@ -26,7 +26,6 @@ pub fn port(role: impl Role) -> Port {
         .code("scalar", concat!(module_path!(), "::{open}"))
         .functions(FUNCTIONS)
         .category(Category::new("arriving light", "Asked at a point of a surface, the light arriving there from other surfaces.").carrying(&[LIGHT_ARRIVING]))
-        .generators(&["told_arriving"])
 }
 
 /// What a reader was answered at one point, per colour, stored (for probes comparing them): the

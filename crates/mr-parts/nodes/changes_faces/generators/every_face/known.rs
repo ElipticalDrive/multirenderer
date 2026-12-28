@@ -17,7 +17,7 @@ fn sides(cell: [i32; 3], material: u16, sides: &[[i8; 3]]) -> Vec<Face> {
 
 fn run(changes: Vec<([i32; 3], u16)>, faces: Vec<Face>) -> KnownRun {
     let changes: volume::Value = Arc::new(changes.into_iter().map(|(cell, material)| Change { cell, material }).collect());
-    KnownRun { inputs: vec![given(changes)], expect: vec![Some(faces::answers(faces))] }
+    KnownRun { inputs: vec![given(changes)], expect: vec![Some(faces::known::answers(faces))] }
 }
 
 pub fn answers() -> Vec<Known> {

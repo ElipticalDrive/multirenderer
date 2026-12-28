@@ -1,50 +1,37 @@
-//! A second part of hits, planted (compiled only with the feature `planted`, which the crate's
-//! own tests turn on): [`Mark`], a word declared beside the orientation ([`super::declared`]),
-//! given by one planted query ([`plane`]) and read by one planted reader ([`reader`]). No other
-//! node names it: primary rays carry it from the query to their hits and face shading reads
-//! the orientation beside it, unchanged. Not parts: in no list of the library; the tests below
-//! add them.
+//! A second part of hits beside the orientation, given by one planted query ([`plane`]) and read by
+//! one planted reader ([`reader`]): a mark, put in the part [`MARK`], which nothing else in their
+//! pipelines gives or reads. Primary rays carry it from the query to their hits and face shading
+//! reads the orientation beside it, unchanged. Not parts: in no list of the library; the tests
+//! (`linked.rs`) add them.
+#[path = "batch.rs"]
+pub mod batch;
+
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::cone::Cone;
 use crate::reach::Reach;
 use mr_core::{
-    Access, Node, DynInstance, ElementPart, FnDecl, InputRole, Io, KnobDecl, Number, OutputRole, Ray,
-    TypePart,
+    Access, Node, DynInstance, FnDecl, InputRole, Io, KnobDecl, OutputRole, Ray,
 };
 
 use super::{Finds, Full, Held, Hit, Members, RayQuery, Set};
 
 mr_core::roles! {
-    in { marked: super::Value, rays: super::batch::Value, query: super::Value }
-    out { query: super::Value, rays: super::batch::Value, met: super::batch::Value }
+    in { marked: super::Value, rays: batch::Value, query: super::Value }
+    out { query: super::Value, rays: batch::Value, met: batch::Value }
 }
 
-/// The planted part's name.
-pub const MARK: &str = "mark";
+/// The part the mark stands in: one no query of the library gives and the edge type makes for none,
+/// so that a query not giving it is refused its reader.
+pub use super::Footprint as Mark;
+/// Its name.
+pub const MARK: &str = <Mark as mr_core::ElementPart>::PART.name;
 
 /// The mark a [`Plane`] gives its hits.
-pub const GIVEN: u32 = 5;
+pub const GIVEN: Cone = Cone { width: 5.0, spread: 0.0 };
 
 /// Marks computed so far by [`Plane`]s.
 pub static MARKS: AtomicU64 = AtomicU64::new(0);
-
-/// A word on a hit, given on demand.
-pub struct Mark;
-
-impl ElementPart for Mark {
-    const PART: TypePart = TypePart { name: MARK, doc: "a word planted by the tests", needs: &[] };
-    type Value = u32;
-    const NONE: u32 = 0;
-    const FIELDS: &'static [(&'static str, Number)] = &[(MARK, Number::U32)];
-    #[inline]
-    fn write(v: &u32, out: &mut Vec<u32>) {
-        out.push(*v);
-    }
-    #[inline]
-    fn read(w: &[u32]) -> u32 {
-        w[0]
-    }
-}
 
 /// The plane y = 0 seen from above, material 1: hit by a ray going down from above it, its
 /// orientation up and its mark [`GIVEN`] (counted in [`MARKS`]).
@@ -91,8 +78,8 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
 $holds query.orientation
     h.nx = 0.0; h.ny = 1.0; h.nz = 0.0;
 $end
-$holds query.mark
-    h.mark = 5u;
+$holds query.footprint
+    h.fw = 5.0;
 $end
     return h;
 }
@@ -136,7 +123,7 @@ const READER_WGSL: &str = "
 fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let h = $marked.cast(ray, tmin, tmax);
     var miss: $type.query;
-    if (h.mark != 5u) { return miss; }
+    if (h.fw != 5.0) { return miss; }
     return $as.query.marked(h);
 }
 ";
@@ -161,15 +148,15 @@ struct BatchInstance(u32);
 impl BatchInstance {
     /// Its rays.
     #[function(gives = Out::rays)]
-    fn give(&self) -> super::batch::Value {
+    fn give(&self) -> batch::Value {
         std::sync::Arc::new((0..self.0).map(|i| crate::random::ray(i, 7, 24, false).0).collect())
     }
 }
 
 /// The planted batch of rays.
-pub fn batch() -> Node {
+pub fn rays() -> Node {
     BatchInstance::node("scalar", Node {
-        outputs: vec![super::batch::port(Out::rays)],
+        outputs: vec![batch::port(Out::rays)],
         knobs: vec![KnobDecl { name: "count", default: Some(100.0), step: 1.0, ..Default::default() }],
         doc: "Planted: a batch of rays.",
         ..Node::new(mr_core::instance_maker(|k| Box::new(BatchInstance(k.get("count") as u32))))
@@ -186,8 +173,8 @@ impl DynInstance for CastInstance {
             let h: Hit = query.cast(r, Reach::to(1000.0)).unwrap_or(Hit::MISS);
             Ray { origin: [h.t, h.material.into(), r.dir[0]], dir: h.cell.map(|c| c as f32) }
         };
-        let met = io.read::<super::batch::Value>(In::rays).iter().map(met).collect();
-        io.write::<super::batch::Value>(Out::met, std::sync::Arc::new(met));
+        let met = io.read::<batch::Value>(In::rays).iter().map(met).collect();
+        io.write::<batch::Value>(Out::met, std::sync::Arc::new(met));
     }
 }
 
@@ -195,8 +182,8 @@ impl DynInstance for CastInstance {
 /// material and the ray's own `dx`, then the cell. `how`: how it says it reads the batch.
 pub fn cast_batch(how: Access) -> Node {
     Node {
-        inputs: vec![super::batch::port(In::rays), super::port(In::query)],
-        outputs: vec![super::batch::port(Out::met)],
+        inputs: vec![batch::port(In::rays), super::port(In::query)],
+        outputs: vec![batch::port(Out::met)],
         functions: vec![FnDecl {
             reads: vec![In::rays.read(how), In::query.read(Access::Calls)],
             writes: vec![Out::met.write(mr_core::Out::One)],

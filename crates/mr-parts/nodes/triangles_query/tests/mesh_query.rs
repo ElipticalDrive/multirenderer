@@ -2,7 +2,7 @@
 use crate::edges::{
     ray_query::{
         self, Finds, Hit, Members, Reach,
-        mixed::{Resolve, free_of_each_ray, like, resolved},
+        mixed_tests::{Resolve, free_of_each_ray, like, resolved},
     },
     the_world::meshes::triangles,
 };
@@ -72,7 +72,7 @@ fn off(_: &Knobs) -> Box<dyn DynInstance> {
 fn planted(new: fn(&Knobs) -> Box<dyn DynInstance>, mode: &'static str) -> Node {
     let of = super::reference();
     // Over a mesh in place.
-    let own = Node { inputs: of.inputs[..1].to_vec(), functions: vec![], code: vec![], known: mr_core::known_maker(super::known::answers), ..of };
+    let own = Node { inputs: of.inputs[..1].to_vec(), functions: vec![], code: vec![], ..of };
     like(NodeInstance::node("scalar", own), new, "point_on_triangle_edge", mode)
 }
 
@@ -88,7 +88,7 @@ fn a_free_edge_allows_each_ray_its_own_mode_and_no_answer_of_none() {
 fn over_copies_placed_it_answers_as_over_the_copies_listed() {
     use crate::edges::{ray_query::{Full, RayQuery}, the_world::meshes::instances};
     use mr_core::known::call;
-    let lib = crate::library();
+    let lib = crate::checks::library();
     let made = lib.made();
     let one = |mut out: Vec<Option<mr_core::Value>>| out.remove(0).expect("given");
     let from = |generator: &str, seed: u32| {
@@ -102,7 +102,8 @@ fn over_copies_placed_it_answers_as_over_the_copies_listed() {
         v.downcast_ref::<ray_query::Value>().expect("a query").clone()
     };
     let (mut met, mut s) = (0, 5u64);
-    let pairs = triangles::port(mr_core::PortRole::UNNAMED).generators.iter().flat_map(|m| instances::port(mr_core::PortRole::UNNAMED).generators.iter().map(move |l| (*m, *l)));
+    let [meshes, lists] = [triangles::port, instances::port].map(|port| lib.feeds(&port(mr_core::PortRole::UNNAMED)));
+    let pairs = meshes.iter().flat_map(|m| lists.iter().map(move |l| (*m, *l)));
     for (meshes, lists) in pairs {
         for seed in 0..12 {
             let (mesh, list) = (from(meshes, seed), from(lists, seed));

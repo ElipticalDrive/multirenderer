@@ -1,8 +1,8 @@
-//! The planted plane and mark reader (`mr_parts::edges::ray_query::planted`) in pipelines: a hit
+//! The planted plane and mark reader (`mr_testing::edges::ray_query::planted`) in pipelines: a hit
 //! holds both parts, either or none, on the CPU and the GPU, apart and fused. Here rather than
 //! in the module's unit tests, which may not reach mr-testing (`tests/one_library.rs`); linked
 //! against the library as other crates link it (`tests/linked.rs`).
-use mr_parts::edges::ray_query::planted::*;
+use mr_testing::edges::ray_query::planted::*;
 use mr_parts::Fed;
 use mr_core::pipeline::{NodeInstance, Part as _, Pipeline};
 use mr_testing::{built_in, placed};
@@ -169,7 +169,7 @@ fn a_reader_of_the_mark_bound_to_a_query_not_giving_it_is_refused() {
     for (query, how, from) in [(TRIANGLES, "reads", "`q`"), (JOINED, "carries to a reader", "`t`")] {
         let Some(made) = compiled(pipeline(query, true, true, How::CpuApart)) else { continue };
         let said = made.err().unwrap_or_else(|| panic!("compiled: the query {from} {how} the mark"));
-        assert!(said.contains(&format!("{how} the part(s) mark")) && said.contains(&format!("which {from} does not give on demand")), "{said}");
+        assert!(said.contains(&format!("{how} the part(s) {MARK}")) && said.contains(&format!("which {from} does not give on demand")), "{said}");
     }
     assert!(compiled(pipeline(TRIANGLES, true, false, How::CpuApart)).is_some_and(|p| p.is_ok()), "the orientation alone is given");
 }
@@ -202,7 +202,7 @@ fn batch_cast(caster: Planted, count: u32, members: usize) -> BuiltPipeline {
 fn batches() -> Library {
     let mut lib = library();
     lib.nodes_mut().extend([
-        (Planted::Batch.name(), mr_core::node_maker(batch)),
+        (Planted::Batch.name(), mr_core::node_maker(rays)),
         (Planted::Cast.name(), mr_core::node_maker(|| cast_batch(mr_core::Access::AtOwn))),
         (Planted::CastAny.name(), mr_core::node_maker(|| cast_batch(mr_core::Access::AtAny))),
     ]);

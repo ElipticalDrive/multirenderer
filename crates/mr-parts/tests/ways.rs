@@ -1,13 +1,13 @@
 //! The tools' sizes are settings: the checker's `ways` (how many ways of providing one type it
 //! tries) of its sampling, the sampler's size of pipeline. One way compares fewer
 //! elements of a node with several providers of an input than the default, none more.
-use mr_core::scoring::{Sampling, check};
-use mr_core::{Library, Meaning, MetaField, NodeType, node_maker, node_of, guard, meta};
+use mr_core::scoring::{Bench, Sampling, check};
+use mr_core::{Meaning, MetaField, NodeType, node_maker, node_of, guard, meta};
 use std::collections::BTreeMap;
 
 fn total(name: &str, ways: usize) -> usize {
     let sampling = Sampling { seeds: vec![1], runs: 1, ways };
-    check(&mr_parts::library(), name, &sampling).iter().filter_map(|s| s.outcome.as_ref().ok()).map(|i| i.total).sum()
+    check(&mr_testing::library(), name, &sampling).iter().filter_map(|s| s.outcome.as_ref().ok()).map(|i| i.total).sum()
 }
 
 #[test]
@@ -29,25 +29,25 @@ fn fewer_ways_compare_fewer_elements() {
 
 /// Per key of `name`'s check in `lib`, the elements compared: which ways fed it, by what they
 /// compare.
-fn keyed(lib: &Library, name: &str) -> BTreeMap<String, usize> {
+fn keyed(lib: &Bench, name: &str) -> BTreeMap<String, usize> {
     let scores = check(lib, name, &Sampling { seeds: vec![1], runs: 1, ways: Sampling::WAYS });
     scores.iter().filter_map(|s| Some((guard::key(s), s.outcome.as_ref().ok()?.total))).collect()
 }
 
-/// What feeds a check is what its inputs' types list, whatever the library holds: with a node
+/// What feeds a check is what is said to feed its inputs' types, whatever the library holds: with a node
 /// type planted that gives a type many read (its reference first in the library), and a
-/// generator of another type listed nowhere, a technique reading both types keeps its keys and
-/// what each compares. Listed by the type, the planted generator adds its runs and no key.
+/// generator of another type named nowhere, a technique reading both types keeps its keys and
+/// what each compares. Named as feeding the type, the planted generator adds its runs and no key.
 #[test]
-fn a_part_added_feeds_no_check_until_a_type_lists_it() {
+fn a_part_added_feeds_no_check_until_it_is_named_so() {
     /// The planted node type.
     struct Planted;
     const NAME: &str = "depth_of_field";
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = lib.made();
     let consumer = lib.node(NAME).expect("listed");
-    let colours = consumer.inputs.iter().position(|i| i.generators.contains(&"picked_colours")).expect("an input of colours");
-    assert!(consumer.inputs.iter().any(|i| i.generators.contains(&"pixel_hits")), "an input of hits");
+    let colours = consumer.inputs.iter().position(|i| lib.feeds(i).contains(&"picked_colours")).expect("an input of colours");
+    assert!(consumer.inputs.iter().any(|i| lib.feeds(i).contains(&"pixel_hits")), "an input of hits");
 
     let mut planted = lib.clone();
     let mut hits = made.part("pixel_rays").expect("a reference giving hits").node.clone();
@@ -57,7 +57,7 @@ fn a_part_added_feeds_no_check_until_a_type_lists_it() {
     planted.nodes_mut().insert(0, ("a_planted_reference", node_of::<Planted>(move || hits.clone())));
     planted.types_mut().push(("planted_hits", || {
         // The node type of hits of a query, taking the view alone.
-        let types = mr_parts::library();
+        let types = mr_testing::library();
         let of = types.types().iter().find(|(n, _)| *n == "query_hits").expect("a node type").1();
         let view = *of.inputs.iter().find(|i| i.name == "view").expect("the view");
         NodeType { is: Some(std::any::TypeId::of::<Planted>()), inputs: vec![view], outputs: of.outputs, fields: &[MetaField::IS_COMPARED], ..Default::default() }
@@ -70,10 +70,10 @@ fn a_part_added_feeds_no_check_until_a_type_lists_it() {
     assert!(!before.is_empty());
     assert_eq!(keyed(&planted, NAME), before);
 
-    // Listed, it is fed: the planted library does differ where a type says so.
-    let mut listing = consumer.clone();
-    listing.inputs[colours].generators = &["picked_colours", "random_colours", "shaded_colours", "a_planted_generator"];
-    mr_testing::remade(&mut planted, NAME, node_maker(move || listing.clone()));
+    // Named so, it feeds: the planted library does differ.
+    let colours = &consumer.inputs[colours];
+    let by = [lib.feeds(colours), &["a_planted_generator"]].concat();
+    let planted = planted.feeding(colours, &by);
     let listed = keyed(&planted, NAME);
     assert!(listed.keys().eq(before.keys()), "{listed:?} {before:?}");
     assert!(before.iter().all(|(k, n)| listed[k] > *n), "{listed:?} {before:?}");
@@ -84,7 +84,7 @@ fn a_part_added_feeds_no_check_until_a_type_lists_it() {
 #[test]
 fn the_sampler_makes_pipelines_of_the_size_given() {
     use mr_core::sample::{INSTANCES, sample, sample_of};
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let largest = |instances: usize| (0..60u64).map(|seed| sample_of(&lib, seed, instances).instances.len()).max().unwrap();
     let (small, default, large) = (largest(2), largest(INSTANCES), largest(14));
     assert!(small < default && default < large, "{small} {default} {large}");

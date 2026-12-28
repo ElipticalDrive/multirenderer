@@ -1,60 +1,10 @@
-//! The reference storage of a world's meshes: the triangles and the copies each in an ordered map by
-//! their numbers, listed anew every run. Simple enough to trust.
-use std::collections::BTreeMap;
+//! Known answers, derived by hand: each list holds the last that was said of each number, in the
+//! order of the numbers, and none that is gone.
 use std::sync::Arc;
 
 use crate::edges::the_world::meshes::{self, Change, instances::{self, Instance}, triangles::{self, Coordinates, Cornered, Full, Triangle}};
-use crate::nodes::changes_meshes::{In, Out, storage};
-use mr_core::{Node, Members, PartBits, Set, known::{Expect, Known, KnownRun, given}};
-
-#[derive(Default)]
-struct NodeInstance {
-    triangles: BTreeMap<u32, Triangle<Full>>,
-    copies: BTreeMap<u32, Instance>,
-    /// The parts the triangles it gives hold.
-    held: PartBits,
-}
-
-/// Sets what `map` has at `number`, or takes it away.
-fn set<T>(map: &mut BTreeMap<u32, T>, number: u32, to: Option<T>) {
-    match to {
-        Some(to) => map.insert(number, to),
-        None => map.remove(&number),
-    };
-}
-
-#[mr_macros::functions]
-impl NodeInstance {
-    /// The changes taken in.
-    #[function]
-    fn update(&mut self, changes: &meshes::Value) {
-        for change in changes.iter() {
-            match *change {
-                Change::Triangle(number, to) => set(&mut self.triangles, number, to),
-                Change::Copy(number, to) => set(&mut self.copies, number, to),
-            }
-        }
-    }
-    /// The mesh.
-    #[function(gives = Out::triangles)]
-    fn triangles(&self) -> triangles::Value {
-        let all: Vec<Triangle<Full>> = self.triangles.values().copied().collect();
-        let plain = all.iter().map(triangles::to).collect();
-        triangles::holding(self.held, plain, |k, _| all[k].parts.get::<Coordinates>())
-    }
-    /// Its placements.
-    #[function(gives = Out::instances)]
-    fn instances(&self) -> instances::Value {
-        Arc::new(self.copies.values().copied().collect())
-    }
-}
-
-pub fn node() -> Node {
-    NodeInstance::node("scalar", storage(Node {
-        known: mr_core::known_maker(answers),
-        ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { held: triangles::held_out(k, Out::triangles), ..Default::default() })))
-    }))
-}
+use mr_core::known::{Expect, Known, KnownRun, given};
+use mr_core::{Members, Set};
 
 /// Triangle of `material`, showing the picture of that number.
 fn of(material: u16) -> Triangle<Full> {
@@ -70,9 +20,7 @@ fn moved(x: f32) -> Instance {
     by
 }
 
-/// Known answers, derived by hand: each list holds the last that was said of each number, in the order
-/// of the numbers, and none that is gone.
-fn answers() -> Vec<Known> {
+pub fn answers() -> Vec<Known> {
     use Change::{Copy, Triangle as Tri};
     let run = |changes: Vec<Change>, mesh: &[Triangle<Full>], copies: &[f32]| KnownRun {
         inputs: vec![given(meshes::Value::of(changes, Full::BITS))],

@@ -190,14 +190,14 @@ fn settings_given_a_host_s_worker_set_the_pipeline_it_serves() {
 
 #[test]
 fn a_node_of_the_pipeline_meets_the_library_s_checks_there_and_here() {
-    let lines = |c: &mr_parts::host::Checked| c.lines.join("\n");
-    let there = mr_parts::host::check(&source("own.rs")).unwrap_or_else(|d| panic!("{d:?}"));
+    let lines = |c: &mr_testing::hosted::Checked| c.lines.join("\n");
+    let there = mr_testing::hosted::check(&source("own.rs")).unwrap_or_else(|d| panic!("{d:?}"));
     assert!(there.failures.is_empty(), "{:?}", there.failures);
     let here = mr_parts::assembled(|s| own::Renderer.build(s)).unwrap();
     let judges = mr_core::scoring::references_of(&here.library, &own::node());
     let compared = |l: &String| judges.iter().any(|r| l.starts_with(&format!("own_curve vs {r} ")));
     assert!(!judges.is_empty() && there.lines.iter().any(compared), "{}", lines(&there));
-    let checked = mr_parts::host::checks(&here, &Sampling::default());
+    let checked = mr_testing::hosted::checks(&here, &Sampling::default());
     assert_eq!(checked, there);
 
     // A wrong one, its declaration the same, fails its check against the reference: it brings
@@ -207,7 +207,7 @@ fn a_node_of_the_pipeline_meets_the_library_s_checks_there_and_here() {
     own::Renderer.build(&s);
     s.own_instance("own_wrong", wrong);
     let wrong = s.assembled(mr_parts::library()).unwrap();
-    let checked = mr_parts::host::checks(&wrong, &Sampling::default());
+    let checked = mr_testing::hosted::checks(&wrong, &Sampling::default());
     assert!(checked.failures.iter().any(|f| f.contains("own_wrong")), "{checked:?}");
     assert!(checked.failures.iter().all(|f| !f.contains("own_curve")), "{checked:?}");
 }
@@ -218,7 +218,7 @@ fn a_node_of_the_pipeline_meets_the_library_s_checks_there_and_here() {
 /// the library's, those the library has of that type named.
 #[test]
 fn a_pipeline_s_nodes_laid_out_in_their_type_s_directory_are_found_by_its_host() {
-    let checked = mr_parts::host::check(&source("laid_out.rs")).unwrap_or_else(|d| panic!("{d:?}"));
+    let checked = mr_testing::hosted::check(&source("laid_out.rs")).unwrap_or_else(|d| panic!("{d:?}"));
     assert!(checked.failures.is_empty(), "{:?}", checked.failures);
     assert!(checked.lines.iter().any(|l| l.starts_with("halved vs halved_reference ")), "{:?}", checked.lines);
     let own = mr_parts::host::derived(&source("laid_out.rs"));
@@ -254,7 +254,7 @@ fn a_node_of_the_pipeline_no_reference_judges_is_held_to_its_features() {
     own::Renderer.build(&s);
     s.own_instance("own_glow", glowing);
     let a = s.assembled(mr_parts::library()).unwrap();
-    let checked = mr_parts::host::checks(&a, &Sampling::default());
+    let checked = mr_testing::hosted::checks(&a, &Sampling::default());
     let said = |f: &String| f.contains("own_glow") && f.contains("`glow`") && f.contains("never on");
     assert!(checked.failures.iter().any(said), "{checked:?}");
 }
@@ -320,8 +320,8 @@ fn a_conversion_placed_twice_gives_what_each_value_computes_here_and_in_its_host
         assert!(words(&there, name) == want, "{name} in its host");
     }
     assert_ne!(words(&ours, "dim"), words(&ours, "bright"));
-    let checked = mr_parts::host::check(&source("own_conversion.rs")).unwrap_or_else(|d| panic!("{d:?}"));
-    assert_eq!((checked.failures.len(), &checked), (0, &mr_parts::host::checks(&here, &Sampling::default())));
+    let checked = mr_testing::hosted::check(&source("own_conversion.rs")).unwrap_or_else(|d| panic!("{d:?}"));
+    assert_eq!((checked.failures.len(), &checked), (0, &mr_testing::hosted::checks(&here, &Sampling::default())));
 }
 
 /// A conversion's ports are its type's: two handed each other's value do not compile, each said

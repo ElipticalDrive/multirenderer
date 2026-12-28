@@ -108,7 +108,6 @@ pub fn port(role: impl Role) -> Port {
         .code("wgsl", WGSL)
         .functions(FUNCTIONS)
         .category(Category::new("medium stretches", "Asked for a stretch of a ray, what a medium of the world keeps of the light and adds to it there.").carrying(&[LIGHT_SEEN, LIGHT_SCATTERED]))
-        .generators(&["told_stretch"])
 }
 
 /// What a reader was answered of one stretch, stored (for probes comparing them).

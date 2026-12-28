@@ -409,10 +409,10 @@ fn the_spine_placed_on_the_gpu_by_settings_is_the_spine_with_those_nodes_in_a_gp
 #[test]
 fn a_view_made_in_a_pipeline_gives_what_it_gives_handed_from_outside() {
     const SEED: u64 = 3;
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let node = lib.node("tone_curve").expect("listed");
     let input = |name: &str| node.inputs.iter().find(|i| i.name == name).expect("its input");
-    let generators = |name: &str| input(name).generators.iter().map(|g| (*g, lib.node(g).expect("listed")));
+    let generators = |name: &str| lib.feeds(input(name)).iter().map(|g| (*g, lib.node(g).expect("listed")));
     // The colours of a scene, seen through the view.
     let (colours, _) = generators("colour").find(|(_, c)| c.outputs.iter().any(|o| o.truth_of.is_some())).expect("a generator of a scene's colours");
     let (view, viewed) = generators("view").find(|(_, c)| c.inputs.is_empty()).expect("a generator of views reading nothing");

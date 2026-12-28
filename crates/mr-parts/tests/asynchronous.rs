@@ -69,6 +69,7 @@
 //! What one section makes on a device and another reads there crosses as the buffer it is in: read
 //! back by nobody, and written again only once the last reader let it go. A unit run again because
 //! something in it outgrew its room calls late open functions over the state its run began with.
+use mr_core::scoring::Bench;
 use mr_testing::{around::around, compiled, run_at, run_stored};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -76,7 +77,7 @@ use std::time::{Duration, Instant};
 
 use mr_parts::passed;
 use mr_parts::image::Image;
-use mr_parts::planted::within;
+use mr_testing::planted::within;
 use mr_core::EdgeFn;
 use mr_core::pipeline::{Edge, End, Gate, NodeInstance, InstanceSpec, Part as _, Pipeline, Timing};
 use mr_core::{
@@ -1905,7 +1906,7 @@ impl DynInstance for Asks {
 
 /// The API holding words the planted are written for.
 fn words_api() -> &'static str {
-    mr_parts::planted::apis(&mr_parts::library()).1
+    mr_testing::planted::apis(&mr_parts::library()).1
 }
 
 /// Numbers with a stored form in the API holding words too (one `u32` each).
@@ -3606,7 +3607,7 @@ type Showed = Arc<Mutex<Vec<(&'static str, u32, bool)>>>;
 /// `show`: gives as `shown` the levels it reads as `seen`, logging the call as `who`'s on the
 /// object `inner`.
 fn show(who: &'static str, inner: &dyn DynInstance, io: &mut Io, log: &Showed) {
-    use mr_parts::planted::changing::Level;
+    use mr_testing::planted::changing::Level;
     let levels = io.read::<Vec<Level>>(In::seen).clone();
     let untouched = inner.words().iter().flatten().all(|w| *w == 0);
     log.lock().unwrap().push((who, levels.first().map_or(0, |l| l.0.to_bits()), untouched));
@@ -3614,14 +3615,14 @@ fn show(who: &'static str, inner: &dyn DynInstance, io: &mut Io, log: &Showed) {
 }
 
 /// The library of the planted levels with two nodes more. `kept_shows`: the levels kept
-/// ([`mr_parts::planted::changing::KEPT`], state in the device's code) with a function `show`
+/// ([`mr_testing::planted::changing::KEPT`], state in the device's code) with a function `show`
 /// of native code alone, reading the node instance's own levels ([`Port::reads_own`]) and no state.
 /// `shows`: that function as a node instance of its own, reading whatever it is given as `seen`;
 /// what it is given `beside` it leaves alone.
-fn showing(log: &Showed) -> Library {
-    use mr_parts::planted::changing::{self, KEPT};
+fn showing(log: &Showed) -> Bench {
+    use mr_testing::planted::changing::{self, KEPT};
     let mut lib = changing::library();
-    let native = mr_parts::planted::apis(&lib).0;
+    let native = mr_testing::planted::apis(&lib).0;
     let kept = lib.node(KEPT).unwrap();
     let level = kept.outputs[0].clone();
     let levels = move |name| Port { name, ..level.clone() };
@@ -3724,7 +3725,7 @@ fn such_a_function_runs_natively_beside_state_on_a_gpu_and_no_state_is_read_back
             Ok(p) => p,
             Err(e) => panic!("{e:?}"),
         };
-        let device = mr_parts::planted::apis(&lib).1;
+        let device = mr_testing::planted::apis(&lib).1;
         let placed = p.placement();
         let on = placed.iter().find(|(instance, _)| instance == "n").unwrap_or_else(|| panic!("{placed:?}"));
         assert!(on.1.iter().all(|e| e.contains(device)), "the node instance's state is on the device: {placed:?}");

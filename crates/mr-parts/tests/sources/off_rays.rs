@@ -38,7 +38,7 @@ pub fn off() -> Node {
     let hits = Port { name: "hits", need: Need::Always, within: vec![], reads: vec![], ..hits };
     Node {
         inputs: vec![hits, camera::port(In::camera), camera_data::port(In::view)],
-        outputs: vec![mr_parts::planted::list("off", mr_parts::planted::apis(&lib))],
+        outputs: vec![mr_testing::planted::list("off", mr_testing::planted::apis(&lib))],
         functions: vec![FnDecl {
             reads: vec![In::hits.read(Access::AtAny), In::camera.read(Access::Calls), In::view.read(Access::AtAny)],
             writes: vec![Out::off.write(mr_core::Out::One)],

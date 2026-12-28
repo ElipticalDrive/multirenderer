@@ -3,9 +3,13 @@
 //! 1 / (1 + that).
 use std::sync::Arc;
 
-use super::*;
-use crate::edges::camera::{Cast, Cone};
-use crate::edges::voxel_volume::Given as Cells;
+use crate::edges::{
+    camera::{self, Camera, Cast, Cone},
+    camera_data::View,
+    the_world::world_state::{Entry, Mark, State},
+    view_reach,
+    voxel_volume::{self, Given as Cells},
+};
 use mr_core::known::{Expect, KnownRun, Known, given};
 use mr_core::Ray;
 

@@ -10,8 +10,6 @@
 //! direction of the surface's side ([`directions::about`], as dense as the cosine to its orientation;
 //! over the whole sphere where it has none), as far as the view's lights reach
 //! (`edges::light_reach`), whatever the pixel, run and seed.
-mod known;
-
 use crate::directions;
 use crate::edges::{
     arriving_light::Arriving,
@@ -142,7 +140,6 @@ pub fn node() -> Node {
         inputs: arriving_lights::ports(),
         outputs: vec![arriving_lights::arriving(), Port { name: "truth", ..arriving_lights::arriving() }.truth_of(Out::arriving)],
         knobs: vec![knobs::bounces::seed(1.0), knobs::bounces::reach(8.0), layers_knob(8.0)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance {
                 seed: k.get("seed") as u32,

@@ -1,7 +1,5 @@
 //! The reference of a mesh's query whose hits hold their place in the texture map: as its node type
 //! states it exactly ([`Exact`]).
-mod known;
-
 use crate::edges::{
     the_world::meshes::instances,
     ray_query::Finds,
@@ -33,7 +31,6 @@ pub fn node() -> Node {
         inputs: mapped_query::ports(),
         outputs: vec![mapped_query::query()],
         own: mapped_query::own(),
-        known: mr_core::known_maker(known::answers),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { textured: mapped_query::holds_corners(k) })),
         )

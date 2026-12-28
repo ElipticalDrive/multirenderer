@@ -3,6 +3,7 @@
 //! code offers what it gives natively. An output of open functions is skipped, saying so.
 use mr_core::meta::meaning;
 use mr_core::pipeline::InstanceSpec;
+use mr_core::scoring::Bench;
 use mr_core::{BuiltPipeline, CompiledPipeline, FnDecl, Library, Meaning, Node, Port, Topology, UnitSpec, Write};
 use mr_testing::{end, instance_of, link, unopened};
 
@@ -41,19 +42,19 @@ pub type Shown = (Vec<u32>, mr_core::Stored);
 
 /// The generator of number `nth` of those the type of `input` lists, the last where there are
 /// fewer: its name, its declaration and its output of the type.
-pub fn listed_at(lib: &Library, input: &Port, nth: usize) -> Option<(&'static str, Node, &'static str)> {
+pub fn listed_at(lib: &Bench, input: &Port, nth: usize) -> Option<(&'static str, Node, &'static str)> {
     let gives = |g: &&'static str| {
         let c = lib.node(g)?;
         let port = c.outputs.iter().find(|o| o.typed() == input.typed())?.name;
         Some((*g, c, port))
     };
-    input.generators.iter().filter_map(gives).take(nth + 1).last()
+    lib.feeds(input).iter().filter_map(gives).take(nth + 1).last()
 }
 
 /// Feeds each input of node instance `into` of `g` (node `c`) but `but` from the generator of number
-/// `nth` of those its type lists ([`listed_at`]), node instance `INTO_i{K}` for input K, and so on,
+/// `nth` of those feeding its type ([`listed_at`]), node instance `INTO_i{K}` for input K, and so on,
 /// each input of a generator (a ray query reads a volume) fed alike.
-pub fn fed(g: &mut BuiltPipeline, lib: &Library, into: &str, c: &Node, but: Option<usize>, nth: usize) {
+pub fn fed(g: &mut BuiltPipeline, lib: &Bench, into: &str, c: &Node, but: Option<usize>, nth: usize) {
     for (i, input) in c.inputs.iter().enumerate().filter(|&(i, _)| Some(i) != but) {
         let (from, made, port) = listed_at(lib, input, nth).unwrap_or_else(|| panic!("no generator gives input `{}` of `{into}`", input.name));
         let id = format!("{into}_i{i}");
@@ -114,13 +115,13 @@ pub fn stored_on_both(lib: &Library) -> Vec<(&'static str, &'static str, Vec<&'s
 
 /// Three runs of `generator`'s stored output `port` as [`stored_made`] states them; `None` where
 /// the device does not open.
-pub fn stored_runs(lib: &Library, generator: &str, port: &str, api: Option<&str>) -> Option<Vec<Shown>> {
+pub fn stored_runs(lib: &Bench, generator: &str, port: &str, api: Option<&str>) -> Option<Vec<Shown>> {
     three_runs(lib, &stored_made(lib, generator, port, api))
 }
 
 /// The pipeline showing `generator`'s stored output `port`, natively or, where one is given, in the
-/// GPU API `api`, what it reads made by the generators listed first.
-pub fn stored_made(lib: &Library, generator: &str, port: &str, api: Option<&str>) -> BuiltPipeline {
+/// GPU API `api`, what it reads made by the first generators feeding it.
+pub fn stored_made(lib: &Bench, generator: &str, port: &str, api: Option<&str>) -> BuiltPipeline {
     let (mut g, instance) = match api {
         None => (BuiltPipeline::default(), instance_of("g", generator)),
         Some(api) => (on_device("gpu"), InstanceSpec { api: Some(api.into()), ..in_k("g", generator) }),
@@ -135,13 +136,13 @@ pub fn stored_made(lib: &Library, generator: &str, port: &str, api: Option<&str>
 /// Where each of `on_both` (as [`stored_on_both`] gives them) differs on a GPU API from
 /// natively, run by run, in its type's measure (skipped, saying so, where the GPU cannot
 /// be opened); worked through in [`mr_core::scoring::in_spans`].
-pub fn stored_differing(lib: &Library, on_both: Vec<(&'static str, &'static str, Vec<&'static str>)>) -> Vec<String> {
+pub fn stored_differing(lib: &Bench, on_both: Vec<(&'static str, &'static str, Vec<&'static str>)>) -> Vec<String> {
     mr_core::scoring::in_spans(&on_both, |some| some.iter().flat_map(|(generator, port, apis)| differing_on(lib, generator, port, apis)).collect())
 }
 
 /// Where `generator`'s stored output `port` differs in each of `apis` from natively, for
 /// [`stored_differing`].
-pub fn differing_on(lib: &Library, generator: &str, port: &str, apis: &[&str]) -> Vec<String> {
+pub fn differing_on(lib: &Bench, generator: &str, port: &str, apis: &[&str]) -> Vec<String> {
     let mut out = vec![];
     let native = stored_runs(lib, generator, port, None).expect("natively");
     for api in apis {

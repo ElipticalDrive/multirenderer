@@ -45,7 +45,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use mr_testing::{built, end, link, instance_of, unopened};
-use mr_core::scoring::{Compared, policy};
+use mr_core::scoring::{Bench, Compared, policy};
 use mr_core::guard::Records;
 use mr_core::sample::{Feeds, INSTANCES, draws, sample, sample_from, sizes};
 use mr_core::pipeline::{EdgeSpec, InstanceSpec, Pipeline, by_name, written};
@@ -57,7 +57,7 @@ use mr_core::{
 use std::sync::OnceLock;
 use std::time::Duration;
 // Every node there is: an entry pasted ([`held`]) may place any.
-use mr_parts::parts::*;
+use mr_testing::parts::*;
 
 mr_core::roles! { in { r#in } out { out } }
 
@@ -546,8 +546,8 @@ fn shown(sizes: &[Size]) -> String {
 
 /// The pipeline building `g`, each node placed by its value; or why none does.
 fn compiled(g: &BuiltPipeline) -> Result<String, String> {
-    let lib = mr_parts::library();
-    written(g, "", |node| mr_parts::typed(&lib, node))
+    let lib = mr_testing::library();
+    written(g, "", |node| mr_testing::typed(&lib, node))
 }
 
 /// Pipeline `g` of seed `seed` run over `sizes`, which found `what` (its first line), as an entry
@@ -644,7 +644,7 @@ fn finding(t: &mut Tally, seed: u64, g: &BuiltPipeline, sizes: &[Size], what: St
 }
 
 fn one(t: &mut Tally, seed: u64) {
-    let g = sample(&mr_parts::library(), seed);
+    let g = sample(&mr_testing::library(), seed);
     let sizes = sized(&g, seed);
     one_pipeline(t, seed, g, sizes);
 }
@@ -878,7 +878,7 @@ fn beyond(got: &[Run], want: &[Run], behind: &[String], unjudged: &Cell<usize>, 
 /// Holds pipeline `g`, which gives `plain` run with [`compared`] options unfused, to it under each
 /// [`Change`]: those it took, each with how it differs if it does; what none judges is counted in
 /// `unjudged` ([`beyond`]).
-fn changed(lib: &Library, g: &BuiltPipeline, seed: u64, sizes: &[Size], plain: &[Run], unjudged: &Cell<usize>) -> Vec<(Change, Option<String>)> {
+fn changed(lib: &Bench, g: &BuiltPipeline, seed: u64, sizes: &[Size], plain: &[Run], unjudged: &Cell<usize>) -> Vec<(Change, Option<String>)> {
     let options = compared(false);
     let refused = |e: Vec<mr_core::Invalid>| format!("refused: {}", mr_core::compile::said(&e));
     let ran = |p: Result<CompiledPipeline, String>| p.and_then(|mut p| {
@@ -958,7 +958,7 @@ fn asking(g: &BuiltPipeline, lib: &Library) -> BuiltPipeline {
 /// Pipeline `drawn` run unfused and fused over `sizes`, asking for what it shows ([`asking`]), its
 /// inputs fed values of seed `seed`: tallied in `t`, what differs a finding.
 fn one_pipeline(t: &mut Tally, seed: u64, drawn: BuiltPipeline, sizes: Vec<Size>) {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let g = asking(&drawn, &lib);
     t.sampled += 1;
     for e in &g.edges {
@@ -1156,27 +1156,14 @@ fn reader<const HELD: mr_core::PartBits>() -> Node {
 /// What makes a planted node.
 type Makes = fn() -> Node;
 
-/// The library with [`generator`] (named `gives`) and `parts`, every port of [`parted`]'s type
-/// listing that generator alone.
-fn giving(parts: &[(&'static str, Makes)]) -> Library {
-    let mut lib = mr_parts::library();
+/// The library with [`generator`] (named `gives`) and `parts`, [`parted`]'s type
+/// fed by that generator alone.
+fn giving(parts: &[(&'static str, Makes)]) -> Bench {
+    let mut lib = mr_testing::library();
     lib.nodes_mut().push(("gives", mr_core::node_of::<Hands>(generator)));
     lib.nodes_mut().extend(parts.iter().map(|(n, c)| (*n, mr_core::node_maker(*c))));
     lib.types_mut().push(("planted_source", source));
-    fn listing<'a>(ports: impl Iterator<Item = &'a mut Port>) {
-        ports.filter(|p| p.typed() == parted().1.typed()).for_each(|p| p.generators = &["gives"]);
-    }
-    // The type's own declaration, which an input node of it is made by, and every node's.
-    listing(lib.edges_mut().iter_mut().flat_map(|(_, ports)| ports));
-    for (_, make) in lib.nodes_mut() {
-        let own = make.clone();
-        *make = mr_core::node_maker(move || {
-            let mut c = own();
-            listing(c.inputs.iter_mut().chain(&mut c.outputs));
-            c
-        });
-    }
-    lib
+    lib.feeding(&parted().1, &["gives"])
 }
 
 /// How long a run of [`slow`] takes.
@@ -1402,7 +1389,7 @@ fn a_fault_planted_for_each_change_is_caught() {
 /// The seeds `entries` (as [`LEFT_OUT`]) leave out, each said with what it found; a finding of
 /// each entry whose seed no longer draws its pipeline.
 fn left_out(t: &mut Tally, entries: &[Held], pipeline: impl Fn(&Held) -> BuiltPipeline) -> Vec<u64> {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let mut seeds = vec![];
     for h in entries {
         let (found, seed) = (h.found, h.seed);
@@ -1435,7 +1422,7 @@ fn sampled_valid_pipelines_run_and_fused_is_measured() {
             one(&mut t, seed);
         } else {
             // A seed asked alone: its pipeline shown before it runs, as a finding would hold it.
-            let g = sample(&mr_parts::library(), seed);
+            let g = sample(&mr_testing::library(), seed);
             let sizes = sized(&g, seed);
             println!("seed {seed}, sizes {}:\n{g}", shown(&sizes));
             one_pipeline(&mut t, seed, g, sizes);
@@ -1540,7 +1527,7 @@ const DRAWING: usize = 4;
 fn sampled_pipelines_drawing_one_node() {
     let name = std::env::var("MR_CHECK_NODE").expect("MR_CHECK_NODE names a node");
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let c = lib.node(&name).unwrap_or_else(|| panic!("`{name}` is no node"));
     if mr_core::meta::meaning(&lib, &c) == Some(Meaning::Generator) {
         println!("one node: a generator, which none is drawn for");
@@ -1575,7 +1562,7 @@ fn sampled_pipelines_drawing_one_node() {
 /// through what reads it; the pipeline is the seed's own. A generator is drawn as no node instance.
 #[test]
 fn a_named_node_is_drawn_however_large_the_library() {
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     let made = lib.made();
     let stored = |stored: bool| {
         let gives = |p: &&mr_core::meta::MadeNode| p.meaning == Some(Meaning::Compared) && p.node.outputs.iter().any(|o| o.stored_form().is_some()) == stored;
@@ -1626,7 +1613,7 @@ fn a_finding_pasted_holds_its_pipeline_and_runs() {
         let entry = held(h.found, h.seed, &g, &sizes).unwrap();
         assert!(this.contains(&entry), "seed {}: not held as a finding prints it:\n{entry}", h.seed);
     }
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let mut by_value = 0;
     for seed in 0..SEEDS {
         let g = sample(&lib, seed);
@@ -1634,7 +1621,7 @@ fn a_finding_pasted_holds_its_pipeline_and_runs() {
             Ok(text) => {
                 by_value += 1;
                 for used in text.lines().filter(|l| l.starts_with("use ")) {
-                    assert!(used == "use mr_core::pipeline::{Build, Pipeline};" || used.starts_with("use mr_parts::parts::"), "seed {seed}: {used}");
+                    assert!(used == "use mr_core::pipeline::{Build, Pipeline};" || used.starts_with("use mr_testing::parts::"), "seed {seed}: {used}");
                 }
             }
             Err(why) => {
@@ -1661,7 +1648,7 @@ fn a_finding_pasted_holds_its_pipeline_and_runs() {
 /// finding once the seed draws another.
 #[test]
 fn a_seed_left_out_for_a_pipeline_it_no_longer_draws_is_a_finding() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let g = sample(&lib, 0);
     // Entries of seeds 0 and 1, each holding what seed 0 draws.
     let entry = |seed: u64| Held { found: "planted", seed, sizes: "-", pipeline: |_| {} };
@@ -1681,9 +1668,9 @@ fn a_seed_left_out_for_a_pipeline_it_no_longer_draws_is_a_finding() {
 #[test]
 fn a_pipeline_refused_for_parts_not_given_is_drawn_again() {
     const REFUSED: usize = 4;
-    let refused = |g: &BuiltPipeline, lib: &Library| mr_core::members::as_compiled(g, lib).is_err_and(|e| e.iter().any(|e| e.why == mr_core::Why::PartsNotGiven));
-    let once = |seed: &u64, lib: &Library| draws(lib, *seed, INSTANCES).next().is_some_and(|g| refused(&g, lib));
-    let mut lib = mr_parts::library();
+    let refused = |g: &BuiltPipeline, lib: &Bench| mr_core::members::as_compiled(g, lib).is_err_and(|e| e.iter().any(|e| e.why == mr_core::Why::PartsNotGiven));
+    let once = |seed: &u64, lib: &Bench| draws(lib, *seed, INSTANCES).next().is_some_and(|g| refused(&g, lib));
+    let mut lib = mr_testing::library();
     println!("of the library itself: {} of {SEEDS} seeds", (0..SEEDS).filter(|s| once(s, &lib)).count());
     for (_, make) in lib.nodes_mut() {
         let own = make.clone();
@@ -1710,10 +1697,10 @@ fn a_pipeline_refused_for_parts_not_given_is_drawn_again() {
 /// those before it.
 #[test]
 fn a_node_more_changes_only_the_pipelines_it_is_drawn_into() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = lib.made();
     let of = |m: Meaning| made.parts.iter().find(|p| p.meaning == Some(m) && p.node.outputs[0].stored.is_some()).expect("such a part");
-    let changed = |more: &Library| {
+    let changed = |more: &Bench| {
         let holds = |g: &BuiltPipeline| g.instances.iter().any(|n| n.node.starts_with("planted_more"));
         let mut changed = 0;
         for seed in 0..SEEDS {
@@ -1734,23 +1721,11 @@ fn a_node_more_changes_only_the_pipelines_it_is_drawn_into() {
     assert!(n > 0, "no copy drawn");
 
     let generator = of(Meaning::Generator);
-    let ty = generator.node.outputs[0].typed();
     let mut more = lib.clone();
     let make = lib.listed(generator.name).unwrap().1.clone();
     more.nodes_mut().insert(0, ("planted_more", make));
-    let listing = move |p: &mut Port| {
-        if p.typed() == ty {
-            p.generators = Box::leak([&["planted_more"], p.generators].concat().into_boxed_slice());
-        }
-    };
-    more.edges_mut().iter_mut().flat_map(|(_, ports)| ports).for_each(listing);
-    for (_, make) in more.nodes_mut() {
-        let own = make.clone();
-        *make = mr_core::node_maker(move || {
-            let mut c = own();
-            c.inputs.iter_mut().for_each(listing);
-            c
-        });
-    }
+    let fed = &generator.node.outputs[0];
+    let by = [&["planted_more"], lib.feeds(fed)].concat();
+    let more = more.feeding(fed, &by);
     assert_eq!(changed(&more), 0, "a generator more");
 }

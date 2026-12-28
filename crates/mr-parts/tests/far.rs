@@ -57,8 +57,8 @@ use mr_core::{
     OutputRole, Parts, Port, PortRole, CompiledPipeline, Read, Access, Stored, TypePart, Write, Why,
 };
 use mr_core::far::{self, Key};
-use mr_parts::planted::bare;
-use mr_parts::parts::{CameraSamples, ChangesVolume, ViewCamera};
+use mr_testing::planted::bare;
+use mr_testing::parts::{CameraSamples, ChangesVolume, ViewCamera};
 
 mr_core::roles! {
     in {
@@ -307,7 +307,7 @@ impl DynInstance for Glinting {
 
 /// The native API and one holding words, of the library.
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 /// Two members: `a` numbers, `b` those numbers doubled.
@@ -764,7 +764,7 @@ impl DynInstance for Slow {
 }
 
 fn library() -> Library {
-    let mut lib = bare::library();
+    let mut lib = bare::library().into_library();
     let f = |reads, pure| FnDecl { reads, writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], pure, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) };
     let input = || vec![Read::Input { input: 0, how: Access::AtAny }];
     let counter = Node {
@@ -849,7 +849,7 @@ fn library() -> Library {
         ..Node::new(mr_core::instance_maker(|_| Box::new(PlusPairs(true))))
     };
     let (paired, narrow, wide) = (Node { functions: counter.functions.clone(), ..paired }, Node { outputs: plus.outputs.clone(), functions: plus.functions.clone(), ..narrow }, Node { outputs: plus.outputs.clone(), functions: plus.functions.clone(), ..wide });
-    let view = mr_parts::planted::sight::sight("view", apis().0, apis().1);
+    let view = mr_testing::planted::sight::sight("view", apis().0, apis().1);
     let dull = Node {
         inputs: vec![numbers("numbers"), view.clone()],
         outputs: vec![lit("lit")],
@@ -1050,7 +1050,7 @@ fn library() -> Library {
         ..asks_beside.clone()
     };
     let asks_shining = Node {
-        inputs: vec![opened("in").only_with(SHINE), numbers("numbers"), mr_parts::planted::sight::sight("view", apis().0, apis().1).reads(SHINE.name)],
+        inputs: vec![opened("in").only_with(SHINE), numbers("numbers"), mr_testing::planted::sight::sight("view", apis().0, apis().1).reads(SHINE.name)],
         new: mr_core::instance_maker(|k| {
             let shines = k.with(SHINE.name);
             let wait = std::time::Duration::from_secs(60);
@@ -1176,7 +1176,7 @@ fn rays_ending() -> Node {
 
 /// The port of the rays the library's camera probe gives.
 fn rays() -> Port {
-    let probe = mr_parts::library().node("ray_probe").expect("the camera probe");
+    let probe = mr_testing::library().node("ray_probe").expect("the camera probe");
     Port { name: "rays", ..probe.outputs[0].clone() }
 }
 
@@ -4027,7 +4027,7 @@ fn a_far_side_built_from_source_states_its_own_node_s_code_and_its_features() {
     let derived = mr_parts::host::derived(&far_source());
     assert_eq!((derived.part.as_str(), derived.digest.len()), ("source/far_own.rs", 32), "{derived:?}");
     assert!(derived.runs.iter().any(|p| p == "edges/camera_data") && derived.runs.contains(&"mr-core".to_string()), "{derived:?}");
-    assert_eq!(mr_parts::library().code().features, ["planted"], "the features this test's library is built with");
+    assert_eq!(mr_parts::library().code().features, [""; 0], "the features this test's library is built with");
     let machine = far_own::MACHINE;
     // The host's worker reports the way the source gives its nodes, as it is given here.
     {
@@ -4051,9 +4051,9 @@ fn a_far_side_built_from_source_states_its_own_node_s_code_and_its_features() {
         let side = start_hosted(&far_source(), "k");
         far::reach(machine, side.1, key("k"));
         let mut a = hosted_here();
-        a.library.code_mut().features.clear();
+        a.library.code_mut().features.push("another".into());
         let refused = compile(&a).err().expect("a far side of other features is refused");
-        let said = "it has `the library is built with the features planted` where this pipeline has `the library is built with the features none`";
+        let said = "it has `the library is built with the features none` where this pipeline has `the library is built with the features another`";
         assert!(refused.contains(&format!("machine `{machine}`")) && refused.contains(said), "{refused}");
     }
     // There, a changed copy of the source: its own node runs other code.
@@ -4310,7 +4310,7 @@ fn says_library() -> Library {
         }
         // The receiver made otherwise with `shine`; the source's runs its state, which it declares.
         if shone && !source {
-            inputs.extend([numbers("glow").only_with(SHINE), mr_parts::planted::sight::sight("view", apis().0, apis().1).reads(SHINE.name)]);
+            inputs.extend([numbers("glow").only_with(SHINE), mr_testing::planted::sight::sight("view", apis().0, apis().1).reads(SHINE.name)]);
         }
         if shone && source {
             reads.push(Read::State);

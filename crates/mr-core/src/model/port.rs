@@ -173,14 +173,6 @@ pub struct Port {
     /// Whether a pipeline has one input node of its type and no second
     /// ([`Port::one_input`](fn@Port::one_input)).
     pub one_input: bool,
-    /// The generators its type supplies, by name (nodes meaning
-    /// [`crate::Meaning::Generator`]), stated by the edge type and nowhere else: all that a
-    /// check feeds an input of the type, so a part added to the library feeds nobody until a
-    /// type lists it. Of those giving what the input reads, the first is its reference
-    /// generator, feeding it in every run, each other tried in a run of its own
-    /// ([`crate::scoring`]). One may be made from other generators' values (the hits of a query
-    /// along a camera's rays).
-    pub generators: &'static [&'static str],
     /// For a type with parts: those it gives itself of a value whose provider does not give
     /// them, and how ([`Follows`]), stated by the edge type.
     pub follows: Option<Follows>,
@@ -396,7 +388,6 @@ impl Port {
             together: None,
             numbered: None,
             one_input: false,
-            generators: &[],
             follows: None,
             handed_on: false,
         }
@@ -407,7 +398,7 @@ impl Port {
         // Every field named: one added says here whose it is. First the type's.
         let Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
-            numbered, one_input, generators, follows, modes, meets,
+            numbered, one_input, follows, modes, meets,
             // Its node's.
             name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, within: _, on_broken: _, offers: _, uses: _,
             only_with: _, carries: _, reads: _, only_while: _, needed_while: _, gives: _, truth_of: _, towards: _, labelled: _, receiver: _,
@@ -415,7 +406,7 @@ impl Port {
         } = self.clone();
         Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
-            numbered, one_input, generators, follows, modes, meets,
+            numbered, one_input, follows, modes, meets,
             ..Port::of::<()>(name)
         }
     }
@@ -465,12 +456,6 @@ impl Port {
     /// meet (for the edge type's constructor).
     pub fn meets(mut self, checks: &'static [crate::Meets]) -> Port {
         self.meets = checks;
-        self
-    }
-    /// A port of a type supplying the generators `names`, its reference generator first (for the
-    /// edge type's constructor; [`Port::generators`](field@Port::generators)).
-    pub fn generators(mut self, names: &'static [&'static str]) -> Port {
-        self.generators = names;
         self
     }
     /// A port of a type whose values divide into pieces as `S` states, beside the ways stated
@@ -697,7 +682,6 @@ impl Port {
     /// member's type may state parts of its own (on demand, or members again): the port's
     /// parts `PART.SUB` read or given are the member's `SUB`, and an output carrying an input
     /// carries that input's member of the same part.
-    /// It has the generators its type states, or, stating none, those of this port's.
     pub fn member(&self, part: usize) -> Port {
         let parts = self.parts.as_ref().expect("a type of members");
         let v = (parts.variant)(1 << part);
@@ -731,7 +715,6 @@ impl Port {
             asked_by: v.asked_by,
             numbered: v.numbered,
             one_input: v.one_input,
-            generators: if v.generators.is_empty() { self.generators } else { v.generators },
             offers: vec![],
             uses: vec![],
             only_with: self.only_with.iter().chain(v.only_with.iter().filter(|f| !self.only_with.contains(f))).copied().collect(),

@@ -14,7 +14,6 @@
 //! that the in-scattered light sums to the closed form 1 - exp(-density S) where the whole stretch
 //! sees the light is its unit test's. A medium holding what it does not render (emission, an uneven
 //! phase, refraction) it refuses ([`medium_stretches::rendered`]), rather than ignore it.
-mod known;
 #[cfg(test)]
 #[path = "../../tests/lit_medium_reference.rs"]
 mod tests;
@@ -123,7 +122,6 @@ pub fn node() -> Node {
         inputs: medium_stretches::ports_lit(),
         outputs: vec![medium_stretches::stretch().carries(In::share)],
         knobs: vec![lit_steps::steps(8.0)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| {
             let steps = (k.get("steps") as u32).clamp(1, MOST);
             Box::new(NodeInstance {

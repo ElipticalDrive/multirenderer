@@ -89,7 +89,7 @@ of_members! {
 pub fn port(role: impl Role) -> Port {
     let whole = members();
     let parts = whole.parts.clone().expect("a type of members");
-    Port { name: role.name(), ..whole }.parts(Parts { input_knobs: lighting::lights::day::INPUT_KNOBS, ..parts }).one_input().meets(MEETS).generators(GENERATORS)
+    Port { name: role.name(), ..whole }.parts(Parts { input_knobs: lighting::lights::day::INPUT_KNOBS, ..parts }).one_input().meets(MEETS)
 }
 
 /// The checks that the materials hold what the triangles of a mesh name, the world's or an input
@@ -126,35 +126,6 @@ fn named((form, words): (&Stored, &[u32]), field: &str, there: u32) -> Option<(u
     let (k, t) = words.chunks_exact(form.words).enumerate().find(|(_, t)| t[at] > there)?;
     Some((number.map_or(k, |n| t[n] as usize), t[at]))
 }
-
-/// The world's generators, each giving one member part; per part, its cases
-/// picked by hand first: the volume (picked scripts, random cells growing and shrinking, a
-/// world held in part, its parts arriving and leaving), the colours, the pictures, the light let
-/// through, the sky (picked, random, a day's), the lights (a day's sun with a direction and a
-/// point light, before the sun alone and a random direction light) and the media (of every
-/// shape, before one filling all of space), then the mesh and the placements of its copies, as
-/// changes (picked scripts, then random).
-const GENERATORS: &[&str] = &[
-    "picked_changes",
-    "random_changes",
-    "passing_cells",
-    "picked_materials",
-    "random_materials",
-    "picked_pictures",
-    "random_pictures",
-    "picked_transmission",
-    "random_transmission",
-    "picked_sky",
-    "random_lights",
-    "day_lights",
-    "light_mix",
-    "day_light",
-    "random_direction_light",
-    "varied_media",
-    "one_medium",
-    "picked_meshes",
-    "random_meshes",
-];
 
 /// What a world states of its own: its volume, its mesh or both, its colours
 /// ([`materials::Coloured`]), its lights ([`lighting::sky::Lighting`]) and, where they are not made

@@ -196,7 +196,7 @@ fn a_missing_type_is_refused_by_name() {
 /// effect clips at full white, in the same chain, and again as before once it asks 2 again.
 #[test]
 fn an_effect_keeps_the_headroom_the_view_asks() {
-    use mr_parts::planted::bare;
+    use mr_testing::planted::bare;
     let g = pipeline("spine");
     let Some(given) = outputs(&g) else { return };
     let bright = vec![0; given[0].words.len()].into_iter().map(|_: u32| 3.0f32.to_bits()).collect::<Vec<_>>();
@@ -209,7 +209,7 @@ fn an_effect_keeps_the_headroom_the_view_asks() {
     };
     let curved = effect_where(curve);
     for (effect, least) in [(bare::HALVED, 1.5), (curved.as_str(), 1.3)] {
-        let mut chain = Chain::new(bare::library(), vec![Effect::new(effect, &[])]);
+        let mut chain = Chain::new(bare::library().into_library(), vec![Effect::new(effect, &[])]);
         for (headroom, least, most) in [(2.0, least, 4.0), (0.0, 1.0, 1.0), (2.0, least, 4.0)] {
             let made = floats(&chain.run_once(&asking(headroom), &given, std::slice::from_ref(&seen)).unwrap());
             let off = made.iter().find(|c| !(least..=most).contains(*c));
@@ -371,7 +371,7 @@ fn run_whole(g: &BuiltPipeline, lib: &mr_core::Library, name: &str, one_run: u32
 /// leaves it so too, saying why.
 #[test]
 fn a_pipeline_is_built_with_a_chain_as_with_its_settings() {
-    use mr_parts::planted::bare as planted;
+    use mr_testing::planted::bare as planted;
     let builder = Builder::new(|settings| {
         let mut made = mr_parts::pipeline("spine").expect("shipped").assembled_with(settings)?;
         made.library.nodes_mut().push((planted::HALVED, mr_core::node_maker(planted::half)));
@@ -401,7 +401,7 @@ fn a_pipeline_is_built_with_a_chain_as_with_its_settings() {
 /// unit of what writes the picture, none said.
 #[test]
 fn an_effect_behind_a_picture_on_the_gpu_leaves_it_there() {
-    use mr_parts::planted::bare as planted;
+    use mr_testing::planted::bare as planted;
     let lib = planted::library();
     let g = pipeline("plain walk.place=gpu prim.place=gpu shade.place=gpu");
     let shown = g.outputs[0].0.clone();
@@ -490,7 +490,7 @@ fn an_effect_reads_a_part_of_the_view_no_node_reads() {
 /// where it has none there either is refused naming that; given one it has code for, it is there.
 #[test]
 fn an_effect_is_on_a_unit_it_has_code_for_or_refused_by_name() {
-    use mr_parts::planted::bare as planted;
+    use mr_testing::planted::bare as planted;
     let mut lib = planted::library();
     let native = planted::found().apis.0;
     lib.nodes_mut().push(("hosted", mr_core::node_maker(move || {
@@ -526,8 +526,8 @@ fn an_effect_is_on_a_unit_it_has_code_for_or_refused_by_name() {
 /// bare picture takes is refused.
 #[test]
 fn the_nodes_of_a_chain_keep_their_names() {
-    use mr_parts::planted::bare as planted;
-    let lib = numbered::numbered_in(planted::library());
+    use mr_testing::planted::bare as planted;
+    let lib = numbered::numbered_in(planted::library().into_library());
     let mut g = pipeline("spine");
     let half = || Effect::new(planted::HALVED, &[]);
     let other = || Effect::new(numbered_effect(&pipeline("spine")), &[]);
@@ -630,7 +630,7 @@ fn a_picture_of_another_size_comes_out_at_the_views() {
 /// of the pipeline alone, and behind effects those of the effects alone.
 #[test]
 fn at_the_views_size_no_step_is_added() {
-    use mr_parts::planted::bare as planted;
+    use mr_testing::planted::bare as planted;
     let lib = planted::library();
     let g = pipeline("spine");
     assert_eq!(appended(&g, &lib, &[], None, None).unwrap(), g);
@@ -643,7 +643,7 @@ fn at_the_views_size_no_step_is_added() {
 /// of them, the type refused by name.
 #[test]
 fn effects_work_on_the_picture_as_made() {
-    use mr_parts::planted::bare as planted;
+    use mr_testing::planted::bare as planted;
     let plain = pipeline("plain");
     let shown = &plain.outputs[0].0;
     let (mut lib, g) = scaled(&plain, 0.5);

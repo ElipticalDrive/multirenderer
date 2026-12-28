@@ -1,6 +1,5 @@
 //! A reference walk: tests the ray against every non-empty cell's box and keeps the nearest
 //! (the edge type's shared reference walk).
-mod known;
 #[cfg(test)]
 #[path = "../../tests/brute_walk.rs"]
 mod tests;
@@ -56,7 +55,6 @@ pub fn node() -> Node {
         inputs: vec![voxel_volume::port(In::volume)],
         outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION)],
         knobs: vec![ray_query::CONTACT.knob(0.0), ray_query::CROSSING.knob(0.0), ray_query::TIE.knob(0.0), ray_query::rank_knob(0.0)],
-        known: mr_core::known_maker(known::answers),
         cases: Rules::cases(),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance(Allowed::of(k)))))
     })

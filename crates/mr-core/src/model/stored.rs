@@ -61,10 +61,6 @@ pub trait Element: Sized + Send + Sync + 'static {
     /// type states ([`crate::Combine::Stated`]) does. The combine's code for each API stands in
     /// that API's extension ([`crate::ApiDecl::combines`]), under the combine's name.
     const COMBINE: Option<Combining> = None;
-    /// The generators of a type holding values of it as its elements, where that type is the
-    /// same for every element and so states them through its element, by name, its reference
-    /// generator first ([`crate::Port::generators`](field@crate::Port::generators)); none by default.
-    const GENERATORS: &'static [&'static str] = &[];
     /// What makes a value holding elements of the type well formed ([`Stored::checks`]), stated once
     /// with the type; by default that every number of [`Element::FIELDS`] is finite.
     const CHECKS: &'static [DataCheck] = &[DataCheck::FINITE];

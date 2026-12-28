@@ -91,7 +91,7 @@ const RIGHT: [f32; 3] = [-2.0, 0.5, 0.75];
 pub fn answers() -> Vec<Known> {
     // Rays meeting an edge of cells (or passing just beside it): of the medium around the cells as
     // much as lies before what is met on the side asked, 128 where nothing is.
-    let edges = ray_query::beside::worked::edges().into_iter().map(|a| {
+    let edges = ray_query::known::edge::edges().into_iter().map(|a| {
         let far = if a.hit.material == 0 { 128.0 } else { f64::from(a.hit.t) };
         asked(a.name, a.at, a.ray, a.query, far / 8.0)
     });

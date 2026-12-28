@@ -51,7 +51,7 @@ fn case(name: &'static str, dir: [f32; 3], corners: Corners, picture: u32, id: u
     let mesh = triangles::Value::of::<triangles::Full>(&[mesh]);
     let scaled = |s: &f32| Instance { m: std::array::from_fn(|r| std::array::from_fn(|c| if r == c { *s } else { 0.0 })) };
     let copies = (!scales.is_empty()).then(|| -> instances::Value { Arc::new(scales.iter().map(scaled).collect()) });
-    let expect = vec![Some(ray_query::answers(vec![(ray, 100.0, Some(met))]))];
+    let expect = vec![Some(ray_query::known::answers(vec![(ray, 100.0, Some(met))]))];
     Known { name, at: vec![], runs: vec![KnownRun { inputs: vec![given(query), given(mesh), copies.and_then(given), None], expect }] }
 }
 

@@ -25,7 +25,7 @@ use mr_core::{
     Access, Node, Domain, DynInstance, Extent, FnDecl, BuiltPipeline, Io, KnobDecl, Library,
     Merge, Options, OutputRole, Port, CompiledPipeline, RanOn, Read, Stored, Why, Invalid,
 };
-use mr_parts::planted::{self, EveryNth, divided};
+use mr_testing::planted::{self, EveryNth, divided};
 use mr_testing::{built, run_stored, pipeline, unopened};
 
 mr_core::roles! { in { r#in, all, size, v } out { out, size } }

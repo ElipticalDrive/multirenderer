@@ -7,7 +7,7 @@
 use mr_core::{BuiltPipeline, CompiledPipeline, Library, Node, Options};
 use mr_core::pipeline::{Builder, chain::{Chain, Effect}};
 use mr_parts::image::Image;
-use mr_parts::planted;
+use mr_testing::planted;
 use mr_testing::built;
 use mr_core::pipeline::Part as _;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -197,7 +197,7 @@ fn no_node_writes_its_stand_alone_form_by_hand() {
 
 /// How many stand-alone forms the library's own code writes by hand ([`by_hand`]). The attribute
 /// writes those of the functions it reads.
-const BY_HAND: usize = 23;
+const BY_HAND: usize = 9;
 
 #[test]
 fn the_stand_alone_forms_written_by_hand_only_become_fewer() {

@@ -22,22 +22,6 @@ use build_code as code;
 #[path = "../build/nodes.rs"]
 mod build_nodes;
 
-/// A test procedure, as its JSON states it: one of a node type (`nodes/TYPE/tests/`), or one every type
-/// shares (at the root of `nodes/`), which those of the types call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Procedure {
-    /// Its path in the library, without the extension.
-    pub at: &'static str,
-    /// What it does.
-    pub does: &'static str,
-    /// What it judges: a node against its reference, or either alone.
-    pub judges: &'static str,
-    /// The gate it runs in.
-    pub gate: &'static str,
-    /// The nodes whose JSON names it: none of a shared one.
-    pub of: &'static [&'static str],
-}
-
 /// [`FAR`]'s literal, for text assembled at compile time (`concat!`), as the WGSL prelude is.
 #[macro_export]
 macro_rules! far {
@@ -104,14 +88,7 @@ pub fn head_comment(text: &str) -> String {
 /// The node `node` of `library` as the Rust value a pipeline places ([`parts::Nodes`]),
 /// where it is one.
 pub fn typed(library: &mr_core::Library, node: &str) -> Option<mr_core::pipeline::Typed> {
-    let instance: parts::Nodes = node.parse().ok()?;
-    let (_, ty) = mr_core::meta::type_of(library, &library.node(node)?)?;
-    Some(mr_core::pipeline::Typed {
-        module: "mr_parts::parts",
-        value: instance.value(),
-        inputs: ty.input_names(),
-        outputs: ty.output_names(),
-    })
+    parts::typed(node, &mr_core::meta::type_of(library, &library.node(node)?)?.1)
 }
 
 /// What `pipeline` builds, ready to compile ([`mr_core::Pipeline::assembled`]): its pipeline, and
@@ -547,7 +524,7 @@ pub mod motion;
 pub mod narrowing;
 pub mod edits;
 pub mod feed;
-pub(crate) mod featured;
+pub mod featured;
 pub mod flown;
 pub mod formed;
 /// The attribute on a node's functions, for a pipeline's own nodes.
@@ -557,10 +534,12 @@ pub mod libraries;
 pub(crate) mod light_at;
 pub mod list;
 pub(crate) mod held;
+#[cfg(test)]
+pub(crate) mod held_tests;
 pub mod host;
 pub mod view_number;
 pub mod image;
-pub(crate) mod indirect;
+pub mod indirect;
 pub mod blend;
 pub mod double;
 pub mod paced;
@@ -576,7 +555,7 @@ pub mod truth;
 pub mod random;
 #[cfg(test)]
 pub(crate) mod same_bits;
-mod setting;
+pub mod setting;
 pub mod side;
 pub(crate) mod sides;
 pub mod sink;
@@ -651,6 +630,20 @@ pub fn shown(ty: &str) -> bool {
     mr_core::input::stored_type(&library(), ty).is_ok_and(|p| observers().iter().any(|o| o.ty == p.ty))
 }
 
-#[cfg(feature = "planted")]
-#[doc(hidden)]
-pub mod planted;
+/// What checks the parts, found by the build script beside them, for this crate's own unit tests:
+/// nothing of the library names it, and its other tests take it from mr-testing, built from the same
+/// files.
+#[cfg(test)]
+#[path = "../../mr-testing/src/around.rs"]
+pub(crate) mod around;
+#[cfg(test)]
+#[allow(dead_code, unused_imports)]
+pub(crate) mod checks {
+    include!(concat!(env!("OUT_DIR"), "/checking.rs"));
+
+    /// The library with what checks it.
+    pub fn library() -> mr_core::scoring::Bench {
+        checked(crate::library().into())
+    }
+
+}

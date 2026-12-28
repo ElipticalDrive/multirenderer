@@ -4,14 +4,13 @@
 //! directory under `edges/`, `apis/` and `worlds/` with a `mod.rs` is one, named by its directory.
 //! Adding a part is adding its files; no other file lists it. A node's code has `pub fn node() ->
 //! mr_core::Node`, and it is a Rust value in its type's enum (`src/parts.rs`); an edge type's
-//! `pub fn edge_type() -> crate::EdgeType`, which names the generators making its values; an API's
+//! `pub fn edge_type() -> crate::EdgeType`; an API's
 //! has `pub fn api() -> mr_core::ApiDecl` and `pub fn painting() ->
 //! Option<crate::paint::Painting>`; a world's `pub fn world() ->
 //! crate::World` (worlds are the pipeline's, not the library's: not in `PARTS`). Each is called by
 //! the code written here, so one missing or not `pub` does not build. Beside the parts, every
 //! `pipelines/<name>.rs` is a renderer written as a pipeline's code:
 //! a module whose struct `Renderer` builds it (`mr_core::pipeline::Build`).
-use nodes::camel;
 use std::{env, fmt::Write as _, fs, path::Path};
 
 // Shared with a host's build script (`src/host.rs`), whose part of it this one does not use.
@@ -64,7 +63,7 @@ fn main() {
                 code.push_str(&nodes::module(&laid, &name, "crate"));
                 writeln!(types, "            ({name:?}, nodes::{name}::node_type as fn() -> mr_core::NodeType),").unwrap();
                 list.push(part(&name, "NodeType"));
-                for f in laid.nodes(Some(&name)) {
+                for f in laid.listed(Some(&name)) {
                     writeln!(nodes, "            ({:?}, mr_core::node_maker(nodes::{})),", f.name, nodes::declared(f)).unwrap();
                     list.push(part(&f.name, "Node"));
                 }
@@ -93,16 +92,7 @@ fn main() {
         writeln!(code, "}}").unwrap();
         writeln!(linked, "}}").unwrap();
     }
-    let mut values = String::from("nodes! {\n");
-    for ty in laid.types.keys() {
-        // A stem is a value too: that of whichever of its siblings fits.
-        let mut names: Vec<&str> = laid.nodes(Some(ty)).map(|f| f.name.as_str()).chain(laid.stems(ty)).collect();
-        names.sort();
-        let names: String = names.iter().map(|n| format!(" {n} {}", camel(n))).collect();
-        writeln!(values, "    {ty} {} {{{names} }}", camel(ty)).unwrap();
-    }
-    values.push_str("}\n");
-    fs::write(Path::new(&out).join("nodes.rs"), values).unwrap();
+    fs::write(Path::new(&out).join("nodes.rs"), laid.values(|f| f.place != code::PROBES)).unwrap();
     let mut pipelines = String::new();
     let base = root.join("pipelines");
     println!("cargo::rerun-if-changed={}", base.display());
@@ -124,7 +114,6 @@ fn main() {
     code_of(&manifest, &dirs);
     writeln!(code, "/// The directories the parts lie in: a node type's its directory of `nodes/`, with its nodes.\npub const KINDS: &[&str] = &{dirs:?};").unwrap();
     writeln!(code, "/// Every part found, edge types, then nodes, then node types, then APIs, each kind sorted by name.\npub const PARTS: &[mr_core::LibraryPart] = &[\n{list}];").unwrap();
-    writeln!(code, "/// Every procedure a node may name, by its path.\npub const PROCEDURES: &[Procedure] = &[\n{}];", laid.procedures()).unwrap();
     writeln!(
         code,
         "/// The library the system uses: every node, by name, node type, edge type and API.\npub fn library() -> mr_core::Library {{\n    static CODE: std::sync::OnceLock<std::sync::Arc<mr_core::far::Code>> = std::sync::OnceLock::new();\n    let mut nodes = vec![\n{nodes}    ];\n    nodes.sort_by_key(|(name, _)| *name);\n    mr_core::Library::new(\n        nodes,\n        vec![\n{types}        ],\n        vec![\n{apis}        ],\n    )\n    .with_edges(edge_types().iter().map(|(name, t)| (*name, t.ports.clone())).collect())\n    .with_code(CODE.get_or_init(|| std::sync::Arc::new(code())).clone())\n}}"
@@ -135,6 +124,8 @@ fn main() {
     writeln!(code, "/// Every world the pipeline may feed input nodes with, by name.\n#[allow(clippy::vec_init_then_push)]\npub fn worlds() -> Vec<(&'static str, World)> {{\n    let mut all = vec![];\n{worlds}    all\n}}").unwrap();
     // The test of each node (`tests/nodes.rs`).
     fs::write(Path::new(&out).join("tested.rs"), laid.tested()).unwrap();
+    // What checks them, for the library's own unit tests (`src/lib.rs`).
+    fs::write(Path::new(&out).join("checking.rs"), nodes::checking(&laid, root, "crate")).unwrap();
     // The parts' tests linked against the library as other crates link it (`tests/linked.rs`).
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("linked.rs"), linked).unwrap();
     fs::write(

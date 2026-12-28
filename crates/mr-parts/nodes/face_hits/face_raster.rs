@@ -42,7 +42,7 @@ fn meet<O: Members>(
     }
     for b in [(a + 1) % 3, (a + 2) % 3] {
         let lo = face.cell[b] as f32;
-        if !crate::probe::within(plane - ray.origin[a], d, lo - ray.origin[b], lo + 1.0 - ray.origin[b], ray.dir[b]) {
+        if !crate::side::within(plane - ray.origin[a], d, lo - ray.origin[b], lo + 1.0 - ray.origin[b], ray.dir[b]) {
             return None;
         }
     }

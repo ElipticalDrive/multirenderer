@@ -20,7 +20,6 @@ pub fn port(role: impl Role) -> Port {
         .code("scalar", concat!(module_path!(), "::{open}"))
         .functions(FUNCTIONS)
         .category(Category::new("side light", "Asked at a point of a surface, the light of the side it looks to, as if nothing lay near."))
-        .generators(&["told_side"])
 }
 
 pub fn edge_type() -> crate::EdgeType {

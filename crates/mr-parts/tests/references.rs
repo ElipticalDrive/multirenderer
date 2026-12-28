@@ -3,15 +3,15 @@
 //! what they stand on; each node itself is checked by its own test (`nodes.rs`). Names no node: they are
 //! found by their types and their meaning to the checks, which their types' metadata forms give
 //! (`mr_core::meta`).
-use mr_testing::around::{around, dropping};
-use mr_parts::planted::changing::{self, KEPT};
+use mr_testing::{around::around, losing::dropping};
+use mr_testing::planted::changing::{self, KEPT};
 use std::any::{Any, TypeId};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use mr_core::scoring::{Sampling, Score, check, has_reference, policies, policy};
+use mr_core::scoring::{Bench, Sampling, Score, check, has_reference, policies, policy};
 use mr_core::known::{Known, trust};
 use mr_core::known::Expect;
 use mr_core::backend::{Backend, Bind, Buf, Built, Calls, Plan};
@@ -39,14 +39,14 @@ fn contracts(lib: &Library) -> Vec<&'static str> {
     references(lib).into_iter().filter(|n| sources.iter().any(|s| mr_core::scoring::references_of(lib, s).contains(n))).collect()
 }
 
-/// The known answers of `reference` planted wrong: with `rotate`, its own with each case's expected
+/// The known answers `right` planted wrong: with `rotate`, themselves with each case's expected
 /// outputs moved to the next case (its inputs kept, runs paired in order as far as both
 /// go), so every case expects what another world gives; without, none.
-fn wrong_answers(reference: &Node, rotate: bool) -> Vec<Known> {
+fn wrong_answers(right: &mr_core::known::MakeKnown, rotate: bool) -> Vec<Known> {
     if !rotate {
         return vec![];
     }
-    let mut cases = (reference.known)();
+    let mut cases = right();
     let mut expects: Vec<Vec<_>> = cases.iter_mut().map(|k| k.runs.iter_mut().map(|f| std::mem::take(&mut f.expect)).collect()).collect();
     expects.rotate_left(1);
     for (k, expect) in cases.iter_mut().zip(expects) {
@@ -65,7 +65,7 @@ fn wrong_answers(reference: &Node, rotate: bool) -> Vec<Known> {
 /// one library per way of being wrong, each node checked once.
 #[test]
 fn an_untrusted_reference_scores_nothing() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let references = references(&lib);
     assert!(!references.is_empty(), "no reference in the library");
     let judged = |p: &&mr_core::meta::MadeNode| p.meaning == Some(Meaning::Compared) && !policies(&lib, &p.node, None).is_empty();
@@ -73,14 +73,12 @@ fn an_untrusted_reference_scores_nothing() {
     let all = [references.clone(), techniques].concat();
     for rotate in [true, false] {
         let mut planted = lib.clone();
-        for (_, make) in planted.nodes_mut().iter_mut().filter(|(n, _)| references.contains(n)) {
-            let own = make();
-            let right = own.clone();
-            let wrong = Node { known: mr_core::known_maker(move || wrong_answers(&right, rotate)), ..own };
-            *make = mr_core::node_maker(move || wrong.clone());
+        for name in &references {
+            let right = lib.known(name);
+            planted = planted.knowing(name, move || wrong_answers(&right, rotate));
         }
         for name in &references {
-            let e = trust(&planted.node(name).unwrap()).expect_err(&format!("{name}'s planted answers (rotated: {rotate}) passed"));
+            let e = trust(&planted.node(name).unwrap(), &planted.known(name)).expect_err(&format!("{name}'s planted answers (rotated: {rotate}) passed"));
             println!("{name} (rotated: {rotate}): {e}");
         }
         for (c, scores) in all.iter().zip(mr_core::scoring::each_at_once(&all, |c| check(&planted, c, &Sampling::default()))) {
@@ -98,8 +96,8 @@ fn an_untrusted_reference_scores_nothing() {
 /// refused otherwise. Planted in the scores of a technique.
 #[test]
 fn a_node_not_scored_is_left_out_only_without_an_adapter() {
-    let lib = mr_parts::planted::changing::library();
-    let name = mr_parts::planted::changing::KEPT;
+    let lib = mr_testing::planted::changing::library();
+    let name = mr_testing::planted::changing::KEPT;
     let mut scores = check(&lib, name, &Sampling { seeds: vec![1], runs: 1, ways: 1 });
     for s in &mut scores {
         s.outcome = Err(mr_core::scoring::Unscored { why: "no device".into(), unreachable: true });
@@ -117,8 +115,8 @@ fn a_node_not_scored_is_left_out_only_without_an_adapter() {
 /// says it was not checked: planted in the scores of a technique, which break none as they are.
 #[test]
 fn a_pipeline_no_check_may_make_breaks_the_rules() {
-    let lib = mr_parts::planted::changing::library();
-    let name = mr_parts::planted::changing::KEPT;
+    let lib = mr_testing::planted::changing::library();
+    let name = mr_testing::planted::changing::KEPT;
     let mut scores = check(&lib, name, &Sampling { seeds: vec![1], runs: 1, ways: 1 });
     assert_eq!(its_rules(&lib, name, &scores), Vec::<String>::new());
     let mut planted = scores[0].clone();
@@ -134,7 +132,7 @@ fn a_pipeline_no_check_may_make_breaks_the_rules() {
 #[test]
 fn a_case_answered_otherwise_than_stated_is_said_and_fails_nothing() {
     for (stated, other) in [("hit_of_last", true), ("hit_of_first", false)] {
-        let mut lib = mr_parts::library();
+        let mut lib = mr_testing::library();
         let mut c = lib.node("query_join").expect("listed");
         assert_eq!((c.cases.keeps[0].case, c.cases.keeps[0].mode), ("queries_at_one_distance", "hit_of_first"));
         c.cases.keeps[0].mode = stated;
@@ -179,33 +177,29 @@ fn a_technique_no_reference_covers_is_found_and_one_naming_none_is_unchecked() {
     assert!(!mr_core::scoring::unchecked(&lib).contains(&"untested"));
 }
 
-/// Every input of the library is of a type listing a generator giving it, every name listed
-/// is a generator of the library, and every generator is in a list or states why it is in none; a
-/// type listing none, a name that is none, and a generator no longer stating why or stating it though
-/// it is listed, are refused by name.
+/// Every input of the library is of a type fed by a generator giving it, every name said to feed
+/// one is a generator of the library, and every generator feeds a type or states why it feeds none; a
+/// type fed by none, a name that is none, and a generator no longer stating why or stating it though
+/// it feeds one, are refused by name.
 #[test]
-fn every_type_read_lists_what_feeds_it() {
-    let mut lib = mr_parts::library();
-    assert_eq!(mr_core::meta::unfed(&lib), Vec::<String>::new());
-    let name = lib.nodes().iter().find(|(_, m)| !m().inputs.is_empty()).expect("a node reading").0;
-    for (list, n) in [(&[][..], 1), (&["nowhere"][..], 2)] {
-        let mut c = lib.node(name).unwrap();
-        c.inputs[0].generators = list;
-        mr_testing::remade(&mut lib, name, mr_core::node_maker(move || c.clone()));
-        let refused = mr_core::meta::unfed(&lib);
-        assert_eq!(refused.len(), n, "{refused:?}");
-        assert!(refused[n - 1].contains(&format!("`{name}`")) && refused[n - 1].contains("lists no generator giving it"), "{refused:?}");
-        assert!(n == 1 || refused[0].contains("lists `nowhere`, which is no generator"), "{refused:?}");
-    }
-    let lib = mr_parts::library();
+fn every_type_read_is_fed() {
+    let lib = mr_testing::library();
+    assert_eq!(lib.unfed(), Vec::<String>::new());
     let made = lib.made();
+    let reading = made.parts.iter().find(|p| !p.node.inputs.is_empty()).expect("a node reading");
+    for by in [&[][..], &["nowhere"][..]] {
+        let refused = lib.clone().feeding(&reading.node.inputs[0], by).unfed();
+        let of = format!("node `{}`: ", reading.name);
+        assert!(refused.iter().any(|r| r.starts_with(&of) && r.contains("which no generator giving it feeds")), "{refused:?}");
+        assert_eq!(refused.iter().any(|r| r.contains("is fed by `nowhere`, which is no generator")), !by.is_empty(), "{refused:?}");
+    }
     let mut generators = made.parts.iter().filter(|p| p.meaning == Some(Meaning::Generator));
     let told = generators.clone().find(|p| p.node.unlisted.is_some()).expect("one for tests alone");
-    let listed = generators.find(|p| p.node.unlisted.is_none()).expect("one a type lists");
-    for (p, unlisted, why) in [(told, None, "is in no edge type's list"), (listed, Some("planted"), "states why no edge type lists it")] {
+    let listed = generators.find(|p| p.node.unlisted.is_none()).expect("one feeding a type");
+    for (p, unlisted, why) in [(told, None, "feeds no edge type"), (listed, Some("planted"), "states why it feeds no edge type")] {
         let (mut lib, c) = (lib.clone(), Node { unlisted, ..p.node.clone() });
-        lib.nodes_mut().iter_mut().find(|(n, _)| *n == p.name).unwrap().1 = mr_core::node_maker(move || c.clone());
-        let refused = mr_core::meta::unfed(&lib);
+        mr_testing::remade(&mut lib, p.name, mr_core::node_maker(move || c.clone()));
+        let refused = lib.unfed();
         assert!(matches!(&refused[..], [r] if r.contains(&format!("`{}` {why}", p.name))), "{refused:?}");
     }
 }
@@ -214,7 +208,7 @@ fn every_type_read_lists_what_feeds_it() {
 /// naming both and the type.
 #[test]
 fn two_probes_of_one_edge_type_are_refused() {
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     let made = lib.made();
     let probe = made.parts.iter().find(|p| p.meaning == Some(Meaning::Probe)).expect("a probe");
     let make = lib.listed(probe.name).unwrap().1.clone();
@@ -253,7 +247,7 @@ fn a_type_whose_form_offers_no_meaning_is_refused() {
 /// the technique is compared with the one it names.
 #[test]
 fn a_technique_is_compared_with_the_reference_it_names() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = lib.made();
     let job = |p: &mr_core::meta::MadeNode| mr_core::meta::job(&made, &p.node);
     let techniques = || made.parts.iter().filter(|p| p.meaning == Some(Meaning::Compared) && !p.node.inputs.is_empty());
@@ -264,7 +258,7 @@ fn a_technique_is_compared_with_the_reference_it_names() {
         let c = Node { tested: Some(tested), meta, ..c.clone() };
         mr_core::node_maker(move || c.clone())
     };
-    let judge = |lib: &Library, name: &str| policy(lib, &lib.node(name).unwrap(), None).map(|q| q.reference);
+    let judge = |lib: &Bench, name: &str| policy(lib, &lib.node(name).unwrap(), None).map(|q| q.reference);
     for first in [true, false] {
         let mut planted = lib.clone();
         let copy = ("technique_b", naming(&p.node, b.name, p.node.meta));
@@ -316,7 +310,7 @@ fn set_otherwise(name: &'static str, knob: &'static str, value: f64) -> Node {
 #[test]
 fn a_tolerance_of_another_value_scores_otherwise() {
     const KNOB: &str = "behind";
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let found: Vec<(&'static str, f64)> = lib
         .nodes()
         .iter()
@@ -362,11 +356,12 @@ fn a_tolerance_of_another_value_scores_otherwise() {
     assert!(judged > 0, "nothing judged");
 }
 
-/// The most generators listed by an input of `c`, or of a generator [`fed`] feeds it from.
-fn feedings(lib: &Library, c: &Node) -> usize {
+/// The most generators feeding an input of `c`, or of a generator [`fed`] feeds it from.
+fn feedings(lib: &Bench, c: &Node) -> usize {
     let of = |input: &Port| {
         let from = |n| listed_at(lib, input, n).map_or(0, |(_, made, _)| feedings(lib, &made));
-        (0..input.generators.len()).map(from).fold(input.generators.len(), usize::max)
+        let all = lib.feeds(input).len();
+        (0..all).map(from).fold(all, usize::max)
     };
     c.inputs.iter().map(of).max().unwrap_or(1).max(1)
 }
@@ -378,7 +373,7 @@ fn gives_one(c: &Node) -> bool {
 }
 
 fn probed(
-    lib: &Library,
+    lib: &Bench,
     (generator, made, port): (&str, &Node, &str),
     (name, probe): (&str, &Node),
     at: usize,
@@ -399,13 +394,13 @@ fn probed(
 /// GPU (skipped where it cannot be opened), each run differs from the native one of its number
 /// in fewer of its elements, in the type's measure, than from any other that differs. What feeds it
 /// may stand still (no change to the world, an eye moved by whole cells) or move where the probe
-/// does not look, so it is fed by the generators listed first, then by the next, until no two
+/// does not look, so it is fed by the first generators of each type, then by the next, until no two
 /// native runs are equal: one feeding has to give that. One giving one value alone ([`gives_one`])
 /// moves nowhere.
 #[test]
 fn a_generator_read_only_on_the_gpu_moves_as_natively() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = lib.made();
     let differing = |(x, stored): &Shown, (y, _): &Shown| {
         assert!(!x.is_empty() && x.len() == y.len());
@@ -457,7 +452,7 @@ fn a_generator_read_only_on_the_gpu_moves_as_natively() {
 /// The elements generator `c`, named `name`, gives on its output `port` in a check's runs at each
 /// of `seeds`, as their words: of an open type, as its probe shows it, its other inputs fed as in a
 /// check.
-fn elements(lib: &Library, (name, c, port): (&str, &Node, &Port), seeds: impl Iterator<Item = u32>) -> BTreeSet<Vec<u32>> {
+fn elements(lib: &Bench, (name, c, port): (&str, &Node, &Port), seeds: impl Iterator<Item = u32>) -> BTreeSet<Vec<u32>> {
     let made = lib.made();
     let mut all = BTreeSet::new();
     for seed in seeds {
@@ -493,10 +488,10 @@ fn elements(lib: &Library, (name, c, port): (&str, &Node, &Port), seeds: impl It
 #[test]
 fn the_first_generator_of_each_type_gives_picked_cases_alone() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = lib.made();
     // Each list once, whoever's port has it.
-    let lists: BTreeSet<&[&'static str]> = made.parts.iter().flat_map(|p| &p.node.inputs).map(|i| i.generators).collect();
+    let lists: BTreeSet<&[&'static str]> = made.parts.iter().flat_map(|p| &p.node.inputs).map(|i| lib.feeds(i)).collect();
     let picked = |name: &str, c: &Node, port: &Port| {
         let met = elements(&lib, (name, c, port), Sampling::default().seeds.into_iter());
         assert!(!met.is_empty(), "{name} gives nothing");
@@ -533,10 +528,10 @@ fn the_first_generator_of_each_type_gives_picked_cases_alone() {
 
 /// Planted: a camera technique wrong only where the eye stands exactly on a corner of cells (it
 /// keeps the view of the run before). Fed random views alone it scores as the technique does; fed
-/// as its type lists, the picked ones first, it scores worse.
+/// as what feeds its type gives, the picked ones first, it scores worse.
 #[test]
 fn a_camera_wrong_only_on_a_corner_of_cells_scores_lower() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = lib.made();
     let native = |a: &&str| lib.apis().iter().any(|(n, d)| n == a && d.facts.native);
     let camera = lib.node("picked_camera").expect("a generator of cameras").outputs[0].typed();
@@ -554,11 +549,8 @@ fn a_camera_wrong_only_on_a_corner_of_cells_scores_lower() {
     right.functions.iter_mut().for_each(|f| f.apis.retain(native));
     right.code.retain(|(a, _)| native(a));
     // Alike: the original in the same wrapping, dropping nothing.
-    let wrapped = |right: &Node, wrong: bool, random: bool| {
+    let wrapped = |right: &Node, wrong: bool| {
         let (mut c, new, from) = (right.clone(), right.new.clone(), right.inputs[0].role());
-        if random {
-            c.inputs[0].generators = &["random_pose"];
-        }
         c.new = mr_core::instance_maker(move |k| {
             let on_corner = move |f: usize, io: &Io| {
                 let words = (stored.upload)(io.read_value(from).expect("a view"));
@@ -569,7 +561,10 @@ fn a_camera_wrong_only_on_a_corner_of_cells_scores_lower() {
         c
     };
     let score = |wrong, random| {
-        let (mut planted, c) = (lib.clone(), wrapped(&right, wrong, random));
+        let (mut planted, c) = (lib.clone(), wrapped(&right, wrong));
+        if random {
+            planted = planted.feeding(&right.inputs[0], &["random_pose"]);
+        }
         planted.nodes_mut().push(("planted", mr_core::node_maker(move || c.clone())));
         check(&planted, "planted", &Sampling::default()).remove(0).outcome.expect("checked natively")
     };
@@ -586,7 +581,7 @@ fn a_camera_wrong_only_on_a_corner_of_cells_scores_lower() {
 /// can be opened.
 #[test]
 fn a_generator_giving_otherwise_on_the_gpu_is_found() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = lib.made();
     let native = |a: &str| lib.apis().iter().any(|(n, d)| *n == a && d.facts.native);
     let on_gpu = |c: &Node| c.outputs[0].stored_form()?.types.iter().find(|t| !native(t.api)).map(|t| (t.api, t.name));
@@ -616,7 +611,7 @@ fn a_generator_giving_otherwise_on_the_gpu_is_found() {
 }
 
 fn probed_inside(probe: (&str, &Node), feeds: &[Feed], unit: &str) -> Option<Vec<Shown>> {
-    let ((name, c), lib) = (probe, mr_parts::library());
+    let ((name, c), lib) = (probe, mr_testing::library());
     let mut g = on_device(unit);
     g.instances.push(in_k("p", name));
     for (i, (generator, port, knobs)) in feeds.iter().enumerate() {
@@ -641,7 +636,7 @@ type Feed<'a> = (&'a str, &'a str, &'static [(&'static str, f64)]);
 /// direction along x.
 #[test]
 fn cameras_made_inside_a_region_give_the_same_rays_on_the_gpu() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let parts = mr_core::meta::meanings(&lib);
     // Runs compared, and pairs of cameras whose GPU cannot be opened here.
     let (mut compared, mut left) = (0, 0);
@@ -762,7 +757,7 @@ const PLANTED: usize = 4;
 /// ([`mr_testing::drawn`], the seed printed).
 #[test]
 fn a_planted_bug_is_caught() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let candidates = plantable(&lib);
     assert!(!candidates.is_empty(), "no technique with a state update to plant a bug in");
     let candidates = mr_testing::drawn::drawn("a_planted_bug_is_caught", &candidates, PLANTED);
@@ -839,7 +834,7 @@ const VALUES: usize = 4;
 /// the shares are: of the elements equal, and of those differing otherwise than in steps
 /// ([`mr_core::scoring::Ideal::distance`]; the share equal alone is blind where a technique is
 /// rarely exact: an image of misses only scores as often equal as a jittered one).
-fn spreads(lib: &Library, name: &'static str, f: usize) -> Vec<(String, f64)> {
+fn spreads(lib: &Bench, name: &'static str, f: usize) -> Vec<(String, f64)> {
     let make = lib.listed(name).unwrap().1.clone();
     let checks = mr_core::scoring::each_at_once(&(0..VALUES).collect::<Vec<_>>(), |&n| {
         let mut lib = lib.clone();
@@ -866,7 +861,7 @@ fn spreads(lib: &Library, name: &'static str, f: usize) -> Vec<(String, f64)> {
 /// least). That the check catches a false statement: [`a_state_said_to_choose_among_samplings_that_shifts_the_image_is_caught`].
 #[test]
 fn a_state_choosing_among_samplings_scores_alike_for_its_values() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     for (name, f, spread) in choosing(&lib) {
         let found = spreads(&lib, name, f);
         assert!(!found.is_empty(), "{name}: checked nowhere at every value of its state");
@@ -906,7 +901,7 @@ impl DynInstance for Shifting {
 /// ([`Shifting`]), scores apart for different values of its state, beyond the spread it states.
 #[test]
 fn a_state_said_to_choose_among_samplings_that_shifts_the_image_is_caught() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let choosing = choosing(&lib);
     assert!(!choosing.is_empty(), "no technique states that a state of it chooses among samplings");
     for (name, function, spread) in choosing {
@@ -1430,7 +1425,7 @@ fn unfused() -> mr_core::Options {
 fn a_function_changes_no_state_it_does_not_declare() {
     // The pipelines answering on a device find it open.
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let parts = mr_core::meta::meanings(&lib);
     let at = [places(&lib, true), places(&lib, false)].concat();
     let native = |f: &FnDecl| f.apis.iter().any(|a| places(&lib, true).iter().any(|p| p.api == *a));
@@ -1480,7 +1475,7 @@ fn a_function_changes_no_state_it_does_not_declare() {
 /// this one finds. Not seen: a function built nowhere; state changed that no run shows.
 #[test]
 fn built_code_changes_no_state_its_functions_do_not_declare() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let parts = mr_core::meta::meanings(&lib);
     let at = places(&lib, true);
     let (mut failed, mut built, mut fused) = (vec![], BTreeSet::new(), BTreeSet::new());
@@ -1636,7 +1631,7 @@ impl Backend for Reading {
 #[test]
 fn code_on_a_device_changes_no_state_its_functions_do_not_declare() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let parts = mr_core::meta::meanings(&lib);
     let (mut failed, mut pipelines) = (vec![], 0);
     let ran_on = Arc::new(Mutex::new(Seen::default()));
@@ -1678,7 +1673,7 @@ fn code_on_a_device_changes_no_state_its_functions_do_not_declare() {
 /// Technique `name` narrowed: its nodes accept less than the original, failing on a value of
 /// input `input` outside `region`; with the region stated on that input when `stated`.
 fn narrowed(name: &'static str, input: usize, region: Region, stated: bool) -> Node {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let mut c = lib.node(name).unwrap();
     // Its native code alone: the wrapper watches what native code is fed, and only native
     // placements are judged, so none on another device is checked for nothing.
@@ -1707,7 +1702,7 @@ fn narrowed(name: &'static str, input: usize, region: Region, stated: bool) -> N
 /// the region stated fails there, so the generators were asked.
 #[test]
 fn a_planted_region_is_respected() {
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     let apis = lib.apis().to_vec();
     let native = |api: &str| apis.iter().any(|(n, d)| *n == api && d.facts.native);
     let regions: Vec<Region> = lib.nodes().iter().filter(|(_, c)| meaning(&lib, &c()) == Some(Meaning::Generator)).flat_map(|(n, c)| {
@@ -1809,8 +1804,8 @@ fn numbered((name, input, region, value, stated): Numbered, own: f64, fed: Fed) 
 
 /// The library with a caster of the camera's rays, planted, that takes level cameras alone, as far
 /// off as its knob `in_plane` says, and refuses any other.
-fn takes_level_views() -> Library {
-    let mut lib = mr_parts::library();
+fn takes_level_views() -> Bench {
+    let mut lib = mr_testing::library();
     let mut c = lib.node("primary").expect("the camera's rays");
     // The region as the generators of cameras state it, and the knob it takes.
     let (level, knob) = lib.nodes().iter().map(|(_, make)| make()).find_map(|g| {
@@ -1942,7 +1937,7 @@ struct Source(&'static str, usize, Vec<PortRole>);
 impl DynInstance for Source {
     fn call(&mut self, _: usize, io: &mut Io) {
         let (name, case) = (self.0, self.1);
-        let mut cases = (mr_parts::library().node(name).unwrap().known)();
+        let mut cases = mr_testing::library().known(name)();
         for (to, v) in self.2.iter().zip(std::mem::take(&mut cases[case].runs[0].inputs)) {
             io.write_value(*to, v.expect("a value per input"));
         }
@@ -1953,7 +1948,7 @@ impl DynInstance for Source {
 /// giving the inputs of its case `case`.
 fn breaking(name: &'static str, case: usize) -> Node {
     let lib = mr_parts::library();
-    let native = mr_parts::planted::apis(&lib).0;
+    let native = mr_testing::planted::apis(&lib).0;
     let contract = lib.node(name).unwrap();
     let made = lib.made();
     let checked = |c: &&Node| c.inputs.is_empty() && mr_core::scoring::references_of(&lib, c).contains(&name);
@@ -1992,7 +1987,6 @@ fn breaking(name: &'static str, case: usize) -> Node {
         layout: None,
         listed: None,
         probes: None,
-        known: mr_core::known_maker(mr_core::known::none),
         cases: Default::default(),
         loss: Default::default(),
         settles: None,
@@ -2040,12 +2034,12 @@ fn the_declared_checks_of_every_source_are_the_contracts_of_its_outputs() {
 /// screen) scores below 100 % against it, counted as breaches.
 #[test]
 fn a_planted_contract_breach_is_caught() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let contracts = contracts(&lib);
     assert!(!contracts.is_empty(), "no contract in the library");
     for name in contracts {
         let c = lib.node(name).unwrap();
-        let cases = (c.known)();
+        let cases = lib.known(name)();
         let breaching = |k: &Known| {
             k.runs[0].expect.iter().zip(&c.outputs).any(|(e, port)| match (e, port.stored_form()) {
                 (Some(Expect::Stored(v)), Some(s)) => (s.upload)(v).iter().any(|w| *w != 0),
@@ -2102,7 +2096,7 @@ fn a_technique_whose_code_does_not_build_fails() {
 /// given what the type says of it.
 #[test]
 fn a_technique_forgetting_a_part_its_type_would_give_is_refused() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let sampling = Sampling { seeds: vec![1], runs: 1, ways: Sampling::WAYS };
     let mut planted = 0;
     for p in lib.made().parts.iter().filter(|p| p.meaning == Some(Meaning::Compared)) {
@@ -2131,7 +2125,7 @@ fn a_technique_forgetting_a_part_its_type_would_give_is_refused() {
 /// the API, by the library and by its check (one failed score, a failure of the guard).
 #[test]
 fn a_node_naming_an_api_wrongly_is_refused() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let made = lib.made();
     let native = |a: &str| lib.apis().iter().any(|(n, d)| *n == a && d.facts.native);
     let (name, c, api) = made
@@ -2166,18 +2160,16 @@ fn a_node_naming_an_api_wrongly_is_refused() {
 /// Planted: a technique ([`KEPT`]) whose code for an API not native does not build, that API, the
 /// library so and mended, and its input's generator: a copy of the generator differs from it
 /// only in where it runs.
-fn fed_by_a_generator(lib: &Library) -> (&'static str, &'static str, Library, Library, Node) {
+fn fed_by_a_generator(lib: &Bench) -> (&'static str, &'static str, Bench, Bench, Node) {
     let (api, broken, mended) = mr_testing::unbuildable(lib, KEPT);
     (KEPT, api, broken, mended, lib.node(changing::SOURCE).expect("listed"))
 }
 
-/// `l` with technique `name`'s first input listing the generators `first` before its own.
-fn listing_first(l: &mut Library, name: &str, first: &[&'static str]) {
-    let entry = l.nodes_mut().iter_mut().find(|(n, _)| *n == name).expect("listed");
-    let mut c = (entry.1)();
-    let own = c.inputs[0].generators;
-    c.inputs[0].generators = Box::leak(first.iter().chain(own).copied().collect::<Vec<_>>().into_boxed_slice());
-    entry.1 = mr_core::node_maker(move || c.clone());
+/// `l` with the type of the first input of technique `name` fed by `first` before what feeds it.
+fn listing_first(l: Bench, name: &str, first: &[&'static str]) -> Bench {
+    let input = l.node(name).expect("listed").inputs.remove(0);
+    let by: Vec<&'static str> = first.iter().chain(l.feeds(&input)).copied().collect();
+    l.feeding(&input, &by)
 }
 
 /// Planted: a technique whose code for an API not native does not build ([`fed_by_a_generator`]),
@@ -2201,15 +2193,14 @@ fn a_fault_found_one_way_is_not_hidden_by_a_way_not_reachable_here() {
         f.apis = vec!["unopenable"];
     }
     planted.code.clear();
-    let plant = |mut l: Library, only: bool| {
+    let plant = |mut l: Bench, only: bool| {
         l.apis_mut().push(mr_testing::unopenable(&lib));
         if only {
             l.nodes_mut().retain(|(_, m)| !gives(&m()));
         }
         let c = planted.clone();
         l.nodes_mut().insert(0, ("planted_unreachable", mr_core::node_maker(move || c.clone())));
-        listing_first(&mut l, name, &["planted_unreachable"]);
-        l
+        listing_first(l, name, &["planted_unreachable"])
     };
     let sampling = Sampling { seeds: vec![1], runs: 1, ways: Sampling::WAYS };
     let there = |s: &&Score| s.placement.starts_with(&format!("{api} on "));
@@ -2260,7 +2251,7 @@ fn a_way_that_does_not_fit_is_set_aside_only_beside_one_not_reachable_here() {
     let mut with_api = lib.clone();
     with_api.apis_mut().push(mr_testing::unopenable(&lib));
     assert!(with_api.apis().iter().all(|(a, _)| !with_api.has_code(&codeless, a)), "the copy has code somewhere");
-    let plant = |mut l: Library, unreachable: bool, only: bool| {
+    let plant = |mut l: Bench, unreachable: bool, only: bool| {
         l.apis_mut().push(mr_testing::unopenable(&lib));
         if only {
             l.nodes_mut().retain(|(_, m)| !gives(&m()));
@@ -2270,8 +2261,7 @@ fn a_way_that_does_not_fit_is_set_aside_only_beside_one_not_reachable_here() {
         for (n, c) in planted {
             l.nodes_mut().insert(0, (n, mr_core::node_maker(move || c.clone())));
         }
-        listing_first(&mut l, name, &names);
-        l
+        listing_first(l, name, &names)
     };
     let sampling = Sampling { seeds: vec![1], runs: 1, ways: Sampling::WAYS };
     let there = |s: &&Score| s.placement.starts_with(&format!("{api} on "));
@@ -2304,8 +2294,8 @@ fn a_way_that_does_not_fit_is_set_aside_only_beside_one_not_reachable_here() {
 }
 
 /// The library with a storage more, `dense_grid` offering none of what a storage may.
-fn with_a_storage_offering_nothing() -> Library {
-    let mut lib = mr_parts::library();
+fn with_a_storage_offering_nothing() -> Bench {
+    let mut lib = mr_testing::library();
     let mut c = lib.node("dense_grid").expect("listed");
     c.outputs.iter_mut().for_each(|o| o.offers.clear());
     lib.nodes_mut().push(("bare_grid", mr_core::node_maker(move || c.clone())));
@@ -2365,7 +2355,7 @@ fn beside<'a>(broken: &'a [Score], mended: &'a [Score], api: &str, planted: &str
 /// every other as the technique; mended, it scores as the technique in both.
 #[test]
 fn a_wrong_value_in_code_a_provider_that_is_not_first_chooses_scores_lower() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let b = mr_testing::stale_branch(&lib);
     let sampling = Sampling { seeds: vec![1], runs: 3, ways: Sampling::WAYS };
     let mended = check(&b.library(&lib, false, false), b.name, &sampling);
@@ -2389,7 +2379,7 @@ fn a_wrong_value_in_code_a_provider_that_is_not_first_chooses_scores_lower() {
 /// mended, nothing remaining changes. No score has a key of its own for a part withheld.
 #[test]
 fn a_wrong_value_in_code_for_a_part_not_held_breaks_the_rule() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let u = mr_testing::stale_unheld(&lib);
     let sampling = Sampling { seeds: vec![1], runs: 3, ways: Sampling::WAYS };
     let mended = check(&u.library(&lib, false), u.name, &sampling);
@@ -2416,7 +2406,7 @@ fn set(name: &'static str, case: &'static str, mode: Mode, stated: &'static str)
     let lib = mr_parts::library();
     let mut c = lib.node(name).expect("listed");
     (c.meta, c.tested) = (&[], c.listed);
-    c.cases = Cases { covers: vec![], rank: None, keeps: vec![Keeps { case, mode: stated, apis: &[] }], ..Default::default() };
+    c.cases = Cases { covers: vec![], rank: None, keeps: vec![Keeps { case, mode: stated, apis: &[] }] };
     for k in &mut c.knobs {
         k.modes = &[];
         if k.name == case {
@@ -2434,7 +2424,7 @@ fn set(name: &'static str, case: &'static str, mode: Mode, stated: &'static str)
 /// judged on the scores of each node (`nodes/against_reference.rs`).)
 #[test]
 fn values_made_for_a_case_meet_it() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let sampling = Sampling { seeds: vec![1, 2], runs: 3, ways: Sampling::WAYS };
     // What the loops below check, checked at once first, judged after in the loops' order. Each
     // job under the key of its group, which stays in one share: the jobs of one planted mode
@@ -2598,7 +2588,7 @@ fn only_a_ray_meeting_an_edge_exactly_may_see_either_side() {
         if !free {
             c.cases.keeps = vec![];
         }
-        let mut lib = mr_parts::library();
+        let mut lib = mr_testing::library();
         lib.nodes_mut().push(("planted", mr_core::node_maker(move || c.clone())));
         let scores = check(&lib, "planted", &Sampling { ways: 1, ..Sampling::default() });
         let mut off = 0;

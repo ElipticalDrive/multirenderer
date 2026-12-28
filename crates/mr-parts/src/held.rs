@@ -2,13 +2,13 @@
 //! taking nothing ([`edge!`]), and the node giving a knob of its own at an output of that type
 //! ([`node!`]). A value read so is compiled as the reader's own knob would be.
 
-/// `edge! { trait NAME { fn FUNCTION; } "CATEGORY", "WHAT IT SAYS", from "NODE" in "API" }`: all an
+/// `edge! { trait NAME { fn FUNCTION; } "CATEGORY", "WHAT IT SAYS", in "API" }`: all an
 /// edge type of one held number states of itself: its closure ([`crate::formed::closure!`]), a
 /// number as what answers it, `held`, the value of an edge holding one (for known answers), its
-/// port, listing the node holding it, its dynamic code for the API named, and `edge_type`. It
+/// port, its dynamic code for the API named, and `edge_type`. It
 /// states no empty value, so it is never carried late.
 macro_rules! edge {
-    ($(#[$doc:meta])* trait $name:ident { $(#[$does:meta])* fn $f:ident; } $category:literal, $says:literal, from $holder:literal in $api:literal) => {
+    ($(#[$doc:meta])* trait $name:ident { $(#[$does:meta])* fn $f:ident; } $category:literal, $says:literal, in $api:literal) => {
         $crate::formed::closure! {
             $(#[$doc])*
             trait $name {
@@ -36,7 +36,6 @@ macro_rules! edge {
                 .code($api, concat!(module_path!(), "::{open}"))
                 .functions(FUNCTIONS)
                 .category(::mr_core::Category::new($category, $says))
-                .generators(&[$holder])
         }
 
         pub fn edge_type() -> $crate::EdgeType {
@@ -78,11 +77,3 @@ macro_rules! node {
     };
 }
 pub(crate) use node;
-
-/// The known answer `of` asked with `value` at the input `port` of `node`.
-#[cfg(test)]
-pub(crate) fn asking(node: &mr_core::Node, mut of: mr_core::known::Known, port: &str, value: impl std::any::Any + Send + Sync + Clone) -> mr_core::known::Known {
-    let at = node.inputs.iter().position(|i| i.name == port).unwrap_or_else(|| panic!("no input `{port}`"));
-    of.runs.iter_mut().for_each(|run| run.inputs[at] = mr_core::known::given(value.clone()));
-    of
-}

@@ -3,8 +3,6 @@
 //! that its pixel's centre takes in a view as many cells high as the camera data's height
 //! says, as wide as the image's aspect says, moved up by the lens shift in half-heights; written
 //! for clarity in `f64`, each ray rounded to `f32` last.
-mod known;
-
 use std::sync::Arc;
 
 use crate::edges::{
@@ -80,7 +78,6 @@ pub fn node() -> Node {
     NodeInstance::node("scalar", Node {
         inputs: vec![camera_data::port(In::view)],
         outputs: vec![camera::port(Out::camera)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(
             mr_core::instance_maker(|_| Box::new(NodeInstance { camera: Arc::new(Orthographic::of(&View::EMPTY)) })),
         )

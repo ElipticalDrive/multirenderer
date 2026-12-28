@@ -8,16 +8,17 @@
 //! node lacking the list, put in the place of one having it, leaves its edges unread. `summed` is a
 //! node type with a reference, whose technique in text repeats its lines per member: compared
 //! with two members and with none, wrong ones found each way.
+use mr_core::scoring::Bench;
 use std::any::TypeId;
 
 use mr_core::known::{Expect, KnownRun, Known, by_member, given};
 use mr_core::pipeline::{NodeInstance, Part as _, Pipeline};
 use mr_core::{
     Access, BuiltPipeline, Node, Domain, DynInstance, EdgeOf, FnDecl, GridSize,
-    InputRole, Io, KnobShape, Knobs, Library, MetaField, NodeType, OutputOf, OutputRole, Port,
+    InputRole, Io, KnobShape, Knobs, MetaField, NodeType, OutputOf, OutputRole, Port,
     PortRole, CompiledPipeline, Read, Write, Why, Invalid,
 };
-use mr_parts::planted::{self, changing};
+use mr_testing::planted::{self, changing};
 use mr_testing::{built, stored_words};
 
 mr_core::roles! { in { r#in, first, items } out { out, none, more, seen } }
@@ -160,7 +161,7 @@ fn merged() -> NodeType {
     }
 }
 
-fn library() -> Library {
+fn library() -> Bench {
     let mut lib = changing::library();
     lib.types_mut().extend([("merged", merged as mr_core::MakeNodeType), ("summed", summed_type)]);
     lib.nodes_mut().extend([
@@ -177,7 +178,7 @@ fn library() -> Library {
         ("summed_empty", mr_core::node_of::<Summed>(|| summed_text(2, SUMMED))),
         ("summed_back", mr_core::node_of::<Summed>(|| summed_text(3, SUMMED))),
     ]);
-    lib
+    lib.knowing("summed", summed_answers)
 }
 
 fn named<'s>(s: &'s Pipeline, id: &str, node: Planted) -> NodeInstance<'s> {
@@ -546,25 +547,26 @@ impl DynInstance for Sum {
     }
 }
 
+/// What the reference gives, worked by hand.
+fn summed_answers() -> Vec<Known> {
+    let all = |r: u32| given(vec![changing::Reading(r); changing::MANY]);
+    let expect = |r: u32| vec![Some(Expect::stored(vec![changing::Reading(r); changing::MANY]))];
+    let all_runs = vec![
+        KnownRun { inputs: vec![by_member(vec![("0", all(5)), ("1", all(7))])], expect: expect(19) },
+        KnownRun { inputs: vec![by_member(vec![("0", all(1)), ("1", all(3))])], expect: expect(7) },
+    ];
+    let alone = vec![KnownRun { inputs: vec![None], expect: expect(0) }];
+    vec![Known { name: "two members", at: vec![], runs: all_runs }, Known { name: "no member", at: vec![], runs: alone }]
+}
+
 /// The reference.
 fn summed() -> Node {
     let port = |name| Port { name, ..changing::source().outputs[0].clone() };
-    let known = || {
-        let all = |r: u32| given(vec![changing::Reading(r); changing::MANY]);
-        let expect = |r: u32| vec![Some(Expect::stored(vec![changing::Reading(r); changing::MANY]))];
-        let all_runs = vec![
-            KnownRun { inputs: vec![by_member(vec![("0", all(5)), ("1", all(7))])], expect: expect(19) },
-            KnownRun { inputs: vec![by_member(vec![("0", all(1)), ("1", all(3))])], expect: expect(7) },
-        ];
-        let alone = vec![KnownRun { inputs: vec![None], expect: expect(0) }];
-        vec![Known { name: "two members", at: vec![], runs: all_runs }, Known { name: "no member", at: vec![], runs: alone }]
-    };
     Node {
         inputs: vec![port("in").list().optional()],
         outputs: vec![port("out")],
         functions: vec![once(&[0])],
         meta: &[("is", "reference")],
-        known: mr_core::known_maker(known),
         doc: "Planted: its members' readings summed.",
         ..Node::new(mr_core::instance_maker(|k| Box::new(Sum { members: k.members_read(In::r#in), wrong: 0 })))
     }
@@ -586,7 +588,6 @@ fn summed_text(wrong: u32, code: &'static str) -> Node {
         code: vec![(apis().1, code)],
         meta: &[],
         tested: Some("summed"),
-        known: mr_core::known_maker(mr_core::known::none),
         new: mr_core::instance_maker(move |k| Box::new(Sum { members: k.members_read(In::r#in), wrong })),
         ..summed()
     }
@@ -641,7 +642,7 @@ fn members_are_compared_in_the_order_of_the_list() {
         made.iter().all(|s| s.0 == s.1)
     };
     assert_eq!(["summed_text", "summed_back"].map(exact), [true, false]);
-    let answered = |c: Node| (summed().known)().iter().all(|k| mr_core::known::run(&c, k).is_ok());
+    let answered = |c: Node| summed_answers().iter().all(|k| mr_core::known::run(&c, k).is_ok());
     assert_eq!([summed(), summed_text(3, SUMMED)].map(answered), [true, false]);
 }
 

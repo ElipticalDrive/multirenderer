@@ -16,7 +16,7 @@ use mr_core::known::{Expect, KnownRun, Known, given};
 /// The changes `changes`, then the materials `asked` of cells and all that is `held`.
 fn run(changes: Vec<([i32; 3], u16)>, asked: Vec<([i32; 3], u16)>, held: Vec<([i32; 3], u16)>) -> KnownRun {
     let value = |cells: Vec<([i32; 3], u16)>| -> volume::Value { Arc::new(cells.into_iter().map(Change::from).collect()) };
-    let expect = vec![Some(voxel_volume::answers(asked)), Some(Expect::stored(value(held))), None];
+    let expect = vec![Some(voxel_volume::known::answers(asked)), Some(Expect::stored(value(held))), None];
     KnownRun { inputs: vec![given(value(changes)), None], expect }
 }
 

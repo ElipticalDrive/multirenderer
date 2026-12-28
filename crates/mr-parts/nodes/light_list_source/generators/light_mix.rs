@@ -7,7 +7,7 @@
 //! off the grid on the origin's other side, its two edges of different lengths, neither along an
 //! axis nor square to the other, shining through texture 0, and a bluish ambient light; the same
 //! each run. A texture the map does not hold leaves its light as it is. The reference generator
-//! of a world's lights (the type lists it first), so each reader of the list and its reference meet
+//! of a world's lights (it is the first to feed the type), so each reader of the list and its reference meet
 //! more than one light and more than one kind.
 use std::sync::Arc;
 

@@ -40,7 +40,7 @@ fn kept(technique: &str, steps: u32, gpu: bool) -> Option<Vec<[f32; 3]>> {
     all.retain(|w| w.0 == mr_testing::tests_world());
     all[0].1.feed = feed;
     let options = Options::default();
-    let p = match CompiledPipeline::compile_with(&g, &mr_parts::library(), options) {
+    let p = match CompiledPipeline::compile_with(&g, &mr_testing::library(), options) {
         Err(e) if unopened(&e) => return None,
         made => made.unwrap_or_else(|e| panic!("{technique}: {e:?}")),
     };
@@ -54,7 +54,7 @@ fn kept(technique: &str, steps: u32, gpu: bool) -> Option<Vec<[f32; 3]>> {
 
 #[test]
 fn light_too_little_for_a_gpu_is_lost_alike_at_every_number_of_parts() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let loss = lib.node("lit_medium").expect("listed").loss;
     let stated = |device: &str, steps: u32| {
         let departs = mr_core::Departs::Knob("steps", f64::from(steps));

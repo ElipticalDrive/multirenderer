@@ -3,8 +3,6 @@
 //! the knob `strength`. Its output, the contract, is worked in f32 in this order (`strength`
 //! read as f32), each quotient, product and sum one correctly rounded operation; beside it, its
 //! truth: the same worked in f64 and rounded to f32 once.
-mod known;
-
 use crate::edges::field::knobs::corners;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
@@ -51,7 +49,6 @@ pub fn node() -> Node {
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS)), field::port::<Rgb>(crate::truth::Out::truth).carries(In::colour).truth_of(Out::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![corners::strength(0.5)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { strength: k.get("strength") })))
     })
 }

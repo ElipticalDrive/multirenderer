@@ -1,5 +1,5 @@
 //! Parts of a type given on demand (`mr_core::Parts`), with planted types and parts (node
-//! objects and scalar code in `mr_parts::planted::parts`): `One`, a word and the part `twice`;
+//! objects and scalar code in `mr_testing::planted::parts`): `One`, a word and the part `twice`;
 //! `Two`, a word and the parts `a` and `b`; their providers count the extra work of each part.
 //! A pipeline nobody reads the part in holds and computes none of it: the edges name no part, the
 //! provider counts nothing, the built code (the scalar build's Rust, the WGSL) names only the
@@ -27,10 +27,10 @@ use mr_core::{
     Read, Stored, TypePart, Value, Write, Why, Invalid,
 };
 use mr_parts::passed;
-use mr_parts::planted;
-use mr_parts::planted::within;
-use mr_parts::planted::once;
-use mr_parts::planted::parts::{self as p, Elem, One, Two, W};
+use mr_testing::planted;
+use mr_testing::planted::within;
+use mr_testing::planted::once;
+use mr_testing::planted::parts::{self as p, Elem, One, Two, W};
 use mr_core::pipeline::{Edge, Gate, NodeInstance, InstanceSpec, Part as _, Pipeline};
 use mr_testing::{built, instance_mut, on_gpu};
 
@@ -56,7 +56,7 @@ const PIXELS: u64 = (SIZE[0] * SIZE[1]) as u64;
 const SHINE: Feature = Feature { name: "shine", doc: "planted", concerns: &[] };
 
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 /// The parts computed by the nodes of one library ([`Seen::counts`]).

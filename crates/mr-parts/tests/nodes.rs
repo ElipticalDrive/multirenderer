@@ -10,8 +10,8 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use mr_core::guard::{NODE_SCORES, Records};
 use mr_core::meta::{MadeNode, meaning};
-use mr_core::scoring::{Sampling, Score, check, checked, each_at_once};
-use mr_core::{Library, Meaning, Node};
+use mr_core::scoring::{Bench, Sampling, Score, check, checked, each_at_once};
+use mr_core::{Meaning, Node};
 use mr_testing::around::around;
 
 include!(concat!(env!("OUT_DIR"), "/tested.rs"));
@@ -21,14 +21,14 @@ type Scores = Arc<OnceLock<Arc<Vec<Score>>>>;
 
 /// The library whose nodes are tested, their records, and the scores made of them so far.
 pub struct Tested {
-    pub lib: Library,
+    pub lib: Bench,
     pub records: Records,
     scores: Mutex<BTreeMap<String, Scores>>,
 }
 
 impl Tested {
     /// Those of the nodes of `lib`.
-    fn new(lib: Library) -> Tested {
+    fn new(lib: Bench) -> Tested {
         Tested { lib, records: Records::load(&Tested::recorded()).unwrap(), scores: Mutex::default() }
     }
 
@@ -57,7 +57,7 @@ const PLANTED: &str = "MR_CHECK_PLANTED";
 
 /// The library's nodes, one of them failing where [`PLANTED`] names it.
 static TESTED: LazyLock<Tested> = LazyLock::new(|| {
-    let mut lib = mr_parts::library();
+    let mut lib = mr_testing::library();
     if let Ok(name) = std::env::var(PLANTED) {
         let c = lib.node(&name).expect("a node of the library");
         let new = c.new.clone();
@@ -77,7 +77,7 @@ fn every_node_has_its_test() {
     let mut all: Vec<&str> = lib.nodes().iter().map(|(n, _)| *n).collect();
     all.sort_unstable();
     assert_eq!(tested, all);
-    let named: usize = mr_parts::PROCEDURES.iter().map(|p| p.of.len()).sum();
+    let named: usize = mr_testing::PROCEDURES.iter().map(|p| p.of.len()).sum();
     assert_eq!(named, all.len(), "each names one procedure");
     let made = lib.made();
     let scored: Vec<&MadeNode> = made.parts.iter().filter(|p| checked(lib).contains(&p.name)).collect();
@@ -89,7 +89,7 @@ fn every_node_has_its_test() {
     assert!(scored.iter().any(|p| against_reference::swept(&p.node).any(|k| !k.modes.is_empty())), "no knob with modes");
     assert!(scored.iter().any(|p| mixed(&p.node)), "no node whose functions differ in APIs");
     assert!(scored.iter().any(|p| answers(&p.node)), "no technique stating a case it can be scored on");
-    let known = |reference| made.parts.iter().any(|p| (p.meaning == Some(Meaning::Reference)) == reference && !(p.node.known)().is_empty());
+    let known = |reference| made.parts.iter().any(|p| (p.meaning == Some(Meaning::Reference)) == reference && !lib.known(p.name)().is_empty());
     assert!(known(true) && known(false), "no known answers");
     assert!(made.parts.iter().any(|p| p.node.outputs.iter().any(|o| o.truth_of.is_some())), "no node gives a truth");
 }
@@ -109,7 +109,7 @@ fn every_record_is_of_a_node_scored() {
 #[test]
 fn a_failing_node_is_red_under_its_own_name() {
     let made = TESTED.lib.made();
-    let failing = made.parts.iter().find(|p| p.meaning == Some(Meaning::Compared) && (p.node.known)().is_empty() && p.node.functions.len() == 1);
+    let failing = made.parts.iter().find(|p| p.meaning == Some(Meaning::Compared) && TESTED.lib.known(p.name)().is_empty() && p.node.functions.len() == 1);
     let failing = failing.expect("a technique of one function");
     let reference = failing.node.tested.expect("compared with one");
     let generator = made.parts.iter().find(|p| p.meaning == Some(Meaning::Generator) && p.node.inputs.is_empty()).expect("a generator").name;

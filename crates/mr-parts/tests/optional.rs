@@ -20,7 +20,8 @@ use mr_core::{
     InputRole, Io, Library, Options, Port, Read, TypeFn, Write, Why,
 };
 use mr_parts::passed;
-use mr_parts::{image::Image, planted};
+use mr_parts::image::Image;
+use mr_testing::planted;
 use mr_core::pipeline::{Part as _, Pipeline};
 use mr_testing::placed;
 use mr_testing::built;
@@ -74,7 +75,7 @@ trait Table {
 type TableValue = Arc<dyn Table + Send + Sync>;
 
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 const ZERO_DEFAULT: &str = "

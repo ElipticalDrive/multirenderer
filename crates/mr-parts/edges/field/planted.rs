@@ -1,5 +1,5 @@
-//! A node over the items of a list, planted (compiled only with the feature `planted`, which the
-//! crate's own tests turn on): written from its signature with a sink of each kind and a value
+//! A node over the items of a list, planted (compiled into
+//! mr-testing alone): written from its signature with a sink of each kind and a value
 //! returned, asking a table ([`once`]). In no list of the library; `linked.rs` adds it.
 use crate::planted::{Count, once::{self, Pick}};
 use crate::{formed::Items, list};

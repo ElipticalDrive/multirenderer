@@ -49,7 +49,7 @@ pub fn answers() -> Vec<Known> {
         // Two rows of one pixel: the top along +x (a miss), the bottom along +z (the near cell).
         case("rows in order", View { w: 1, h: 2, ..View::EMPTY }, vec![[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], vec![Hit::MISS, NEAR]),
     ];
-    let edges = ray_query::beside::worked::edges().into_iter().map(|a| {
+    let edges = ray_query::known::edge::edges().into_iter().map(|a| {
         let inputs = vec![given(Arc::new(Rays(vec![a.ray])) as camera::Value), given(a.query), given(View { w: 1, h: 1, ..View::EMPTY }), given(view_reach::held(1000.0))];
         Known { name: a.name, at: a.at, runs: vec![KnownRun { inputs, expect: vec![Some(Expect::stored(ray_query::laid::of(&[a.hit])))] }] }
     });

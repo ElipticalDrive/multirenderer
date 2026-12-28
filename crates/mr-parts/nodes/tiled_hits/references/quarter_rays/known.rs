@@ -94,7 +94,7 @@ pub fn answers() -> Vec<Known> {
         },
     ];
     // One pixel, one tile.
-    let edges = ray_query::beside::worked::edges().into_iter().map(|a| {
+    let edges = ray_query::known::edge::edges().into_iter().map(|a| {
         let camera: camera::Value = Arc::new(Rays(vec![a.ray]));
         let tiles: tiles::Value = Arc::new(vec![t(0, 0, 1, 1)]);
         let inputs = vec![given(camera), None, given(a.query), given(tiles), given(View { w: 1, h: 1, ..View::EMPTY }), None, given(view_reach::held(1000.0))];

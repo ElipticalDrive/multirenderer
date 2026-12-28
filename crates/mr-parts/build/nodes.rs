@@ -18,6 +18,10 @@
 //! they share, the contract), holds that one's unit tests, its module `tests`; any other tests the type
 //! as whoever links the library sees it.
 //!
+//! What checks a type or a node lies beside it, by name ([`code::CHECKING`]), and the nodes made for
+//! the checks alone in its `probes/`: the library has none of it, and what links the library to
+//! check it has all, without another file listing any ([`checking`]).
+//!
 //! The facts are written as Rust ([`module`]): beside a node's module `NAME` a function `NAME`
 //! giving what its code declares with the JSON's facts put in, a reference as the value naming it.
 use std::{
@@ -63,6 +67,8 @@ pub struct Type {
     pub shared: Vec<(String, PathBuf)>,
     /// Those of them in its `shared/`, by name.
     pub within: Vec<(String, PathBuf)>,
+    /// What its nodes' known answers share, where they do.
+    pub known: Option<PathBuf>,
     /// The tests of the type linked with the library (`tests/`), by name: none is of one module's
     /// own, which names those itself.
     pub tests: Vec<(String, PathBuf)>,
@@ -233,7 +239,8 @@ impl Read {
                     read.wrong.push(format!("nodes/{ty}/tests/{name}.rs: {}", said("unrun", &[("name", name)])));
                 }
             }
-            let one = Type { contract: declares(root), shared, within, tests };
+            let known = Some(dir.join("known.rs")).filter(|f| f.is_file());
+            let one = Type { contract: declares(root), shared, within, known, tests };
             if one.contract.is_none() && library.and_then(declares).is_none() {
                 read.wrong.push(format!("nodes/{ty}: {}", said("undeclared", &[("type", &ty)])));
             }
@@ -331,7 +338,8 @@ impl Read {
         }
     }
 
-    /// The nodes found, those of the type `ty` alone where it is given.
+    /// The nodes found, those of the type `ty` alone where it is given, those of the checks alone
+    /// among them.
     pub fn nodes(&self, ty: Option<&str>) -> impl Iterator<Item = &Found> {
         self.found.iter().filter(move |f| f.is != "a procedure" && ty.is_none_or(|t| t == f.ty))
     }
@@ -342,6 +350,24 @@ impl Read {
         all.sort();
         all.dedup();
         all
+    }
+
+    /// Of these, those of the library: all but the probes.
+    pub fn listed(&self, ty: Option<&str>) -> impl Iterator<Item = &Found> {
+        self.nodes(ty).filter(|f| f.place != code::PROBES)
+    }
+
+    /// The nodes of these `of` keeps as Rust values: the list `src/parts.rs` makes its enums of.
+    pub fn values(&self, of: impl Fn(&Found) -> bool) -> String {
+        let mut values = String::from("nodes! {\n");
+        for ty in self.types.keys() {
+            // A stem is a value too: that of whichever of its siblings fits.
+            let mut names: Vec<&str> = self.nodes(Some(ty)).filter(|f| of(f)).map(|f| f.name.as_str()).chain(self.stems(ty)).collect();
+            names.sort();
+            let names: String = names.iter().map(|n| format!(" {n} {}", camel(n))).collect();
+            writeln!(values, "    {ty} {} {{{names} }}", camel(ty)).unwrap();
+        }
+        values + "}\n"
     }
 
     /// The path of the procedure the node `n` names; empty where its JSON is wrong.
@@ -420,24 +446,114 @@ pub fn module(read: &Read, ty: &str, library: &str) -> String {
         writeln!(text, "pub mod shared {{\n{within}}}").unwrap();
     }
     let mut places: BTreeMap<&str, Vec<&Found>> = BTreeMap::new();
-    read.nodes(Some(ty)).for_each(|f| places.entry(&f.place).or_default().push(f));
+    read.listed(Some(ty)).for_each(|f| places.entry(&f.place).or_default().push(f));
+    if let Some(known) = one.known.as_ref().filter(|_| library == "crate") {
+        // Of the library's own unit tests.
+        writeln!(text, "#[cfg(test)]\n{}pub mod known;", place(known)).unwrap();
+    }
     for (within, nodes) in places {
         if !within.is_empty() {
             writeln!(text, "pub mod {within} {{").unwrap();
         }
-        for f in nodes {
-            let is = format!("{}{}", if within.is_empty() { "" } else { "super::" }, camel(ty));
-            writeln!(text, "{}pub mod {};", place(&f.code), f.name).unwrap();
-            writeln!(text, "/// The declaration of the node `{}`: its code's, with what its JSON says.", f.name).unwrap();
-            let is = format!("is: Some(std::any::TypeId::of::<{is}<'static>>())");
-            let (name, facts) = (&f.name, facts(read, f, library));
-            writeln!(text, "pub fn {name}() -> mr_core::Node {{\n    mr_core::Node {{ {is}, {facts}..mr_core::unsaid({name}::node()) }}\n}}").unwrap();
-        }
+        nodes.iter().for_each(|f| text.push_str(&one_module(read, f, library)));
         if !within.is_empty() {
             text.push_str("}\n");
         }
     }
     text + "}\n"
+}
+
+/// The module of the node `f` and the function giving its declaration.
+fn one_module(read: &Read, f: &Found, library: &str) -> String {
+    let (name, facts) = (&f.name, facts(read, f, library));
+    let is = format!("{}{}", if f.place.is_empty() { "" } else { "super::" }, camel(&f.ty));
+    format!(
+        "#[path = {:?}]\npub mod {name};\n\
+         /// The declaration of the node `{name}`: its code's, with what its JSON says.\n\
+         pub fn {name}() -> mr_core::Node {{\n    \
+         mr_core::Node {{ is: Some(std::any::TypeId::of::<{is}<'static>>()), {facts}..mr_core::unsaid({name}::node()) }}\n}}\n",
+        f.code.display().to_string()
+    )
+}
+
+/// What checks the nodes of `read` and the edge types beside them at `root`, as Rust: the module
+/// `nodes`, over that of the crate `of` declaring them, with their known answers, their cases of
+/// their own and the probes, each in the module of its node; the module `edges` likewise, with what
+/// feeds each type and what is planted beside it; and `fn checked(Bench) -> Bench`, which puts all of
+/// it on a library having the nodes, the probes added to it. In the crate's own unit tests (`of` is
+/// `crate`) what several known answers share is the crate's module, and nothing is planted.
+pub fn checking(read: &Read, root: &Path, of: &str) -> String {
+    let own = of == "crate";
+    let library = if own { "crate" } else { "mr_parts" };
+    let (mut text, mut puts, mut probes) = (format!("pub mod nodes {{\npub use {of}::nodes::*;\n"), String::new(), String::new());
+    let file = |path: &Path, name: &str| format!("#[path = {:?}]\npub mod {name};\n", path.display().to_string());
+    for (ty, one) in &read.types {
+        let mut places: BTreeMap<&str, String> = BTreeMap::new();
+        if let Some(known) = one.known.as_ref().filter(|_| !own) {
+            places.entry("").or_default().push_str(&file(known, "known"));
+        }
+        for f in read.nodes(Some(ty)) {
+            let at = declared(f);
+            // A node of one file has none of its own.
+            let beside = |name: &str| Some(f.code.with_file_name(name)).filter(|p| f.code.ends_with("mod.rs") && p.is_file());
+            let mut within = String::new();
+            if let Some(known) = beside("known.rs") {
+                within += &file(&known, "known");
+                writeln!(puts, "    on = on.knowing({:?}, nodes::{at}::known::answers);", f.name).unwrap();
+            }
+            if let Some(cases) = beside("own_cases.rs") {
+                within += &file(&cases, "own_cases");
+                writeln!(puts, "    on = on.owning({:?}, nodes::{at}::own_cases::cases());", f.name).unwrap();
+            }
+            let place = places.entry(&f.place);
+            if f.place == code::PROBES {
+                place.or_default().push_str(&one_module(read, f, library));
+                writeln!(probes, "        ({:?}, mr_core::node_maker(nodes::{at})),", f.name).unwrap();
+            } else if !within.is_empty() {
+                write!(place.or_default(), "pub mod {} {{\npub use {of}::nodes::{at}::*;\n{within}}}\n", f.name).unwrap();
+            }
+        }
+        if places.is_empty() {
+            continue;
+        }
+        writeln!(text, "pub mod {ty} {{\npub use {of}::nodes::{ty}::*;").unwrap();
+        for (place, inner) in places {
+            match place {
+                "" => text += &inner,
+                code::PROBES => write!(text, "pub mod {place} {{\n{inner}}}\n").unwrap(),
+                _ => write!(text, "pub mod {place} {{\npub use {of}::nodes::{ty}::{place}::*;\n{inner}}}\n").unwrap(),
+            }
+        }
+        text += "}\n";
+    }
+    text += "}\n";
+    let edges = root.join("edges");
+    let types = code::names(&edges, |p| p.join("mod.rs").is_file());
+    if !types.is_empty() {
+        write!(text, "pub mod edges {{\npub use {of}::edges::*;\n").unwrap();
+    }
+    for ty in &types {
+        let of_it = ["known", "fed", "planted"].into_iter().filter(|name| !own || *name == "fed");
+        let files: Vec<_> = of_it.map(|name| (name, edges.join(ty).join(format!("{name}.rs")))).filter(|(_, p)| p.is_file()).collect();
+        if files.is_empty() {
+            continue;
+        }
+        let within: String = files.iter().map(|(name, path)| file(path, name)).collect();
+        write!(text, "pub mod {ty} {{\npub use {of}::edges::{ty}::*;\n{within}}}\n").unwrap();
+        if files.iter().any(|(name, _)| *name == "fed") {
+            writeln!(puts, "    on = edges::{ty}::fed::fed().iter().fold(on, |on, (port, by)| on.feeding(port, by));").unwrap();
+        }
+    }
+    if !types.is_empty() {
+        text += "}\n";
+    }
+    text + &format!(
+        "/// `on`, a library having the nodes checked here, with what checks them.\n\
+         pub fn checked(mut on: mr_core::scoring::Bench) -> mr_core::scoring::Bench {{\n    \
+         let probes: Vec<(&'static str, mr_core::MakeNode)> = vec![\n{probes}    ];\n    \
+         on.nodes_mut().extend(probes);\n    on.nodes_mut().sort_by_key(|(name, _)| *name);\n\
+         {puts}    on\n}}\n"
+    )
 }
 
 /// What the JSON of the node `f` says, as the fields of its declaration.
@@ -514,6 +630,18 @@ pub fn beside(source: &Path, library: &Path, out: &Path) {
     if fs::read_to_string(&to).ok().as_deref() != Some(text.as_str()) {
         fs::write(&to, text).unwrap();
     }
+}
+
+/// Of the build of a program checking the renderer source `source`: what checks the nodes laid out
+/// beside it ([`checking`]), over a module of them of its own (`laid`), written into `out` as
+/// `checks.rs` for the program to include in its module `checks`.
+pub fn beside_checked(source: &Path, library: &Path, out: &Path) {
+    let root = source.with_extension("");
+    let read = Read::of(&root, Some(library));
+    held(&read);
+    let laid: String = read.types.keys().map(|ty| module(&read, ty, "mr_parts")).collect();
+    let text = format!("#[allow(dead_code)]\nmod laid {{\npub mod nodes {{\n{laid}}}\n}}\n");
+    fs::write(out.join("checks.rs"), text + &checking(&read, &root, "crate::checks::laid")).unwrap();
 }
 
 /// Ends the build where `read` found an error, saying every one.

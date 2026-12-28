@@ -11,7 +11,7 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 
-use mr_core::scoring::{Sampling, Score, check};
+use mr_core::scoring::{Bench, Sampling, Score, check};
 use mr_core::known::{Expect, KnownRun, Known, given};
 use mr_core::pipeline::{Part as _, Settings, Pipeline};
 use mr_core::{
@@ -56,17 +56,17 @@ const REFERENCE: &[(&str, &str)] = &[("is", "reference")];
 const NONE: &[(&str, &str)] = &[];
 
 fn list(name: &'static str) -> Port {
-    mr_parts::planted::list(name, mr_parts::planted::apis(&mr_parts::library())).generators(&["listed"])
+    mr_testing::planted::list(name, mr_testing::planted::apis(&mr_parts::library()))
 }
 
 /// A port of a count, an edge type of its own.
 fn count(name: &'static str) -> Port {
     let stored = mr_core::Stored::new(1, |v: &mr_core::Value| vec![*v.downcast_ref::<u32>().expect("a count")], |w: &[u32], _, _| Box::new(w[0]));
-    Port::of::<u32>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).nothing_back().stored(stored).generators(&["counted"])
+    Port::of::<u32>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).nothing_back().stored(stored)
 }
 
 fn native() -> Vec<&'static str> {
-    vec![mr_parts::planted::apis(&mr_parts::library()).0]
+    vec![mr_testing::planted::apis(&mr_parts::library()).0]
 }
 
 /// Two words, the first its knob `seed`, another each run where `moves`.
@@ -138,25 +138,25 @@ mr_core::roles! { in { first, second, last, fourth, third } out { words, count, 
 
 mr_core::parts! { Planted { Words = "listed", Reusing = "reusing", Whole = "whole", Bare = "bare" } }
 
+/// What a node doing `does` with its inputs gives, worked by hand.
+fn sums(does: &[Does]) -> Vec<Known> {
+    let answer = |name, by: u32| {
+        let words: Vec<u32> = (0..does.len() as u32).map(|i| by * 10u32.pow(i)).collect();
+        let sum = words.iter().zip(does).filter(|(_, does)| **does == Adds).map(|(w, _)| *w).sum::<u32>();
+        Known { name, at: vec![], runs: vec![KnownRun { inputs: words.iter().map(|w| given(vec![*w])).collect(), expect: vec![Some(Expect::stored(vec![sum]))] }] }
+    };
+    vec![answer("ones", 1), answer("threes", 3)]
+}
+
 /// A node stating `meta`, having `inputs`.
 fn adding(meta: &'static [(&'static str, &'static str)], inputs: Vec<(Port, Does)>) -> Node {
-    let added: Vec<bool> = inputs.iter().map(|(_, does)| *does == Adds).collect();
     let adds: Vec<PortRole> = inputs.iter().filter(|(_, does)| *does == Adds).map(|(p, _)| p.role()).collect();
     let reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
-    let known = move || {
-        let answer = |name, by: u32| {
-            let words: Vec<u32> = (0..added.len() as u32).map(|i| by * 10u32.pow(i)).collect();
-            let sum = words.iter().zip(&added).filter(|(_, adds)| **adds).map(|(w, _)| *w).sum::<u32>();
-            Known { name, at: vec![], runs: vec![KnownRun { inputs: words.iter().map(|w| given(vec![*w])).collect(), expect: vec![Some(Expect::stored(vec![sum]))] }] }
-        };
-        vec![answer("ones", 1), answer("threes", 3)]
-    };
     Node {
         inputs: inputs.into_iter().map(|(p, _)| p).collect(),
         outputs: vec![list("sum")],
         functions: vec![FnDecl { reads, writes: vec![Out::sum.write(mr_core::Out::One)], apis: native(), ..FnDecl::new("add", Domain::Once) }],
         meta,
-        known: if meta == REFERENCE { mr_core::known_maker(known) } else { mr_core::known_maker(mr_core::known::none) },
         doc: "Planted: a sum.",
         ..Node::new(mr_core::instance_maker(move |_| Box::new(Adding(adds.clone()))))
     }
@@ -201,15 +201,15 @@ fn reusing(reused: Arc<AtomicU32>) -> Node {
     c
 }
 
-fn library(nodes: Vec<(&'static str, mr_core::MakeNode)>) -> Library {
-    let mut lib = mr_parts::library();
+fn library(nodes: Vec<(&'static str, mr_core::MakeNode)>) -> Bench {
+    let mut lib = mr_testing::library();
     lib.types_mut().extend([("planted_adds", adds::node_type as mr_core::MakeNodeType), ("planted_listed", words::node_type), ("planted_counted", counts::node_type)]);
     lib.nodes_mut().extend([
         (Planted::Words.name(), node_of::<words::Listed<'static>>(listed)),
         ("counted", node_of::<counts::Counted<'static>>(counted)),
     ]);
     lib.nodes_mut().extend(nodes);
-    lib
+    lib.feeding(&list("words"), &["listed"]).feeding(&count("count"), &["counted"])
 }
 
 fn of_type(make: impl Fn() -> Node + Send + Sync + 'static) -> mr_core::MakeNode {
@@ -443,9 +443,10 @@ fn a_node_lacking_an_output_that_is_read_is_refused_by_it_and_its_readers() {
     CompiledPipeline::compile(&unread, &lib).unwrap_or_else(|e| panic!("{e:?}"));
 }
 
-fn checked(reference: fn() -> Node, technique: mr_core::MakeNode) -> Score {
+/// The one score of `technique` against `reference`, which gives what `known` says.
+fn checked(reference: fn() -> Node, known: impl Fn() -> Vec<Known> + Send + Sync + 'static, technique: mr_core::MakeNode) -> Score {
     let compared = mr_core::node_maker(move || Node { tested: Some("adds_reference"), ..technique() });
-    let lib = library(vec![("adds_reference", of_type(reference)), ("technique", compared)]);
+    let lib = library(vec![("adds_reference", of_type(reference)), ("technique", compared)]).knowing("adds_reference", known);
     let scores = check(&lib, "technique", &Sampling { seeds: vec![1, 2], runs: 2, ways: Sampling::WAYS });
     let [score] = &scores[..] else { panic!("{} scores", scores.len()) };
     score.clone()
@@ -480,27 +481,27 @@ fn an_input_its_reference_lacks_is_fed_and_one_its_reference_requires_is_had() {
     fn more(meta: &'static [(&'static str, &'static str)], does: Does) -> Node {
         adding(meta, vec![(list("first"), Adds), (list("second"), Adds), (list("third"), does)])
     }
-    let plainly = || of_type(|| Node { known: mr_core::known_maker(mr_core::known::none), meta: NONE, ..plain() });
+    let plainly = || of_type(|| Node { meta: NONE, ..plain() });
     for (does, share) in [(Reads, 1.0), (Adds, 0.0)] {
-        let s = checked(plain, of_type(move || more(NONE, does)));
+        let s = checked(plain, || sums(&[Adds; 2]), of_type(move || more(NONE, does)));
         assert_eq!(fraction(&s), share, "{s}");
         marked(&s, Some("input `third` (its reference has none of that role)"));
     }
-    marked(&checked(plain, plainly()), None);
+    marked(&checked(plain, || sums(&[Adds; 2]), plainly()), None);
     let words = list("third").category_name();
     let other_type = format!("a list of {words}");
     let other = || adding(NONE, vec![(list("first"), Adds), (list("second"), Adds), (list("third").list(), Reads)]);
     for (technique, has) in [(plainly(), "none of that role".to_string()), (of_type(other), format!("one of `{other_type}` there"))] {
-        let s = checked(|| more(REFERENCE, Reads), technique);
+        let s = checked(|| more(REFERENCE, Reads), || sums(&[Adds, Adds, Reads]), technique);
         let why = &s.outcome.as_ref().expect_err("refused").why;
         assert_eq!(why, &format!("node `technique` of node type `planted_adds` names as its reference `adds_reference`, which requires the input `third` (`{words}`), where the node has {has}"));
     }
     let spared = || adding(REFERENCE, vec![(list("first"), Adds), (list("second"), Adds), (list("third").optional(), Adds)]);
-    let s = checked(spared, plainly());
+    let s = checked(spared, || sums(&[Adds; 3]), plainly());
     assert_eq!(fraction(&s), 1.0);
     marked(&s, None);
-    marked(&checked(spared, of_type(|| more(NONE, Adds))), None);
-    let s = checked(spared, of_type(other));
+    marked(&checked(spared, || sums(&[Adds; 3]), of_type(|| more(NONE, Adds))), None);
+    let s = checked(spared, || sums(&[Adds; 3]), of_type(other));
     assert_eq!(fraction(&s), 1.0, "each is fed its own: {s}");
     marked(&s, Some(&format!("input `third` (`{other_type}` here, `{words}` in its reference)")));
 }
@@ -527,22 +528,22 @@ fn an_output_no_reference_gives_is_compared_with_nothing_and_said() {
         c.outputs.push(list("next"));
         c.functions[0].writes.push(Write::Output { port: 1, how: mr_core::Out::One });
         c.new = mr_core::instance_maker(|_| Box::new(Both));
-        c.known = mr_core::known_maker(|| {
-            let answer = |name, a: u32, b: u32| {
-                let expect = vec![Some(Expect::stored(vec![a + b])), Some(Expect::stored(vec![a, b, 0]))];
-                Known { name, at: vec![], runs: vec![KnownRun { inputs: vec![given(vec![a]), given(vec![b])], expect }] }
-            };
-            vec![answer("one and two", 1, 2), answer("five and three", 5, 3)]
-        });
         c
+    }
+    fn given_too() -> Vec<Known> {
+        let answer = |name, a: u32, b: u32| {
+            let expect = vec![Some(Expect::stored(vec![a + b])), Some(Expect::stored(vec![a, b, 0]))];
+            Known { name, at: vec![], runs: vec![KnownRun { inputs: vec![given(vec![a]), given(vec![b])], expect }] }
+        };
+        vec![answer("one and two", 1, 2), answer("five and three", 5, 3)]
     }
     let technique = || of_type(|| reusing(Arc::default()));
     let outputs = |s: &Score| s.outcome.as_ref().unwrap().outputs.iter().map(|o| o.output.clone()).collect::<Vec<_>>();
-    let s = checked(reference, technique());
+    let s = checked(reference, || sums(&[Adds; 2]), technique());
     assert_eq!((fraction(&s), outputs(&s)), (1.0, vec!["sum".to_string()]), "{s}");
     let last = "input `last` (its reference has none of that role)";
     marked(&s, Some(&format!("{last}, output `next` (compared with nothing: its reference has none of that role)")));
-    let s = checked(giving, technique());
+    let s = checked(giving, given_too, technique());
     assert_eq!(outputs(&s), vec!["sum".to_string(), "next".to_string()], "{s}");
     assert!(fraction(&s) < 1.0 && !s.to_string().contains("compared with nothing"), "the third word differs: {s}");
 }

@@ -10,7 +10,7 @@ use mr_core::{
     Access, Node, DynInstance, FnDecl, BuiltPipeline, InputRole, KnobDecl, Knobs, Library,
     Options, Port, CompiledPipeline, Read, Why,
 };
-use mr_parts::planted;
+use mr_testing::planted;
 use mr_testing::{built, placed};
 use mr_core::pipeline::Part as _;
 
@@ -26,7 +26,7 @@ mr_core::parts! {
 const SIZE: [u32; 2] = [16, 12];
 
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 /// A list of words over the image, one `u32` per element.

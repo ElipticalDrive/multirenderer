@@ -404,8 +404,6 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
     body += fact("its knobs, each with its default, range and meaning") + "        knobs: vec![],\n"
     if texts:
         body += f"        code: vec![{', '.join(f'({chr(34)}{a}{chr(34)}, {a.upper()})' for a in texts)}],\n"
-    if not contract:
-        body += '        known: mr_core::known_maker(known::answers),\n'
     if contract and contract.cases:
         body += "        cases: mr_core::Cases {\n            keeps: vec![\n"
         for c in contract.cases:
@@ -427,7 +425,7 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
     says["procedure"] = f"../{procedure}" if known_too else procedure
     files = {f"{at}.json": json.dumps(says, indent=2) + "\n",
              f"{at}/mod.rs" if known_too else f"{at}.rs": head("the module doc below: how it does it, and what holds of it", "what this node does")
-             + ("mod known;\n\n" if known_too else "") + uses + f"use {home}{roles};\nuse mr_core::{core};\n\n"
+             + uses + f"use {home}{roles};\nuse mr_core::{core};\n\n"
              + body.replace("{home}", home)}
     if known_too:
         def case(said, whole):

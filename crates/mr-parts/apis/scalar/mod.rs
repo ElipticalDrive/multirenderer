@@ -5,7 +5,8 @@
 //! Code compiled together. A function whose reads are fused is built: Rust source calling the
 //! nodes' own element functions, written for the group and compiled by `rustc` (the one
 //! those libraries were built with) into a library linked against the very `mr_core` and `mr_parts`
-//! libraries the process has loaded, then loaded into it. Built once per source and cached
+//! libraries the process has loaded, and against each other library it has loaded that the source
+//! names ([`linked`]: nodes may lie in one of their own), then loaded into it. Built once per source and cached
 //! next to those libraries (`mr-builds/`, a directory per key of the toolchain), keyed by the
 //! source, rustc's version, the libraries' contents and, for a build for the machine
 //! ([`Plan::for_machine`]: compiled with `-C target-cpu=native`), what that names here; the key
@@ -95,7 +96,7 @@ use std::env::consts::DLL_EXTENSION;
 use std::fmt::Write as _;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use mr_core::{
     Access, ApiDecl, ApiFacts, BUILDS_LIMIT, Backend, Bind, Built, Cache, Combine, Domain, DynInstance, Group, Invalid, Io,
@@ -851,6 +852,63 @@ fn toolchain() -> Result<&'static Toolchain, String> {
     .map_err(Clone::clone)
 }
 
+/// A library besides the core's and that of parts that the source of a build names, and the hash of its
+/// path and contents.
+struct Linked {
+    name: String,
+    lib: Running,
+    key: u64,
+}
+
+/// The crates the source `text` names, each once: what a path in it begins with.
+fn crates_named(text: &str) -> Vec<&str> {
+    let mut named: Vec<&str> = vec![];
+    for (at, _) in text.match_indices("::") {
+        let before = &text[..at];
+        let name = &before[before.rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(0, |k| k + 1)..];
+        // Not one within a path; one `::` stands before begins a path all the same.
+        let rest = before[..before.len() - name.len()].strip_suffix("::");
+        let within = rest.is_some_and(|r| r.ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '>'));
+        if !name.is_empty() && !within && !named.contains(&name) {
+            named.push(name);
+        }
+    }
+    named
+}
+
+/// The libraries besides the core's and that of parts whose code the source `text` calls: those of the
+/// crates it names that this process runs.
+fn linked(text: &str) -> Result<Vec<Arc<Linked>>, String> {
+    static FOUND: Mutex<Vec<Arc<Linked>>> = Mutex::new(vec![]);
+    let mut found = FOUND.lock().unwrap();
+    let mut all = vec![];
+    for name in crates_named(text).into_iter().filter(|n| !["mr_core", "mr_parts"].contains(n)) {
+        if let Some(known) = found.iter().find(|l| l.name == name) {
+            all.push(known.clone());
+        } else if let Ok(lib) = running(name) {
+            lib.unchanged()?;
+            let mut h = DefaultHasher::new();
+            lib.path.hash(&mut h);
+            std::fs::read(&lib.path).map_err(|e| format!("{}: {e}", lib.path.display()))?.hash(&mut h);
+            lib.unchanged()?;
+            found.push(Arc::new(Linked { name: name.into(), lib, key: h.finish() }));
+            all.extend(found.last().cloned());
+        }
+    }
+    Ok(all)
+}
+
+/// Has the compiler `cmd` runs find the crates of `t` and `linked`, and what they were built with.
+fn finding(cmd: &mut std::process::Command, t: &Toolchain, linked: &[Arc<Linked>]) {
+    for d in &t.deps {
+        cmd.arg("-L").arg(format!("dependency={}", d.display()));
+    }
+    let own = [("mr_core", &t.core), ("mr_parts", &t.parts)];
+    for (name, lib) in own.into_iter().chain(linked.iter().map(|l| (l.name.as_str(), &l.lib))) {
+        cmd.arg("--extern").arg(format!("{name}={}", lib.path.display()));
+    }
+}
+
 /// What a build for this machine is made for, as `rustc` says: the processor it takes
 /// `native` for and the target features that gives. Part of such a build's key, so a cache
 /// carried to another machine is not used there.
@@ -937,8 +995,10 @@ fn build_and_load(text: &str, for_machine: bool, of: &str, caches: &[Cache]) -> 
 
 fn build_and_load_untallied(text: &str, for_machine: bool, of: &str, caches: &[Cache]) -> Result<(Entry, Origin), String> {
     let t = toolchain()?;
+    let linked = linked(text)?;
     let mut h = DefaultHasher::new();
     t.key.hash(&mut h);
+    linked.iter().for_each(|l| l.key.hash(&mut h));
     text.hash(&mut h);
     for_machine.hash(&mut h);
     if for_machine {
@@ -951,6 +1011,7 @@ fn build_and_load_untallied(text: &str, for_machine: bool, of: &str, caches: &[C
     }
     t.core.unchanged()?;
     t.parts.unchanged()?;
+    linked.iter().try_for_each(|l| l.lib.unchanged())?;
     let root = builds_root(&t.parts.path);
     let dir = root.join(format!("{:016x}", t.key));
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -971,7 +1032,7 @@ fn build_and_load_untallied(text: &str, for_machine: bool, of: &str, caches: &[C
         }
     };
     let limit = kept_limit(BUILDS_LIMIT)?;
-    let made = mr_core::tally::time("scalar.rustc", Some(key), || compile(t, text, for_machine, &lib, key))?;
+    let made = mr_core::tally::time("scalar.rustc", Some(key), || compile(t, &linked, text, for_machine, &lib, key))?;
     let entry = {
         let mut loaded = LOADED.lock().unwrap();
         // Loaded before it takes its place, so a build in the cache is one that loads.
@@ -1020,7 +1081,7 @@ fn prune(root: &Path, kept: &Path) {
 /// `lib`, to be renamed into place there when done, so builds running at once never see each other's
 /// halves. The libraries it is built against are looked at again once the compiler is done: of one
 /// replaced meanwhile it may have read either file, so what it made is not used.
-fn compile(t: &Toolchain, text: &str, for_machine: bool, lib: &Path, key: u64) -> Result<PathBuf, String> {
+fn compile(t: &Toolchain, linked: &[Arc<Linked>], text: &str, for_machine: bool, lib: &Path, key: u64) -> Result<PathBuf, String> {
     let tmp = beside(lib);
     let src = tmp.with_extension("rs");
     let full = format!("{text}\n#[unsafe(no_mangle)]\npub static mr_built_key: u64 = 0x{key:016x};\n");
@@ -1031,14 +1092,8 @@ fn compile(t: &Toolchain, text: &str, for_machine: bool, lib: &Path, key: u64) -
     if for_machine {
         cmd.args(["-C", "target-cpu=native"]);
     }
-    for d in &t.deps {
-        cmd.arg("-L").arg(format!("dependency={}", d.display()));
-    }
-    cmd.arg("--extern")
-        .arg(format!("mr_core={}", t.core.path.display()))
-        .arg("--extern")
-        .arg(format!("mr_parts={}", t.parts.path.display()))
-        .arg("-o")
+    finding(&mut cmd, t, linked);
+    cmd.arg("-o")
         .arg(&tmp)
         .arg(&src);
     let out = cmd.output().map_err(|e| unstarted(t.rustc, &e))?;
@@ -1050,7 +1105,7 @@ fn compile(t: &Toolchain, text: &str, for_machine: bool, lib: &Path, key: u64) -
             let _ = std::fs::remove_file(&path);
         }
     }
-    let unchanged = t.core.unchanged().and_then(|()| t.parts.unchanged());
+    let unchanged = [&t.core, &t.parts].into_iter().chain(linked.iter().map(|l| &l.lib)).try_for_each(Running::unchanged);
     if unchanged.is_err() || !out.status.success() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -1246,6 +1301,10 @@ fn type_checked(units: &[(String, String)]) -> Vec<(String, String)> {
         text.push_str(&source.replace("#[unsafe(no_mangle)]\n", ""));
         text.push_str("}\n");
     }
+    let linked = match linked(&text) {
+        Ok(linked) => linked,
+        Err(e) => return vec![("toolchain".into(), e)],
+    };
     // Its own place per call: calls run at once (tests of one process) must not share a file.
     static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1258,14 +1317,8 @@ fn type_checked(units: &[(String, String)]) -> Vec<(String, String)> {
     let mut cmd = std::process::Command::new(t.rustc);
     cmd.args(["--edition", "2024", "--crate-type", "lib", "--crate-name", "mr_checked", "--emit=metadata"])
         .args(["-A", "non_upper_case_globals", "-A", "warnings", "--error-format=short"]);
-    for d in &t.deps {
-        cmd.arg("-L").arg(format!("dependency={}", d.display()));
-    }
-    cmd.arg("--extern")
-        .arg(format!("mr_core={}", t.core.path.display()))
-        .arg("--extern")
-        .arg(format!("mr_parts={}", t.parts.path.display()))
-        .arg("--out-dir")
+    finding(&mut cmd, t, &linked);
+    cmd.arg("--out-dir")
         .arg(&dir)
         .arg(&src);
     let out = cmd.output();

@@ -1,7 +1,7 @@
 //! That the checks ask hits at both ends of a ray (where it is asked from and up to, both
 //! counting): every reference giving a ray query, found by its type, planted as a technique leaving
 //! one end out.
-use crate::planted::around;
+use crate::around::around;
 use crate::reach::Reach;
 use mr_core::scoring::{Sampling, check};
 use mr_core::{Cases, Node, Knobs, Meaning, Ray};
@@ -39,7 +39,6 @@ fn planted(reference: Node, out: LeavesOut) -> Node {
         meta: &[],
         tested: reference.listed,
         knobs: vec![],
-        known: mr_core::known_maker(mr_core::known::none),
         cases: Cases::default(),
         code: vec![],
         ..reference
@@ -49,7 +48,7 @@ fn planted(reference: Node, out: LeavesOut) -> Node {
 /// The elements told apart from the reference's where the rays asked touch, and all compared
 /// there, of `reference` leaving out `out`.
 fn wrong(name: &str, reference: &Node, out: LeavesOut) -> (usize, usize) {
-    let mut lib = crate::library();
+    let mut lib = crate::checks::library();
     let reference = reference.clone();
     lib.nodes_mut().push(("planted_short", mr_core::node_maker(move || planted(reference.clone(), out))));
     let (mut wrong, mut all) = (0, 0);

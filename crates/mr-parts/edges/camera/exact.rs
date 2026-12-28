@@ -1,10 +1,7 @@
 //! What the references of cameras share, written once for them to draw on: vectors in `f64`
 //! ([`sub`], [`dot`], [`cross`], [`unit`]), a camera's axes aimed from the eye at the target with y up
-//! ([`aimed`]), and the known answer of rays asked at pixels ([`rays`]).
-use super::Camera;
+//! ([`aimed`]).
 pub use crate::through::{V, cross, dot, sub};
-use mr_core::Ray;
-use mr_core::known::Expect;
 
 pub fn unit(a: V) -> V {
     let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
@@ -25,20 +22,4 @@ pub(crate) fn aimed(eye: [f32; 3], target: [f32; 3]) -> Axes {
     let forward = unit(sub(target.map(f64::from), eye));
     let right = unit(cross(forward, [0.0, 1.0, 0.0]));
     Axes { eye, forward, right, up: cross(right, forward) }
-}
-
-/// Rays asked of the camera at pixels of an image `screen`, each within a millionth of what it
-/// must be.
-pub fn rays(asked: Vec<([u32; 2], Ray)>, screen: [u32; 2]) -> Expect {
-    Expect::asked::<super::Value>(move |cam| {
-        let mut wrong = vec![];
-        for (px, want) in &asked {
-            let got = cam.ray(*px, screen);
-            let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(&b).all(|(x, y)| (x - y).abs() <= 1e-6);
-            if !near(got.origin, want.origin) || !near(got.dir, want.dir) {
-                wrong.push(format!("pixel {px:?}: {got:?}, not {want:?}"));
-            }
-        }
-        wrong
-    })
 }

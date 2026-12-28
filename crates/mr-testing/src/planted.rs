@@ -1,97 +1,20 @@
-//! Shapes planted by this crate's tests (`tests/shapes.rs`, `tests/rounds.rs`), compiled into the library only
-//! with the feature `planted` (the crate's own tests turn it on), so that code the scalar API
-//! builds can call them as it calls parts' code; a time limit of a test ([`within`]); and a node
-//! instance around another ([`around`]). Not parts: no directory, in no list of the library; the
-//! tests declare the nodes around these node instance objects.
+//! Shapes planted by the tests (the library's `shapes`, `rounds` and others): here, in a library of
+//! their own beside the one of the parts, code the scalar API builds can call them as it calls
+//! parts' code; and a time limit of a test ([`within`]). Not parts: no directory, in no list of the
+//! library; the tests declare the nodes around these node instance objects.
 // The scalar convention passes the carried value (`&Vec<u32>`) and one argument per read and write.
 #![allow(clippy::ptr_arg, clippy::too_many_arguments)]
 
 use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
+pub use crate::around::around;
+
 use mr_core::{
-    ApiType, Combined, DynInstance, Emitted, GridSize, InputRole, Io, Knobs, Nearest, OutputRole, Port, Splitting, Stored, Unique, Value,
+    ApiType, Combined, DynInstance, Emitted, InputRole, Io, Nearest, OutputRole, Port, Stored, Unique, Value,
 };
 
 mr_core::roles! { in { v, b, m, colour, size } out { v, lo, hi, big, total, out, odd, u1, u2, near, colour, size, count, tint, pair, weight } }
-
-/// [`around`].
-struct Around<F> {
-    inner: Box<dyn DynInstance>,
-    call: F,
-}
-
-// A method the trait gives a default is forwarded too: left out, the node inside would lose it
-// in silence.
-#[deny(clippy::missing_trait_methods)]
-impl<F: FnMut(&mut dyn DynInstance, usize, &mut Io) + Send + 'static> DynInstance for Around<F> {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        (self.call)(&mut *self.inner, function, io);
-    }
-    fn coded(&mut self) -> &mut dyn std::any::Any {
-        self.inner.coded()
-    }
-    fn extents(&self) -> Vec<Option<[u32; 2]>> {
-        self.inner.extents()
-    }
-    fn number(&self) -> Option<(u64, u64)> {
-        self.inner.number()
-    }
-    fn read_over(&self, input: usize) -> Option<GridSize> {
-        self.inner.read_over(input)
-    }
-    fn hands_on(&self) -> bool {
-        self.inner.hands_on()
-    }
-    fn joins(&self) -> Option<&Splitting> {
-        self.inner.joins()
-    }
-    fn splits(&self) -> Option<&Splitting> {
-        self.inner.splits()
-    }
-    fn set_knobs(&mut self, knobs: &Knobs) {
-        self.inner.set_knobs(knobs);
-    }
-    fn goes_on_untold(&mut self) {
-        self.inner.goes_on_untold();
-    }
-    fn words_version(&self) -> u64 {
-        self.inner.words_version()
-    }
-    fn words(&self) -> Vec<Vec<u32>> {
-        self.inner.words()
-    }
-    fn words_since(&self, since: u64) -> Vec<Option<Vec<u32>>> {
-        self.inner.words_since(since)
-    }
-    fn grow(&mut self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<Vec<Vec<u32>>> {
-        self.inner.grow(read)
-    }
-    fn grow_reads(&self) -> Vec<usize> {
-        self.inner.grow_reads()
-    }
-    fn refusal_reads(&self) -> Vec<usize> {
-        self.inner.refusal_reads()
-    }
-    fn refused(&self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<String> {
-        self.inner.refused(read)
-    }
-    fn takes_words(&self) -> bool {
-        self.inner.takes_words()
-    }
-    fn take_words(&mut self, words: Vec<Vec<u32>>) {
-        self.inner.take_words(words);
-    }
-    fn begin_anew(&mut self) -> Result<(), String> {
-        self.inner.begin_anew()
-    }
-}
-
-/// A node whose calls are `call`, given the node instance `inner`, the function called and what the
-/// call sees; everything else asked of it is asked of `inner`.
-pub fn around(inner: Box<dyn DynInstance>, call: impl FnMut(&mut dyn DynInstance, usize, &mut Io) + Send + 'static) -> Box<dyn DynInstance> {
-    Box::new(Around { inner, call })
-}
 
 /// Runs `test` on a thread of its own and fails with what it fails with, or, where it takes
 /// longer than `limit`, at that: a wait within one of its runs that no check between two runs
@@ -1288,16 +1211,32 @@ pub mod once {
     }
 
     /// What an edge of the table type carries.
-    pub type Value = Arc<dyn Pick + Send + Sync>;
+    #[derive(Clone)]
+    pub struct Value(Arc<dyn Pick + Send + Sync>);
 
-    impl<T: Pick + ?Sized> Pick for &T {
-        #[inline]
-        fn pick(&self, k: u32) -> u32 {
-            (**self).pick(k)
+    impl Value {
+        /// The value of provider `of`, its calls counted in `io`'s pipeline.
+        pub fn of(of: impl Pick + Send + Sync + 'static, io: &Io) -> Value {
+            Value(indirect::shared(of, io.open_calls()))
         }
     }
 
-    impl<T: Pick + ?Sized> Pick for Arc<T> {
+    impl std::ops::Deref for Value {
+        type Target = dyn Pick + Send + Sync;
+        #[inline]
+        fn deref(&self) -> &Self::Target {
+            &*self.0
+        }
+    }
+
+    impl Pick for Value {
+        #[inline]
+        fn pick(&self, k: u32) -> u32 {
+            self.0.pick(k)
+        }
+    }
+
+    impl<T: Pick + ?Sized> Pick for &T {
         #[inline]
         fn pick(&self, k: u32) -> u32 {
             (**self).pick(k)
@@ -1314,12 +1253,26 @@ pub mod once {
     /// The carried value as its dynamic code.
     #[inline]
     pub fn open(v: &Value) -> &(dyn Pick + Send + Sync) {
-        &**v
+        &*v.0
     }
 
     pub const OPEN: &str = concat!(module_path!(), "::{open}");
 
-    crate::formed::called!(Value, Pick);
+    // Asked and given as an edge type's value whose functions are called is.
+    impl crate::formed::Taken for Value {
+        type As<'a> = Value;
+        #[inline]
+        fn taken<'a>(_: &'a Io, v: &'a Value) -> Value {
+            v.clone()
+        }
+    }
+
+    impl<T: Pick + Send + Sync + 'static> crate::formed::Given<T, crate::formed::Called> for Value {
+        #[inline]
+        fn made(io: &Io, given: T) -> Value {
+            Value::of(given, io)
+        }
+    }
 
     /// A port of the table type, for code in `api`, a native one.
     pub fn port(role: impl mr_core::Role, api: &'static str) -> mr_core::Port {
@@ -1350,7 +1303,7 @@ pub mod once {
 
     impl DynInstance for Giver {
         fn call(&mut self, _: usize, io: &mut Io) {
-            io.write::<Value>(Out::table, indirect::shared(table(self), io.open_calls()));
+            io.write::<Value>(Out::table, Value::of(table(self), io));
         }
     }
 
@@ -1378,7 +1331,7 @@ pub mod once {
     impl DynInstance for Relay {
         fn call(&mut self, _: usize, io: &mut Io) {
             let p: Value = io.read::<Value>(In::table).clone();
-            io.write::<Value>(Out::table, indirect::shared(twice(self, p), io.open_calls()));
+            io.write::<Value>(Out::table, Value::of(twice(self, p), io));
         }
     }
 
@@ -1510,7 +1463,6 @@ pub mod relay {
     use mr_core::{DynInstance, Io};
 
     use super::once::{Pick, Value};
-    use crate::indirect;
 
     mr_core::roles! { in { b, table } out { out } }
 
@@ -1539,7 +1491,7 @@ pub mod relay {
         fn call(&mut self, _: usize, io: &mut Io) {
             let b: Vec<u32> = io.read::<Vec<u32>>(In::b).clone();
             let p: Value = io.read::<Value>(In::table).clone();
-            io.write::<Value>(Out::out, indirect::shared(relay(self, &b, &*p), io.open_calls()));
+            io.write::<Value>(Out::out, Value::of(relay(self, &b, &*p), io));
         }
     }
 
@@ -2046,7 +1998,6 @@ pub fn elements<T: mr_core::Element>(name: &'static str, (native, device): (&'st
             ..Stored::new(T::WORDS, upload::<T>, download::<T>)
         })
         .code(native, elements::CODE)
-        .generators(T::GENERATORS)
 }
 
 /// Where `sum` puts `v`: index v % 8, as a count v and a weight v / 4.
@@ -2157,9 +2108,10 @@ pub mod changing {
     use std::any::TypeId;
 
     use mr_core::known::{Expect, KnownRun, Known, given};
+    use mr_core::scoring::Bench;
     use mr_core::{
         Access, Node, Departs, Difference, Domain, DynInstance, EdgeOf, FnDecl, InputOf, InputRole,
-        Io, KnobDecl, Library, Loss, MetaField, Mode, NodeType, OutputOf, OutputRole, Port, Read, Shape, Write,
+        Io, KnobDecl, Loss, MetaField, Mode, NodeType, OutputOf, OutputRole, Port, Read, Shape, Write,
     };
 
     use super::{ApiType, PLANTED, apis, elements};
@@ -2220,7 +2172,7 @@ pub mod changing {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Level(pub f32);
 
-    one_word!(Reading, None, |v: u32| v, |w: u32| w, const GENERATORS: &'static [&'static str] = &[SOURCE];);
+    one_word!(Reading, None, |v: u32| v, |w: u32| w);
     one_word!(Level, None, f32::to_bits, f32::from_bits,
         const MEASURE: Option<fn(&Level, &Level) -> Vec<Difference>> = Some(|a, b| {
             let steps = mr_core::math::rounding_steps(a.0, b.0);
@@ -2231,7 +2183,7 @@ pub mod changing {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Amount(pub u32);
 
-    one_word!(Amount, None, |v: u32| v, |w: u32| w, const GENERATORS: &'static [&'static str] = &[AMOUNTS];,
+    one_word!(Amount, None, |v: u32| v, |w: u32| w,
         const MEASURE: Option<fn(&Amount, &Amount) -> Vec<Difference>> = Some(|a, b| {
             if a == b { vec![] } else { vec![Difference { kind: "amount", steps: Some(a.0.abs_diff(b.0).into()) }] }
         }););
@@ -2318,15 +2270,15 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
     const EACH: Shape = Shape::new("each", |words| [words.len() as u32, 1]);
 
     fn readings() -> Port {
-        elements::<Reading>("readings", apis(&crate::library()), "u32")
+        elements::<Reading>("readings", apis(&mr_parts::library()), "u32")
     }
 
     fn levels() -> Port {
-        elements::<Level>("levels", apis(&crate::library()), "f32")
+        elements::<Level>("levels", apis(&mr_parts::library()), "f32")
     }
 
     fn once(name: &'static str, reads: Vec<Read>, writes: Vec<Write>) -> FnDecl {
-        FnDecl { reads, writes, apis: vec![apis(&crate::library()).0], ..FnDecl::new(name, Domain::Once) }
+        FnDecl { reads, writes, apis: vec![apis(&mr_parts::library()).0], ..FnDecl::new(name, Domain::Once) }
     }
 
     /// All of `input`.
@@ -2341,7 +2293,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
 
     /// The generator [`SOURCE`].
     pub fn source() -> Node {
-        Source::node(apis(&crate::library()).0, Node {
+        Source::node(apis(&mr_parts::library()).0, Node {
             outputs: vec![readings()],
             knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which readings", ..Default::default() }],
             meta: &[("is", "generator")],
@@ -2352,20 +2304,21 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
         })
     }
 
-    fn whole() -> Node {
-        let known = || {
-            let one_run = |r: [u32; 3], l: [f32; 3]| KnownRun {
-                inputs: vec![given(r.map(Reading).to_vec())],
-                expect: vec![Some(Expect::stored(l.map(Level).to_vec()))],
-            };
-            let three = |name, r, l| Known { name, at: vec![], runs: vec![one_run(r, l)] };
-            vec![three("quarters", [4, 6, 1], [1.0, 1.5, 0.25]), three("others", [2, 8, 3], [0.5, 2.0, 0.75])]
+    /// The known answers of [`WHOLE`].
+    fn whole_known() -> Vec<Known> {
+        let one_run = |r: [u32; 3], l: [f32; 3]| KnownRun {
+            inputs: vec![given(r.map(Reading).to_vec())],
+            expect: vec![Some(Expect::stored(l.map(Level).to_vec()))],
         };
-        Whole::node(apis(&crate::library()).0, Node {
+        let three = |name, r, l| Known { name, at: vec![], runs: vec![one_run(r, l)] };
+        vec![three("quarters", [4, 6, 1], [1.0, 1.5, 0.25]), three("others", [2, 8, 3], [0.5, 2.0, 0.75])]
+    }
+
+    fn whole() -> Node {
+        Whole::node(apis(&mr_parts::library()).0, Node {
             inputs: vec![readings()],
             outputs: vec![levels()],
             meta: &[("is", "reference")],
-            known: mr_core::known_maker(known),
             doc: "Planted: each reading's level.",
             ..Node::new(mr_core::instance_maker(|_| Box::new(Whole)))
         })
@@ -2373,7 +2326,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
 
     /// The technique [`KEPT`], or with levels `off` by its `code`, stated as `loss`, [`ROUNDED`].
     fn kept(off: u64, code: &'static str, loss: Loss) -> Node {
-        let (native, device) = apis(&crate::library());
+        let (native, device) = apis(&mr_parts::library());
         let take = FnDecl { apis: vec![native, device], ..once("take", vec![all(In::readings)], vec![Write::State]) };
         let give = FnDecl {
             reads: vec![Read::State],
@@ -2432,7 +2385,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
 
     /// The technique [`TIRING`], or [`CALMING`].
     fn timed(tires: bool) -> Node {
-        Timed::node(apis(&crate::library()).0, Node {
+        Timed::node(apis(&mr_parts::library()).0, Node {
             inputs: vec![readings()],
             outputs: vec![levels()],
             tested: Some(WHOLE),
@@ -2464,18 +2417,20 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
         }
     }
 
+    /// The known answers of [`SUMS`].
+    fn sums_known() -> Vec<Known> {
+        let three = |name, r: [u32; 3], last: [u32; 3], sum: [u32; 3]| {
+            let inputs = [r, last].map(|v| given(v.map(Reading).to_vec())).into();
+            Known { name, at: vec![], runs: vec![KnownRun { inputs, expect: vec![Some(Expect::stored(sum.map(Reading).to_vec()))] }] }
+        };
+        vec![three("small", [4, 6, 1], [1, 0, 9], [5, 6, 10]), three("past 2^24", [1, 2, 3], [1 << 24, 0, 1 << 25], [(1 << 24) + 1, 2, (1 << 25) + 3])]
+    }
+
     /// The technique [`SUMMED`], or its reference.
     fn sums(reference: bool) -> Node {
-        let known = || {
-            let three = |name, r: [u32; 3], last: [u32; 3], sum: [u32; 3]| {
-                let inputs = [r, last].map(|v| given(v.map(Reading).to_vec())).into();
-                Known { name, at: vec![], runs: vec![KnownRun { inputs, expect: vec![Some(Expect::stored(sum.map(Reading).to_vec()))] }] }
-            };
-            vec![three("small", [4, 6, 1], [1, 0, 9], [5, 6, 10]), three("past 2^24", [1, 2, 3], [1 << 24, 0, 1 << 25], [(1 << 24) + 1, 2, (1 << 25) + 3])]
-        };
         let mut sums = readings();
         sums.name = "sums";
-        let c = Sums::node(apis(&crate::library()).0, Node {
+        let c = Sums::node(apis(&mr_parts::library()).0, Node {
             inputs: vec![readings(), { let mut last = readings().starts_as(In::readings); last.name = "last"; last }],
             outputs: vec![sums],
             meta: if reference { &[("is", "reference")] } else { &[] },
@@ -2485,11 +2440,11 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
                 mr_core::instance_maker(move |_| Box::new(Sums(if reference { Sums::exact } else { Sums::narrow }))),
             )
         });
-        if reference { Node { known: mr_core::known_maker(known), ..c } } else { Node { loss: Loss::Design, settles: Some(32), ..c } }
+        if reference { c } else { Node { loss: Loss::Design, settles: Some(32), ..c } }
     }
 
     fn amounts(name: &'static str) -> Port {
-        let mut port = elements::<Amount>("amounts", apis(&crate::library()), "u32");
+        let mut port = elements::<Amount>("amounts", apis(&mr_parts::library()), "u32");
         port.name = name;
         port
     }
@@ -2506,7 +2461,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
 
     /// The generator [`AMOUNTS`].
     fn rising() -> Node {
-        Rising::node(apis(&crate::library()).0, Node {
+        Rising::node(apis(&mr_parts::library()).0, Node {
             outputs: vec![amounts("amounts")],
             knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "how many steps high", ..Default::default() }],
             meta: &[("is", "generator")],
@@ -2526,16 +2481,18 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
         }
     }
 
+    /// The known answers of [`NEARED`].
+    fn neared_known() -> Vec<Known> {
+        let two = |name, a: [u32; 2], last: [u32; 2], near: [u32; 2]| {
+            let inputs = [a, last].map(|v| given(v.map(Amount).to_vec())).into();
+            Known { name, at: vec![], runs: vec![KnownRun { inputs, expect: vec![Some(Expect::stored(near.map(Amount).to_vec()))] }] }
+        };
+        vec![two("up", [8, 80], [0, 0], [1, 10]), two("down", [0, 5], [64, 5], [56, 5])]
+    }
+
     /// The technique [`NEARING`], or its reference.
     fn nearing(reference: bool) -> Node {
-        let known = || {
-            let two = |name, a: [u32; 2], last: [u32; 2], near: [u32; 2]| {
-                let inputs = [a, last].map(|v| given(v.map(Amount).to_vec())).into();
-                Known { name, at: vec![], runs: vec![KnownRun { inputs, expect: vec![Some(Expect::stored(near.map(Amount).to_vec()))] }] }
-            };
-            vec![two("up", [8, 80], [0, 0], [1, 10]), two("down", [0, 5], [64, 5], [56, 5])]
-        };
-        let c = Nearing::node(apis(&crate::library()).0, Node {
+        let c = Nearing::node(apis(&mr_parts::library()).0, Node {
             inputs: vec![amounts("amounts"), amounts("last").starts_as(In::amounts)],
             outputs: vec![amounts("near")],
             meta: if reference { &[("is", "reference")] } else { &[] },
@@ -2543,11 +2500,11 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             doc: "Planted: an eighth of the way from its last amounts to those given.",
             ..Node::new(mr_core::instance_maker(|_| Box::new(Nearing)))
         });
-        if reference { Node { known: mr_core::known_maker(known), ..c } } else { Node { settles: Some(8), ..c } }
+        if reference { c } else { Node { settles: Some(8), ..c } }
     }
 
-    /// This crate's library with these node types and nodes, last.
-    pub fn library() -> Library {
+    /// This crate's library with these node types and nodes, last, and what checks them.
+    pub fn library() -> Bench {
         let mut lib = crate::library();
         lib.types_mut().extend([
             ("planted_readings", (|| NodeType {
@@ -2605,7 +2562,11 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             (NEARING, mr_core::node_of::<Nearing>(|| nearing(false))),
             (SUMMED, mr_core::node_of::<Sums>(|| sums(false))),
         ]);
-        lib
+        lib.knowing(WHOLE, whole_known)
+            .knowing(SUMS, sums_known)
+            .knowing(NEARED, neared_known)
+            .feeding(&readings(), &[SOURCE])
+            .feeding(&amounts("amounts"), &[AMOUNTS])
     }
 }
 
@@ -2616,7 +2577,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
 /// API and the API of text.
 pub mod bare {
     use mr_core::{
-        Access, Node, Domain, Extent, FnDecl, InputRole, Library, OutputRole, Port, Read,
+        Access, Node, Domain, Extent, FnDecl, InputRole, OutputRole, Port, Read, scoring::Bench,
     };
 
     use super::{BRIGHT_CODE, Bright, HALF_CODE, Half, Words, apis};
@@ -2710,7 +2671,7 @@ fn $self.half(px: vec2<u32>, extent: vec2<u32>, c: Rgb) -> Rgb {
 ";
 
     /// This crate's library with [`bright`] and [`half`], last.
-    pub fn library() -> Library {
+    pub fn library() -> Bench {
         let mut lib = crate::library();
         lib.nodes_mut().extend([(ABOVE, mr_core::node_maker(bright)), (HALVED, mr_core::node_maker(half))]);
         lib

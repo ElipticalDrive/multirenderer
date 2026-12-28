@@ -99,7 +99,7 @@ fn every_query_hits_what_the_references_stepping_hits_at_edges() {
         .into_iter()
         .map(|(volume, asked)| {
             let volume: voxel_volume::Value = Arc::new(volume);
-            let one_run = KnownRun { inputs: vec![known::given(volume)], expect: vec![Some(ray_query::answers(asked))] };
+            let one_run = KnownRun { inputs: vec![known::given(volume)], expect: vec![Some(ray_query::known::answers(asked))] };
             Known { name: "rays at a cell's edge", at: vec![], runs: vec![one_run] }
         })
         .collect();

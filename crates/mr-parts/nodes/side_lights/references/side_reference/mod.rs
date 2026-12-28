@@ -1,8 +1,6 @@
 //! The reference of the light of a surface's side, as plainly as it is stated: the sky's light on the
 //! side the surface looks to, and each ambient light of the list of which some colour is at least as
 //! strong as the view lets count, summed in f64.
-mod known;
-
 use crate::edges::{
     faintest_light::FaintestLight,
     side_light::{self, Side},
@@ -46,7 +44,6 @@ pub fn node() -> Node {
     NodeInstance::node("scalar", Node {
         inputs: side_lights::ports(),
         outputs: vec![side_light::port(Out::side)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
     })
 }

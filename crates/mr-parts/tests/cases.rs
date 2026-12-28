@@ -31,9 +31,9 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use mr_testing::ports::retain_inputs;
-use mr_core::scoring::{Sampling, Score, Untested, check, policy};
+use mr_core::scoring::{Bench, Sampling, Score, Untested, check, policy};
 use mr_core::known::{Expect, KnownRun, Known, given};
-use mr_core::picked::{OwnCases, give};
+use mr_core::{picked::give, scoring::OwnCases};
 use mr_core::{
     Access, ApiType, Case, Combine, Node, Covers, Domain, DynInstance, FnDecl, InputRole, Io,
     Keeps, KnobDecl, Mode, OutputRole, Port, Rank, Read, Region, Stored, Value, Write, CheckedBy,
@@ -44,12 +44,12 @@ mr_core::roles! { in { v, of, next, twice, more } out { sum, values, at, near, o
 
 /// The library's first native API and its first other one.
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
-/// A list of words: one `u32` per element, its one generator `values` ([`values`]).
+/// A list of words: one `u32` per element, fed by `values` alone ([`values`]).
 fn list(name: &'static str) -> Port {
-    mr_parts::planted::list(name, apis()).generators(&["values"])
+    mr_testing::planted::list(name, apis())
 }
 
 /// What `land` scatters into: one `u32` per index, of a type of its own (so that its type is not
@@ -129,14 +129,16 @@ impl DynInstance for Sum {
     }
 }
 
+/// Sums worked by hand.
+fn total_answers() -> Vec<Known> {
+    let one_run = |v: Vec<u32>, s: u32| KnownRun { inputs: vec![given(v)], expect: vec![Some(Expect::stored(Total(vec![s])))] };
+    vec![Known { name: "three", at: vec![], runs: vec![one_run(vec![1, 2, 3], 6)] }, Known { name: "one", at: vec![], runs: vec![one_run(vec![7], 7)] }]
+}
+
 fn total(meta: &'static [(&'static str, &'static str)], new: fn(&mr_core::Knobs) -> Box<dyn DynInstance>) -> Node {
     let mut c = node("Planted: a list's sum.", vec![list("v")], vec![total_port("sum")], vec![once("sum", 1, vec![ONE])], new, meta);
     c.tested = meta.iter().any(|(_, role)| ["candidate", "draft"].contains(role)).then_some("total_exact");
     c.is = is::<Total>();
-    c.known = mr_core::known_maker(|| {
-        let one_run = |v: Vec<u32>, s: u32| KnownRun { inputs: vec![given(v)], expect: vec![Some(Expect::stored(Total(vec![s])))] };
-        vec![Known { name: "three", at: vec![], runs: vec![one_run(vec![1, 2, 3], 6)] }, Known { name: "one", at: vec![], runs: vec![one_run(vec![7], 7)] }]
-    });
     c
 }
 
@@ -426,7 +428,6 @@ fn pick_ref() -> Node {
     );
     c.is = is::<Pick>();
     tie(&mut c);
-    c.known = mr_core::known_maker(pick_answers);
     c
 }
 
@@ -444,7 +445,6 @@ fn pick_ref_empty() -> Node {
     // By a knob of another name than the case's.
     c.knobs.push(KnobDecl { name: "of_empty", ..EMPTY.knob(0.0) });
     c.cases.covers.push(Covers { case: EMPTY, knob: "of_empty" });
-    c.known = mr_core::known_maker(empty_answers);
     c
 }
 
@@ -506,6 +506,16 @@ impl DynInstance for LandRef {
     }
 }
 
+/// What `land` gives, worked by hand.
+fn land_answers() -> Vec<Known> {
+    let one_run = |v: Vec<u32>, at: Vec<u32>| KnownRun { inputs: vec![given(v)], expect: vec![Some(Expect::stored(Near(at)))] };
+    vec![
+        Known { name: "two indices", at: vec![], runs: vec![one_run(vec![1, 10, 2], vec![0, 1, 3, 0, 0, 0, 0, 0])] },
+        Known { name: "tie: the first", at: vec![], runs: vec![one_run(vec![3, 3, 11], vec![0, 0, 0, 1, 0, 0, 0, 0])] },
+        Known { name: "tie: the last", at: vec![("hits_at_one_distance", "last_listed")], runs: vec![one_run(vec![3, 3, 11], vec![0, 0, 0, 2, 0, 0, 0, 0])] },
+    ]
+}
+
 fn land_ref() -> Node {
     let mut c = node(
         "Planted reference of land.",
@@ -517,14 +527,6 @@ fn land_ref() -> Node {
     );
     c.is = is::<Land>();
     tie(&mut c);
-    c.known = mr_core::known_maker(|| {
-        let one_run = |v: Vec<u32>, at: Vec<u32>| KnownRun { inputs: vec![given(v)], expect: vec![Some(Expect::stored(Near(at)))] };
-        vec![
-            Known { name: "two indices", at: vec![], runs: vec![one_run(vec![1, 10, 2], vec![0, 1, 3, 0, 0, 0, 0, 0])] },
-            Known { name: "tie: the first", at: vec![], runs: vec![one_run(vec![3, 3, 11], vec![0, 0, 0, 1, 0, 0, 0, 0])] },
-            Known { name: "tie: the last", at: vec![("hits_at_one_distance", "last_listed")], runs: vec![one_run(vec![3, 3, 11], vec![0, 0, 0, 2, 0, 0, 0, 0])] },
-        ]
-    });
     c
 }
 
@@ -537,16 +539,13 @@ fn own(cases: &[(&'static str, &[u32])]) -> OwnCases {
     OwnCases::of("v", list("own"), function, cases.iter().map(|(why, v)| (*why, v.to_vec())).collect())
 }
 
-/// A `pick` wrong at lists of three alone, which no list of its input's type is; it states the
-/// cases `own` of its own.
-fn pick_short(own: Vec<OwnCases>) -> Node {
-    let mut c = pick(|_| Box::new(Other(|v, _| (v.len() == 3).then_some(0))), vec![]);
-    c.cases.own = own;
-    c
+/// A `pick` wrong at lists of three alone, which no list of its input's type is.
+fn pick_short() -> Node {
+    pick(|_| Box::new(Other(|v, _| (v.len() == 3).then_some(0))), vec![])
 }
 
-fn library() -> mr_core::Library {
-    let mut lib = mr_parts::library();
+fn library() -> Bench {
+    let mut lib = mr_testing::library();
     lib.types_mut().extend([
         ("planted_values", values_type as fn() -> NodeType),
         ("planted_pick", || picks(&[TIE])),
@@ -573,20 +572,23 @@ fn library() -> mr_core::Library {
         ("total_right", mr_core::node_maker(|| total(&[("carry", "dropped"), ("role", "candidate")], |_| Box::new(Sum(0))))),
         ("total_off", mr_core::node_maker(|| total(&[("role", "candidate"), ("carry", "wide")], |_| Box::new(Sum(1))))),
     ]);
-    lib
+    lib.feeding(&list("v"), &["values"])
+        .knowing("pick_ref", pick_answers)
+        .knowing("land_ref", land_answers)
+        .knowing("total_exact", total_answers)
 }
 
 /// [`library`] with a second reference of pick's type and a technique keeping the case it decides.
-fn two_references() -> mr_core::Library {
+fn two_references() -> Bench {
     let mut lib = library();
     mr_testing::retyped(&mut lib, "planted_pick", || picks(&[TIE, EMPTY]));
     lib.nodes_mut().extend([("pick_ref_empty", mr_core::node_maker(pick_ref_empty)), ("pick_nothing", mr_core::node_maker(pick_nothing))]);
-    lib
+    lib.knowing("pick_ref_empty", empty_answers)
 }
 
 const SAMPLING: Sampling = Sampling { seeds: Vec::new(), runs: 3, ways: Sampling::WAYS };
 
-fn scores(lib: &mr_core::Library, name: &str) -> Vec<Score> {
+fn scores(lib: &Bench, name: &str) -> Vec<Score> {
     let sampling = Sampling { seeds: vec![1, 2], ..SAMPLING };
     let s = check(lib, name, &sampling);
     for s in &s {
@@ -669,10 +671,11 @@ fn a_case_of_a_nodes_own_is_fed_in_its_check_alone() {
     let mut lib = library();
     let was: Vec<String> = scores(&lib, "pick_first").iter().map(ToString::to_string).collect();
     lib.nodes_mut().extend([
-        ("pick_short", mr_core::node_maker(|| pick_short(vec![]))),
-        ("pick_short_told", mr_core::node_maker(|| pick_short(vec![own(&SHORT)]))),
-        ("pick_short_right", mr_core::node_maker(|| pick_short(vec![own(&SHORT[..2])]))),
+        ("pick_short", mr_core::node_maker(pick_short)),
+        ("pick_short_told", mr_core::node_maker(pick_short)),
+        ("pick_short_right", mr_core::node_maker(pick_short)),
     ]);
+    let lib = lib.owning("pick_short_told", vec![own(&SHORT)]).owning("pick_short_right", vec![own(&SHORT[..2])]);
     let s = scores(&lib, "pick_short_told");
     let (plain, made) = pair(&s);
     assert_eq!(fraction(made), 1.0, "its own cases are fed once, not inside the regions of a corner case");
@@ -698,8 +701,8 @@ fn cases_of_its_own_a_check_cannot_meet_are_refused() {
     const WHYS: [&str; 13] = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"];
     let refused = |own: Vec<OwnCases>, said: &str| {
         let mut lib = library();
-        lib.nodes_mut().push(("pick_short", mr_core::node_maker(move || pick_short(own.clone()))));
-        let s = scores(&lib, "pick_short");
+        lib.nodes_mut().push(("pick_short", mr_core::node_maker(pick_short)));
+        let s = scores(&lib.owning("pick_short", own), "pick_short");
         let why = s.iter().find_map(|s| s.outcome.as_ref().err()).unwrap_or_else(|| panic!("not refused: {said}"));
         assert!(why.why.contains("of its own for `") && why.why.contains(said), "{said}: {why}");
     };
@@ -810,7 +813,7 @@ fn trusted_by(answers: &'static [Answer]) -> Result<usize, String> {
         c.knobs.push(KnobDecl { name, doc: "a corner case", modes, ..Default::default() });
         c.cases.covers.push(Covers::of(Case { name, answers: modes, ..Case::NONE }));
     }
-    c.known = mr_core::known_maker(move || {
+    let known = mr_core::known::known_maker(move || {
         let known = |&(at, v, out): &Answer| Known {
             name: "planted",
             at: at.to_vec(),
@@ -818,7 +821,7 @@ fn trusted_by(answers: &'static [Answer]) -> Result<usize, String> {
         };
         answers.iter().map(known).collect()
     });
-    mr_core::known::trust_reference(&c)
+    mr_core::known::trust_reference(&c, &known)
 }
 
 /// Every mode of every case has an answer telling it from another mode, each answer covering the
@@ -864,10 +867,7 @@ fn an_answer_at_an_undeclared_setting_is_refused() {
 #[test]
 fn a_technique_of_a_reference_with_a_mode_uncovered_is_not_scored() {
     let mut lib = library();
-    mr_testing::remade(&mut lib, "pick_ref", mr_core::node_maker(|| Node {
-        known: mr_core::known_maker(|| pick_answers().into_iter().filter(|k| k.at.is_empty()).collect()),
-        ..pick_ref()
-    }));
+    lib = lib.knowing("pick_ref", || pick_answers().into_iter().filter(|k| k.at.is_empty()).collect());
     for name in ["pick_first", "pick_last"] {
         let s = scores(&lib, name);
         assert!(!s.is_empty());
@@ -1125,8 +1125,8 @@ fn a_source_is_checked_by_what_its_type_declares() {
         lib.nodes_mut().push(("source", mr_core::node_maker(|| Node { meta: NONE, ..values() })));
         lib
     };
-    let found = |lib: &mr_core::Library| mr_core::scoring::references_of(lib, &lib.node("source").unwrap());
-    let refusal = |lib: &mr_core::Library, why: &str| {
+    let found = |lib: &Bench| mr_core::scoring::references_of(lib, &lib.node("source").unwrap());
+    let refusal = |lib: &Bench, why: &str| {
         assert_eq!(mr_core::meta::refused(lib), vec![why.to_string()]);
         assert!(found(lib).is_empty());
         let s = check(lib, "source", &SAMPLING);
@@ -1150,7 +1150,7 @@ fn a_source_is_checked_by_what_its_type_declares() {
         ty
     };
     let mut lib = with("planted_values", some);
-    let judged = |lib: &mr_core::Library| scores(lib, "source").iter().map(|s| (fraction(s), s.untested.clone())).collect::<Vec<_>>();
+    let judged = |lib: &Bench| scores(lib, "source").iter().map(|s| (fraction(s), s.untested.clone())).collect::<Vec<_>>();
     let without = judged(&lib);
     assert!(!without.is_empty() && without.iter().all(|(_, none)| none.is_empty()), "{without:?}");
     mr_testing::remade(&mut lib, "source", mr_core::node_maker(|| {
@@ -1215,16 +1215,18 @@ impl<const K: u8> DynInstance for Contract<K> {
     }
 }
 
+/// What planted contract `K` counts, worked by hand.
+fn breaches_answers<const K: u8>() -> Vec<Known> {
+    let one_run = |v: Vec<u32>, n: u32| KnownRun { inputs: vec![given(v)], expect: vec![Some(Expect::stored(Breaches::<K>(vec![n])))] };
+    let flaw = if K == 0 { 200 } else { 0 };
+    vec![Known { name: "kept", at: vec![], runs: vec![one_run(vec![1, 2, 3], 0)] }, Known { name: "one flaw", at: vec![], runs: vec![one_run(vec![1, flaw, 3], 1)] }]
+}
+
 /// Planted contract `K` of lists: the reference of a node type of its own.
 fn contract_of<const K: u8>() -> Node {
     let out = Port::of::<Breaches<K>>("breaches").stored(Stored::new(1, breaches_upload::<K>, breaches_download::<K>));
     let mut c = node("Planted contract of lists.", vec![list("v")], vec![out], vec![once("probe", 1, vec![ONE])], |_| Box::new(Contract::<K>), REFERENCE);
     c.is = is::<Contract<K>>();
-    c.known = mr_core::known_maker(|| {
-        let one_run = |v: Vec<u32>, n: u32| KnownRun { inputs: vec![given(v)], expect: vec![Some(Expect::stored(Breaches::<K>(vec![n])))] };
-        let flaw = if K == 0 { 200 } else { 0 };
-        vec![Known { name: "kept", at: vec![], runs: vec![one_run(vec![1, 2, 3], 0)] }, Known { name: "one flaw", at: vec![], runs: vec![one_run(vec![1, flaw, 3], 1)] }]
-    });
     c
 }
 
@@ -1270,6 +1272,7 @@ fn a_source_is_checked_by_every_type_its_type_declares_each_judging() {
                 ("planted_form", contract_type::<1>),
             ]);
             let mut contracts = vec![("bounds", mr_core::node_maker(contract_of::<0>)), ("form", mr_core::node_maker(contract_of::<1>))];
+            lib = lib.knowing("bounds", breaches_answers::<0>).knowing("form", breaches_answers::<1>);
             if swapped {
                 contracts.reverse();
             }
@@ -1322,6 +1325,7 @@ fn a_generator_is_checked_by_the_contract_its_type_declares() {
         ("generator_right", mr_core::node_maker(|| Node { meta: GENERATOR, ..lists::<1>() })),
         ("generator_large", mr_core::node_maker(|| Node { meta: GENERATOR, ..lists::<200>() })),
     ]);
+    lib = lib.knowing("bounds", breaches_answers::<0>);
     assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
     let checked = mr_core::scoring::checked(&lib);
     assert!(checked.contains(&"generator_right") && checked.contains(&"generator_large"), "{checked:?}");
@@ -1387,13 +1391,12 @@ fn otherwise(name: &'static str, case: &'static str, mode: &'static str) -> Node
 }
 
 /// Whether all that is right in mode `mode` of case `case` is right in mode `other` as well, for a
-/// technique keeping `keeps` of reference `r`: each answer worked by hand for `mode`, at modes of the
+/// technique keeping `keeps` of reference `r`: each answer worked by hand (`worked`) for `mode`, at modes of the
 /// other cases that the technique's leave right, is one `r` allows (at some rank) set to the
 /// technique's and to `other`. No answer worked so: not told, so no.
-fn within(r: &Node, keeps: &[mr_core::Keeps], api: &str, case: &str, mode: &'static str, other: &'static str) -> bool {
+fn within(r: &Node, mut worked: Vec<Known>, keeps: &[mr_core::Keeps], api: &str, case: &str, mode: &'static str, other: &'static str) -> bool {
     let kept = |c: &str| keeps.iter().find(|k| k.case == c && (k.apis.is_empty() || k.apis.contains(&api))).map(|k| k.mode);
     let free = |c: &str, m: &str| r.cases.covers.iter().any(|d| d.case.name == c && d.case.any.is_some_and(|a| a.name == m));
-    let mut worked = (r.known)();
     worked.retain(|w| w.at.contains(&(case, mode)) && w.at.iter().all(|&(c, m)| c == case || kept(c).is_some_and(|k| k == m || free(c, k))));
     let allowed = |w: &mut mr_core::known::Known| {
         w.at.iter_mut().for_each(|(c, m)| *m = if *c == case { other } else { kept(c).expect("kept") });
@@ -1416,9 +1419,9 @@ fn within(r: &Node, keeps: &[mr_core::Keeps], api: &str, case: &str, mode: &'sta
 fn every_decided_case_the_library_states_is_exercised() {
     // Finds the APIs.
     let _ = library();
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     // Per placement the elements equal, every way its inputs are sampled together.
-    let equal = |lib: &mr_core::Library, name: &str| -> BTreeMap<String, usize> {
+    let equal = |lib: &Bench, name: &str| -> BTreeMap<String, usize> {
         let mut out = BTreeMap::new();
         for s in check(lib, name, &Sampling { seeds: vec![1], runs: 4, ways: Sampling::WAYS }) {
             if let Ok(i) = &s.outcome {
@@ -1474,7 +1477,7 @@ fn every_decided_case_the_library_states_is_exercised() {
                     for (placement, &stated) in as_stated.iter().filter(|(p, _)| p.starts_with(api)) {
                         let other = other[placement];
                         println!("{name} ({placement}): {} {} {stated} equal, stated {} {other}", k.case, k.mode, m.name);
-                        let one = || within(&r, &c.cases.keeps, api, k.case, k.mode, m.name);
+                        let one = || within(&r, lib.known(r.listed.expect("in the library"))(), &c.cases.keeps, api, k.case, k.mode, m.name);
                         assert!(other < stated || other == stated && one(), "{name} ({placement}): {} {} scores as {} does", k.case, m.name, k.mode);
                         tried += 1;
                     }
@@ -1499,8 +1502,7 @@ fn told_download<const K: u8>(w: &[u32], _: Option<Value>, _: mr_core::PartBits)
 }
 
 fn told<const K: u8>(name: &'static str) -> Port {
-    const GENERATORS: [&[&str]; 5] = [&["told_low", "told_high"], &["told_next", "told_next_too"], &["told_twice"], &["told_by_next"], &["told_by_twice"]];
-    Port::of::<Told<K>>(name).stored(Stored::new(1, told_upload::<K>, told_download::<K>)).generators(GENERATORS[K as usize])
+    Port::of::<Told<K>>(name).stored(Stored::new(1, told_upload::<K>, told_download::<K>))
 }
 
 /// The elements of a told list.
@@ -1547,20 +1549,21 @@ fn telling<const K: u8, const TOO: bool>() -> Node {
     c
 }
 
+/// What `meets_ref` gives, worked by hand.
+fn met_answers() -> Vec<Known> {
+    let inputs = vec![given(Told::<1>(vec![6, 4])), given(Told::<2>(vec![10, 6])), given(Told::<0>(vec![100, 200]))];
+    let one = vec![given(Told::<1>(vec![8])), given(Told::<2>(vec![14])), given(Told::<0>(vec![1]))];
+    let known = |name, inputs, met| Known { name, at: vec![], runs: vec![KnownRun { inputs, expect: vec![Some(Expect::stored(Total(met)))] }] };
+    vec![known("two", inputs, vec![105, 203]), known("one", one, vec![8])]
+}
+
 /// A node reading `next` (each value of a told list and 1), `twice` (twice each) and `more` (a
 /// told list), giving the sum of each value and `more`'s, as `sum` finds it.
 fn meeting(sum: fn(next: u32, twice: u32, more: u32) -> u32, meta: &'static [(&'static str, &'static str)]) -> Node {
     let inputs = vec![told::<1>("next"), told::<2>("twice"), told::<0>("more")];
     let new = mr_core::instance_maker(move |_| Box::new(Meeting(sum)));
     let tested = (meta != REFERENCE).then_some("meets_ref");
-    let mut c = Node { tested, inputs, outputs: vec![total_port("met")], functions: vec![once("meet", 3, vec![ONE])], meta, is: is::<Meets>(), doc: "Planted: told lists met.", ..Node::new(new) };
-    c.known = mr_core::known_maker(|| {
-        let inputs = vec![given(Told::<1>(vec![6, 4])), given(Told::<2>(vec![10, 6])), given(Told::<0>(vec![100, 200]))];
-        let one = vec![given(Told::<1>(vec![8])), given(Told::<2>(vec![14])), given(Told::<0>(vec![1]))];
-        let known = |name, inputs, met| Known { name, at: vec![], runs: vec![KnownRun { inputs, expect: vec![Some(Expect::stored(Total(met)))] }] };
-        vec![known("two", inputs, vec![105, 203]), known("one", one, vec![8])]
-    });
-    c
+    Node { tested, inputs, outputs: vec![total_port("met")], functions: vec![once("meet", 3, vec![ONE])], meta, is: is::<Meets>(), doc: "Planted: told lists met.", ..Node::new(new) }
 }
 
 struct Meeting(fn(u32, u32, u32) -> u32);
@@ -1575,7 +1578,7 @@ impl DynInstance for Meeting {
 
 /// The library with the planted types of told lists, the one reading three stating `SAME` of its
 /// inputs to be of the same data, as `next, twice` (1), `twice, more` (2) or none (0).
-fn told_library<const SAME: u8>() -> mr_core::Library {
+fn told_library<const SAME: u8>() -> Bench {
     fn meets<const SAME: u8>() -> NodeType {
         let inputs = [("next", EdgeOf::of::<Told<1>>()), ("twice", EdgeOf::of::<Told<2>>()), ("more", EdgeOf::of::<Told<0>>())];
         let same = [vec![], vec![vec!["next", "twice"]], vec![vec!["twice", "more"]]][SAME as usize].clone();
@@ -1602,7 +1605,12 @@ fn told_library<const SAME: u8>() -> mr_core::Library {
         ("meets_right", mr_core::node_maker(|| meeting(|_, twice, more| twice / 2 + more, NONE))),
         ("meets_low", mr_core::node_maker(|| meeting(|_, twice, more| (twice / 2).min(500) + more, NONE))),
     ]);
-    lib
+    lib.feeding(&told::<0>("told"), &["told_low", "told_high"])
+        .feeding(&told::<1>("told"), &["told_next", "told_next_too"])
+        .feeding(&told::<2>("told"), &["told_twice"])
+        .feeding(&told::<3>("told"), &["told_by_next"])
+        .feeding(&told::<4>("told"), &["told_by_twice"])
+        .knowing("meets_ref", met_answers)
 }
 
 /// Inputs a node type states to be of the same data are fed from one source: a node right only
@@ -1614,7 +1622,7 @@ fn told_library<const SAME: u8>() -> mr_core::Library {
 fn inputs_of_the_same_data_are_fed_from_one_source() {
     let lib = told_library::<1>();
     assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
-    let of = |lib: &mr_core::Library, name: &str| {
+    let of = |lib: &Bench, name: &str| {
         let s = scores(lib, name);
         assert_eq!(s.len(), 1, "one placement");
         let i = s[0].outcome.as_ref().unwrap_or_else(|e| panic!("{name}: {e}"));

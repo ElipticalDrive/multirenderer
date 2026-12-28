@@ -36,7 +36,7 @@ use mr_core::{
     InputRole, Io, MetaField, NodeType, Options, OutputOf, Port, CompiledPipeline, Read, Write, Why,
     Invalid,
 };
-use mr_parts::planted;
+use mr_testing::planted;
 use mr_core::pipeline::{Gate, NodeInstance, Part as _, Pipeline};
 use mr_testing::built;
 
@@ -66,7 +66,7 @@ const N: u32 = 64;
 const SEEDS: [u32; 3] = [40, 27, 13];
 
 fn apis() -> (&'static str, &'static str) {
-    mr_parts::planted::apis(&mr_parts::library())
+    mr_testing::planted::apis(&mr_parts::library())
 }
 
 /// A list of words: one `u32` per element.

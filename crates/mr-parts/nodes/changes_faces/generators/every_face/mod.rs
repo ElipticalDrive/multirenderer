@@ -1,7 +1,5 @@
 //! The reference face set: the world's cells kept from its changes, and every side of a
 //! solid cell whose neighbour there is empty, found by looking at every cell.
-mod known;
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -38,12 +36,11 @@ pub fn reference() -> Node {
     NodeInstance::node("scalar", Node {
         inputs: vec![crate::edges::the_world::port(In::changes).reads("volume").passive()],
         outputs: vec![faces::port(Out::faces)],
-        known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance::default())))
     })
 }
 
-/// The generator the type lists: the reference itself, so that its known answers vouch for what
+/// The generator that feeds the type: the reference itself, so that its known answers vouch for what
 /// it feeds.
 pub fn node() -> Node {
     reference()

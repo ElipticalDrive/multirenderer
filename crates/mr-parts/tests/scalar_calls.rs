@@ -18,7 +18,7 @@ use std::collections::HashSet;
 
 #[test]
 fn every_scalar_function_takes_its_arguments_in_the_order_of_its_reads() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::library();
     let backend = mr_testing::fusing_backend(&lib).expect("a native API that fuses");
     let (mut units, mut listed, mut failed) = (vec![], vec![], vec![]);
     let (mut without, mut open_total) = (0, 0);

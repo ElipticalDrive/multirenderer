@@ -7,5 +7,5 @@ crate::held::edge! {
         /// The stops below white a light's strength at a point may lie and still count there.
         fn stops;
     }
-    "faintest light", "How many stops below white a light's strength at a point may lie and still count there.", from "least_light" in "scalar"
+    "faintest light", "How many stops below white a light's strength at a point may lie and still count there.", in "scalar"
 }
