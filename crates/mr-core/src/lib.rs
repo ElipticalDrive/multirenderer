@@ -62,7 +62,7 @@ pub use pipeline::{BuiltPipeline, Pipeline};
 pub use math::{Ray, Vec3};
 pub use model::{
     Access, ApiType, AsAny, Called, Case, Cases, Category, CheckedBy, Combine, Node, Covers, Cursor, CursorValue, DataCheck, DataTest, Difference, Domain, DynInstance, EdgeFn, EdgeOf, Element, Empty, Family, Feature, FnDecl, GridSize, GridSize::Extent, Group, InputOf, InputRole, Io, InformationKind, InstanceRef,
-    AskedBy, Field, Follows, Keeps, KnobDecl, Knobs, Library, Loss, Departs, StatedSteps, Steps, MakeNode, MakeAsking, MakeKnown, MakeInstance, MakeNodeType, Meaning, Measure, MetaField, MetaValue, Mode, NodeType, Need, Number, OnBroken, Out, OutputOf, OutputRole, OwnFacts, in_steps, PartBits, Parts, Passed, Port, PortRole, ChangesJoin, PILE_FLOOR, end_to_end, Rank, Read, Receiver, Region, Role, Said, SaidBack, InputKnob, KnobShape, Samplings, Shape, Spacing, Stored, Takes, Test, Tested, TypeFn, TypePart, Use, Value, Within, Write,
+    AskedBy, Field, Follows, Keeps, KnobDecl, Knobs, Library, Loss, Departs, StatedSteps, Steps, MakeNode, MakeAsking, MakeKnown, MakeInstance, MakeNodeType, Meaning, Measure, Meets, MeetsTest, MetaField, MetaValue, Mode, NodeType, Need, Number, OnBroken, Out, OutputOf, OutputRole, OwnFacts, in_steps, PartBits, Parts, Passed, Port, PortRole, ChangesJoin, PILE_FLOOR, end_to_end, Rank, Read, Receiver, Region, Role, Said, SaidBack, InputKnob, KnobShape, Samplings, Shape, Spacing, Stored, Takes, Test, Tested, TypeFn, TypePart, Use, Value, Within, Write,
     Variant, chosen, chosen_code, code_item, node_maker, node_of, known_maker, measure_of, Combining, CombineCode, NativeCombine, Form, FormCode, NativeForm, instance_maker, tested_by, unsaid, variant,
 };
 pub use model::{AtRun, Choices, No, Off, On, offers_chosen};

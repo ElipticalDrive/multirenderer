@@ -19,7 +19,7 @@ pub mod strategy;
 pub mod volume;
 pub mod world_state;
 
-use mr_core::{Parts, Port, Role};
+use mr_core::{Element, Meets, Parts, Port, Role, Stored};
 
 /// The world as a whole; never a value of its own (its members are).
 pub struct World;
@@ -89,7 +89,29 @@ of_members! {
 pub fn port(role: impl Role) -> Port {
     let whole = members();
     let parts = whole.parts.clone().expect("a type of members");
-    Port { name: role.name(), ..whole }.parts(Parts { input_knobs: lighting::lights::day::INPUT_KNOBS, ..parts }).one_input().generators(GENERATORS)
+    Port { name: role.name(), ..whole }.parts(Parts { input_knobs: lighting::lights::day::INPUT_KNOBS, ..parts }).one_input().meets(MEETS).generators(GENERATORS)
+}
+
+/// The checks that the materials hold what the triangles of a mesh name: the textures (where both
+/// are read: textures on meshes are) and the colours (a list of none is its reader's to say).
+const MEETS: &[Meets] = &[
+    Meets::of::<meshes::triangles::Value, materials::pictures::Value>(|mesh, (_, pictures)| {
+        let there = materials::pictures::count(pictures) as u32;
+        let (k, n) = named(mesh, meshes::triangles::TEXTURE, there)?;
+        Some(format!("its triangle {k} names texture {} of {there}", n - 1))
+    }, "its material's plain colour"),
+    Meets::of::<meshes::triangles::Value, materials::Value>(|mesh, (_, colours)| {
+        let there = (colours.len() / materials::Material::WORDS) as u32;
+        let (k, n) = named(mesh, "material", there).filter(|_| there > 0)?;
+        Some(format!("its triangle {k} is of material {n} of {there}"))
+    }, "the last material's colour"),
+];
+
+/// The first triangle of a mesh whose field `field` is a number past `there`, and that number; none
+/// where its form holds no such field.
+fn named((form, words): (&Stored, &[u32]), field: &str, there: u32) -> Option<(usize, u32)> {
+    let at = form.fields.iter().find(|f| f.name == field)?.word;
+    words.chunks_exact(form.words).map(|t| t[at]).enumerate().find(|(_, n)| *n > there)
 }
 
 /// The world's generators, each giving one member part; per part, its cases

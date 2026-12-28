@@ -142,10 +142,13 @@ impl ElementPart for Coordinates {
     }
 }
 
+/// The field of a triangle's stored form naming its texture ([`Cornered::picture`]).
+pub(crate) const TEXTURE: &str = <Coordinates as ElementPart>::FIELDS[0].0;
+
 /// The check that some triangle of a mesh there is states texture coordinates: asked by a reader of
 /// them ([`mr_core::Port::goes_on`]), as a mesh may state none.
 pub(crate) const CORNERED: DataCheck = DataCheck::of::<Value>("mapped", |form, words| {
-    let tex = form.fields.iter().find(|f| f.name == <Coordinates as ElementPart>::FIELDS[0].0)?.word;
+    let tex = form.fields.iter().find(|f| f.name == TEXTURE)?.word;
     let none = !words.is_empty() && words.chunks_exact(form.words).all(|t| t[tex] == 0);
     none.then(|| "the mesh states no texture coordinates".into())
 });

@@ -24,6 +24,8 @@ A reader states on its input what it goes on with where one finds something (`Po
 warning), or that it needs no such look and why (`Port::leaves_out`: left out by every reader, the
 check is not computed); where it says nothing, it cannot go on and the pipeline fails, naming it. What a world may
 well lack (a list holding nothing) is a check the type offers and only a reader naming it asks.
+A type of members may hold two of them against each other (`Port::meets`, each a `mr_core::Meets`):
+asked once where a pipeline's input nodes hold both, whoever reads them, and always a warning.
 
 A stored form may name fields (`Stored::fields`): the numbers a one-element value is given by in
 text, as an input node's value in a pipeline (`s.input("TYPE").field("x", 1)`) or on the command line. An

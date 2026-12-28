@@ -426,6 +426,8 @@ pub struct CompiledPipeline {
     unread: Vec<String>,
     /// The input nodes of its pipeline with who reads them ([`entered`]).
     entering: Vec<entered::Entering>,
+    /// Those of them whose values are held against each other.
+    meetings: Vec<entered::Meeting>,
     /// Open functions carried across gates (`crossed_shadows`).
     over_gates: Vec<OverGate>,
     /// Open functions entering and leaving the far runs among its node instances ([`crate::far`]).

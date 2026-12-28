@@ -13,15 +13,19 @@
 //! another input's, as the next run begins, all set for it being there then. An input node nobody
 //! gave a value is held to nothing.
 //!
+//! Two input nodes holding values of two members of one type are held against each other as that
+//! type says ([`crate::Meets`]), once for the pipeline, whoever reads them: a warning at the one
+//! naming what the other lacks ([`Meeting`]).
+//!
 //! What crosses between machines is looked at once more, where it arrives, by those reading it
 //! there: a message cut short is refused as it is read ([`crate::wire`]), but one whose bits were
 //! changed on the way is a value like any other. On a far machine it enters at an input node, as
 //! above; what comes back is looked at by the run bringing it ([`arriving`], [`Arrivals`]), once
 //! per value sent.
-use std::{any::TypeId, collections::BTreeSet, sync::Arc};
+use std::{any::TypeId, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use crate::{
-    DataCheck, DataTest, InputElement, Library, OnBroken, Port, Stored, far,
+    DataCheck, DataTest, InputElement, Library, Meets, OnBroken, Port, Stored, far,
     input::Input,
     pipeline::{BuiltPipeline, End, INPUT_PORT},
 };
@@ -63,12 +67,44 @@ impl Reader {
     }
 }
 
+/// Two input nodes whose values are held against each other, being of two members' types.
+#[derive(Clone)]
+pub(super) struct Meeting {
+    /// Their names, each with what its value is made of: the one naming, the one named from.
+    values: [(String, InputElement); 2],
+    check: Meets,
+}
+
+impl Meeting {
+    /// Whether `s` was found by it (or by another check of the same two).
+    fn found(&self, s: &Standing) -> bool {
+        s.input == self.values[0].0 && s.look == Look::Met(self.values[1].0.clone())
+    }
+}
+
+/// What a warning standing was found by looking at.
+#[derive(Clone, PartialEq)]
+enum Look {
+    /// The value alone.
+    Alone,
+    /// The value beside another its reader reads.
+    Beside,
+    /// The value and that of this input node, where they meet.
+    Met(String),
+}
+
+impl Look {
+    /// Beside others, or alone.
+    fn at(others: Option<&[Other]>) -> Look {
+        if others.is_some() { Look::Beside } else { Look::Alone }
+    }
+}
+
 /// A warning standing ([`CompiledPipeline::warned`]).
 #[derive(Clone, PartialEq)]
 pub(super) struct Standing {
     input: String,
-    /// Of a check beside another input's value.
-    beside: bool,
+    look: Look,
     instance: String,
     said: String,
 }
@@ -99,6 +135,22 @@ pub(super) fn entering(pipeline: &BuiltPipeline, lib: &Library, inputs: &[Input]
         Reader::of(pipeline, lib, to, i.port(), others)
     };
     inputs.iter().filter(given).map(|i| Entering { input: i.clone(), readers: edges(i).iter().map(|e| reader(i, &e.to)).collect() }).collect()
+}
+
+/// The pairs of `entering`, input nodes of `pipeline`, that a type of members has checks of. None in
+/// a far machine's part: the pipeline it is of looks at them.
+pub(super) fn meetings(pipeline: &BuiltPipeline, lib: &Library, entering: &[Entering]) -> Vec<Meeting> {
+    if pipeline.given.is_some() {
+        return vec![];
+    }
+    let made = lib.made();
+    let of = |ty: TypeId| entering.iter().map(|e| &e.input).filter(move |i| i.port().declared_ty() == ty);
+    let value = |i: &Input| (i.name().to_string(), i.element().clone());
+    let pairs = |check: &Meets| {
+        let [a, b] = check.of.map(|ty| ty());
+        of(a).flat_map(|a| of(b).map(move |b| Meeting { values: [value(a), value(b)], check: *check })).collect::<Vec<_>>()
+    };
+    made.edges.iter().flat_map(|p| p.meets).flat_map(pairs).collect()
 }
 
 /// What far run `run` of `pipeline` gives, each value with those of this machine reading it.
@@ -294,6 +346,26 @@ impl CompiledPipeline {
                 self.ask_checks(at, &words, Some(&held));
             }
         }
+        self.look_at_met(&due);
+    }
+
+    /// Holds against each other the values that meet, of which one is `due`.
+    fn look_at_met(&mut self, due: &BTreeMap<String, Due>) {
+        let met: Vec<Meeting> = self.meetings.iter().filter(|m| m.values.iter().any(|v| due.contains_key(&v.0))).cloned().collect();
+        let was = self.caller.warned.clone();
+        self.caller.warned.retain(|s| !met.iter().any(|m| m.found(s)));
+        for Meeting { values: [(a, _), (b, _)], check } in met {
+            let (Some(named), Some(held)) = (self.held_at(&a), self.held_at(&b)) else { continue };
+            let form = |name: &str| self.entering.iter().find(|e| e.input.name() == name).and_then(|e| e.input.port().stored);
+            let (Some(of_a), Some(of_b)) = (form(&a), form(&b)) else { continue };
+            let Some(wrong) = (check.test)((&of_a, &named), (&of_b, &held)) else { continue };
+            let said = format!("input node `{a}` goes on with {}: {wrong}, given by input node `{b}`", check.goes_on);
+            let standing = Standing { input: a.clone(), look: Look::Met(b), instance: a, said };
+            if !was.contains(&standing) {
+                eprintln!("warning: {}", standing.said);
+            }
+            self.caller.warned.push(standing);
+        }
     }
 
     /// What input node `name` was given, by its caller or in the pipeline; `None` where nothing
@@ -318,12 +390,12 @@ impl CompiledPipeline {
         let Entering { input, readers } = &self.entering[at];
         let (name, form) = (input.name(), input.port().stored.expect("an input's type is stored"));
         let Found { goes_on, stops } = ask(readers, (&form, &format!("input node `{name}`")), words, others);
-        let standing = |(instance, said)| Standing { input: name.into(), beside: others.is_some(), instance, said };
+        let standing = |(instance, said)| Standing { input: name.into(), look: Look::at(others), instance, said };
         let standing: Vec<Standing> = goes_on.into_iter().map(standing).collect();
         // A change leaves what those before it brought.
         let (name, stays) = (name.to_string(), input.port().changes.is_some());
         let was = self.caller.warned.clone();
-        self.caller.warned.retain(|s| stays || s.input != name || s.beside != others.is_some());
+        self.caller.warned.retain(|s| stays || s.input != name || s.look != Look::at(others));
         for s in standing {
             if !was.contains(&s) {
                 eprintln!("warning: {}", s.said);
@@ -339,13 +411,18 @@ impl CompiledPipeline {
 
     /// It is made, taking over from a pipeline whose input nodes were read as `was` says (none:
     /// from none): what an input node holds is looked at for readers it had not, and what was said
-    /// of one it has no more is gone.
-    pub(super) fn entering_anew(&mut self, was: &[Entering]) {
+    /// of one it has no more is gone. So too of those that met, `met` before.
+    pub(super) fn entering_anew(&mut self, was: &[Entering], met: &[Meeting]) {
         let had = |e: &Entering| was.iter().any(|w| w.input.name() == e.input.name() && w.readers == e.readers);
         let new: Vec<String> = self.entering.iter().filter(|e| !had(e)).map(|e| e.input.name().into()).collect();
         new.iter().for_each(|name| self.due(name));
-        let entering = &self.entering;
+        let meet = self.meetings.iter().filter(|m| !met.iter().any(|w| w.values == m.values));
+        meet.for_each(|m| _ = self.caller.due.entry(m.values[0].0.clone()).or_insert(Due::Beside));
+        let (entering, meetings) = (&self.entering, &self.meetings);
         let read = |s: &Standing| entering.iter().any(|e| e.input.name() == s.input && e.readers.iter().any(|r| r.instance == s.instance));
-        self.caller.warned.retain(read);
+        self.caller.warned.retain(|s| match s.look {
+            Look::Met(_) => meetings.iter().any(|m| m.found(s)),
+            _ => read(s),
+        });
     }
 }

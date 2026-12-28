@@ -10,6 +10,10 @@
 //! reader naming it asks it. The pipeline asks them as a value enters
 //! ([`crate::CompiledPipeline::set_input`]) or arrives from another machine ([`crate::far`]), not
 //! as it is read; what one node makes for another in one machine is asked nothing.
+//!
+//! What the values of two members of one type ([`Parts::members`]) lack of each other, where no
+//! node need read both, is a check of the type holding them ([`Meets`], [`Port::meets`]): asked
+//! once where a pipeline's input nodes hold both, and always a warning, as no reader sees both.
 use super::*;
 
 /// A check of the values of one type, stated by the edge type.
@@ -31,6 +35,28 @@ pub enum DataTest {
     /// A value and the one of this other type the same node reads, both in their stored forms:
     /// for a type whose items name what another holds. Not asked of a node reading none.
     Beside(fn() -> TypeId, fn(&[u32], &[u32]) -> Option<String>),
+}
+
+/// A check of two members' values where they meet, stated by the type holding both.
+#[derive(Clone, Copy, Debug)]
+pub struct Meets {
+    /// The types of the two members as declared: the one naming what the other is to hold, then
+    /// that other.
+    pub of: [fn() -> TypeId; 2],
+    /// Says what the first names and the second lacks, `None` where nothing.
+    pub test: MeetsTest,
+    /// What the pipeline goes on with in place of it (a phrase, as in [`Port::goes_on`]).
+    pub goes_on: &'static str,
+}
+
+/// What a [`Meets`] looks at: the two values, each its stored form and its words.
+pub type MeetsTest = fn((&Stored, &[u32]), (&Stored, &[u32])) -> Option<String>;
+
+impl Meets {
+    /// The check `test` of a value of type `A` naming what one of type `B` holds.
+    pub const fn of<A: 'static, B: 'static>(test: MeetsTest, goes_on: &'static str) -> Meets {
+        Meets { of: [TypeId::of::<A>, TypeId::of::<B>], test, goes_on }
+    }
 }
 
 /// What a reader does where a check finds something.

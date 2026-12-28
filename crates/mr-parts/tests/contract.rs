@@ -433,7 +433,7 @@ const EDGE_TYPE: ThingKind = ThingKind {
     ty: "mr_parts::EdgeType",
     dir: "edges",
     made_of: &[
-        "Port", "Category", "InformationKind", "Stored", "DataCheck", "ApiType", "Element", "Form", "Combining", "Difference", "Field", "Empty",
+        "Port", "Category", "InformationKind", "Stored", "DataCheck", "Meets", "ApiType", "Element", "Form", "Combining", "Difference", "Field", "Empty",
         "TypeFn", "EdgeFn", "Region", "Within", "Cursor", "CursorValue", "Parts", "TypePart", "Follows", "Family",
         "ElementPart", "Members", "Set", "Laid", "Nil", "Has", "Not", "Valued", "Chosen", "AskedBy",
     ],

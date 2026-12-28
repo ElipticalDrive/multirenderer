@@ -341,3 +341,66 @@ fn a_mesh_without_texture_coordinates_is_drawn_plain_and_said() {
     assert_eq!(said, []);
     assert!(run != plain, "its texture is seen");
 }
+
+/// A triangle naming a texture past the last of the world's map, or a material past the last of its
+/// colours, is said once, at the mesh, naming the triangle and what is lacking, whether the mesh is
+/// the world's or an input node's own; it is drawn in its material's plain colour, that of the last
+/// material where its own has none. One naming what there is says nothing, and so does one naming a
+/// texture where none are requested. Set right again, nothing stands.
+#[test]
+fn a_triangle_naming_what_the_materials_lack_is_drawn_plain_and_said_once() {
+    let lib = mr_parts::library();
+    // The world states one colour, and so one texture made of it.
+    let (last, there) = (1, 1);
+    let corners = [6.0f32, 1.0, 6.0, 14.0, 9.0, 4.0, 4.0, 7.0, 14.0].map(f32::to_bits);
+    let at = [0.0f32, 0.0, 1.0, 0.0, 0.0, 1.0].map(f32::to_bits);
+    let triangle = |material: u32, texture: u32| corners.into_iter().chain([material, texture]).chain(at).collect::<Vec<u32>>();
+    for own in [false, true] {
+        let fed = |asked: f64| {
+            let mut g = pipeline("mesh");
+            let world = mr_testing::world(&g).to_string();
+            [("textures", asked), ("mesh_textures", asked)].iter().for_each(|(f, v)| set_field(&mut g, "view", f, Some(*v)));
+            if !own {
+                g.edges.iter_mut().filter(|e| e.from.instance == "mesh").for_each(|e| e.from.instance = world.clone());
+                g.inputs.retain(|i| i.name != "mesh");
+            }
+            if g.edges.iter().all(|e| e.to.to_string() != "shade.pictures") {
+                g.edges.push(mr_testing::link(&world, "shade.pictures"));
+            }
+            let p = CompiledPipeline::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+            let feeder = Feeder::among(&[("mesh_alone", mesh_alone())], &p.inputs(), &[]).unwrap();
+            let mut fed = Fed::of(p, feeder);
+            mr_parts::set_size(&mut fed, [64, 40]).unwrap();
+            fed.run_settled().unwrap_or_else(|e| panic!("{e}"));
+            (fed, if own { "mesh".to_string() } else { format!("{world}.meshes.triangles") }, format!("{world}.materials"))
+        };
+        let (mut with, mesh, materials) = fed(1.0);
+        let (mut without, ..) = fed(0.0);
+        let shown = |fed: &mut Fed, words: Vec<u32>| {
+            fed.set_input(&mesh, &InputElement::of("triangles", &["coordinates"]), words).unwrap();
+            let run = fed.compiled.settled_values().unwrap()[0].words.to_vec();
+            (run, fed.warned())
+        };
+        let (textured, said) = shown(&mut with, triangle(1, there));
+        assert_eq!(said, [], "own {own}: the last texture");
+        let (plain, said) = shown(&mut with, triangle(1, 0));
+        assert_eq!(said.len(), 1, "own {own}: no coordinates alone: {said:?}");
+        assert!(textured != plain, "own {own}: its texture is seen");
+
+        let (run, said) = shown(&mut with, triangle(1, there + 1));
+        assert!(run == plain, "own {own}: another picture than its material's colour");
+        assert!(said.len() == 1 && said[0].0 == mesh, "own {own}: {said:?}");
+        let words = ["plain colour", &mesh, "triangle 0", &format!("texture {there} of {there}"), &format!("{materials}.pictures")];
+        assert!(words.iter().all(|w| said[0].1.contains(w)), "own {own}: {said:?}");
+        assert_eq!(shown(&mut without, triangle(1, there + 1)).1, [], "own {own}: no textures requested");
+
+        let (of_last, said) = shown(&mut without, triangle(last, 0));
+        assert_eq!(said, [], "own {own}: the last material");
+        let (run, said) = shown(&mut without, triangle(last + 1, 0));
+        assert!(run == of_last, "own {own}: another colour than the last material's");
+        assert!(said.len() == 1 && said[0].0 == mesh, "own {own}: {said:?}");
+        let words = ["last material's colour", &mesh, "triangle 0", &format!("material {} of {last}", last + 1), &format!("{materials}.colours")];
+        assert!(words.iter().all(|w| said[0].1.contains(w)), "own {own}: {said:?}");
+        assert_eq!(shown(&mut without, triangle(last, 0)).1, [], "own {own}: set right again");
+    }
+}

@@ -75,6 +75,8 @@ pub struct Port {
     /// On an input, what its node does where a check of its type's data finds something
     /// ([`Port::goes_on`], [`Port::stops_at`]), or that it is not asked ([`Port::leaves_out`]).
     pub on_broken: Vec<(crate::DataCheck, crate::OnBroken)>,
+    /// For a type of members: the checks of two of them where they meet ([`crate::Meets`]).
+    pub meets: &'static [crate::Meets],
     /// The optional functions its type states ([`TypeFn`]), stated by the edge type.
     pub type_fns: Vec<TypeFn>,
     /// The functions called over its type's edges that every provider gives ([`EdgeFn`]), stated by
@@ -357,6 +359,7 @@ impl Port {
             list: false,
             within: vec![],
             on_broken: vec![],
+            meets: &[],
             type_fns: vec![],
             functions: &[],
             offers: vec![],
@@ -395,7 +398,7 @@ impl Port {
         // Every field named: one added says here whose it is. First the type's.
         let Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
-            numbered, one_input, generators, follows, modes,
+            numbered, one_input, generators, follows, modes, meets,
             // Its node's.
             name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, within: _, on_broken: _, offers: _, uses: _,
             only_with: _, carries: _, reads: _, only_while: _, needed_while: _, gives: _, truth_of: _, towards: _, labelled: _, receiver: _,
@@ -403,7 +406,7 @@ impl Port {
         } = self.clone();
         Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
-            numbered, one_input, generators, follows, modes,
+            numbered, one_input, generators, follows, modes, meets,
             ..Port::of::<()>(name)
         }
     }
@@ -447,6 +450,12 @@ impl Port {
     /// A port of a type of category `category` (for the edge type's constructor).
     pub fn category(mut self, category: Category) -> Port {
         self.category = Some(category);
+        self
+    }
+    /// A port of a type of members two of which are held against each other by `checks` where they
+    /// meet (for the edge type's constructor).
+    pub fn meets(mut self, checks: &'static [crate::Meets]) -> Port {
+        self.meets = checks;
         self
     }
     /// A port of a type supplying the generators `names`, its reference generator first (for the
@@ -699,6 +708,7 @@ impl Port {
             functions: v.functions,
             empty: v.empty,
             category: v.category,
+            meets: v.meets,
             changes: v.changes,
             back: v.back,
             asked_by: v.asked_by,

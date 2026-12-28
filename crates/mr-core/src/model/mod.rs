@@ -30,7 +30,7 @@ pub use edge_fn::*;
 pub use choices::*;
 pub use part_set::*;
 pub use cursor::*;
-pub use data_check::{DataCheck, DataTest, OnBroken};
+pub use data_check::{DataCheck, DataTest, Meets, MeetsTest, OnBroken};
 pub use empty::*;
 pub use region::*;
 pub use receiver::{AskedBy, Receiver, SaidBack};
