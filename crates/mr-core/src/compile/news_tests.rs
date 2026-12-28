@@ -12,7 +12,7 @@ crate::parts! {
     Planted {
         Shows = "shows", Adds = "adds", Counts = "counts", Passes = "passes", Keeps = "keeps",
         Gives = "gives", ShowsBoth = "shows_both", AddsBoth = "adds_both", Changes = "changes",
-        BothKept = "both_kept",
+        BothKept = "both_kept", CountsTwice = "counts_twice",
     }
 }
 
@@ -61,6 +61,16 @@ impl DynInstance for Sum {
         };
         self.runs.lock().unwrap().push((self.id, number, sum));
         io.put(0, Numbers(vec![sum]));
+    }
+}
+
+/// Gives its runs on both its outputs.
+struct Twice(u32);
+
+impl DynInstance for Twice {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        self.0 += 1;
+        (0..2).for_each(|output| io.put(output, Numbers(vec![self.0])));
     }
 }
 
@@ -133,8 +143,11 @@ fn library(runs: &Runs) -> Library {
     let mut both_kept = instance(vec![added("a"), added("b")], out(), false, crate::instance_maker(|_| Box::new(BothKept(0))));
     both_kept.functions[0].reads.push(Read::State);
     both_kept.functions[0].writes.push(Write::State);
+    let mut twice = instance(vec![], vec![numbers("out"), numbers("more")], false, crate::instance_maker(|_| Box::new(Twice(0))));
+    twice.functions[0].writes.push(Write::Output { port: 1, how: Out::One });
     let all = [
         ("both_kept", both_kept),
+        ("counts_twice", twice),
         ("counts", instance(vec![], out(), false, sum(0, Some(0)))),
         ("gives", instance(vec![], out(), true, sum(0, None))),
         ("adds", instance(one(), out(), true, sum(1, None))),
@@ -613,6 +626,39 @@ fn a_pipeline_taken_over_makes_one_more_where_it_makes_it_otherwise() {
     assert!(value == 207 && after > before, "{value}, number {after} after {before}");
     assert_eq!(take(built(write(200, 2, true))).0, 207, "joined");
     assert_eq!(take(built(write(300, 2, false))).0, 307, "parted");
+}
+
+/// What a section gives grows and shrinks by a switch, a reader of it going on as it was: that
+/// reader has said where it reads the outputs there were, and nothing of those come since. The
+/// section goes on giving both readers all they read.
+#[test]
+fn an_output_more_is_given_beside_a_reader_that_goes_on() {
+    let write = |more: bool| {
+        move |s: &Pipeline| {
+            let source = s.add(Planted::CountsTwice).named("source");
+            let same = instance(s, Planted::Adds, "same", (1, 0));
+            same.read("a", source.out("out")).asynchronous();
+            show(s, same);
+            if more {
+                let other = instance(s, Planted::Adds, "other", (3, 0));
+                other.read("a", source.out("more")).asynchronous();
+                let shows = instance(s, Planted::Shows, "shown_other", (4, 0));
+                shows.read("a", other.out("out")).asynchronous();
+                s.output(shows.out("out")).named("more");
+            }
+        }
+    };
+    let (mut p, _) = planted(write(false));
+    shown(&mut p, "out");
+    for more in [true, false, true] {
+        p.take_pipeline(&built(write(more)));
+        p.finish_builds();
+        assert_eq!(p.took_pipeline(), Some(Ok(())), "more {more}");
+        for name in ["out", "more"].into_iter().take(1 + usize::from(more)) {
+            let (before, now) = (shown(&mut p, name), shown(&mut p, name));
+            assert!(before > 0 && now > before, "more {more}: `{name}` goes on: {now} after {before}");
+        }
+    }
 }
 
 /// So does one that leaves its node instances as they were and joins them otherwise.
