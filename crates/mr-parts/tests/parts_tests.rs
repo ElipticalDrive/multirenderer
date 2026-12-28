@@ -7,6 +7,7 @@
 
 // Shared by several modules, loaded once.
 #[path = "naming/mod.rs"] mod naming;
+#[path = "sources/planted_meshes.rs"] mod planted_meshes;
 
 #[path = "added_parts.rs"] mod added_parts;
 #[path = "another_api.rs"] mod another_api;

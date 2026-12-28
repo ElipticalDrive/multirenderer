@@ -337,7 +337,9 @@ impl Sourced {
 
     /// Whether it does nothing until something changes for it: its request is answered, it is
     /// settled and no step of it is under way; `taken`: and nothing it gave waits to be taken. A
-    /// source not settled is asked again. Deterministic, it runs with the pipeline's next run only.
+    /// source not settled is asked again; one that heard nothing yet of what is wanted waits for
+    /// that, which may come with the pipeline's next run alone (said on a far machine, say).
+    /// Deterministic, it runs with that run only.
     pub(crate) fn settled(self: &Arc<Self>, taken: bool) -> bool {
         if self.far {
             let line = lock(&self.line);
@@ -347,7 +349,8 @@ impl Sourced {
         self.poll();
         let idle = scheduler.settled(std::iter::once(&self.task));
         let line = lock(&self.line);
-        idle && !line.roused && !line.unsettled && line.heard == Some(line.wanted.number) && !(taken && !line.given.is_empty())
+        let said = line.wanted.wants.as_ref().is_none_or(|w| !w.is_empty());
+        idle && !line.roused && !(line.unsettled && said) && line.heard == Some(line.wanted.number) && !(taken && !line.given.is_empty())
     }
 }
 

@@ -41,7 +41,7 @@
 //! What the receivers of an edge say back to its source, and it forward, crosses as the edge's own
 //! values do, either way and between two node instances there, and only where another than before;
 //! a machine lost, one back again and a node instance there starting over leave nothing said before
-//! in force.
+//! in force. The meshes of a world held there by what a view here comes to are seen as if held here.
 use std::{
     env,
     io::{BufRead, BufReader},
@@ -4307,6 +4307,9 @@ fn says_child() {
     if env::var(BUILT).unwrap() == STORAGE {
         return far::serve(None, key, move || Ok(storage_pipeline(Some(&machine))), waited).unwrap();
     }
+    if env::var(BUILT).unwrap() == MESHES {
+        return far::serve(None, key, move || Ok(meshes_pipeline(Some(&machine))), compile).unwrap();
+    }
     if let Some(there) = env::var(BUILT).unwrap().strip_prefix(SAVED).map(str::to_string) {
         return far::serve(None, key, move || Ok(saved_pipeline(&there, Some(&machine))), waited).unwrap();
     }
@@ -4583,6 +4586,71 @@ impl Counted {
     /// The bytes that passed since this was last asked.
     fn since(&self) -> usize {
         self.1.swap(0, std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// What a far side serves as [`meshes_pipeline`].
+const MESHES: &str = "meshes";
+
+/// A view of a world's meshes, their storage on machine `machine` (`None`: here), wanting what an
+/// input here names; what is seen, and what the storage holds.
+fn meshes_pipeline(machine: Option<&str>) -> mr_core::pipeline::Assembled {
+    let mut g = crate::planted_meshes::walked("mesh_lists", true, false);
+    if let Some(m) = machine {
+        g.topology.units.push(mr_core::UnitSpec { machine: mr_core::Machine::Far(m.into()), ..mr_core::UnitSpec::on("there", &["cpu"]) });
+        mr_testing::instance_mut(&mut g, "meshes").unit = Some("there".into());
+    }
+    mr_core::pipeline::Assembled { pipeline: g, library: mr_parts::library(), own: vec![], chained: vec![], unchained: None }
+}
+
+/// A view going through a world of copies of a mesh, and through one of a large mesh standing once,
+/// both going on meanwhile, their storage on a far machine: parts are asked for from there and let
+/// go as the view leaves them, and at every step, also after the pipeline is started over, what is
+/// seen and what the storage holds are those of the pipeline all here. A number of the mesh changed
+/// as it crosses is seen.
+#[test]
+fn a_view_going_through_a_world_whose_meshes_a_far_machine_holds_sees_it_as_here() {
+    // The sign of each 0.25: the height of a corner of every triangle.
+    let sunk = |bytes: &mut [u8]| {
+        for at in 0..bytes.len().saturating_sub(3) {
+            if bytes[at..at + 4] == 0.25f32.to_le_bytes() {
+                bytes[at + 3] ^= 0x80;
+            }
+        }
+    };
+    for (k, world) in crate::planted_meshes::copies_and_ground().into_iter().enumerate() {
+        for changed in [false, true] {
+            let machine = format!("far-meshes-{k}-{changed}");
+            let side = says_served(MESHES, &machine);
+            let way = if changed { Counted::changing(side.1, sunk) } else { Counted::to(side.1) };
+            far::reach(&machine, way.0, key("k"));
+            let [mut here, mut there] = [None, Some(&*machine)].map(|m| {
+                let p = compile(&meshes_pipeline(m)).unwrap_or_else(|e| panic!("{m:?}: {e}"));
+                let feeder = mr_parts::Feeder::among(&[("planted", world.clone())], &p.inputs(), &[]).unwrap();
+                let mut fed = mr_parts::Fed::of(p, feeder);
+                mr_parts::set_size(&mut fed, crate::planted_meshes::PIXELS).unwrap();
+                fed
+            });
+            let (mut unlike, mut seen) = (0, std::collections::BTreeSet::new());
+            for step in 0..8 {
+                let [a, b] = [&mut here, &mut there].map(|p| {
+                    if step == 5 {
+                        p.restart().unwrap();
+                    }
+                    crate::planted_meshes::goes_to(p, step);
+                    let given = p.run_settled().unwrap_or_else(|e| panic!("world {k}, step {step}: {e}"));
+                    given.into_iter().map(|o| (o.name, o.words.to_vec())).collect::<Vec<_>>()
+                });
+                for (a, b) in a.iter().zip(&b) {
+                    assert!(changed || a == b, "world {k}, step {step}: another `{}` than here", a.0);
+                }
+                assert!(a.iter().all(|o| !o.1.is_empty()), "world {k}, step {step}: something is held");
+                unlike += u32::from(a[0] != b[0]);
+                seen.insert(a[0].1.clone());
+            }
+            assert!(seen.len() > 6, "world {k}: every step sees another picture");
+            assert_eq!(unlike > 0, changed, "world {k}: {unlike} pictures of 8 are others");
+        }
     }
 }
 

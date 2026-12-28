@@ -607,6 +607,43 @@ fn a_box_let_go_is_forgotten_until_it_is_wanted_again() {
     assert_eq!(said(&[low]).0, less(part(&[low]), part(&[both])), "and the rest given again");
 }
 
+/// What readers keep of a box let go, lying in one wanted and not to be had yet, is not kept up to
+/// date. Readers that begin anew hold nothing of it, whether they said already what they want or not:
+/// what they are given is what lies in the boxes given, as it is now.
+#[test]
+fn readers_begun_anew_are_given_nothing_kept_of_what_was_let_go() {
+    let over = ([-2, -6, -3], [1, 1, 4]);
+    let entry = |mark, (lo, hi): Cuboid| Entry { mark, ..wish(lo, hi, 0.0) };
+    let wants = wanting(2, &[entry(Mark::Wanted, over), entry(Mark::Wanted, HIGH), entry(Mark::LetGo, LOW)]);
+    for said in [vec![], wants.clone()] {
+        let store = Arc::new(Mutex::new(Store { cells: cells(|_| true), ready: true, ..Store::default() }));
+        let late = Arc::new(Mutex::new(Store { cells: cells(|_| true), ..Store::default() }));
+        let inputs = [
+            (VOLUME.to_string(), volume::port(mr_core::PortRole::UNNAMED).category_name()),
+            (mr_core::asking::told(VOLUME), world_state::port(mr_core::PortRole::UNNAMED).category_name()),
+        ];
+        let mut feeder = Feeder::among(&[], &inputs, &[]).unwrap();
+        // What lies in the box over a part of the first is not to be had yet.
+        let parted = Parted::of(vec![Box::new(Partial(late, |e| e.lo[0] == -2)), Box::new(Partial(store.clone(), |_| true))], feeder.clock());
+        feeder.supplying(&inputs[0], Box::new(parted)).unwrap();
+        let request = |wants: &[u32], number, anew| vec![(VOLUME.to_string(), Request { number, wants: Some(wants.into()), anew })];
+        let (mut kept, mut anew) = (Hears::default(), Hears::default());
+        kept.hear(&feeder.given(true, request(&wanting(1, &[wish(LOW.0, LOW.1, 0.0)]), 1, false)));
+        kept.hear(&feeder.given(false, request(&wants, 2, false)));
+        assert!(kept.0.keys().any(|c| entry(Mark::Held, LOW).holds(*c)), "what both have is kept");
+        let cell = Change { cell: [-1, -1, -1], material: 99 };
+        store.lock().unwrap().changed = vec![cell];
+        store.lock().unwrap().cells.insert(cell.cell, cell.material);
+        kept.hear(&feeder.given(true, vec![]));
+        let values = feeder.given(false, request(&said, 3, true));
+        anew.hear(&values);
+        kept.hear(&values);
+        let now = within(&store.lock().unwrap().cells, &[wish(HIGH.0, HIGH.1, 0.0)]);
+        assert_eq!(anew.given().iter().map(place).collect::<Vec<_>>(), [HIGH]);
+        assert!(anew.0 == now && kept.0 == now, "asked with {} words: {} cells and {} of {}", said.len(), anew.0.len(), kept.0.len(), now.len());
+    }
+}
+
 /// A world gone through in pieces says where the next cells lie, by the unit asked for, of what
 /// nothing was said of; nothing where nothing is left, no unit is stated or nothing is wanted.
 #[test]

@@ -289,19 +289,26 @@ impl<P: Piece> Parted<P> {
         let gone: Vec<Cuboid> = self.given.keys().copied().filter(|at| covered(*at, let_go) && !stays(at)).collect();
         gone.iter().for_each(|at| _ = self.given.remove(at));
         self.left.extend(gone);
+        let wanted = wanted.clone();
+        self.leave(&wanted);
+    }
+
+    /// What lies in the boxes forgotten and in none given its next value says gone, but for what lies
+    /// in one of `kept`, which its readers keep as it was.
+    fn leave(&mut self, kept: &[Cuboid]) {
         for at in std::mem::take(&mut self.left) {
-            let mut kept = false;
+            let mut stays = false;
             for piece in self.held.within(at) {
                 if self.given.keys().any(|b| lies_in(&piece, b)) {
                     continue;
-                } else if wanted.iter().any(|b| lies_in(&piece, b)) {
-                    kept = true;
+                } else if kept.iter().any(|b| lies_in(&piece, b)) {
+                    stays = true;
                 } else {
                     let had = self.held.set(P::gone(piece.id()));
                     self.let_go.entry(piece.id()).or_insert(had);
                 }
             }
-            self.left.extend(kept.then_some(at));
+            self.left.extend(stays.then_some(at));
         }
     }
 }
@@ -413,6 +420,10 @@ impl<P: Piece> Source for Parted<P> {
             }
         }
         self.request = Some(wanted.number);
+        // Readers that hold nothing any more keep nothing: what lies in no box given is as it was.
+        if wanted.anew {
+            self.leave(&[]);
+        }
         let ticks = self.clock.ticks();
         let whole = !self.answered || wanted.anew;
         let mut values = vec![];

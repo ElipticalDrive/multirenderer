@@ -136,6 +136,9 @@ struct Enters {
     name: String,
     /// The port reading it, as the pipeline names it.
     port: String,
+    /// The member of the output's type that port is of and takes alone (`PART`, `PART.SUB`:
+    /// [`Port::member_of`]); empty where it takes the whole. Known to the caller's side ([`there`]).
+    takes: &'static str,
 }
 
 /// The edges of `pipeline` ([`crate::groups::direct`]) entering `instances`, a section's. Those
@@ -165,7 +168,7 @@ fn entering(pipeline: &BuiltPipeline, instances: &[String]) -> Vec<Enters> {
                 name
             }
         };
-        out.push(Enters { edge, name, port: e.to.port.clone() });
+        out.push(Enters { edge, name, port: e.to.port.clone(), takes: "" });
     }
     out
 }
@@ -539,22 +542,38 @@ impl There {
     }
 }
 
+/// The member that alone is taken of what edge `edge` of `pipeline` carries, its reader of that
+/// one's type; empty where the whole is.
+fn taken(pipeline: &BuiltPipeline, lib: &Library, edge: &EdgeSpec) -> &'static str {
+    let reader = pipeline.instances.iter().find(|n| n.id == edge.to.instance).and_then(|n| lib.node(&n.node));
+    let port = reader.and_then(|c| c.inputs.into_iter().find(|p| p.name == edge.to.port));
+    let whole = crate::groups::output(pipeline, lib, &edge.from).ok();
+    let (Some(port), Some(whole)) = (port, whole) else { return "" };
+    whole.member_of(port.declared_ty()).filter(|_| whole.declared_ty() != port.declared_ty()).unwrap_or_default()
+}
+
 /// What `pipeline` puts on each far machine it names, section by section, `knobs` set on its
 /// node instances.
 pub(crate) fn there(pipeline: &BuiltPipeline, lib: &Library, knobs: &[Knob]) -> Vec<There> {
     let direct = crate::groups::direct(pipeline);
     let mut all = vec![];
+    if pipeline.topology.far_machines().is_empty() {
+        return all;
+    }
+    // The generic parts made for the types bound to them: what one gives is of a known type.
+    let ((typed, typed_lib), _) = crate::split::typed(&direct, lib);
     for m in pipeline.topology.far_machines() {
         let Ok(cuts) = cut(pipeline, lib, m) else { continue };
         for (section, (cut, instances)) in cuts.into_iter().zip(sections(&direct, m)).enumerate() {
             let views = cut.inputs.iter().filter(|i| !crate::features::stated_by(lib, &i.ty).is_empty());
             let (heard, says) = heard_and_said(&direct, lib, &instances);
+            let entering = entering(&direct, &instances).into_iter();
             all.push(There {
                 machine: m.into(),
                 section,
                 identity: identity(&cut, lib).into(),
                 views: views.map(|i| i.name.clone()).collect(),
-                entering: entering(&direct, &instances),
+                entering: entering.map(|x| Enters { takes: taken(&typed, &typed_lib, &direct.edges[x.edge]), ..x }).collect(),
                 heard,
                 leaving: leaving(&direct, &instances, says),
                 knobs: knobs.iter().filter(|k| on(&instances, &k.0)).cloned().collect(),
@@ -867,7 +886,12 @@ impl Run {
             Some(h) => (h.name.clone(), ""),
             None => {
                 let x = self.entering.iter().find(|x| x.edge == given).expect("an edge entering it");
-                (x.name.clone(), member(&to.port, &x.port).unwrap_or_default())
+                let path = match (x.takes, member(&to.port, &x.port).unwrap_or_default()) {
+                    (taken, "") => taken,
+                    ("", within) => within,
+                    (taken, within) => crate::members::name(taken, within),
+                };
+                (x.name.clone(), path)
             }
         };
         let name = if path.is_empty() { whole.clone() } else { format!("{whole}.{path}") };

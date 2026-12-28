@@ -7,7 +7,8 @@ use mr_testing::{built, end, sized, pipeline, set_field};
 
 #[path = "sources/planted_world.rs"]
 mod planted_world;
-use planted_world::{In, Out, Planted, copies_and_ground, ground, mesh_alone, placed, with_lamp};
+use planted_world::{In, Out, Planted, mesh_alone, with_lamp};
+use crate::planted_meshes::{PIXELS, both_shown, copies_and_ground, goes_to, ground, matters, placed, walked};
 
 /// The inputs a pipeline of `g` is fed.
 fn inputs(g: &BuiltPipeline) -> Vec<String> {
@@ -236,49 +237,6 @@ fn a_node_giving_lights_alone_lights_the_picture() {
     assert!(refused.iter().any(|r| r.at.starts_with("shade.sky") && r.reason.contains("sky") && r.reason.contains("lamp.more")), "{refused:?}");
 }
 
-/// The voxels of the world and its mesh joined, each storage wired from the one world input; with
-/// `mesh` alone the mesh's query, with `cells` alone the cells'.
-fn both_shown(mesh: bool, cells: bool) -> BuiltPipeline {
-    use mr_parts::parts::{ChangesMeshes, ChangesVolume, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera, VolumeQuery};
-    built(|s| {
-        let view = s.input("camera data").named("view").field("w", 64).field("h", 40);
-        let world = s.input("world").named("world");
-        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
-        cam.view(view);
-        let prim = s.add(QueryHits::Primary).named("prim");
-        prim.camera(cam.camera);
-        prim.view(view);
-        let of_cells = cells.then(|| {
-            let (store, walk) = (s.add(ChangesVolume::DenseGrid).named("store"), s.add(VolumeQuery::Dda).named("walk"));
-            store.changes(world);
-            walk.volume(store.volume);
-            walk.query
-        });
-        let of_mesh = mesh.then(|| {
-            let (meshes, tris) = (s.add(ChangesMeshes::MeshLists).named("meshes"), s.add(TrianglesQuery::TriangleBvh).named("tris"));
-            meshes.changes(world);
-            tris.triangles(meshes.triangles);
-            tris.instances(meshes.instances);
-            tris.query
-        });
-        match (of_cells, of_mesh) {
-            (Some(a), Some(b)) => {
-                let join = s.add(QueryPair::QueryJoin).named("join");
-                join.instance().read_each(In::query, [a, b]);
-                prim.query(join.query);
-            }
-            (a, b) => _ = prim.query(a.or(b).expect("one of them")),
-        }
-        let shade = s.add(Shading::FaceShade).named("shade");
-        shade.hits(prim.hits);
-        shade.materials(world);
-        shade.sky(world);
-        shade.lights(world);
-        shade.view(view);
-        s.output(shade.colour).named("image");
-    })
-}
-
 /// A world's volume and its meshes are asked for each by its own storage and held by it alone, and
 /// a world holding one of them holds the other empty: joined, the picture is that of the one it
 /// holds, whichever that is.
@@ -492,31 +450,22 @@ fn a_member_told_of_is_named_where_there_are_several() {
     }
 }
 
-/// How far the view of [`walked`] reaches, and the pixels it has.
-const REACH: i32 = 14;
-const PIXELS: [u32; 2] = [48, 30];
-
-/// The world's mesh seen from near, its storage the node `storage`; where `parts` it wants what the
-/// input node `matters` names. What the storage holds is given too.
-fn walked(storage: &str, parts: bool, gpu: bool) -> BuiltPipeline {
-    let mut g = both_shown(true, false);
-    for (field, value) in [("fov", 70.0), ("view_reach", f64::from(REACH))] {
-        set_field(&mut g, "view", field, Some(value));
+/// Where the pieces stand, copies in the world `k` = 0 and triangles in the other of
+/// [`copies_and_ground`], that a pipeline of [`walked`] gave as held (`given`); and where those
+/// stand that lie in the box `at` as of value `value` of the world.
+fn lying(k: usize, value: u32, (lo, hi): mr_parts::boxes::Cuboid, given: &[mr_core::compile::Output]) -> [Vec<Vec<f32>>; 2] {
+    // What each piece's bounds meet; none lies within a margin of the box's sides.
+    let meets = |least: [f32; 3], past: [f32; 3]| (0..3).all(|a| least[a] < hi[a] as f32 && past[a] > lo[a] as f32);
+    let lie = |words: &[u32], size: usize, at: &[usize]| words.chunks_exact(size).map(|w| at.iter().map(|&i| f32::from_bits(w[i])).collect()).collect();
+    if k == 0 {
+        let lying = placed(value).into_iter().filter(|at| meets(at.map(|c| c + 0.25), at.map(|c| c + 2.75)));
+        return [lie(&given[2].words, 12, &[3, 7, 11]), lying.map(Vec::from).collect()];
     }
-    let meshes = mr_testing::instance_mut(&mut g, "meshes");
-    *meshes = mr_testing::instance_of("meshes", storage);
-    if parts {
-        meshes.knobs.push(("strategy".into(), 1.0));
-        g.inputs.push(mr_testing::input_instance("matters", "world state", &[]));
-        g.edges.push(mr_testing::link("matters", "meshes.heuristic"));
-    }
-    mr_testing::show(&mut g, "triangles", "meshes.triangles");
-    mr_testing::show(&mut g, "instances", "meshes.instances");
-    if gpu {
-        // The query is asked in the code of the hits.
-        mr_testing::on_gpu(&mut g, |n| ["cam", "prim", "shade"].contains(&n.id.as_str()));
-    }
-    g
+    let lying = ground(value).into_iter().filter(|c| {
+        let of = |of: fn(f32, f32) -> f32| [0, 1, 2].map(|a| [c[a], c[3 + a], c[6 + a]].into_iter().reduce(of).unwrap());
+        meets(of(f32::min), of(f32::max))
+    });
+    [lie(&given[1].words, 17, &[0, 1, 2, 3, 4, 5, 6, 7, 8]), lying.map(Vec::from).collect()]
 }
 
 /// A view going through a world of copies of a mesh, and through one of a large mesh standing once,
@@ -543,46 +492,75 @@ fn a_view_going_through_a_world_in_parts_sees_the_whole_world() {
             let mut pictures = std::collections::BTreeSet::new();
             for step in 0..8u32 {
                 let what = format!("world {k}, {storage}, gpu {gpu}, step {step}");
-                let eye = [9 * step as i32 - 30, 4, 5 * step as i32 - 20];
-                let (lo, hi) = (eye.map(|c| c - REACH - 1), eye.map(|c| c + REACH + 1));
-                let matters = parted.input_element("matters").unwrap().clone();
                 if step == 5 {
                     // Nothing is wanted but where nothing is: nothing held before is there again.
-                    parted.set_input("matters", &matters, planted_world::matters(100, [9000; 3], [9001; 3])).unwrap();
+                    let element = parted.input_element("matters").unwrap().clone();
+                    parted.set_input("matters", &element, matters(100, [9000; 3], [9001; 3])).unwrap();
                     parted.restart().unwrap_or_else(|e| panic!("{what}: {e}"));
                     let begun = parted.compiled.settled_values().unwrap_or_else(|e| panic!("{what}: {e}"));
                     assert!(begun[1].words.is_empty() && begun[2].words.is_empty(), "{what}: something held before is there");
                 }
-                parted.set_input("matters", &matters, planted_world::matters(step + 1, lo, hi)).unwrap();
-                let [all, some] = [&mut whole, &mut parted].map(|p| {
-                    let to = [eye[0] + 6, eye[1] - 3, eye[2] + 5];
-                    for (field, v) in ["x", "y", "z", "tx", "ty", "tz"].into_iter().zip(eye.into_iter().chain(to)) {
-                        p.set_input_field("view", field, f64::from(v)).unwrap();
-                    }
-                    p.run_settled().unwrap_or_else(|e| panic!("{what}: {e}"))
-                });
+                let at = goes_to(&mut parted, step);
+                goes_to(&mut whole, step);
+                let [all, some] = [&mut whole, &mut parted].map(|p| p.run_settled().unwrap_or_else(|e| panic!("{what}: {e}")));
                 assert!(all[0].words == some[0].words, "{what}: another picture than of the whole world");
                 pictures.insert(some[0].words.to_vec());
-                // What each piece's bounds meet; none lies within a margin of the box's sides.
-                let meets = |least: [f32; 3], past: [f32; 3]| (0..3).all(|a| least[a] < hi[a] as f32 && past[a] > lo[a] as f32);
-                let value = step + 1;
-                let held = [&some[1], &some[2]].map(|o| o.words.to_vec());
-                let lie = |size: usize, held: &[u32], at: &[usize]| held.chunks_exact(size).map(|w| at.iter().map(|&i| f32::from_bits(w[i])).collect::<Vec<_>>()).collect::<Vec<_>>();
+                let [held, lying] = lying(k, step + 1, at, &some);
+                assert_eq!(held, lying, "{what}: the pieces held");
                 if k == 0 {
-                    let lying = placed(value).into_iter().filter(|at| meets(at.map(|c| c + 0.25), at.map(|c| c + 2.75)));
-                    assert_eq!(lie(12, &held[1], &[3, 7, 11]), lying.map(Vec::from).collect::<Vec<_>>(), "{what}: the copies held");
-                    assert_eq!(held[0], all[1].words.to_vec(), "{what}: the mesh, whole");
+                    assert_eq!(some[1].words, all[1].words, "{what}: the mesh, whole");
                 } else {
-                    let lying = ground(value).into_iter().filter(|c| {
-                        let of = |of: fn(f32, f32) -> f32| [0, 1, 2].map(|a| [c[a], c[3 + a], c[6 + a]].into_iter().reduce(of).unwrap());
-                        meets(of(f32::min), of(f32::max))
-                    });
-                    assert_eq!(lie(17, &held[0], &[0, 1, 2, 3, 4, 5, 6, 7, 8]), lying.map(Vec::from).collect::<Vec<_>>(), "{what}: the triangles held");
-                    assert_eq!(held[1].len(), 12, "{what}: its one placement");
+                    assert_eq!(some[2].words.len(), 12, "{what}: its one placement");
                 }
                 assert!(some[1].words.len() + some[2].words.len() < (all[1].words.len() + all[2].words.len()) / 10, "{what}: little of it is held");
             }
             assert!(pictures.len() > 6, "world {k}: every step sees another picture");
+        }
+    }
+}
+
+/// Right after a restart the source may give what was wanted before it, the new wish not heard yet:
+/// more than is wanted, and nothing wrong. The storage then holds what lies in the box wanted
+/// before, as the world stands at that very run and not as it was when the pipeline began over; and
+/// from the run on in which the new wish is answered what lies in the new box, nothing of the other.
+/// Every section runs once a run, so the restart falls between the two each time.
+#[test]
+fn right_after_a_restart_a_storage_holds_the_world_as_it_stands() {
+    let lib = mr_parts::library();
+    for (k, world) in copies_and_ground().into_iter().enumerate() {
+        for storage in ["mesh_lists", "mesh_map"] {
+            let what = format!("world {k}, {storage}");
+            let options = mr_core::Options { deterministic: true, ..Default::default() };
+            let p = mr_testing::made(&walked(storage, true, false), &lib, options).expect("natively");
+            let feeder = Feeder::among(&[("planted", world.clone())], &p.inputs(), &[]).unwrap();
+            let (mut p, mut value) = (Fed::of(p, feeder), 0);
+            mr_parts::set_size(&mut p, PIXELS).unwrap();
+            // Runs until the storage holds what lies in the box of `step`: how many runs before held
+            // what lies in the box `before`, all else but nothing at all being wrong.
+            let mut until = |p: &mut Fed, step: u32, before: Option<mr_parts::boxes::Cuboid>| {
+                let (at, mut old) = (goes_to(p, step), 0);
+                for _ in 0..3000 {
+                    value += 1;
+                    let given = p.run_once().unwrap_or_else(|e| panic!("{what}, value {value}: {e}"));
+                    let [held, wanted] = lying(k, value, at, &given);
+                    assert!(!wanted.is_empty());
+                    if held == wanted {
+                        return (at, old);
+                    }
+                    match before.map(|b| lying(k, value, b, &given)) {
+                        Some([held, right]) => assert_eq!(held, right, "{what}, value {value}: held of the wish before"),
+                        None => assert!(held.is_empty(), "{what}, value {value}: held before anything is given"),
+                    }
+                    old += 1;
+                    std::thread::yield_now();
+                }
+                panic!("{what}: never given");
+            };
+            let (first, _) = until(&mut p, 1, None);
+            p.restart().unwrap();
+            let (second, old) = until(&mut p, 6, Some(first));
+            assert!(old > 0, "{what}: the wish before was answered first");
+            assert!((0..3).any(|a| first.1[a] < second.0[a]), "the boxes lie apart");
         }
     }
 }
