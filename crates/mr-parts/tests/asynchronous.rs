@@ -2929,8 +2929,12 @@ fn a_buffer_is_given_back_after_the_last_reader_and_never_under_a_dispatch() {
     }
 }
 
-/// What `added` counts by: more than the ones of `g` and `h` come to in any run here.
+/// What `added` counts by: more than twice what the ones of `g` and `h` come to in any run here.
 const STEP: u32 = 100_000;
+
+/// What the count of an `added` made with its knob set begins at, one made without at 0: so a count
+/// says of itself, at whatever number it is seen, which beginning it is of.
+const BEGUN_SET: u32 = STEP / 2;
 
 /// The counting by [`STEP`] whose open functions also add its knob `add`, as a value of its
 /// node's and (the code holding it) of its code.
@@ -2967,7 +2971,10 @@ fn adding(slow: &Arc<Slow>) -> Library {
     lib.nodes_mut().push(("note", maker(slow, note)));
     lib.nodes_mut().push((Planted::Added.name(), mr_core::node_maker(|| Node {
         knobs: vec![KnobDecl { name: "add", ..Default::default() }],
-        new: mr_core::instance_maker(|k| Box::new(Added { counter: Counter { count: 0, step: STEP }, add: k.get("add") as u32 })),
+        new: mr_core::instance_maker(|k| {
+            let add = k.get("add") as u32;
+            Box::new(Added { counter: Counter { count: if add > 0 { BEGUN_SET } else { 0 }, step: STEP }, add })
+        }),
         code: vec![(words_api(), "@group(0) @binding($bind.0) var<storage, read_write> $self.count: array<u32>;\n\
             fn $self.f.f(x: u32) -> u32 { return x + $self.count[0] + u32($knob.add); }\n\
             const_assert u32($knob.add) < 2500000000u;\n")],
@@ -3050,8 +3057,8 @@ fn a_knob_reaches_the_open_functions_over_its_node_wherever_they_are_made_again(
                 p.set_knob("b", "add", ADD as f64).unwrap_or_else(|e| panic!("{pipeline}: {e}"));
                 let before = got.len();
                 run(&mut p, &mut got, &|v| v.iter().filter(|&&v| v >= ADD).count() >= 8);
-                // First those of before the change, then those of after it, which count anew: never
-                // the one's state with the other's knob.
+                // First those of before the change, then those of after it, of a count begun with the
+                // knob set: never the one's state with the other's knob.
                 let new = got.iter().position(|&v| v >= ADD).expect("the knob arrived");
                 let counted: Vec<u32> = got.iter().map(|v| v % ADD / STEP).collect();
                 assert!(got[new..].iter().all(|&v| v >= ADD), "{pipeline}: {got:?}");
@@ -3059,7 +3066,8 @@ fn a_knob_reaches_the_open_functions_over_its_node_wherever_they_are_made_again(
                 // is built anew depends on the machine.
                 assert!(new >= before, "{pipeline}: {got:?}");
                 assert!(counted[..new].is_sorted() && counted[new..].is_sorted(), "{pipeline}: {got:?}");
-                assert!(counted[new] < counted[new - 1], "{pipeline}: {got:?}");
+                let begun_set = |v: &u32| v % ADD % STEP >= BEGUN_SET;
+                assert!(!got[..new].iter().any(begun_set) && got[new..].iter().all(begun_set), "{pipeline}: {got:?}");
                 // A value its code does not build with, wherever that code is, is refused: the
                 // pipeline runs on with the one before.
                 if gpu {
