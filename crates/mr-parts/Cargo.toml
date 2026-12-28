@@ -10,6 +10,8 @@ autotests = false
 workspace = true
 
 [dependencies]
+# What a box and whoever runs it know of each other (src/boxed.rs).
+mr-box.workspace = true
 mr-core.workspace = true
 # The attribute on a node's functions (`#[mr_macros::functions]`).
 mr-macros.workspace = true

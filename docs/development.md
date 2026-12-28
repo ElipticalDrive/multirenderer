@@ -16,6 +16,8 @@ sizes and the lines.
 - `.github/`: what GitHub runs on a push.
 - `.github/workflows/`: the check on every push.
 - `crates/`: the crates of the workspace.
+- `crates/mr-box/`: what a box (a compiled pipeline as a file) and any program running it know of
+  each other; `examples/host.rs` is such a program.
 - `crates/mr-core/`: what every part shares; it names no node and no edge type.
 - `crates/mr-editor/`: the editor (`multirenderer` alone, or `multirenderer edit [RENDERER...]`):
   its [tour](overview/editor-tour.md) and its [reference](editor/README.md).

@@ -820,7 +820,7 @@ def dylib_examples(flags):
         if l.startswith('{"reason":"compiler-artifact"'):
             a = json.loads(l)
             places |= {str(pathlib.Path(f).parent) for f in a["filenames"]}
-            if not a["profile"]["test"] and "custom-build" not in a["target"]["kind"] and "bin" not in a["target"]["kind"]:
+            if not a["profile"]["test"] and not {"custom-build", "bin", "example"} & set(a["target"]["kind"]):
                 built[a["package_id"]] = (a["target"]["name"].replace("-", "_"), a["filenames"][0])
     say = lambda *a: subprocess.run(a, cwd=ROOT, capture_output=True, text=True, check=True).stdout
     meta = json.loads(say("cargo", "metadata", "--format-version", "1"))

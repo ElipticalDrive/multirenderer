@@ -17,6 +17,7 @@
 #[path = "behind_blocks.rs"] mod behind_blocks;
 #[path = "binding.rs"] mod binding;
 #[path = "boundary.rs"] mod boundary;
+#[path = "boxed.rs"] mod boxed;
 #[path = "builds.rs"] mod builds;
 #[path = "camera_axes.rs"] mod camera_axes;
 #[path = "cases.rs"] mod cases;

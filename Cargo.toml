@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [workspace]
-members = ["crates/mr-core", "crates/mr-editor", "crates/mr-macros", "crates/mr-parts", "crates/mr-seeded", "crates/mr-testing", "crates/mr-yardsticks"]
+members = ["crates/mr-box", "crates/mr-core", "crates/mr-editor", "crates/mr-macros", "crates/mr-parts", "crates/mr-seeded", "crates/mr-testing", "crates/mr-yardsticks"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,6 +19,7 @@ license = "MIT OR Apache-2.0"
 unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.dependencies]
+mr-box = { path = "crates/mr-box" }
 mr-core = { path = "crates/mr-core" }
 mr-editor = { path = "crates/mr-editor" }
 mr-macros = { path = "crates/mr-macros" }
@@ -47,6 +48,7 @@ rustix = { version = "1", default-features = false, features = ["process", "std"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [dependencies]
+mr-box.workspace = true
 mr-core.workspace = true
 mr-editor.workspace = true
 mr-parts.workspace = true

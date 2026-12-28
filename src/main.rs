@@ -1,4 +1,5 @@
 //! The bench's command line.
+mod boxed;
 mod paced;
 mod pattern;
 mod readback;
@@ -80,7 +81,12 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
                                                the pooled samples' interquartile range and the
                                                range of the runs' medians; judged only once
                                                MR_SPEED_LEAST_RUNS alike runs are recorded
-                                               (default 3), before that unsettled and recorded
+                                               (default 3), before that unsettled and recorded;
+                                               --box: what taking the picture through a box's
+                                               functions adds to asking the pipeline itself, both
+                                               by turns, FRAMES turns each, in ns and in percent:
+                                               of a run whose view moved, and of one with nothing
+                                               to do
   multirenderer readback [RENDERER...] [WxH...]
                                                what reading the outputs back costs (the Cost
                                                pane's row, functions timed): per renderer (default
@@ -200,6 +206,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("--speed=LENGTH", &["fly", "worker"]),
     ("--fast=LENGTH", &["fly", "worker"]),
     ("--headroom=BITS", &["run", "fly", "pattern", "worker"]),
+    ("--box", &["time"]),
     ("--judge", &["time"]),
     ("--record", &["time"]),
     ("--frames=N", &["readback"]),
@@ -1047,6 +1054,15 @@ fn run(args: &[String]) -> Result<(), String> {
             window::fly(flown, size(rest.first())?, rest.get(1).map(String::as_str), None)?;
         }
         Some("pattern") if args.len() == 1 => pattern::show(surface::setting()?)?,
+        Some("time") if args.len() >= 2 && std::env::args().any(|a| a == "--box") => {
+            let (name, size) = (args[1].as_str(), size(args.get(2))?);
+            let made = built(name, &settings()?)?;
+            let asked = asked(&made.pipeline, &made.library)?;
+            let ports = mr_parts::boxed::ports(&asked.pipeline, &made.library)?;
+            let compiled = compile_in(name, &asked.pipeline, &made.library, false).map_err(|u| u.text)?;
+            let moved = boxed::Moved::of(&asked.pipeline, &made.library, size)?;
+            boxed::time(name, sized_pipeline(compiled, size)?, moved, ports, frames(args.get(3))?)?;
+        }
         Some("time") if args.len() >= 2 => {
             let mut compiled = compile_sized(&args[1], size(args.get(2))?)?;
             told(&compiled);

@@ -1920,6 +1920,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mr-box"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+]
+
+[[package]]
 name = "mr-core"
 version = "0.1.0"
 dependencies = [
@@ -1962,6 +1969,7 @@ dependencies = [
  "ash",
  "cargo_metadata",
  "libloading",
+ "mr-box",
  "mr-core",
  "mr-macros",
  "mr-parts",
@@ -2004,6 +2012,7 @@ dependencies = [
 name = "multirenderer"
 version = "0.1.0"
 dependencies = [
+ "mr-box",
  "mr-core",
  "mr-editor",
  "mr-parts",

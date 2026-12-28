@@ -30,6 +30,9 @@
 //! (`mod nodes { include!(concat!(env!("OUT_DIR"), "/NAME.nodes.rs")); }`) and places from
 //! (`s.own_instance("NODE", nodes::TYPE::NODE)`).
 //!
+//! Of one source may be built a box instead ([`build_box`]): a library any program loads
+//! ([`crate::boxed`]), made in a directory of its own there as a host is (`box-NAME-HASH/`).
+//!
 //! A host is built ([`build`]), then started as a worker ([`start`]) compiling with the options
 //! it is handed on its command line, as the workspace's own program takes them
 //! ([`option_args`]). What it was built from, its source and every file cargo says it read, is
@@ -253,6 +256,31 @@ fn said(message: String) -> Vec<Diagnostic> {
     vec![Diagnostic { error: true, file: None, line: 0, column: 0, message }]
 }
 
+/// What is built of a pipeline's source.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Made {
+    /// A program serving it ([`main_of`]).
+    Host,
+    /// A library any program loads ([`crate::boxed`]).
+    Box,
+}
+
+/// A box built ([`crate::boxed`]).
+#[derive(Clone, Debug)]
+pub struct Boxed {
+    /// Its file: it runs where it lies, beside the libraries it was built with.
+    pub file: PathBuf,
+    pub warnings: Vec<Diagnostic>,
+}
+
+/// Builds the box of the renderer source `source`, as [`build`] builds its host; its file, or every
+/// diagnostic where it fails.
+pub fn build_box(source: &Path) -> Result<Boxed, Vec<Diagnostic>> {
+    let source = source.canonicalize().map_err(|e| said(format!("{}: {e}", source.display())))?;
+    let made = built(&source, std::slice::from_ref(&source), Made::Box)?.remove(0);
+    Ok(Boxed { file: made.program, warnings: made.warnings })
+}
+
 /// The host's build script: the workspace's (`root`'s `build.rs`), then what the nodes
 /// each of `sources` defines run ([`Own`]), written beside its output as `own.rs` (`fn own(K)`),
 /// where it changes; `of`: what the host is of.
@@ -291,7 +319,7 @@ fn build_script(root: &Path, of: &Path, sources: &[PathBuf]) -> String {
 /// diagnostic where it fails.
 pub fn build(source: &Path) -> Result<Host, Vec<Diagnostic>> {
     let source = source.canonicalize().map_err(|e| said(format!("{}: {e}", source.display())))?;
-    let mut hosts = build_of(&source, std::slice::from_ref(&source))?;
+    let mut hosts = built(&source, std::slice::from_ref(&source), Made::Host)?;
     Ok(hosts.remove(0))
 }
 
@@ -309,20 +337,30 @@ pub fn sources(dir: &Path) -> Result<Vec<PathBuf>, String> {
 pub fn build_all(dir: &Path) -> Result<Vec<Host>, Vec<Diagnostic>> {
     let dir = dir.canonicalize().map_err(|e| said(format!("{}: {e}", dir.display())))?;
     let all = sources(&dir).map_err(said)?;
-    if all.is_empty() { Ok(vec![]) } else { build_of(&dir, &all) }
+    if all.is_empty() { Ok(vec![]) } else { built(&dir, &all, Made::Host) }
 }
 
-/// The hosts of `sources`, one program made for `of` (the one source, or the directory of them).
-fn build_of(of: &Path, sources: &[PathBuf]) -> Result<Vec<Host>, Vec<Diagnostic>> {
+/// The hosts of `sources`, one program made for `of` (the one source, or the directory of them); or
+/// the box of the one source, its file standing as the program (`made`).
+fn built(of: &Path, sources: &[PathBuf], made: Made) -> Result<Vec<Host>, Vec<Diagnostic>> {
     let (root, target, profile) = workspace();
     let features = crate::code().features;
-    let name = format!("host-{}-{:016x}", word(&stem(of)), hash(&format!("{} {features:?}", of.display())));
+    let lead = if made == Made::Box { "box" } else { "host" };
+    let name = format!("{lead}-{}-{:016x}", word(&stem(of)), hash(&format!("{} {features:?}", of.display())));
     let dir = target.join("hosts").join(&name);
     fs::create_dir_all(&dir).map_err(|e| said(format!("{}: {e}", dir.display())))?;
     let manifest = fs::read_to_string(root.join("Cargo.toml")).map_err(|e| said(format!("the workspace's manifest: {e}")))?;
     let at = |p: &str| root.join(p).display().to_string();
+    // Its library has the package's name as an identifier.
+    let (library, name) = match made {
+        Made::Host => (String::new(), name),
+        Made::Box => {
+            let target = name.replace('-', "_");
+            (format!("[lib]\nname = {target:?}\ncrate-type = [\"cdylib\"]\n\n"), target)
+        }
+    };
     let manifest = format!(
-        "[package]\nname = {name:?}\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\nbuild = {:?}\n\n\
+        "[package]\nname = {name:?}\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\nbuild = {:?}\n\n{library}\
          [dependencies]\nmr-core = {{ path = {:?} }}\nmr-parts = {{ path = {:?}, features = {features:?} }}\n\n\
          # Its build script reads the JSON of the nodes laid out beside a source.\n\
          [build-dependencies]\nserde_json = \"1\"\n\n\
@@ -345,9 +383,21 @@ fn build_of(of: &Path, sources: &[PathBuf]) -> Result<Vec<Host>, Vec<Diagnostic>
          fn main() -> Result<(), String> {{\n    mr_parts::host::main_of(&[\n{served}    ])\n}}\n",
         of.display(),
     );
+    let boxed = format!(
+        "//! The box of {}, made by mr_parts::host.\n{modules}\n\
+         include!(concat!(env!(\"OUT_DIR\"), \"/own.rs\"));\n\n\
+         struct Of;\n\nimpl mr_parts::boxed::Source for Of {{\n    \
+         fn builder() -> mr_parts::boxed::Builder {{\n        \
+         mr_parts::boxed::Builder::new(|settings| mr_parts::host::made::<renderer0::{RENDERER}>(&own(0), settings))\n    }}\n}}\n\n\
+         #[unsafe(no_mangle)]\n#[allow(non_upper_case_globals)]\n\
+         pub static {}: mr_parts::boxed::Interface = mr_parts::boxed::interface::<Of>();\n",
+        of.display(),
+        mr_box::SYMBOL,
+    );
+    let (root_file, text) = if made == Made::Box { ("src/lib.rs", boxed) } else { ("src/main.rs", main) };
     let lock = dir.join("Cargo.lock");
     let script = build_script(&root, of, sources);
-    let written = [(dir.join("Cargo.toml"), manifest), (dir.join("src/main.rs"), main), (dir.join("build.rs"), script)];
+    let written = [(dir.join("Cargo.toml"), manifest), (dir.join(root_file), text), (dir.join("build.rs"), script)];
     fs::create_dir_all(dir.join("src")).map_err(|e| said(format!("{}: {e}", dir.display())))?;
     for (path, text) in &written {
         write_changed(path, text).map_err(said)?;
@@ -390,7 +440,10 @@ fn build_of(of: &Path, sources: &[PathBuf]) -> Result<Vec<Host>, Vec<Diagnostic>
                     message: m.message.message,
                 });
             }
-            Message::CompilerArtifact(a) if a.target.name == name => program = a.executable.map(PathBuf::from),
+            Message::CompilerArtifact(a) if a.target.name == name => {
+                let library = a.filenames.iter().find(|f| f.extension() == Some(DLL_EXTENSION));
+                program = if made == Made::Box { library.map(PathBuf::from) } else { a.executable.map(PathBuf::from) };
+            }
             _ => {}
         }
     }
@@ -399,9 +452,9 @@ fn build_of(of: &Path, sources: &[PathBuf]) -> Result<Vec<Host>, Vec<Diagnostic>
     match program {
         Some(program) if ended.success() => {
             let runs = if cfg!(windows) { own_copy(&program).map_err(said)? } else { program.clone() };
-            let made = target.join("hosts");
+            let hosts = target.join("hosts");
             let mut read = dep_info(&program.with_extension("d"));
-            read.retain(|f| !f.starts_with(&made));
+            read.retain(|f| !f.starts_with(&hosts));
             let host = |source: &PathBuf| Host {
                 source: source.clone(),
                 program: runs.clone(),
@@ -563,7 +616,7 @@ pub fn reported(source: &Path) -> Result<Reported, String> {
 
 /// What `R` builds given `settings` ([`crate::assembled_with`]), the nodes it defines running
 /// `own`.
-fn made<R: Build>(own: &Own, settings: &Settings) -> Result<Assembled, String> {
+pub fn made<R: Build>(own: &Own, settings: &Settings) -> Result<Assembled, String> {
     let mut made = crate::assembled_with(pipeline::build::<R>, settings)?;
     own.put(&mut made);
     Ok(made)

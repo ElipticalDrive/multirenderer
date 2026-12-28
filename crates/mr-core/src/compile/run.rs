@@ -44,9 +44,8 @@ pub struct Output {
 
 /// An output where it lives: the device's buffer holding it in its type's stored form (its
 /// first `words` words, `stored.words` per element, element after element as the grid's rows
-/// run), for a reader sharing that device to bind. The handle keeps the buffer alive; what it
-/// holds is the run's value until the pipeline runs again (its next run, or a change that
-/// runs its functions), which may write the same buffer.
+/// run), for a reader sharing that device to bind. The handle keeps the buffer alive, and
+/// what it holds the run's value: a later run writes only into a buffer nothing holds.
 #[derive(Clone)]
 pub struct Lives {
     /// The name of the device it lives on ([`crate::Backend::device_name`]).
