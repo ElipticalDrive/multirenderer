@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::edges::{
     camera_data::View,
     direct_light::Value,
+    faintest_light,
     light_share::{self, Shares},
     the_world::{lighting::lights::{self, Light}, materials::pictures::{self, Picture, Textures}},
 };
@@ -42,6 +43,7 @@ fn case(name: &'static str, lights: Vec<Light>, told: fn([f32; 3], usize, [u32; 
         given(Arc::new(lights) as lights::Value),
         given(Arc::new(texture) as pictures::Value),
         given(Arc::new(Told(told)) as light_share::Value),
+        given(faintest_light::held(24.0)),
     ];
     Known { name, at: vec![], runs: vec![KnownRun { inputs, expect: vec![Some(Expect::asked(asked))] }] }
 }
@@ -89,7 +91,7 @@ fn answers_of(coloured: bool) -> Vec<Known> {
         |_, _, _| [1.0; 3],
         vec![(o, BACK, [0, 0], [0.25, 0.0625, 0.75])],
     );
-    // Whatever a view lets count (from 2^-4 to 2^-24) 2^-25 is too faint, its share not asked, and
+    // Of lights counting down to 2^-24, 2^-25 is too faint, its share not asked, and
     // 1/8 is not.
     let faint = case(
         "a light too faint to count, one strong enough",

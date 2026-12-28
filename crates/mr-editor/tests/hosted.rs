@@ -633,11 +633,11 @@ fn an_edit_of_the_pipeline_is_an_edit_of_the_source() {
     assert_eq!(of(&app, &file).running(), Some(Running::Unsaved));
     let end = |instance: &str, port: &str| mr_core::pipeline::End { instance: instance.into(), port: port.into() };
     let input = |name: &str| end(name, mr_core::pipeline::INPUT_PORT);
-    let into = [(end("raster", "hits"), "hits"), (input("world"), "materials"), (input("world"), "lights"), (input("world"), "sky"), (input("view"), "view")];
+    let into = [(end("raster", "hits"), "hits"), (input("world"), "materials"), (input("world"), "lights"), (input("world"), "sky"), (input("view"), "view"), (end("faintest", "faintest"), "faintest")];
     for (from, port) in &into {
         edit(&mut app, Edit::Bind(EdgeId { from: from.clone(), to: end("more", port) }));
     }
-    let reads = ["more.hits(raster.hits);", "more.materials(world);", "more.lights(world);", "more.sky(world);", "more.view(view);"];
+    let reads = ["more.hits(raster.hits);", "more.materials(world);", "more.lights(world);", "more.sky(world);", "more.view(view);", "more.faintest(faintest.faintest);"];
     let bound = reads.iter().fold(added.clone(), |t, r| last(&t, r));
     assert_eq!(text(&app), bound, "{:?}", app.editor.refused);
     edit(&mut app, Edit::RenameInstance { id: "cam".into(), to: "eye".into() });

@@ -414,7 +414,7 @@ fn state_edited_each_run_reaches_its_reader_in_another_engine() {
     let (lib, from, again) = twice();
     let mut g = pipeline("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu");
     let prim = Spine::of(&g).prim;
-    for n in &mut g.instances {
+    for n in g.instances.iter_mut().filter(|n| n.unit.is_some()) {
         n.api = Some(if n.id == prim { again } else { from }.into());
     }
     let run = |g: &BuiltPipeline, lib: &Library| {
@@ -539,7 +539,7 @@ fn fusion_off_and_on_agree() {
     let all_gpu = all_on_the_gpu();
     // Per pipeline: whether prim.hits fuses, and how many functions the fused code does not run
     // (on the CPU the camera's, the store's and the walk's open functions are compiled into the
-    // rays too).
+    // rays too), those holding a value alone left out.
     let cases = [
         ("plain", pipeline("plain"), true, 4),
         ("plain, its rays with a knob", knobbed, true, 4),
@@ -570,7 +570,8 @@ fn fusion_off_and_on_agree() {
             fuses,
             "{what}: {fused:?}"
         );
-        assert_eq!(fused.len() + not_run, unfused.len(), "{what}");
+        let working = |calls: &[String]| calls.iter().filter(|c| !g.instances.iter().any(|n| mr_testing::holds(&g, &n.id) && c.split('.').next() == Some(&n.id))).count();
+        assert_eq!(working(&fused) + not_run, working(&unfused), "{what}");
         assert!(fused.iter().all(|c| unfused.contains(c)), "{what}");
         for view in &views(&g) {
             let (a, b) = (runs_in(&lib, view, Options::default()), runs_in(&lib, view, off));

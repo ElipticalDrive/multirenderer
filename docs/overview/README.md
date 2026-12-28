@@ -17,8 +17,8 @@ This is a whole one, [`spine`](../../crates/mr-parts/pipelines/spine.rs):
 //! them go on through surfaces letting light through.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ArrivingLights, ChangesVolume, DirectLights, LightShares, LitShading, QueryHits, SideLights,
-    SkyOpennesses, SurfaceColours, ViewCamera, VolumeQuery,
+    ArrivingLights, ChangesVolume, DirectLights, FaintestLights, LightShares, LitShading,
+    QueryHits, SideLights, SkyOpennesses, SurfaceColours, ViewCamera, VolumeQuery,
 };
 
 /// The renderer.
@@ -37,6 +37,7 @@ impl Build for Renderer {
         let share = s.add(LightShares::LightRays).named("share");
         let openness = s.add(SkyOpennesses::AmbientOcclusion).named("openness");
         let surface = s.add(SurfaceColours::MaterialColour).named("surface");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let direct = s.add(DirectLights::LightsSummed).named("direct");
         let side = s.add(SideLights::SkySide).named("side");
         let arriving = s.add(ArrivingLights::BounceRays).named("arriving");
@@ -61,9 +62,11 @@ impl Build for Renderer {
         direct.light_textures(world);
         direct.share(share.share);
         direct.view(view);
+        direct.faintest(faintest.faintest);
         side.sky(world);
         side.lights(world);
         side.view(view);
+        side.faintest(faintest.faintest);
         arriving.sky(world);
         arriving.surface(surface.surface);
         arriving.direct(direct.direct);

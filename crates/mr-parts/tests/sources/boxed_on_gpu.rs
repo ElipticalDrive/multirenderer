@@ -1,7 +1,7 @@
 //! A renderer built as a box in the tests, its picture made on a GPU: ray queries answered there
 //! and shaded there; the hits are an output of it too.
 use mr_core::pipeline::{Build, Pipeline};
-use mr_parts::parts::{ChangesVolume, QueryHits, Shading, ViewCamera, VolumeQuery};
+use mr_parts::parts::{ChangesVolume, FaintestLights, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 /// The renderer.
 #[derive(Default)]
@@ -17,6 +17,7 @@ impl Build for Renderer {
         let store = s.add(ChangesVolume::DenseGrid).named("store").within(gpu);
         let walk = s.add(VolumeQuery::Dda).named("walk").within(gpu);
         let prim = s.add(QueryHits::Primary).named("prim").within(gpu);
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest").within(gpu);
         let shade = s.add(Shading::FaceShade).named("shade").within(gpu);
         cam.view(view);
         store.changes(world);
@@ -29,6 +30,7 @@ impl Build for Renderer {
         shade.sky(world);
         shade.lights(world);
         shade.view(view);
+        shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");
         s.output(prim.hits).named("hits");
     }

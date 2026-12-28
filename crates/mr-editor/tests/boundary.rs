@@ -531,7 +531,7 @@ fn each_output_shows_the_features_of_its_own_view() {
     // the far view's lighting, not requested, leaves out.
     let made = &open(&e).session.status().unwrap().made_from;
     let edges = open(&e).doc.graph().edges.iter().map(|g| format!("{} -> {}", g.from, g.to));
-    let kept: Vec<String> = edges.filter(|g| !["world.value -> shade_f.sky", "world.value -> shade_f.lights"].contains(&g.as_str())).collect();
+    let kept: Vec<String> = edges.filter(|g| !["world.value -> shade_f.sky", "world.value -> shade_f.lights", "faintest.faintest -> shade_f.faintest"].contains(&g.as_str())).collect();
     assert_eq!(*made, kept);
     // Each output's row is its own view's knob, its `left out` line its own view's.
     let sets = |input: &str| Sets::Field { input: input.into(), field: "lighting".into(), driven: false };

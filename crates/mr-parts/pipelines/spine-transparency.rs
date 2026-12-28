@@ -3,8 +3,8 @@
 //! to back through surfaces letting light through, the walk asked again behind each.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesQuery, DirectLights, LightShares, LitShading, QueryHits, SideLights, SurfaceColours,
-    ViewCamera,
+    ChangesQuery, DirectLights, FaintestLights, LightShares, LitShading, QueryHits, SideLights,
+    SurfaceColours, ViewCamera,
 };
 
 /// The renderer.
@@ -25,6 +25,7 @@ impl Build for Renderer {
         let rays = s.add(QueryHits::Primary).named("rays");
         let share = s.add(LightShares::LightRays).named("share");
         let surface = s.add(SurfaceColours::MaterialColour).named("surface");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let direct = s.add(DirectLights::LightsSummed).named("direct");
         let side = s.add(SideLights::SkySide).named("side");
         let shade = s.add(LitShading::LitShade).named("shade");
@@ -47,9 +48,11 @@ impl Build for Renderer {
         direct.light_textures(world);
         direct.share(share.share);
         direct.view(view);
+        direct.faintest(faintest.faintest);
         side.sky(world);
         side.lights(world);
         side.view(view);
+        side.faintest(faintest.faintest);
         shade.hits(rays.hits);
         shade.sky(world);
         shade.surface(surface.surface);

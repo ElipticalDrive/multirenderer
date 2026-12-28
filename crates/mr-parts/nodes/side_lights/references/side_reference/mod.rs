@@ -4,16 +4,14 @@
 mod known;
 
 use crate::edges::{
+    faintest_light::FaintestLight,
     side_light::{self, Side},
     the_world::lighting::{lights::{self, LightKind}, sky::Lights},
 };
 use crate::nodes::side_lights::{self, In, Out};
 use mr_core::Node;
 
-/// The node: how strong a light counts (`lights::faintest`).
-pub struct NodeInstance {
-    faintest: f32,
-}
+pub struct NodeInstance;
 
 /// The light, asked at any point.
 pub struct Stated {
@@ -39,8 +37,8 @@ impl Side for Stated {
 impl NodeInstance {
     /// The light.
     #[function(gives = Out::side)]
-    pub fn side(&self, sky: &Lights, lights: &lights::Value) -> Stated {
-        Stated { sky: *sky, lights: lights.clone(), faintest: self.faintest }
+    pub fn side(&self, sky: &Lights, lights: &lights::Value, faintest: impl FaintestLight) -> Stated {
+        Stated { sky: *sky, lights: lights.clone(), faintest: lights::faintest(faintest.stops()) }
     }
 }
 
@@ -49,6 +47,6 @@ pub fn node() -> Node {
         inputs: side_lights::ports(),
         outputs: vec![side_light::port(Out::side)],
         known: mr_core::known_maker(known::answers),
-        ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { faintest: lights::faintest(k) })))
+        ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
     })
 }

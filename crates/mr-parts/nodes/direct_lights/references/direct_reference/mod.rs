@@ -7,6 +7,7 @@ mod known;
 
 use crate::edges::{
     direct_light::Direct,
+    faintest_light::FaintestLight,
     light_share::{self, Shares},
     the_world::{lighting::lights::{self, LightKind}, materials::pictures},
 };
@@ -14,9 +15,8 @@ use crate::featured::COLOURED_SHADOWS;
 use crate::nodes::direct_lights::{self, In, Out};
 use mr_core::Node;
 
-/// The node: how strong a light counts (`lights::faintest`) and whether a share is one per colour.
+/// The node: whether a share is one per colour.
 pub struct NodeInstance {
-    faintest: f32,
     coloured: bool,
 }
 
@@ -52,8 +52,8 @@ impl<L: Shares> Direct for Stated<L> {
 impl NodeInstance {
     /// The light.
     #[function(gives = Out::direct)]
-    pub fn direct<L: Shares>(&self, lights: &lights::Value, light_textures: Option<&pictures::Value>, share: L) -> Stated<L> {
-        Stated { lights: lights.clone(), textures: light_textures.cloned(), share, faintest: self.faintest, coloured: self.coloured }
+    pub fn direct<L: Shares>(&self, lights: &lights::Value, light_textures: Option<&pictures::Value>, share: L, faintest: impl FaintestLight) -> Stated<L> {
+        Stated { lights: lights.clone(), textures: light_textures.cloned(), share, faintest: lights::faintest(faintest.stops()), coloured: self.coloured }
     }
 }
 
@@ -62,7 +62,7 @@ pub fn node() -> Node {
         inputs: direct_lights::ports(),
         outputs: vec![direct_lights::direct()],
         known: mr_core::known_maker(known::answers),
-        ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { faintest: lights::faintest(k), coloured: k.with(COLOURED_SHADOWS.name) })))
+        ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { coloured: k.with(COLOURED_SHADOWS.name) })))
     }))
 }
 

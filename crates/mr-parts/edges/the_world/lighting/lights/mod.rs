@@ -285,11 +285,10 @@ pub fn far(k: &mr_core::Knobs) -> f32 {
     k.recompiled("light_reach").expect("a view reaches every node instance casting rays towards the lights") as f32
 }
 
-/// The strength from which on a light counts at a point: 2^-n, n the view's knob
-/// `faintest_light` reaching a node made with `k`, held only to the powers an `f32` writes in full (WGSL: `$self.counts`,
-/// [`counts_wgsl!`]).
-pub fn faintest(k: &mr_core::Knobs) -> f32 {
-    let stops = k.recompiled("faintest_light").expect("a view reaches every node instance lit by the lights");
+/// The strength from which on a light counts at a point: 2^-`stops`, those the node's input `faintest`
+/// answers, held only to the powers an `f32` writes in full (WGSL: `$self.counts`, [`counts_wgsl!`]).
+#[inline]
+pub fn faintest(stops: f32) -> f32 {
     f32::from_bits(((127 - (stops as i32).clamp(-127, 126)) as u32) << 23)
 }
 
@@ -565,12 +564,13 @@ $end
 pub(crate) use light_textures_wgsl;
 
 /// Whether a light counts at a point ([`reaching`]), in WGSL:
-/// `fn $self.counts(strength: vec3<f32>) -> bool`, asked of its strength there.
+/// `fn $self.counts(strength: vec3<f32>) -> bool`, asked of its strength there, for a node whose
+/// input of how faint a light counts is named `faintest`.
 macro_rules! counts_wgsl {
     () => {
         "
 fn $self.counts(strength: vec3<f32>) -> bool {
-    let stops = clamp(i32($knob.faintest_light), -127, 126);
+    let stops = clamp(i32($faintest.stops()), -127, 126);
     return any(strength >= vec3<f32>(bitcast<f32>(u32(127 - stops) << 23u)));
 }
 "
@@ -861,10 +861,9 @@ mod tests {
     }
 
     #[test]
-    fn the_threshold_is_the_views_knob_in_whole_stops_beyond_its_range_too() {
-        let at = |n| faintest(&mr_core::Knobs { recompiling: vec![("faintest_light", n)], ..Default::default() });
+    fn the_threshold_is_asked_in_whole_stops_beyond_its_range_too() {
         for (n, stops) in [(16.0, 16), (24.0, 24), (30.0, 30), (0.0, 0), (-3.0, -3), (500.0, 126)] {
-            assert_eq!(at(n), 0.5f32.powi(stops), "{n}");
+            assert_eq!(faintest(n), 0.5f32.powi(stops), "{n}");
         }
     }
 

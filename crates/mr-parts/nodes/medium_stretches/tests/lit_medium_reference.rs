@@ -45,7 +45,7 @@ fn in_the_open_the_closed_form() {
 /// and gives the answers of that.
 #[test]
 fn each_feature_left_out_gives_its_answers() {
-    for (without, answers) in [("coloured_shadows", known::grey()), ("lighting", medium_stretches::known::unlit(4))] {
+    for (without, answers) in [("coloured_shadows", known::grey()), ("lighting", medium_stretches::known::unlit(5))] {
         let c = node();
         let new = c.new.clone();
         let c = Node { new: mr_core::instance_maker(move |k| new(&mr_core::Knobs { without: vec![without], ..k.clone() })), ..c };

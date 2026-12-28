@@ -6,6 +6,7 @@
 //! side hit where its material has a picture there, in place of the flat colour, lit alike.
 
 use crate::edges::{
+    faintest_light::FaintestLight,
     the_world::lighting::{lights::{self, Light}, sky::{self, Lights}},
     the_world::materials::{self, levels, pictures},
     ray_query::{Hit, Orientation},
@@ -22,9 +23,8 @@ const WGSL: &str = shading::wgsl!(
     "c"
 );
 
-/// The node: how strong an ambient light counts (`lights::faintest`) and how it reads pictures.
+/// The node: how it reads pictures and whether it is lit.
 pub struct NodeInstance {
-    faintest: f32,
     reading: materials::Reading,
     lighting: bool,
 }
@@ -32,7 +32,7 @@ pub struct NodeInstance {
 #[mr_macros::functions]
 impl NodeInstance {
     /// Each pixel's colour: lit, the sky on a miss and the colour times the light on the face's
-    /// side and of the ambient lights; unlit (then neither the lights nor the sky are given), black
+    /// side and of the ambient lights; unlit (then neither the lights, the sky nor how faint one counts are given), black
     /// and the colour as it is.
     #[function(gives = Out::colour)]
     #[allow(clippy::too_many_arguments)]
@@ -43,16 +43,18 @@ impl NodeInstance {
         materials: &materials::Value,
         lights: Option<&lights::Value>,
         sky: Option<&Lights>,
+        faintest: Option<impl FaintestLight>,
         pictures: Option<&pictures::Value>,
         levels: Option<&levels::Value>,
     ) -> impl Fn([u32; 2]) -> Rgb {
         let hit = hits.own();
         let lights: &[Light] = lights.filter(|_| self.lighting).map_or(&[], |l| l);
         let sky = sky.copied().filter(|_| self.lighting);
+        let faintest = shading::faintest(faintest.filter(|_| self.lighting));
         move |px| {
             let (h, seen) = (&hit(px), self.reading.seen(pictures, levels));
             let (surface, n) = (|| seen.surface(h, materials), || h.part::<Orientation>());
-            sky::lit::colour(h.material, sky, lights, self.faintest, |sky| sky, surface, n, |c, _| c)
+            sky::lit::colour(h.material, sky, lights, faintest, |sky| sky, surface, n, |c, _| c)
         }
     }
 }
@@ -63,7 +65,7 @@ pub fn node() -> Node {
         outputs: vec![shading::colour()],
         code: vec![("wgsl", WGSL)],
         ..Node::new(
-            mr_core::instance_maker(|k| Box::new(NodeInstance { faintest: lights::faintest(k), reading: materials::Reading::of(k), lighting: k.with(LIGHTING.name) })),
+            mr_core::instance_maker(|k| Box::new(NodeInstance { reading: materials::Reading::of(k), lighting: k.with(LIGHTING.name) })),
         )
     }))
 }

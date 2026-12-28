@@ -92,7 +92,10 @@ pub fn matters(serial: u32, lo: [i32; 3], hi: [i32; 3]) -> Vec<u32> {
 /// The voxels of the world and its mesh joined, each storage wired from the one world input; with
 /// `mesh` alone the mesh's query, with `cells` alone the cells'.
 pub fn both_shown(mesh: bool, cells: bool) -> BuiltPipeline {
-    use mr_parts::parts::{ChangesMeshes, ChangesVolume, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera, VolumeQuery};
+    use mr_parts::parts::{
+    ChangesMeshes, ChangesVolume, FaintestLights, QueryHits, QueryPair, Shading, TrianglesQuery,
+    ViewCamera, VolumeQuery,
+};
     built(|s| {
         let view = s.input("camera data").named("view").field("w", 64).field("h", 40);
         let world = s.input("world").named("world");
@@ -122,12 +125,14 @@ pub fn both_shown(mesh: bool, cells: bool) -> BuiltPipeline {
             }
             (a, b) => _ = prim.query(a.or(b).expect("one of them")),
         }
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         shade.hits(prim.hits);
         shade.materials(world);
         shade.sky(world);
         shade.lights(world);
         shade.view(view);
+        shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");
     })
 }

@@ -2,7 +2,7 @@
 //! cells kept from the world's changes and each ray met with the nearest, each pixel's camera ray
 //! asked, a colour per material under the world's lights).
 use mr_core::pipeline::{Build, Pipeline};
-use mr_parts::parts::{ChangesQuery, QueryHits, Shading, ViewCamera};
+use mr_parts::parts::{ChangesQuery, FaintestLights, QueryHits, Shading, ViewCamera};
 
 /// The renderer.
 #[derive(Default)]
@@ -16,6 +16,7 @@ impl Build for Renderer {
         let cam = s.add(ViewCamera::PinholeReference).named("cam");
         let cells = s.add(ChangesQuery::CellWalk).named("cells");
         let rays = s.add(QueryHits::PixelRays).named("rays");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::MaterialShade).named("shade");
         cam.view(view);
         cells.changes(world);
@@ -27,6 +28,7 @@ impl Build for Renderer {
         shade.sky(world);
         shade.lights(world);
         shade.view(view);
+        shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");
     }
 }

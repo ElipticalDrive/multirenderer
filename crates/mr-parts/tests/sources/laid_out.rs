@@ -5,7 +5,7 @@ use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::{
     edges::{camera_data::View, the_world::World},
     nodes::tone::{In, Out},
-    parts::{ChangesFaces, FaceHits, Shading, ViewCamera},
+    parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera},
 };
 
 mod nodes {
@@ -29,8 +29,9 @@ impl Build for Renderer {
         raster.camera(cam.camera);
         raster.faces(exposed.faces);
         raster.view(view);
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade").view(view).materials(world).lights(world).sky(world);
-        shade.hits(raster.hits);
+        shade.hits(raster.hits).faintest(faintest.faintest);
         let halved = s.own_instance("halved", nodes::tone::halved).named("halved");
         let held = s.own_instance("halved_reference", nodes::tone::references::halved_reference).named("held");
         for (instance, name) in [(halved, "image"), (held, "held")] {

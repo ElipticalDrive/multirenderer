@@ -88,15 +88,15 @@ pub(crate) use called;
 /// name in [`crate::passed`]); what an edge of it carries, `Value`, and its dynamic code
 /// ([`called!`], `open`); and each way a value of it is held asked as itself.
 macro_rules! closure {
-    ($(#[$doc:meta])* trait $name:ident { $(#[$does:meta])* fn $f:ident($($a:ident: $t:ty => $p:ident),+ $(,)?) -> $r:ty => $g:ident; }) => {
+    ($(#[$doc:meta])* trait $name:ident { $(#[$does:meta])* fn $f:ident($($a:ident: $t:ty => $p:ident),* $(,)?) -> $r:ty => $g:ident; }) => {
         $(#[$doc])*
         pub trait $name {
             $(#[$does])*
-            fn $f(&self, $($a: $t),+) -> $r;
+            fn $f(&self, $($a: $t),*) -> $r;
         }
 
         /// The same as code of every API gives and calls it.
-        const FUNCTIONS: &[::mr_core::EdgeFn] = &[::mr_core::EdgeFn::closure(stringify!($f), &[$((stringify!($a), $crate::passed::$p)),+], $crate::passed::$g)];
+        const FUNCTIONS: &[::mr_core::EdgeFn] = &[::mr_core::EdgeFn::closure(stringify!($f), &[$((stringify!($a), $crate::passed::$p)),*], $crate::passed::$g)];
 
         /// What an edge of the type carries.
         pub type Value = ::std::sync::Arc<dyn $name + Send + Sync>;
@@ -104,24 +104,24 @@ macro_rules! closure {
         /// A reference to one is asked (code built together holds its providers' values so).
         impl<T: $name + ?Sized> $name for &T {
             #[inline]
-            fn $f(&self, $($a: $t),+) -> $r {
-                (**self).$f($($a),+)
+            fn $f(&self, $($a: $t),*) -> $r {
+                (**self).$f($($a),*)
             }
         }
 
         /// A shared one is asked (the value an edge carries, taken by whoever asks it).
         impl<T: $name + ?Sized> $name for ::std::sync::Arc<T> {
             #[inline]
-            fn $f(&self, $($a: $t),+) -> $r {
-                (**self).$f($($a),+)
+            fn $f(&self, $($a: $t),*) -> $r {
+                (**self).$f($($a),*)
             }
         }
 
         /// Its dynamic code: each call counted.
         impl<T: $name> $name for $crate::indirect::Indirect<T> {
-            fn $f(&self, $($a: $t),+) -> $r {
+            fn $f(&self, $($a: $t),*) -> $r {
                 self.tick();
-                self.0.$f($($a),+)
+                self.0.$f($($a),*)
             }
         }
 

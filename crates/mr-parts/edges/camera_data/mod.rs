@@ -209,11 +209,10 @@ fn variant(held: mr_core::PartBits) -> Port {
 /// lets a node accepting only level views be used on any view through it; `headroom` and
 /// `precision` state the form of the colour the pipeline gives out and need recompilation;
 /// `white` is the user's offset from the default white point, read by the pipeline's mapping;
-/// `faintest_light`, needing recompilation, is how faint a light still counts, `view_reach`,
-/// `light_reach` and `media_reach`, needing it too, how far the camera's ray, a light and a medium
-/// reach, `anisotropy`, needing it too, how many samples a texture read takes at most, and
-/// `motion_terms`, needing it too, how many terms of the camera's motion are followed.
-const KNOBS: &[InputKnob] = &[LEVEL, HEADROOM, PRECISION, WHITE, FAINTEST_LIGHT, view_reach(1000.0), light_reach(1000.0), media_reach(128.0), ANISOTROPY, motion::TERMS];
+/// `view_reach`, `light_reach` and `media_reach`, needing recompilation, how far the camera's ray, a
+/// light and a medium reach, `anisotropy`, needing it too, how many samples a texture read takes at
+/// most, and `motion_terms`, needing it too, how many terms of the camera's motion are followed.
+const KNOBS: &[InputKnob] = &[LEVEL, HEADROOM, PRECISION, WHITE, view_reach(1000.0), light_reach(1000.0), media_reach(128.0), ANISOTROPY, motion::TERMS];
 
 /// The headroom of the colour form above full white, in whole bits; 0 (none): SDR. More than the
 /// highest the colour's form holds is refused by it ([`HIGHEST`](crate::image::HIGHEST)).
@@ -263,24 +262,6 @@ pub(crate) const WHITE: InputKnob = InputKnob {
     member: "",
     recompiles: false,
     widens: false,
-};
-
-/// How faint a light still counts, in stops below white (n: strength 2^-n), a whole number:
-/// read by every node lit by the world's lights (`lights::faintest`), the
-/// references too.
-pub(crate) const FAINTEST_LIGHT: InputKnob = InputKnob {
-    knob: KnobDecl {
-        name: "faintest_light",
-        default: Some(16.0),
-        doc: "How many stops below white a light's strength at a point may lie and still count there.",
-        range: Some((4.0, 24.0)),
-        step: 1.0,
-        ..KnobDecl::NONE
-    },
-    apply: |_, _, _| {},
-    member: "",
-    recompiles: true,
-    widens: true,
 };
 
 /// How far the camera's ray goes, in units of its direction, from the eye to all it meets, also behind

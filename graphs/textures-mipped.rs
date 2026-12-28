@@ -3,7 +3,9 @@
 //! Lossy: a texture seen at a slant is blurred along its long side unless more samples are asked
 //! for.
 use mr_core::pipeline::{Build, Pipeline};
-use mr_parts::parts::{ChangesVolume, PicturesLevels, QueryHits, Shading, ViewCamera, VolumeQuery};
+use mr_parts::parts::{
+    ChangesVolume, FaintestLights, PicturesLevels, QueryHits, Shading, ViewCamera, VolumeQuery,
+};
 
 /// The renderer.
 #[derive(Default)]
@@ -26,6 +28,7 @@ impl Build for Renderer {
         let walk = s.add(VolumeQuery::Dda).named("walk");
         let prim = s.add(QueryHits::Primary).named("prim");
         let levels = s.add(PicturesLevels::PictureLevels).named("levels");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         store.changes(world);
@@ -39,6 +42,7 @@ impl Build for Renderer {
         shade.sky(world);
         shade.lights(world);
         shade.view(view);
+        shade.faintest(faintest.faintest);
         shade.pictures(world);
         shade.levels(levels.levels);
         s.output(shade.colour).named("image");

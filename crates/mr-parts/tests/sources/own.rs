@@ -11,7 +11,7 @@ use mr_parts::{
     edges::{camera_data, field},
     image::Rgb,
     nodes::tone::{In, Out, Tone},
-    parts::{self, ChangesFaces, FaceHits, Shading, ViewCamera},
+    parts::{self, ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera},
 };
 
 /// The colour the renderer brings to 1.
@@ -82,6 +82,7 @@ impl Build for Renderer {
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
         let raster = s.add(FaceHits::FaceRaster).named("raster");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         let outline = s.add(parts::Tone::EdgeOutline).named("outline");
         let curve = s.own_instance("own_curve", node).named("curve").knob("white", WHITE);
@@ -95,6 +96,7 @@ impl Build for Renderer {
         shade.lights(world);
         raster.view(view);
         shade.view(view);
+        shade.faintest(faintest.faintest);
         outline.colour(shade.colour);
         outline.view(view);
         curve.read(In::colour, outline.colour);

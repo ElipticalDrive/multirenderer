@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::edges::{
     camera::{self, Rays},
     camera_data::View,
+    faintest_light,
     light_share::{self, Shares},
     medium_stretch,
     the_world::{lighting::{lights::{self, Light}, sky::Lights}, materials::media::{self, Medium}},
@@ -32,7 +33,7 @@ impl Shares for Shared {
 pub(crate) fn case(name: &'static str, ms: &[Medium], sky: Lights, ls: &[Light], told: Option<Told>, asked: Vec<Asked>) -> Known {
     // No textures of the lights, then their shares.
     let shares = told.map(|told| [None, given(Arc::new(Shared(told)) as light_share::Value)]);
-    let lit = [given(sky), given(Arc::new(ls.to_vec()) as lights::Value)];
+    let lit = [given(sky), given(Arc::new(ls.to_vec()) as lights::Value), given(faintest_light::held(24.0))];
     answer(name, ms, lit.into_iter().chain(shares.into_iter().flatten()).collect(), asked)
 }
 

@@ -1,9 +1,11 @@
-//! How faint a light still counts, the view's knob `faintest_light`: under one point light whose
-//! strength falls below the threshold within the picture, a surface and a medium shade alike on
-//! the CPU and the GPU, darker beyond where it stops counting and the same before; and a change
-//! of the knob leaves stale the nodes lit by the world's lights alone.
-use mr_core::{Options, CompiledPipeline};
-use mr_testing::{compiled, pipeline, all_on_gpu, set_field};
+//! How faint a light still counts, held by the one node instance `faintest` and asked by every node
+//! lit by the lights: under one point light whose strength falls below the threshold within the
+//! picture, a surface and a medium shade alike on the CPU and the GPU, darker beyond where it stops
+//! counting and the same before; its knob set while running shows what one compiled at that value
+//! does; an input asking it that nobody connects, and a setting of the view by the name it had, are
+//! refused by name.
+use mr_core::{Options, CompiledPipeline, pipeline::Settings};
+use mr_testing::{compiled, pipeline, all_on_gpu, instance_mut, set_field};
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -16,9 +18,10 @@ const LIGHTS: &str = "world.lighting.lights";
 fn compiled_pipeline(name: &str, stops: u32, gpu: bool) -> Option<CompiledPipeline> {
     let mut g = pipeline(name);
     let eye = [("x", 16.0), ("y", 14.0), ("z", -4.0), ("tx", 16.0), ("ty", 0.0), ("tz", 14.0)];
-    for (field, value) in eye.into_iter().chain([("faintest_light", f64::from(stops))]) {
+    for (field, value) in eye {
         set_field(&mut g, "view", field, Some(value));
     }
+    instance_mut(&mut g, "faintest").knobs.push(("stops".into(), f64::from(stops)));
     if gpu {
         all_on_gpu(&mut g);
     }
@@ -68,11 +71,25 @@ fn a_medium_leaves_out_a_faint_light_alike_on_cpu_and_gpu() {
     crossed("spine-lit-medium");
 }
 
+/// Every node lit by the lights follows the one knob, set while running, on the CPU and the GPU.
 #[test]
-fn a_change_of_the_knob_leaves_stale_the_nodes_lit_by_the_lights_alone() {
-    for (name, lit) in [("spine-lit-medium", vec!["direct", "shafts", "side"]), ("plain", vec!["shade"])] {
-        let p = compiled_pipeline(name, 16, false).expect("the CPU");
-        assert_eq!(p.incomplete("faintest_light", 8.0), lit, "{name}");
-        assert!(p.incomplete("faintest_light", 16.0).is_empty(), "{name}");
+fn the_knob_set_while_running_shows_as_compiled_at_its_value() {
+    for (name, gpu) in [("spine-lit-medium", false), ("spine-lit-medium", true), ("plain", false)] {
+        let (Some(mut p), Some(at)) = (compiled_pipeline(name, 24, gpu), compiled_pipeline(name, 6, gpu)) else { continue };
+        p.set_knob("faintest", "stops", 6.0).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(picture(p) == picture(at), "{name}, gpu {gpu}");
     }
+}
+
+#[test]
+fn an_input_nobody_connects_and_the_name_it_had_are_refused() {
+    let lib = mr_parts::library();
+    let mut g = pipeline("spine");
+    g.edges.retain(|e| (e.to.instance.as_str(), e.to.port.as_str()) != ("side", "faintest"));
+    let e = CompiledPipeline::compile_with(&g, &lib, Options::default()).err().expect("refused");
+    assert!(e.iter().any(|e| e.to_string().contains("side") && e.reason.contains("`faintest`")), "{e:?}");
+    let mut g = pipeline("spine");
+    Settings::parse(["view.faintest_light=8"]).unwrap().apply(&mut g, &lib, &[]).unwrap();
+    let e = CompiledPipeline::compile_with(&g, &lib, Options::default()).err().expect("refused");
+    assert!(e.iter().any(|e| e.to_string().contains("view") && e.reason.contains("faintest_light")), "{e:?}");
 }

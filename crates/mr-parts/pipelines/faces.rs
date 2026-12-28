@@ -1,7 +1,7 @@
 //! Rasterised faces: the world's exposed faces scattered into the screen, nearest wins, then
 //! shading by face direction.
 use mr_core::pipeline::{Build, Pipeline};
-use mr_parts::parts::{ChangesFaces, FaceHits, Shading, ViewCamera};
+use mr_parts::parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera};
 
 /// The renderer.
 #[derive(Default)]
@@ -15,6 +15,7 @@ impl Build for Renderer {
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
         let raster = s.add(FaceHits::FaceRaster).named("raster");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         exposed.changes(world);
@@ -26,6 +27,7 @@ impl Build for Renderer {
         shade.lights(world);
         raster.view(view);
         shade.view(view);
+        shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");
     }
 }

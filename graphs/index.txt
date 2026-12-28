@@ -2,41 +2,41 @@
 # Written by `multirenderer graphs index`, never by hand.
 
 mesh-copies
-  source: bcacb3fc5cdf8307
-  node instances: 7
+  source: be21041e40037607
+  node instances: 8
   kinds: query_pair | dense_grid → dda | default unit | post
-  node types: changes_volume, query_hits, query_pair, shading, triangles_query, view_camera, volume_query
-  nodes: dda, dense_grid, face_shade, pinhole_camera, primary, query_join, triangle_bvh
+  node types: changes_volume, faintest_lights, query_hits, query_pair, shading, triangles_query, view_camera, volume_query
+  nodes: dda, dense_grid, face_shade, least_light, pinhole_camera, primary, query_join, triangle_bvh
   inputs: camera data, instances, triangles, world
 
 path-traced
-  source: 95f0d2d228a0a954
-  node instances: 12
+  source: 37d36c7f69732825
+  node instances: 13
   kinds: query_hits | dense_grid → dda | default unit | post, late
-  node types: arriving_lights, changes_volume, colour_history, direct_lights, light_shares, lit_shading, query_hits, side_lights, sky_opennesses, surface_colours, view_camera, volume_query
-  nodes: ambient_occlusion, bounce_rays, dda, dense_grid, jittered_rays, light_rays, lights_summed, lit_shade, material_colour, pinhole_camera, sky_side, temporal_accumulate
+  node types: arriving_lights, changes_volume, colour_history, direct_lights, faintest_lights, light_shares, lit_shading, query_hits, side_lights, sky_opennesses, surface_colours, view_camera, volume_query
+  nodes: ambient_occlusion, bounce_rays, dda, dense_grid, jittered_rays, least_light, light_rays, lights_summed, lit_shade, material_colour, pinhole_camera, sky_side, temporal_accumulate
   inputs: camera data, world
 
 rays-and-raster
-  source: f782d64e7a7a03aa
-  node instances: 8
+  source: 1b26501cc2be2d88
+  node instances: 9
   kinds: query_hits | dense_grid → dda → exposed_faces | default unit | post
-  node types: changes_faces, changes_volume, face_hits, query_hits, shading, view_camera, volume_query
-  nodes: dda, dense_grid, exposed_faces, face_raster, face_shade, pinhole_camera, primary
+  node types: changes_faces, changes_volume, face_hits, faintest_lights, query_hits, shading, view_camera, volume_query
+  nodes: dda, dense_grid, exposed_faces, face_raster, face_shade, least_light, pinhole_camera, primary
   inputs: camera data, world
 
 textures-mipped
-  source: f85078586bb3a8ce
-  node instances: 6
+  source: b214ed51e0134dea
+  node instances: 7
   kinds: query_hits | dense_grid → dda → picture_levels | default unit | reference, post
-  node types: changes_volume, pictures_levels, query_hits, shading, view_camera, volume_query
-  nodes: dda, dense_grid, face_shade, picture_levels, pinhole_camera, primary
+  node types: changes_volume, faintest_lights, pictures_levels, query_hits, shading, view_camera, volume_query
+  nodes: dda, dense_grid, face_shade, least_light, picture_levels, pinhole_camera, primary
   inputs: camera data, world
 
 two-views
-  source: 4c3284e6efab47e5
-  node instances: 8
+  source: 00647583bb1ca5d5
+  node instances: 9
   kinds: query_hits | dense_grid → dda + orthographic_camera | default unit | plain
-  node types: changes_volume, query_hits, shading, view_camera, volume_query
-  nodes: dda, dense_grid, face_shade, orthographic_camera, pinhole_camera, primary
+  node types: changes_volume, faintest_lights, query_hits, shading, view_camera, volume_query
+  nodes: dda, dense_grid, face_shade, least_light, orthographic_camera, pinhole_camera, primary
   inputs: camera data, world

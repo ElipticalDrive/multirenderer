@@ -23,6 +23,7 @@ use crate::edges::the_world::lighting::sky::knobs::lit_steps;
 use std::sync::Arc;
 
 use crate::edges::{
+    faintest_light::FaintestLight,
     light_share::{self, Shares},
     medium_stretch::{Seen, Stretches},
     the_world::lighting::lights,
@@ -74,23 +75,20 @@ fn through<'a>(ray: &Ray, a: f64, s: f64, m: &Medium, steps: u32, ls: impl Into<
     Seen { added: added.map(|x| x as f32), ..unlit(ray, a, s, m) }
 }
 
-/// The node: the parts of a stretch, how strong a light counts (`lights::faintest`) and
-/// whether the shares of a light are asked per colour, media are lit and lights shine through textures.
+/// The node: the parts of a stretch and whether the shares of a light are asked per colour, media are lit and lights shine through textures.
 pub struct NodeInstance {
     steps: u32,
-    faintest: f32,
     coloured: bool,
     lighting: bool,
     textures: bool,
 }
 
-/// Its media lit by the world's lights and the shares seen of them (only with lighting), asked over
-/// any stretch.
+/// Its media lit by the world's lights, how strong one counts and the shares seen of them (only with
+/// lighting), asked over any stretch.
 pub struct Marched<L> {
     media: media::Value,
-    lit: Option<(lights::Kept, L)>,
+    lit: Option<(lights::Kept, f32, L)>,
     steps: u32,
-    faintest: f32,
     coloured: bool,
 }
 
@@ -98,22 +96,24 @@ impl<L: Shares> Stretches for Marched<L> {
     fn seen(&self, ray: &Ray, from: f32, length: f32, which: usize, px: [u32; 2]) -> Seen {
         let Some(m) = medium_stretches::rendered(&self.media, which, length) else { return Seen::CLEAR };
         let (from, length) = (f64::from(from), f64::from(length));
-        let Some((ls, share)) = &self.lit else { return unlit(ray, from, length, m) };
+        let Some((ls, faintest, share)) = &self.lit else { return unlit(ray, from, length, m) };
         let shared = |light, p| light_share::per_colour(share, self.coloured, p, light, px);
-        through(ray, from, length, m, self.steps, ls.lit(), self.faintest, shared)
+        through(ray, from, length, m, self.steps, ls.lit(), *faintest, shared)
     }
 }
 
 #[mr_macros::functions]
 impl NodeInstance {
-    /// Its media: the lights and their shares are given only with lighting, the textures they shine
+    /// Its media: the lights, how faint one counts and their shares are given only with lighting, the textures they shine
     /// through only with light textures too.
     #[function(gives = Out::stretch)]
     #[inline]
-    pub fn stretch<L: Shares>(&self, media: &media::Value, lights: Option<&lights::Value>, light_textures: Option<&pictures::Value>, share: Option<L>) -> Marched<L> {
+    pub fn stretch<L: Shares>(
+        &self, media: &media::Value, lights: Option<&lights::Value>, faintest: Option<impl FaintestLight>, light_textures: Option<&pictures::Value>, share: Option<L>,
+    ) -> Marched<L> {
         let textures = light_textures.filter(|_| self.textures);
-        let lit = lights.filter(|_| self.lighting).map(|ls| lights::Kept::of(ls, textures)).zip(share);
-        Marched { media: Arc::clone(media), lit, steps: self.steps, faintest: self.faintest, coloured: self.coloured }
+        let lit = lights.filter(|_| self.lighting).zip(faintest).zip(share).map(|((ls, f), share)| (lights::Kept::of(ls, textures), lights::faintest(f.stops()), share));
+        Marched { media: Arc::clone(media), lit, steps: self.steps, coloured: self.coloured }
     }
 }
 
@@ -127,7 +127,6 @@ pub fn node() -> Node {
             let steps = (k.get("steps") as u32).clamp(1, MOST);
             Box::new(NodeInstance {
                 steps,
-                faintest: lights::faintest(k),
                 coloured: k.with(COLOURED_SHADOWS.name),
                 lighting: k.with(LIGHTING.name),
                 textures: k.with(LIGHT_TEXTURES.name),

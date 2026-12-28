@@ -82,7 +82,29 @@ pub fn reads_part(lib: &Library, g: &BuiltPipeline, part: &str) -> bool {
 pub fn built(pipeline_code: impl FnOnce(&Pipeline)) -> BuiltPipeline {
     let s = Pipeline::default();
     pipeline_code(&s);
-    s.built().unwrap_or_else(|e| panic!("{e}"))
+    held(s.built().unwrap_or_else(|e| panic!("{e}")))
+}
+
+/// The nodes each holding one value for all who ask it.
+const HOLDERS: &[&str] = &["least_light"];
+
+/// `g`, each input nobody connects that asks a value such a node holds ([`HOLDERS`]) fed from one
+/// instance of it, named as its output: a test's pipeline states one only where it is about it.
+fn held(mut g: BuiltPipeline) -> BuiltPipeline {
+    let lib = mr_parts::library();
+    for holder in HOLDERS {
+        let given = lib.node(holder).expect("a holder of the library").outputs.remove(0);
+        let asks = |n: &InstanceSpec| lib.node(&n.node)?.inputs.into_iter().find(|i| i.typed() == given.typed()).map(|i| End { instance: n.id.clone(), port: i.name.into() });
+        let open: Vec<End> = g.instances.iter().filter_map(asks).filter(|to| !g.edges.iter().any(|e| e.to == *to)).collect();
+        if open.is_empty() {
+            continue;
+        }
+        if !g.instances.iter().any(|n| n.id == given.name) {
+            g.instances.push(instance_of(given.name, holder));
+        }
+        g.edges.extend(open.iter().map(|to| link(&format!("{}.{}", given.name, given.name), &format!("{}.{}", to.instance, to.port))));
+    }
+    g
 }
 
 /// [`built`], a knob's value also given as the name of one of its modes, as `lib`'s nodes
@@ -90,7 +112,7 @@ pub fn built(pipeline_code: impl FnOnce(&Pipeline)) -> BuiltPipeline {
 pub fn built_in(lib: &Library, pipeline_code: impl FnOnce(&Pipeline)) -> BuiltPipeline {
     let s = Pipeline::default();
     pipeline_code(&s);
-    s.built_in(lib).unwrap_or_else(|e| panic!("{e}"))
+    held(s.built_in(lib).unwrap_or_else(|e| panic!("{e}")))
 }
 
 /// `instance` put in `unit`, where there is one.
@@ -592,11 +614,18 @@ pub fn sorted_words(p: &mut CompiledPipeline) -> Vec<(String, Vec<u32>)> {
     out
 }
 
-/// The nodes whose outputs feed `instance`, in the order of the pipeline's edges, each once.
+/// Whether nothing feeds node instance `instance`: it holds a value it is asked for.
+pub fn holds(g: &BuiltPipeline, instance: &str) -> bool {
+    !g.edges.iter().any(|e| e.to.instance == instance)
+}
+
+/// The nodes whose outputs feed `instance`, in the order of the pipeline's edges, each once, but
+/// those holding a value alone ([`holds`]).
 pub fn feeders<'a>(g: &'a BuiltPipeline, instance: &str) -> Vec<&'a mr_core::pipeline::InstanceSpec> {
     let mut found: Vec<&mr_core::pipeline::InstanceSpec> = Vec::new();
     for e in g.edges.iter().filter(|e| e.to.instance == instance) {
         if let Some(n) = g.instances.iter().find(|n| n.id == e.from.instance)
+            && !holds(g, &n.id)
             && !found.iter().any(|f| f.id == n.id)
         {
             found.push(n);

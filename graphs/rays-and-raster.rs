@@ -3,7 +3,8 @@
 //! held against each other. Nothing is lost by either.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesFaces, ChangesVolume, FaceHits, QueryHits, Shading, ViewCamera, VolumeQuery,
+    ChangesFaces, ChangesVolume, FaceHits, FaintestLights, QueryHits, Shading, ViewCamera,
+    VolumeQuery,
 };
 
 /// The renderer.
@@ -21,6 +22,7 @@ impl Build for Renderer {
         let prim = s.add(QueryHits::Primary).named("prim");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
         let raster = s.add(FaceHits::FaceRaster).named("raster");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let cast = s.add(Shading::FaceShade).named("cast");
         let drawn = s.add(Shading::FaceShade).named("drawn");
         cam.view(view);
@@ -38,11 +40,13 @@ impl Build for Renderer {
         cast.sky(world);
         cast.lights(world);
         cast.view(view);
+        cast.faintest(faintest.faintest);
         drawn.hits(raster.hits);
         drawn.materials(world);
         drawn.sky(world);
         drawn.lights(world);
         drawn.view(view);
+        drawn.faintest(faintest.faintest);
         s.output(cast.colour).named("rays");
         s.output(drawn.colour).named("raster");
     }

@@ -15,6 +15,7 @@
 
 use crate::edges::{
     camera, camera_data,
+    faintest_light,
     light_share::{self, COLOUR},
     medium_stretch::{self, Seen},
     the_world::{self, lighting::{lights, sky::{self, direct}}, materials::{media::{self, Medium}, seen_through}},
@@ -41,6 +42,7 @@ mr_core::node_type! {
         camera: camera::Value,
         sky: sky::Lights,
         lights: lights::Value,
+        faintest: faintest_light::Value,
     }
     roles { light_textures: the_world::materials::pictures::Value, share: light_share::Value }
     gives { stretch: medium_stretch::Value }
@@ -48,10 +50,10 @@ mr_core::node_type! {
 }
 
 /// The inputs of a node scattering the light of the sky alone, read by `sky`: the media, the
-/// view, the camera (for techniques working once a run on what it sees), the sky's light and the
-/// lights, both only with lighting.
+/// view, the camera (for techniques working once a run on what it sees), the sky's light, the
+/// lights and how faint one counts, these only with lighting.
 pub(crate) fn ports(sky: Port) -> Vec<Port> {
-    let lit = [sky, lights::reading(In::lights)].map(|port| port.only_with(LIGHTING));
+    let lit = [sky, lights::reading(In::lights), faintest_light::port(In::faintest)].map(|port| port.only_with(LIGHTING));
     [media::reading(In::media).goes_on(list::any::<media::Medium>(), "no medium: every colour as it is"), camera_data::port(In::view), camera::port(In::camera)].into_iter().chain(lit).collect()
 }
 

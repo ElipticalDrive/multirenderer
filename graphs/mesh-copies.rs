@@ -4,7 +4,8 @@
 //! triangle, moved once). Nothing is lost but rounding.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesVolume, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera, VolumeQuery,
+    ChangesVolume, FaintestLights, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera,
+    VolumeQuery,
 };
 
 /// The renderer.
@@ -44,6 +45,7 @@ impl Build for Renderer {
         let tris = s.add(TrianglesQuery::TriangleBvh).named("tris");
         let join = s.add(QueryPair::QueryJoin).named("join");
         let prim = s.add(QueryHits::Primary).named("prim");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         store.changes(world);
@@ -60,6 +62,7 @@ impl Build for Renderer {
         shade.sky(world);
         shade.lights(world);
         shade.view(view);
+        shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");
     }
 }

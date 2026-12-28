@@ -3,8 +3,8 @@
 //! a medium sees is found by one node, by shadow rays through the same walk.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesVolume, DirectLights, LightShares, LitShading, Medium, MediumStretches, QueryHits,
-    SideLights, SurfaceColours, ViewCamera, VolumeQuery,
+    ChangesVolume, DirectLights, FaintestLights, LightShares, LitShading, Medium, MediumStretches,
+    QueryHits, SideLights, SurfaceColours, ViewCamera, VolumeQuery,
 };
 
 /// The renderer.
@@ -22,6 +22,7 @@ impl Build for Renderer {
         let prim = s.add(QueryHits::Primary).named("prim");
         let share = s.add(LightShares::LightRays).named("share");
         let surface = s.add(SurfaceColours::MaterialColour).named("surface");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let direct = s.add(DirectLights::LightsSummed).named("direct");
         let side = s.add(SideLights::SkySide).named("side");
         let shade = s.add(LitShading::LitShade).named("shade");
@@ -43,9 +44,11 @@ impl Build for Renderer {
         direct.light_textures(world);
         direct.share(share.share);
         direct.view(view);
+        direct.faintest(faintest.faintest);
         side.sky(world);
         side.lights(world);
         side.view(view);
+        side.faintest(faintest.faintest);
         shade.hits(prim.hits);
         shade.sky(world);
         shade.surface(surface.surface);
@@ -56,6 +59,7 @@ impl Build for Renderer {
         shade.view(view);
         shafts.media(world);
         shafts.view(view);
+        shafts.faintest(faintest.faintest);
         shafts.camera(cam.camera);
         shafts.sky(world);
         shafts.lights(world);

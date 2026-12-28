@@ -1,9 +1,10 @@
 //! Known answers, worked by hand: a sky of another light on each side, lights whose strengths are sums
-//! of a few powers of two, so that every sum is exact; whatever a view lets count (from 2^-4 to 2^-24), 2^-25 is too faint and 1/8 is not.
+//! of a few powers of two, so that every sum is exact; of lights counting down to 2^-24, 2^-25 is too faint and 1/8 is not.
 use std::sync::Arc;
 
 use crate::edges::{
     camera_data::View,
+    faintest_light,
     side_light::Value,
     the_world::lighting::{lights::{self, Light}, sky::Lights},
 };
@@ -20,7 +21,7 @@ fn case(name: &'static str, sky: Lights, lights: Vec<Light>, wants: Vec<([f32; 3
         };
         wants.iter().filter_map(wrong).collect()
     };
-    let inputs = vec![given(View::EMPTY), given(sky), given(Arc::new(lights) as lights::Value)];
+    let inputs = vec![given(View::EMPTY), given(sky), given(Arc::new(lights) as lights::Value), given(faintest_light::held(24.0))];
     Known { name, at: vec![], runs: vec![KnownRun { inputs, expect: vec![Some(Expect::asked(asked))] }] }
 }
 

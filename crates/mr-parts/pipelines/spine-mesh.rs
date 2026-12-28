@@ -5,8 +5,8 @@
 //! query.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesVolume, MappedQuery, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera,
-    VolumeQuery,
+    ChangesVolume, FaintestLights, MappedQuery, QueryHits, QueryPair, Shading, TrianglesQuery,
+    ViewCamera, VolumeQuery,
 };
 
 /// The renderer.
@@ -37,6 +37,7 @@ impl Build for Renderer {
         let mapped = s.add(MappedQuery::MappedByWeights).named("mapped");
         let join = s.add(QueryPair::QueryJoin).named("join");
         let prim = s.add(QueryHits::Primary).named("prim");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         store.changes(world);
@@ -55,6 +56,7 @@ impl Build for Renderer {
         shade.lights(world);
         prim.view(view);
         shade.view(view);
+        shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");
     }
 }

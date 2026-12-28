@@ -2,7 +2,7 @@
 //! node asked by the brute-force triangle query, its hits given their place in the texture map
 //! (where the view asks for textures on meshes), primary rays, shading.
 use mr_core::pipeline::{Build, Pipeline};
-use mr_parts::parts::{MappedQuery, QueryHits, Shading, TrianglesQuery, ViewCamera};
+use mr_parts::parts::{FaintestLights, MappedQuery, QueryHits, Shading, TrianglesQuery, ViewCamera};
 
 /// The renderer.
 #[derive(Default)]
@@ -29,6 +29,7 @@ impl Build for Renderer {
         let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
         let mapped = s.add(MappedQuery::MappedByWeights).named("mapped");
         let prim = s.add(QueryHits::Primary).named("prim");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         tris.triangles(mesh);
@@ -43,6 +44,7 @@ impl Build for Renderer {
         shade.lights(world);
         prim.view(view);
         shade.view(view);
+        shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");
     }
 }

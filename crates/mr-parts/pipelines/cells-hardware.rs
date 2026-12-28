@@ -1,7 +1,7 @@
 //! Ray queries answered by the GPU's ray-query hardware: one box per non-empty cell in an
 //! acceleration structure, each box met exactly.
 use mr_core::pipeline::{Build, Pipeline};
-use mr_parts::parts::{ChangesQuery, QueryHits, Shading, ViewCamera};
+use mr_parts::parts::{ChangesQuery, FaintestLights, QueryHits, Shading, ViewCamera};
 
 /// The renderer.
 #[derive(Default)]
@@ -16,6 +16,7 @@ impl Build for Renderer {
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let cells = s.add(ChangesQuery::HardwareCellQuery).named("cells");
         let prim = s.add(QueryHits::Primary).named("prim").within(gpu);
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest").within(gpu);
         let shade = s.add(Shading::FaceShade).named("shade").within(gpu);
         cam.view(view);
         cells.changes(world);
@@ -27,6 +28,7 @@ impl Build for Renderer {
         shade.lights(world);
         prim.view(view);
         shade.view(view);
+        shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");
     }
 }

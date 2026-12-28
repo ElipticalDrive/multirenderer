@@ -1,7 +1,9 @@
 //! Quadtree discovery: screen tiles split round by round (the discoverer's children come back to
 //! its own tiles, iterated) until single pixels, which ask the walk.
 use mr_core::pipeline::{Build, Pipeline};
-use mr_parts::parts::{ChangesVolume, Shading, TiledHits, ViewCamera, ViewTiles, VolumeQuery};
+use mr_parts::parts::{
+    ChangesVolume, FaintestLights, Shading, TiledHits, ViewCamera, ViewTiles, VolumeQuery,
+};
 
 /// The renderer.
 #[derive(Default)]
@@ -17,6 +19,7 @@ impl Build for Renderer {
         let walk = s.add(VolumeQuery::Dda).named("walk");
         let seed = s.add(ViewTiles::ScreenTiles).named("seed");
         let disc = s.add(TiledHits::QuadtreeDiscover).named("disc");
+        let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         store.changes(world);
@@ -33,6 +36,7 @@ impl Build for Renderer {
         seed.view(view);
         disc.view(view);
         shade.view(view);
+        shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");
     }
 }
