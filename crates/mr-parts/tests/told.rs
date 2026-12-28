@@ -515,17 +515,20 @@ fn built_of(lib: &Library, code: impl FnOnce(&Pipeline)) -> mr_core::BuiltPipeli
 }
 
 /// Of every node of the library that says it is told, whatever it says that by, a reader of each
-/// output of changes begun over comes to hold what one beside it does that never did.
+/// output of changes begun over comes to hold what one beside it does that never did. One may hold
+/// nothing, as the meshes of a world without any, only where another output of its node holds
+/// something, and an output of its type does of another node.
 #[test]
 fn a_reader_of_each_maker_of_changes_holds_what_it_held() {
     let checks = mr_testing::library();
     let mut lib = mr_parts::library();
     let new: Vec<_> = checks.nodes().iter().filter(|n| lib.node(n.0).is_none()).cloned().collect();
     lib.nodes_mut().extend(new);
-    let mut makers = 0;
+    // To a world read of a file, one cell: a run of one.
+    lib.lend(mr_core::Host::new(|_| Some(std::sync::Arc::new([0i32, 0, 0, 1 | 1 << 16].iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>()))));
+    let mut seen = vec![];
     for (name, maker) in lib.nodes().iter().map(|(name, make)| (*name, make())) {
         for out in told_outputs(&maker) {
-            makers += 1;
             let mut lib = lib.clone();
             lib.nodes_mut().push((Planted::Keeps.name(), keeper(&maker, out.name)));
             let of = built_of(&lib, |s| {
@@ -534,10 +537,14 @@ fn a_reader_of_each_maker_of_changes_holds_what_it_held() {
                 read_by_two(s, from.out(out.role()), "of");
             });
             let mut p = CompiledPipeline::compile(&of, &lib).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-            hold_the_same(&mut p, "of", &out, &format!("{name}.{}", out.name));
+            seen.push((name, out.typed(), out.name, came_to_hold(&mut p, "of", &out, &format!("{name}.{}", out.name))));
         }
     }
-    assert!(makers > 0, "a node that is told");
+    assert!(!seen.is_empty(), "a node that is told");
+    for (name, ty, port, _) in seen.iter().filter(|s| !s.3) {
+        assert!(seen.iter().any(|s| s.3 && s.0 == *name), "{name} is seen to give nothing at all");
+        assert!(seen.iter().any(|s| s.3 && s.1 == *ty), "{name}.{port}: nothing of its type is seen to be given");
+    }
 }
 
 /// Two keepers ([`keeper`]) of `from`, `NAME_one` and `NAME_two`, what each holds an output of its
@@ -553,6 +560,12 @@ pub(crate) fn read_by_two(s: &Pipeline, from: mr_core::pipeline::Output, name: &
 /// The two keepers `name` ([`read_by_two`]) of the output `out` come to hold the same, and something,
 /// at first and each time the first begins over; else it is said of `whose`.
 pub(crate) fn hold_the_same(p: &mut CompiledPipeline, name: &str, out: &Port, whose: &str) {
+    assert!(came_to_hold(p, name, out, whose), "{whose}: holds nothing");
+}
+
+/// As [`hold_the_same`], and whether they hold something: not, where both held nothing from the
+/// first for as long as is waited.
+fn came_to_hold(p: &mut CompiledPipeline, name: &str, out: &Port, whose: &str) -> bool {
     let out = out.standing().unwrap_or_else(|| out.clone());
     let volume = out.stored.is_some_and(|s| s.fields.iter().any(|f| f.name == "cx"));
     let names = ["one", "two"].map(|which| format!("{name}_{which}"));
@@ -572,8 +585,12 @@ pub(crate) fn hold_the_same(p: &mut CompiledPipeline, name: &str, out: &Port, wh
                 break;
             }
             let (one, two) = (one.len(), two.len());
+            if turn == 0 && one + two == 0 && began.elapsed().as_secs() >= 5 {
+                return false;
+            }
             assert!(began.elapsed().as_secs() < 5, "{whose}, begun over {turn} times: holds {one} words, the other {two}");
             std::thread::sleep(Duration::from_millis(1));
         }
     }
+    true
 }
