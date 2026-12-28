@@ -17,12 +17,6 @@ pub fn last() -> Port {
     field::port::<Rgb>(In::last).starts_as(In::colour)
 }
 
-/// The input `view` of every node of the type, checked on a camera that moves, and on views picked
-/// by hand, each a jump from the one before.
-pub fn view() -> Port {
-    camera_data::port(In::view).generators(&["moving_pose", "picked_pose"])
-}
-
 /// What is done to the last run's colour before the blend: references and techniques are
 /// compared within one value only (`none`: the history as given).
 const REJECTION: MetaField = MetaField {

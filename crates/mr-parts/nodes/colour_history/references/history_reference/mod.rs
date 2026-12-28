@@ -55,7 +55,7 @@ impl NodeInstance {
 
 pub fn node() -> Node {
     NodeInstance::node("scalar", Node {
-        inputs: vec![field::port::<Rgb>(In::colour), crate::nodes::colour_history::last(), crate::nodes::colour_history::view()],
+        inputs: vec![field::port::<Rgb>(In::colour), crate::nodes::colour_history::last(), camera_data::port(In::view)],
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![history::weight(0.25), history::tolerance()],
         known: mr_core::known_maker(known::answers),
