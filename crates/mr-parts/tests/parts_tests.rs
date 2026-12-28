@@ -110,6 +110,7 @@ const LIT: (mr_parts::parts::SurfaceColours, mr_parts::parts::DirectLights, mr_p
 #[path = "settings.rs"] mod settings;
 #[path = "settling.rs"] mod settling;
 #[path = "shapes.rs"] mod shapes;
+#[path = "siblings.rs"] mod siblings;
 #[path = "shares.rs"] mod shares;
 #[path = "side_by_side.rs"] mod side_by_side;
 #[path = "speed.rs"] mod speed;

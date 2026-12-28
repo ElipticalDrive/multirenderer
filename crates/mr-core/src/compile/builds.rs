@@ -127,7 +127,7 @@ pub(super) fn unfit<'a>(
         let mut objects: Vec<Option<&mut Box<dyn DynInstance>>> = objects.iter_mut().map(Some).collect();
         let bound = binds.iter().map(|b| match *b {
             Bind::State(m, _) => match objects[m].take() {
-                Some(o) => Bound::NodeInstance(crate::AsAny::as_any_mut(&mut **o)),
+                Some(o) => Bound::NodeInstance(o.coded()),
                 None => Bound::Other,
             },
             _ => Bound::Other,

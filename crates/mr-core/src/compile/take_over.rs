@@ -60,7 +60,7 @@ fn carries_alike(a: &Port, b: &Port) -> bool {
 fn made_alike(a: &PlanInstance, b: &PlanInstance) -> bool {
     let alike = |(a, b): (&Port, &Port)| a.name == b.name && carries_alike(a, b);
     let ports = |a: &[Port], b: &[Port]| a.len() == b.len() && a.iter().zip(b).all(alike);
-    ports(&a.decl.inputs, &b.decl.inputs) && ports(&a.decl.outputs, &b.decl.outputs) && a.knobs.choose_alike(&b.knobs)
+    ports(&a.decl.inputs, &b.decl.inputs) && ports(&a.decl.outputs, &b.decl.outputs) && a.decl.api == b.decl.api && a.knobs.choose_alike(&b.knobs)
 }
 
 /// Whether a node instance so declared has a state.
@@ -84,13 +84,14 @@ impl CompiledPipeline {
 
     /// Whether node instance `n` is of the node that node instance `m` of `old` is of: that of its
     /// name, or, of one a pipeline defines, run again since, the one so made
-    /// ([`crate::pipeline::Defined`]): one holding values may hold others.
+    /// ([`crate::pipeline::Defined`]): one holding values may hold others; or a sibling keeping its
+    /// state in the same layout ([`Node::goes_on_as`]).
     fn same_node(&self, n: usize, old: &CompiledPipeline, m: usize) -> bool {
         let (new, was) = (&self.plan.instances[n], &old.plan.instances[m]);
         match (&new.decl.defined, &was.decl.defined) {
             (Some(a), Some(b)) if self.lib.identity() != old.lib.identity() => a.same(b),
             (Some(_), None) | (None, Some(_)) => false,
-            _ => new.node == was.node,
+            _ => new.node == was.node || new.decl.goes_on_as(&was.decl),
         }
     }
 

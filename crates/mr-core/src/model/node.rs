@@ -42,6 +42,15 @@ pub struct Node {
     /// ([`NodeType::checked_by`]). What job of its type it does is that reference's to say
     /// ([`MetaField::subtype`]).
     pub tested: Option<&'static str>,
+    /// Of one written for one API alone: that API. Said by the name of its file (`STEM-API`), by the
+    /// build; none: its code says which it has code for.
+    pub api: Option<&'static str>,
+    /// Of such a one: what it does alike with its siblings, those of its node type of the same stem
+    /// ([`Library::siblings`]), by which a pipeline may name whichever fits; from its file's name too.
+    pub stem: Option<&'static str>,
+    /// Of such a one keeping a state: the module its node type's nodes share that lays its words out,
+    /// by its path. A sibling naming the same one goes on from the state it left; said by its JSON.
+    pub layout: Option<&'static str>,
     /// Its name in the library it is listed in; set where it is made for it ([`Library::node`]).
     pub listed: Option<&'static str>,
     /// For a probe ([`Meaning::Probe`]): the input (by index) whose value it probes, the others
@@ -140,7 +149,7 @@ impl OwnFacts {
 
 /// The node `n` as its code declares it, held to state nothing the JSON beside its code says: what it
 /// does, its type, what it is within it, its reference, what it loses against it, how long it settles
-/// and why no edge type lists it. One stating any is refused, naming it ([`Node::misnamed`]).
+/// and why no edge type lists it; nor what its file's name says, its API and stem. One stating any is refused, naming it ([`Node::misnamed`]).
 pub fn unsaid(n: Node) -> Node {
     let stated = [
         ("doc", !n.doc.is_empty()),
@@ -150,6 +159,9 @@ pub fn unsaid(n: Node) -> Node {
         ("settles", n.settles.is_some()),
         ("unlisted", n.unlisted.is_some()),
         ("loss", n.loss != Loss::None),
+        ("api", n.api.is_some()),
+        ("stem", n.stem.is_some()),
+        ("layout", n.layout.is_some()),
     ];
     let named: Vec<String> = stated.iter().filter(|s| s.1).map(|s| format!("`{}`", s.0)).collect();
     match named.is_empty() {
@@ -522,6 +534,9 @@ impl Node {
             code: vec![],
             meta: &[],
             tested: None,
+            api: None,
+            stem: None,
+            layout: None,
             listed: None,
             probes: None,
             known: crate::known_maker(crate::known::none),

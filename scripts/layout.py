@@ -78,7 +78,7 @@ def fits(v, kind):
     whole = lambda v: type(v) is int and 0 <= v < 1 << 64
     by_name = lambda of: isinstance(v, dict) and bool(v) and all(map(of, v.values()))
     text = lambda v: isinstance(v, str) and bool(v)
-    return {"a text": text, "a path": text, "a path or null": lambda v: v is None or text(v),
+    return {"a text": text, "a path": text, "a shared module": text, "a path or null": lambda v: v is None or text(v),
             "a whole number": whole, "a number": lambda v: type(v) in (int, float),
             "true": lambda v: v is True, "texts by name": lambda _: by_name(text),
             "whole numbers by device": lambda _: by_name(whole)}[kind](v)
@@ -132,6 +132,9 @@ def laid(root, files, library=None):
     where `root` is a program's."""
     held, beside = set(files), library or ([], set())
     found, wrong = [], []
+    apis = sorted(f.split("/")[1] for f in files if re.fullmatch(r"apis/[^/]+/mod\.rs", f))
+    apis += sorted(f.split("/")[1] for f in beside[1] if re.fullmatch(r"apis/[^/]+/mod\.rs", f))
+    modules = {f[:-3] for f in held | set(beside[1]) if re.fullmatch(r"nodes/[^/]+/shared/[^/]+\.rs", f)}
     by_type = {}
     for f in files:
         parts = f.split("/")
@@ -146,8 +149,12 @@ def laid(root, files, library=None):
         if kind is None:
             places = sorted(p.removeprefix("nodes/T/") for p in LAID["places"] if p.startswith("nodes/T/"))
             return put("place", place=place, all=", ".join(places))
-        if not re.fullmatch("[a-z][a-z0-9_]*", name):
+        # One written for one API alone (`STEM-API`); a procedure tests nodes, whatever they are for.
+        stem, api = name.split("-", 1) if "-" in name and kind != "a procedure" else (name, None)
+        if not re.fullmatch("[a-z][a-z0-9_]*", stem):
             put("name")
+        if api is not None and api not in apis:
+            put("api", api=api, all=", ".join(apis) or "none")
         code = {f"{at}.rs", f"{at}/mod.rs"} & held
         if not code:
             put("code", name=name)
@@ -158,7 +165,8 @@ def laid(root, files, library=None):
         if not isinstance(says, dict):
             put("json")
         elif code:
-            found.append(dict(ty=ty, place=place, kind=kind, name=name, at=at, says=says))
+            found.append(dict(ty=ty, place=place, kind=kind, name=name.replace("-", "_"), at=at, says=says,
+                              stem=None if api is None else stem))
 
     for ty, own in sorted(by_type.items()):
         here = f"nodes/{ty}/"
@@ -172,12 +180,13 @@ def laid(root, files, library=None):
             place = "/".join(f.split("/")[2:-1])
             add(ty, place, LAID["places"].get(f"nodes/T/{place}" if place else "nodes/T"), f)
         # The unit tests of a module of the type are that module's own, which names them.
-        nodes = {posixpath.basename(f)[:-5]: f[:-5] for f in reversed(jsons) if "/tests/" not in f}
+        nodes = {posixpath.basename(f)[:-5].replace("-", "_"): f[:-5] for f in reversed(jsons) if "/tests/" not in f}
         for f in sorted(own):
             if not (m := re.fullmatch(rf"{here}tests/([^/]+)\.rs", f)) or f"{f[:-3]}.json" in held:
                 continue
             at = nodes.get(m[1], here + m[1])
-            code = next((c for c in (f"{at}.rs", f"{at}/mod.rs") if c in held), None)
+            shared = f"{here}shared/{m[1]}.rs"
+            code = next((c for c in (f"{at}.rs", f"{at}/mod.rs", shared) if c in held), None)
             if code and f'tests/{m[1]}.rs"]' not in (root / code).read_text():
                 wrong.append(f"{f}: {said('unrun', name=m[1])}")
     for f in sorted(f for f in files if re.fullmatch(r"nodes/[^/]+\.json", f)):
@@ -186,17 +195,31 @@ def laid(root, files, library=None):
     every = found + beside[0]
     for k, f in enumerate(found):
         put = lambda text: wrong.append(f"{f['at']}.json: {text}")
-        same = [o for o in found[:k] if o["name"] == f["name"] and "a procedure" not in (o["kind"], f["kind"])]
-        if same:
+        before = [o for o in found[:k] if "a procedure" not in (o["kind"], f["kind"])]
+        # A stem is known as a node is: no node has its name.
+        if same := [o for o in before if o["name"] in (f["name"], f["stem"]) or o["stem"] == f["name"]]:
             put(said("twice", other=f"{same[0]['at']}.json"))
+        if f["stem"] and (o := next((o for o in before if o["stem"] == f["stem"]), None)):
+            layout = lambda f: json.dumps(f["says"]["layout"], ensure_ascii=False) if "layout" in f["says"] else "none"
+            if (o["ty"], o["place"]) != (f["ty"], f["place"]):
+                put(said("stem", other=f"{o['at']}.json"))
+            elif layout(o) != layout(f):
+                put(said("layouts", layout=layout(f), other=f"{o['at']}.json", others=layout(o)))
         why, led = keys(f["says"], f["kind"])
         for w in why:
             put(w)
+        if isinstance(path := f["says"].get("layout"), str) and path:
+            at = lambda path: posixpath.normpath(posixpath.join(posixpath.dirname(f["at"]), path))
+            there = sorted(m for m in modules if m.startswith(f"nodes/{f['ty']}/"))
+            if at(path) not in there:
+                up = "../" if f["place"] else ""
+                put(said("module", key="layout", path=path,
+                         all=", ".join(f"{up}shared/{posixpath.basename(m)}" for m in there) or "none"))
         for key, path in led:
             what = LAID["leads to"][key]
             to = posixpath.normpath(posixpath.join(posixpath.dirname(f["at"]), path))
             up = "../" if f["place"] else ""
-            of = sorted(f"{up}{o['place']}/{o['name']}" for o in every
+            of = sorted(f"{up}{o['place']}/{posixpath.basename(o['at'])}" for o in every
                         if f["ty"] and o["ty"] == f["ty"] and o["kind"] == f"a {what}")
             names = dict(key=key, path=path, what=what, all=", ".join(of) or "none")
             there = next((o for o in every if o["at"] == to), None)

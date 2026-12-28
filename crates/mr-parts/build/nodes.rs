@@ -4,7 +4,10 @@
 //!
 //! A JSON names a node, and its code is the `.rs` of the same stem beside it or the directory of
 //! that stem with a `mod.rs`; a `.rs` with no JSON is code the type's nodes share, and `contract.rs`
-//! declares the type. Where a node lies says what it is. The places, the keys, their
+//! declares the type, as are the `.rs` in its `shared/`, a module of that name each. A node written for
+//! one API alone is `STEM-API.rs` with `STEM-API.json`: the name says its API and its stem, by which it is
+//! known with its siblings, those of the other APIs beside it, and the code says neither; its module is
+//! `STEM_API`. Where a node lies says what it is. The places, the keys, their
 //! kinds and the words of every error are `build/layout.json`'s, which `scripts/layout.py` reads
 //! too, so it refuses the same without building, in the same words.
 //!
@@ -41,7 +44,10 @@ pub struct Found {
     pub place: String,
     /// What it is, as its place says ("a node", "a reference", ..).
     pub is: String,
+    /// Its module's name; its file's too, but for one written for one API alone.
     pub name: String,
+    /// Of one written for one API alone: its stem and that API.
+    pub sibling: Option<(String, String)>,
     pub code: PathBuf,
     /// Its path below the root, without the extension.
     pub at: String,
@@ -55,6 +61,8 @@ pub struct Type {
     pub contract: Option<PathBuf>,
     /// The modules its nodes share, by name.
     pub shared: Vec<(String, PathBuf)>,
+    /// Those of them in its `shared/`, by name.
+    pub within: Vec<(String, PathBuf)>,
     /// The tests of the type linked with the library (`tests/`), by name: none is of one module's
     /// own, which names those itself.
     pub tests: Vec<(String, PathBuf)>,
@@ -65,6 +73,8 @@ pub struct Type {
 #[derive(Debug, Default)]
 pub struct Read {
     pub types: BTreeMap<String, Type>,
+    /// The APIs there are, the library's among them, by name.
+    pub apis: Vec<String>,
     pub found: Vec<Found>,
     pub wrong: Vec<String>,
 }
@@ -95,7 +105,7 @@ fn lies(place: &str) -> Option<&'static str> {
 fn fits(v: &Value, kind: &str) -> bool {
     let by_name = |of: fn(&Value) -> bool| v.as_object().is_some_and(|o| !o.is_empty() && o.values().all(of));
     match kind {
-        "a text" | "a path" => v.as_str().is_some_and(|t| !t.is_empty()),
+        "a text" | "a path" | "a shared module" => v.as_str().is_some_and(|t| !t.is_empty()),
         "a path or null" => v.is_null() || fits(v, "a path"),
         "a whole number" => v.is_u64(),
         "a number" => v.is_number(),
@@ -198,7 +208,8 @@ impl Read {
     /// directory, whose types and references its nodes may be of and name.
     pub fn of(root: &Path, library: Option<&Path>) -> Read {
         let beside = library.map(|l| Read::of(l, None)).unwrap_or_default();
-        let mut read = Read::default();
+        let mut read = Read { apis: code::names(&root.join("apis"), |p| p.join("mod.rs").is_file()), ..Read::default() };
+        read.apis.extend(beside.apis.iter().cloned());
         for ty in code::names(&root.join("nodes"), Path::is_dir) {
             let dir = root.join("nodes").join(&ty);
             let (contract, all) = (dir.join("contract.rs"), jsons(&dir));
@@ -208,10 +219,11 @@ impl Read {
                 code::names(dir, rust).into_iter().map(|f| (stem(Path::new(&f)), dir.join(f))).collect::<Vec<_>>()
             };
             let shared: Vec<_> = own(&dir).into_iter().filter(|(_, f)| !f.file_name().is_some_and(|n| code::test(&n.to_string_lossy()))).collect();
+            let within = own(&dir.join("shared"));
             // Of a module's own unit tests, that module's code.
             let module = |name: &str| {
                 let node = all.iter().filter(|(place, _)| place != "tests").find(|(_, json)| stem(json) == name).and_then(|(_, json)| code::beside(json));
-                let shared = shared.iter().find(|(n, _)| n == name).map(|(_, f)| f.clone());
+                let shared = shared.iter().chain(&within).find(|(n, _)| n == name).map(|(_, f)| f.clone());
                 node.or(shared).or((stem(&contract) == name).then(|| contract.clone()))
             };
             let (units, tests): (Vec<_>, Vec<_>) = own(&dir.join("tests")).into_iter().partition(|(name, _)| module(name).is_some());
@@ -221,7 +233,7 @@ impl Read {
                     read.wrong.push(format!("nodes/{ty}/tests/{name}.rs: {}", said("unrun", &[("name", name)])));
                 }
             }
-            let one = Type { contract: declares(root), shared, tests };
+            let one = Type { contract: declares(root), shared, within, tests };
             if one.contract.is_none() && library.and_then(declares).is_none() {
                 read.wrong.push(format!("nodes/{ty}: {}", said("undeclared", &[("type", &ty)])));
             }
@@ -239,18 +251,38 @@ impl Read {
         for f in &read.found {
             let mut put = |why: String| wrong.push(format!("{}.json: {why}", f.at));
             let node = |o: &Found| o.is != "a procedure";
-            let before = read.found.iter().take_while(|o| o.at != f.at);
-            if let Some(other) = before.filter(|o| node(o)).find(|o| node(f) && o.name == f.name) {
+            let stem = |o: &Found| o.sibling.as_ref().map(|s| s.0.clone());
+            let before = || read.found.iter().take_while(|o| o.at != f.at).filter(|o| node(f) && node(o));
+            // A stem is known as a node is: no node has its name.
+            let named = |o: &&Found| o.name == f.name || stem(o).as_ref() == Some(&f.name) || stem(f).as_ref() == Some(&o.name);
+            if let Some(other) = before().find(named) {
                 put(said("twice", &[("other", &format!("{}.json", other.at))]));
+            }
+            if let Some(other) = before().find(|o| stem(f).is_some() && stem(o) == stem(f)) {
+                let layout = |f: &Found| f.says.get("layout").map_or("none".to_string(), Value::to_string);
+                let other_at = format!("{}.json", other.at);
+                if (&other.ty, &other.place) != (&f.ty, &f.place) {
+                    put(said("stem", &[("other", &other_at)]));
+                } else if layout(other) != layout(f) {
+                    put(said("layouts", &[("layout", &layout(f)), ("other", &other_at), ("others", &layout(other))]));
+                }
             }
             let (mut why, mut led) = (vec![], vec![]);
             keys(&f.says, &f.is, &mut why, &mut led);
             why.into_iter().for_each(&mut put);
+            if let Some(path) = f.says.get("layout").and_then(Value::as_str).filter(|p| !p.is_empty()) {
+                let of = [&read, &beside].into_iter().filter_map(|r| r.types.get(&f.ty)).flat_map(|t| &t.within);
+                let mut of: Vec<String> = of.map(|(name, _)| format!("{}shared/{name}", if f.place.is_empty() { "" } else { "../" })).collect();
+                of.sort();
+                if !of.iter().any(|m| from_root(&f.at, m) == from_root(&f.at, path)) {
+                    put(said("module", &[("key", "layout"), ("path", path), ("all", &joined(&of))]));
+                }
+            }
             for (key, path) in &led {
                 let what = LAYOUT["leads to"][key].as_str().unwrap();
                 let up = if f.place.is_empty() { "" } else { "../" };
                 let its = every.iter().filter(|o| o.ty == f.ty && !f.ty.is_empty() && o.is == format!("a {what}"));
-                let mut of: Vec<String> = its.map(|o| format!("{up}{}/{}", o.place, o.name)).collect();
+                let mut of: Vec<String> = its.map(|o| format!("{up}{}/{}", o.place, o.at.rsplit('/').next().unwrap())).collect();
                 of.sort();
                 let of = joined(&of);
                 let with = [("key", key.as_str()), ("path", path), ("what", what), ("all", &of)];
@@ -269,31 +301,47 @@ impl Read {
 
     /// The JSON `json`, of the type `ty` in its directory `place`, where `is` lies.
     fn json(&mut self, ty: &str, place: &str, is: Option<&str>, json: &Path) {
-        let name = stem(json);
-        let at = ["nodes", ty, place, &name].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join("/");
+        let file = stem(json);
+        let name = file.as_str();
+        let at = ["nodes", ty, place, name].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join("/");
         let mut wrong = |what: &str, with: &[(&str, &str)]| self.wrong.push(format!("{at}.json: {}", said(what, with)));
         let Some(is) = is else {
             let places = LAYOUT["places"].as_object().into_iter().flatten();
             let all: Vec<&str> = places.filter_map(|(p, _)| p.strip_prefix("nodes/T/")).collect();
             return wrong("place", &[("place", place), ("all", &joined(&all))]);
         };
-        if !module_name(&name) {
+        // A procedure tests nodes, whatever they are written for.
+        let sibling = name.split_once('-').filter(|_| is != "a procedure");
+        if !sibling.map_or(module_name(name), |(stem, _)| module_name(stem)) {
             wrong("name", &[]);
+        }
+        if let Some((_, api)) = sibling.filter(|(_, api)| !self.apis.iter().any(|a| a == api)) {
+            wrong("api", &[("api", api), ("all", &joined(&self.apis))]);
         }
         let code = code::beside(json);
         if code.is_none() {
-            wrong("code", &[("name", &name)]);
+            wrong("code", &[("name", name)]);
         }
+        let sibling = sibling.map(|(stem, api)| (stem.to_string(), api.to_string()));
+        let name = code::module_of(name);
         match (code, fs::read_to_string(json).ok().and_then(|t| serde_json::from_str(&t).ok())) {
             (_, None) => wrong("json", &[]),
             (None, _) => {}
-            (Some(code), Some(says)) => self.found.push(Found { ty: ty.into(), place: place.into(), is: is.into(), name, code, at, says }),
+            (Some(code), Some(says)) => self.found.push(Found { ty: ty.into(), place: place.into(), is: is.into(), name, sibling, code, at, says }),
         }
     }
 
     /// The nodes found, those of the type `ty` alone where it is given.
     pub fn nodes(&self, ty: Option<&str>) -> impl Iterator<Item = &Found> {
         self.found.iter().filter(move |f| f.is != "a procedure" && ty.is_none_or(|t| t == f.ty))
+    }
+
+    /// The stems of the nodes of the type `ty` ([`Found::sibling`]), by name.
+    pub fn stems(&self, ty: &str) -> Vec<&str> {
+        let mut all: Vec<&str> = self.nodes(Some(ty)).filter_map(|f| Some(f.sibling.as_ref()?.0.as_str())).collect();
+        all.sort();
+        all.dedup();
+        all
     }
 
     /// The path of the procedure the node `n` names; empty where its JSON is wrong.
@@ -367,6 +415,10 @@ pub fn module(read: &Read, ty: &str, library: &str) -> String {
     for (name, file) in &one.shared {
         writeln!(text, "{}pub mod {name};", place(file)).unwrap();
     }
+    if !one.within.is_empty() {
+        let within: String = one.within.iter().map(|(name, file)| format!("{}pub mod {name};\n", place(file))).collect();
+        writeln!(text, "pub mod shared {{\n{within}}}").unwrap();
+    }
     let mut places: BTreeMap<&str, Vec<&Found>> = BTreeMap::new();
     read.nodes(Some(ty)).for_each(|f| places.entry(&f.place).or_default().push(f));
     for (within, nodes) in places {
@@ -398,13 +450,17 @@ fn facts(read: &Read, f: &Found, library: &str) -> String {
         let meta: Vec<(&str, &str)> = [("is", is)].into_iter().chain(job.map(|(k, v)| (k.as_str(), v.as_str().unwrap()))).collect();
         put("meta", format!("&{meta:?}"));
     }
+    if let Some((stem, api)) = &f.sibling {
+        put("api", format!("Some({api:?})"));
+        put("stem", format!("Some({stem:?})"));
+    }
     for (key, v) in &f.says {
         match key.as_str() {
             "does" => put("doc", format!("{:?}", v.as_str().unwrap())),
             "reference" => put("tested", match v.as_str().and_then(|p| from_root(&f.at, p)) {
                 None => "None".into(),
                 Some(at) => {
-                    let name = at.rsplit('/').next().unwrap();
+                    let name = &code::module_of(at.rsplit('/').next().unwrap());
                     // A pipeline's own is no value of the library's.
                     match library == "crate" || !read.found.iter().any(|o| o.at == at) {
                         true => format!("mr_core::tested_by({library}::parts::{}::{})", camel(&f.ty), camel(name)),
@@ -413,6 +469,7 @@ fn facts(read: &Read, f: &Found, library: &str) -> String {
                 }
             }),
             "loss" => put("loss", loss(v)),
+            "layout" => put("layout", format!("{:?}", v.as_str().and_then(|p| from_root(&f.at, p)))),
             "settles" => put("settles", format!("Some({v})")),
             "unlisted" => put("unlisted", format!("Some({:?})", v.as_str().unwrap())),
             // What it is ("job") stands above; its procedure runs apart ([`Read::tested`]).
@@ -568,6 +625,44 @@ mod tests {
         assert!(text.contains("tested: mr_core::tested_by(mr_parts::parts::ProbeLaid::LaidReference)"), "{text}");
         assert!(text.contains("pub use mr_parts::nodes::probe_laid::*;"), "{text}");
         assert_eq!(Read::of(&root, None).wrong.len(), 3);
+    }
+
+    /// A node written for one API is told so and its stem by its file's name, and the stem is known as a
+    /// node is; what it runs is its siblings' code too.
+    #[test]
+    fn siblings_are_told_their_api_and_stem_by_their_files_names() {
+        let root = mr_seeded::Scratch::new("laid-siblings");
+        copy(&fixtures().join("nodes"), &root.join("nodes"));
+        let put = |file: &str, text: &str| {
+            let file = root.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        put("apis/one/mod.rs", "");
+        put("apis/two/mod.rs", "");
+        put("nodes/probe_laid/shared/pair.rs", "");
+        for api in ["one", "two"] {
+            put(&format!("nodes/probe_laid/pair-{api}.rs"), "pub fn node() {}");
+            put(&format!("nodes/probe_laid/pair-{api}.json"), "{\"does\": \"Gives.\", \"reference\": null, \"procedure\": \"tests/laid_check\", \"layout\": \"shared/pair\"}");
+        }
+        let read = Read::of(&root, None);
+        assert!(read.wrong.is_empty(), "{:?}", read.wrong);
+        let ty = &read.found[0].ty;
+        assert_eq!(read.stems(ty), ["pair"]);
+        let text = module(&read, ty, "crate");
+        for says in [
+            "pub mod shared {\n#[path = ", "nodes/probe_laid/shared/pair.rs\"]\npub mod pair;\n}\n",
+            "nodes/probe_laid/pair-one.rs\"]\npub mod pair_one;\n", "pub fn pair_two() -> mr_core::Node {",
+            "api: Some(\"one\"), stem: Some(\"pair\"), ", "api: Some(\"two\"), stem: Some(\"pair\"), ",
+            "layout: Some(\"nodes/probe_laid/shared/pair\"), ",
+        ] {
+            assert!(text.contains(says), "{says}\n{text}");
+        }
+        let runs = code::runs(&code::Parts::of(&root, &["nodes"], &root.join("core"), &[]));
+        for name in ["pair", "pair_one", "pair_two"] {
+            let (_, of) = runs.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("no {name} in {runs:?}"));
+            assert!(["nodes/probe_laid/pair-one", "nodes/probe_laid/pair-two"].iter().all(|p| of.iter().any(|o| o == p)), "{name}: {of:?}");
+        }
     }
 
     /// The code of a node laid out so is a part of its own, its type's without it; it runs its type's.

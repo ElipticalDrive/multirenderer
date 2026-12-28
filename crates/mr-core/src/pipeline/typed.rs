@@ -296,9 +296,11 @@ impl Part for Listed {
 
 impl Library {
     /// The node named by the text `name`, to be placed ([`Pipeline::add`]): for a pipeline made of
-    /// what a library lists, or of text given to it. Refused where none is, with the nearest.
+    /// what a library lists, or of text given to it; or the stem of siblings ([`Library::siblings`]).
+    /// Refused where none is, with the nearest.
     pub fn listing(&self, name: &str) -> Result<Listed, String> {
-        resolved("node", name, self.nodes(), |c| c.0).map(|c| Listed(c.0))
+        let stem = if self.listed(name).is_none() { self.siblings(name).first().and_then(|c| c.stem) } else { None };
+        stem.map_or_else(|| resolved("node", name, self.nodes(), |c| c.0).map(|c| Listed(c.0)), |stem| Ok(Listed(stem)))
     }
 }
 

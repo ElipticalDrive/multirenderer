@@ -153,7 +153,7 @@ pub fn part_named(path: &[String], kinds: &[&str], known: &[String]) -> String {
     let kind = path.first().is_some_and(|a| kinds.contains(&a.as_str()));
     let led = (2..=path.len()).rev().filter(|_| kind).map(|n| path[..n].join("/"));
     let module = path.first().map(|a| format!("src/{a}"));
-    led.chain(module).find(|p| known.contains(p)).unwrap_or_else(|| ROOT.into())
+    led.chain(module).find_map(|p| known.iter().find(|k| module_of(k) == p).cloned()).unwrap_or_else(|| ROOT.into())
 }
 
 /// The JSONs of the part's directory `dir`, each naming what the code beside it is ([`beside`]):
@@ -173,6 +173,12 @@ pub fn jsons(dir: &Path) -> Vec<PathBuf> {
 /// The code of what `json` names: the `.rs` of its stem beside it, or the `mod.rs` of that directory.
 pub fn beside(json: &Path) -> Option<PathBuf> {
     [json.with_extension("rs"), json.with_extension("").join("mod.rs")].into_iter().find(|p| p.is_file())
+}
+
+/// The name of the module of what the file `name` names, without its ending: `STEM-API`, a node written for
+/// one API alone, is `STEM_API`.
+pub fn module_of(name: &str) -> String {
+    name.replace('-', "_")
 }
 
 /// The part of the renderer source `source`: `source/` and its file's name.
@@ -207,7 +213,7 @@ impl Parts {
                     one(part.clone(), std::slice::from_ref(&own), &[json.clone(), own.with_extension("rs")], root);
                     let text = beside(&json).and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
                     if text.contains("pub fn node()") {
-                        owned.insert(own.file_name().map_or(String::new(), |n| n.to_string_lossy().into()), part.clone());
+                        owned.insert(own.file_name().map_or(String::new(), |n| module_of(&n.to_string_lossy())), part.clone());
                     }
                     laid.push((part, format!("{kind}/{name}")));
                 }
@@ -279,6 +285,26 @@ impl Parts {
     }
 }
 
+/// Per node of `parts`, by name, the parts it runs, sorted by that; one of a stem runs the code of its
+/// siblings beside its own, where it is asked in their API, and the stem all of theirs.
+pub fn runs(parts: &Parts) -> Vec<(String, Vec<String>)> {
+    let stem = |part: &str| part.rsplit_once('-').map(|(stem, _)| stem.to_string());
+    let mut all = BTreeMap::new();
+    for (node, part) in &parts.nodes {
+        let mut runs = parts.runs(part);
+        if let Some(of) = stem(part) {
+            for sibling in parts.nodes.values().filter(|p| *p != part && stem(p).as_ref() == Some(&of)) {
+                runs.extend(parts.runs(sibling));
+            }
+            runs[1..].sort();
+            runs.dedup();
+            all.insert(of.rsplit('/').next().unwrap_or(&of).to_string(), runs.clone());
+        }
+        all.insert(node.clone(), runs);
+    }
+    all.into_iter().collect()
+}
+
 /// The names in `dir` whose path `keep` keeps, sorted.
 pub fn names(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<String> {
     let Ok(entries) = fs::read_dir(dir) else { return vec![] };
@@ -302,8 +328,8 @@ pub fn written(parts: &Parts, features: &[String]) -> String {
             pipelines.push_str(&format!("    ({pipeline:?}, &{:?}),\n", parts.runs(name)));
         }
     }
-    for (node, part) in &parts.nodes {
-        runs.push_str(&format!("        ({node:?}, &{:?}),\n", parts.runs(part)));
+    for (node, run) in self::runs(parts) {
+        runs.push_str(&format!("        ({node:?}, &{run:?}),\n"));
     }
     format!(
         "/// What the code of the library's parts is, as the build derived it.\n\

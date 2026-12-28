@@ -49,10 +49,7 @@ impl CompiledPipeline {
                 .iter()
                 .enumerate()
                 .map(|(k, b)| match *b {
-                    // Through the trait object, not the box: the node instance's own type.
-                    Bind::State(m, _) => Bound::NodeInstance(crate::AsAny::as_any_mut(
-                        &mut **objects[m].take().expect("a node instance bound once"),
-                    )),
+                    Bind::State(m, _) => Bound::NodeInstance(objects[m].take().expect("a node instance bound once").coded()),
                     Bind::Input(slot) => Bound::Input(
                         fitted.iter().find(|x| x.0 == slot).map(|x| &x.1).or(self.slots[slot].native.as_ref()),
                     ),

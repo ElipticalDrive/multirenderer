@@ -1,7 +1,8 @@
 //! The nodes there are, as Rust values: per node type an enum of its nodes, any of them
 //! ([`Nodes`]), and the node types ([`NodeTypes`]). A pipeline places a node by its value
 //! (`s.add(TYPE::NODE)`) and a node names its reference by one, so one misspelled does not
-//! compile. A value's text is the node's name in the library ([`Part::name`]); text is resolved to
+//! compile. The stem of nodes written for one API each is a value too: of whichever fits where it is
+//! placed ([`mr_core::Library::siblings`]). A value's text is the node's name in the library ([`Part::name`]); text is resolved to
 //! the value by `FromStr` ([`Nodes`], [`NodeTypes`]), which refuses one that names none, saying
 //! the nearest there is.
 //!
@@ -45,7 +46,7 @@ macro_rules! nodes {
         }
 
         impl Nodes {
-            /// Every node, by its type.
+            /// Every node and stem, by its type.
             pub const ALL: &'static [Nodes] = &[$($(Nodes::$ty($ty::$value),)*)*];
 
             /// Its name in the library.

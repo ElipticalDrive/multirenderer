@@ -95,7 +95,8 @@ fn main() {
     }
     let mut values = String::from("nodes! {\n");
     for ty in laid.types.keys() {
-        let mut names: Vec<&str> = laid.nodes(Some(ty)).map(|f| f.name.as_str()).collect();
+        // A stem is a value too: that of whichever of its siblings fits.
+        let mut names: Vec<&str> = laid.nodes(Some(ty)).map(|f| f.name.as_str()).chain(laid.stems(ty)).collect();
         names.sort();
         let names: String = names.iter().map(|n| format!(" {n} {}", camel(n))).collect();
         writeln!(values, "    {ty} {} {{{names} }}", camel(ty)).unwrap();

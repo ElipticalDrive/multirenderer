@@ -225,7 +225,7 @@ pub(super) fn arrived_shadows(
 fn called_again(m: &Making, called: &[Called], errors: &mut Vec<Invalid>) -> Vec<Again> {
     let mut again = vec![];
     for c in called {
-        let Some(decl) = m.lib.node(&c.node).map(|d| crate::parts::declared(d, &c.held)) else {
+        let Some(decl) = m.lib.node(&c.node).map(|d| crate::parts::declared(m.lib.beside_siblings(d), &c.held)) else {
             errors.push(Invalid::new(Why::Unknown, &c.id, format!("no node `{}` in the library", c.node)));
             continue;
         };

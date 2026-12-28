@@ -218,6 +218,17 @@ impl Placing<'_> {
             return false;
         }
         if decl.domain == Domain::Open {
+            // It runs where its caller does, by a sibling's code if need be: its node instance stands
+            // where its own does all the same.
+            let elsewhere = |own: &str| self.exec[n].iter().map(|&at| &self.engines[at]).find(|at| at.api != own);
+            if let Some((own, at)) = instance.decl.api.and_then(|own| Some((own, elsewhere(own)?))) {
+                let node = instance.decl.listed.unwrap_or_default();
+                let why = format!("stands on `{}` in `{}`, and `{node}` is written for `{own}` alone", at.device, at.api);
+                if !self.errors.iter().any(|(of, e)| *of == n && e.reason == why) {
+                    self.errors.push((n, Invalid::new(Why::Unfit, &instance.id, why)));
+                }
+                return false;
+            }
             if native {
                 self.native_open.insert((n, f), e);
             }

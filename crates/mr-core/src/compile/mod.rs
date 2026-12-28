@@ -120,6 +120,7 @@ mod run;
 mod settings;
 mod share;
 mod shown;
+mod siblings;
 mod entered;
 mod sizeless;
 mod switch;
@@ -146,6 +147,8 @@ mod news_tests;
 mod pace_tests;
 #[cfg(test)]
 mod modes_tests;
+#[cfg(test)]
+mod siblings_tests;
 #[cfg(test)]
 mod tests;
 

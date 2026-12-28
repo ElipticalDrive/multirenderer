@@ -28,6 +28,9 @@ impl<F: FnMut(&mut dyn DynInstance, usize, &mut Io) + Send + 'static> DynInstanc
     fn call(&mut self, function: usize, io: &mut Io) {
         (self.call)(&mut *self.inner, function, io);
     }
+    fn coded(&mut self) -> &mut dyn std::any::Any {
+        self.inner.coded()
+    }
     fn extents(&self) -> Vec<Option<[u32; 2]>> {
         self.inner.extents()
     }

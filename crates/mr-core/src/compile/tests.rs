@@ -93,7 +93,7 @@ impl DynInstance for Num {
 }
 
 /// A number, with its stored form (one word), so that it can be an output.
-fn num(name: &'static str) -> Port {
+pub(super) fn num(name: &'static str) -> Port {
     let upload = |v: &Value| vec![*v.downcast_ref::<u32>().expect("a number")];
     Port::of::<u32>(name).stored(crate::Stored::new(1, upload, |w, _, _| Box::new(w.first().copied().unwrap_or(0))))
 }

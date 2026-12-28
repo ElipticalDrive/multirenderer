@@ -189,10 +189,10 @@ pub(super) fn default_knobs(decl: &Node) -> Knobs {
 
 /// The devices of each unit by name, those of the default unit under no name; and the host's, where
 /// the node instances the system itself makes run.
-struct Units<'a> {
+pub(super) struct Units<'a> {
     /// A work group's are those of each of its members, apart; any other's are one list. No list
     /// for what is refused with the unit: its devices, or a member, not there.
-    by_name: HashMap<Option<&'a str>, Vec<Vec<usize>>>,
+    pub(super) by_name: HashMap<Option<&'a str>, Vec<Vec<usize>>>,
     host: Vec<Vec<usize>>,
 }
 
@@ -203,7 +203,7 @@ pub(super) fn units_refused(pipeline: &BuiltPipeline, lib: &Library) -> Vec<Inva
 }
 
 /// The devices (indices) of the units of `pipeline`, and what is refused of them.
-fn units<'a>(pipeline: &'a BuiltPipeline, devices: &Devices) -> (Units<'a>, Vec<Invalid>) {
+pub(super) fn units<'a>(pipeline: &'a BuiltPipeline, devices: &Devices) -> (Units<'a>, Vec<Invalid>) {
     let mut errors = vec![];
     let host: Vec<Vec<usize>> = vec![devices.host.into_iter().collect()];
     let mut by_name: HashMap<Option<&str>, Vec<Vec<usize>>> = HashMap::new();
@@ -355,8 +355,9 @@ type MadeOf = (Planned, Vec<(&'static str, usize)>);
 /// instance states its place where that has code for them; else on any device of its unit that has,
 /// whatever API or device the node instance names; else, where the host has, there, as what the
 /// system itself places (the last: whether that is so). With code nowhere, as the node instance
-/// states it, which is refused as any node instance's is. So a function of a node instance may run
-/// on another processor than the node instance's others, as another part.
+/// states it, which is refused as any node instance's is; so are those of a node written for one API
+/// alone, put elsewhere. So a function of a node instance may run on another processor than the node
+/// instance's others, as another part.
 fn held_apart<'u>(
     lib: &Library,
     devices: &Devices,
@@ -369,6 +370,7 @@ fn held_apart<'u>(
     let free = InstanceSpec { api: None, on: vec![], ..spec.clone() };
     match (fits(unit, spec), fits(unit, &free), fits(&units.host, &free)) {
         (true, ..) | (_, false, false) => (unit, spec.clone(), false),
+        _ if decl.keeps_to_its_api() => (unit, spec.clone(), false),
         (_, true, _) => (unit, free, false),
         _ => (&units.host, free, true),
     }

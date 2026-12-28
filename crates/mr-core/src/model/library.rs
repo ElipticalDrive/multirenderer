@@ -200,12 +200,14 @@ impl Library {
     }
 
     /// The declaration of node `name`, if the library has it: made once, kept while the
-    /// library lists the same function under that name, made anew when it lists another.
+    /// library lists the same function under that name, made anew when it lists another. Of a stem,
+    /// what its siblings are together ([`Library::siblings`]).
     pub fn node(&self, name: &str) -> Option<Node> {
         self.nodes
             .iter()
             .find(|(n, _)| *n == name)
             .map(|(n, f)| self.declaration(n, f))
+            .or_else(|| self.stem(name))
     }
 
     /// The declaration `f` makes, listed as `name`: made once while it is listed so. The kept
@@ -229,7 +231,16 @@ impl Library {
     /// its open functions) runs there ([`Node::runs_in`], the compiler's own decision), and
     /// unless native it gives code text there even when it runs none itself. Its open functions
     /// run where their callers do, so they are asked of the callers' place ([`Library::open_in`]).
+    /// One written for one API is put there alone, a stem where one of its siblings is; what says
+    /// back what it wants, given it by its edge type and running apart, is no code of that API and
+    /// goes where its own is.
     pub fn has_code(&self, decl: &Node, api: &str) -> bool {
+        if let Some(stem) = decl.stem.filter(|_| decl.is_stem()) {
+            return self.siblings(stem).iter().any(|c| c.api == Some(api) && self.has_code(c, api));
+        }
+        if decl.api != Some(api) && decl.keeps_to_its_api() {
+            return false;
+        }
         let Some((_, a)) = self.apis.iter().find(|(n, _)| *n == api) else { return false };
         (a.facts.native || decl.code(api).is_some()) && self.runs(decl, api, |f| f.domain != Domain::Open)
     }

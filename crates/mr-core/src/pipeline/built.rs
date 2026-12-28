@@ -530,5 +530,5 @@ impl std::fmt::Display for BuiltPipeline {
 
 /// The node of node instance `spec` of `pipeline`, its ports holding the parts traced for it.
 pub fn node(lib: &Library, pipeline: &BuiltPipeline, spec: &InstanceSpec) -> Option<Node> {
-    lib.node(&spec.node).map(|c| declared(c, &pipeline.held(&spec.id)))
+    lib.node(&spec.node).map(|c| declared(lib.beside_siblings(c), &pipeline.held(&spec.id)))
 }

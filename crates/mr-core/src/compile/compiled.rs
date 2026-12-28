@@ -97,11 +97,15 @@ pub(crate) struct Featured<'a> {
     unsupported: Vec<Invalid>,
 }
 
-/// The first of [`stages`] of `pipeline`, what its input nodes' sources tell wired
+/// The first of [`stages`] of `pipeline`, each node instance of a stem one of the sibling running it
+/// ([`super::siblings::chosen`]), what its input nodes' sources tell wired
 /// ([`crate::asking::wired`]) and each node instance of it made with its strategies
 /// ([`crate::strategy::with_strategies`]), picked by the knobs `knobs` set since it was stated.
 pub(crate) fn featured<'a>(pipeline: &BuiltPipeline, lib: &'a Library, knobs: &[Knob]) -> Featured<'a> {
-    let (told, mut refused) = crate::asking::wired(pipeline, lib);
+    let (of_siblings, mut refused) = super::siblings::chosen(pipeline, lib);
+    let pipeline = of_siblings.as_ref().unwrap_or(pipeline);
+    let (told, wrong) = crate::asking::wired(pipeline, lib);
+    refused.extend(wrong);
     let pipeline = told.as_ref().unwrap_or(pipeline);
     let (with, wrong) = crate::strategy::with_strategies(pipeline, lib, knobs);
     let made = match &with {

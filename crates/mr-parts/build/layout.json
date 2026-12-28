@@ -15,24 +15,28 @@
       "procedure: a path",
       "loss?: a loss",
       "settles?: a whole number",
-      "unlisted?: a text"
+      "unlisted?: a text",
+      "layout?: a shared module"
     ],
     "a reference": [
       "does: a text",
       "job?: texts by name",
-      "procedure: a path"
+      "procedure: a path",
+      "layout?: a shared module"
     ],
     "a generator": [
       "does: a text",
       "job?: texts by name",
       "procedure: a path",
       "loss?: a loss",
-      "unlisted?: a text"
+      "unlisted?: a text",
+      "layout?: a shared module"
     ],
     "a probe": [
       "does: a text",
       "job?: texts by name",
-      "procedure: a path"
+      "procedure: a path",
+      "layout?: a shared module"
     ],
     "a procedure": [
       "does: a text",
@@ -64,7 +68,11 @@
     "unrun": "{name} is a module of the type and does not name it (`mod tests;` at this path): it runs nowhere",
     "code": "no {name}.rs and no {name}/mod.rs beside it",
     "name": "a name is lower snake case (it becomes a module)",
+    "api": "{api} is no API: a node for one API alone is named STEM-API; APIs: {all}",
     "twice": "{other} has its name",
+    "stem": "{other} has its stem and lies elsewhere: the siblings of one stem lie beside each other",
+    "module": "\"{key}\": \"{path}\" is no module in this type's shared/; there: {all}",
+    "layouts": "\"layout\": {layout}, and {other}, its sibling, names {others}: siblings lay their state out as one module says",
     "place": "no node lies in {place}/; places: {all}",
     "undeclared": "no contract.rs says what the node type {type} is",
     "json": "is no JSON object",

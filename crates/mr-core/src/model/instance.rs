@@ -26,6 +26,11 @@ pub trait DynInstance: Send + AsAny {
     /// Runs function `function` (index into [`Node::functions`]) once for the call's index,
     /// reading and writing through `io`.
     fn call(&mut self, function: usize, io: &mut Io);
+    /// The object the code a native API built of its node is called on: itself, but for one that has
+    /// another answer there (a sibling's, the system's own).
+    fn coded(&mut self) -> &mut dyn Any {
+        self.as_any_mut()
+    }
     /// Per output, the grid the value it wrote last was written over, where it hands on a
     /// value written elsewhere and knows it (the system's own nodes do); empty: none known.
     fn extents(&self) -> Vec<Option<[u32; 2]>> {

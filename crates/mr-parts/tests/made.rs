@@ -96,7 +96,8 @@ fn every_node_is_a_value_of_its_type_s_enum() {
         assert_eq!((value.name(), Some(value.of().name())), (p.name, made.type_name(p)));
         assert_eq!(Nodes::ALL.iter().filter(|n| **n == value).count(), 1, "{}", p.name);
     }
-    assert_eq!(Nodes::ALL.len(), made.parts.len());
+    let stems: std::collections::BTreeSet<_> = made.parts.iter().filter_map(|p| p.node.stem).collect();
+    assert_eq!(Nodes::ALL.len(), made.parts.len() + stems.len());
     let types: Vec<&str> = NodeTypes::ALL.iter().map(|t| t.name()).collect();
     assert_eq!(types, lib.types().iter().map(|t| t.0).collect::<Vec<_>>());
     assert!(NodeTypes::ALL.iter().all(|t| t.name().parse() == Ok(*t)));

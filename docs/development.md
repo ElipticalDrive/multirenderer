@@ -31,7 +31,9 @@ sizes and the lines.
 - `crates/mr-parts/edges/` (flat): one directory per edge type.
 - `crates/mr-parts/nodes/` (flat): one directory per node type, `contract.rs` its declaration, with
   its nodes: each a file, or a directory where it has several, with a JSON beside it, and where it
-  lies says what it is (`references/`, `generators/`, `probes/`, else a technique); `tests/` holds the
+  lies says what it is (`references/`, `generators/`, `probes/`, else a technique); one written for one
+  API alone is `STEM-API`, its siblings, of the same stem, beside it, and `shared/` holds the modules
+  laying out a state siblings keep alike; `tests/` holds the
   type's test procedures, of which each node names one, its nodes' unit tests, and what tests the type
   alone. The procedures any type's may call lie at the root of `nodes/`.
 - `crates/mr-parts/pipelines/` (flat): the shipped renderers, Rust programs, one file each, known

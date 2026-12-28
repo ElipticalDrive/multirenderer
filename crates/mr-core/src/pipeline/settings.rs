@@ -201,23 +201,23 @@ fn one(s: &Said, g: &mut BuiltPipeline, lib: &Library, others: &[&str]) -> Resul
         None if is_output => Err(format!("`{}` names a node instance and an output", s.name)),
         None => {
             let made = lib.made();
-            let type_of = |c: &str| made.part(c).and_then(|p| made.type_name(p));
-            let Some(chosen) = made.part(&s.value) else {
+            let type_of = |c: &str| Some(made.types[made.type_at(&lib.node(c)?)?].0);
+            let Some(chosen) = lib.node(&s.value) else {
                 let all = made.parts.iter().map(|p| p.name);
                 return Err(format!("no node `{}` (there are: {})", s.value, listed(all)));
             };
             let ty = type_of(&running);
-            if ty.is_none() || made.type_name(chosen) != ty {
+            if ty.is_none() || type_of(&s.value) != ty {
                 let theirs = ty.map_or(vec![], |t| made.of_type(t).map(|p| p.name).collect());
                 let ty = ty.map_or("no node type".to_string(), |t| format!("node type `{t}`"));
-                let other = made.type_name(chosen).map_or("no node type".to_string(), |t| format!("node type `{t}`"));
+                let other = type_of(&s.value).map_or("no node type".to_string(), |t| format!("node type `{t}`"));
                 return Err(format!(
                     "`{}` is of {other}, the node instance of {ty}: a node of another type is another pipeline (those of its type: {})",
                     s.value,
                     listed(theirs)
                 ));
             }
-            let declared = lib.node(&s.value).map_or(vec![], |c| lib.node_knobs(&c));
+            let declared = lib.node_knobs(&chosen);
             g.instances[at].knobs.retain(|(k, _)| declared.iter().any(|d| d.name == k.as_str()));
             g.instances[at].node = s.value.clone();
             Ok(())
