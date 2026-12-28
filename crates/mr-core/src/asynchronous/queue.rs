@@ -606,9 +606,10 @@ impl Queue {
     }
 
     /// Whether state made of the changes it takes here lacks some given here, under a number it may
-    /// have taken already: what it is owed again, waiting or still to be made. A value kept is none.
+    /// have taken already or made anew for it by who was told: what it is owed again, waiting or
+    /// still to be made. A value kept is none.
     pub(super) fn lacks(&self) -> bool {
-        let again = |p: &Place| !p.mark.kept && p.mark.number.1 <= self.number.1;
+        let again = |p: &Place| !p.mark.kept && (p.mark.told || p.mark.number.1 <= self.number.1);
         self.of_changes() && (self.owed.is_some() || self.values.iter().any(again))
     }
 

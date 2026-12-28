@@ -567,7 +567,12 @@ impl Feed {
             };
             queue.kept = took.clone().filter(|_| kept);
             queue.held = took.map(|(words, mark)| {
-                let brought = brings(line.first.get(&key.0), queue.number.1, mark.number.1);
+                let first = line.first.get(&key.0);
+                // Given again, or made for who was told, it is none of the source's news, but what
+                // state that lacked it is made of now is.
+                let again = !mark.kept && (mark.told || mark.number.1 <= queue.number.1);
+                let goes_on = || first.and_then(|f| f.last()).map_or(0, |f| f.1);
+                let brought = brings(first, queue.number.1, mark.number.1).or_else(|| again.then(goes_on));
                 news.arrived.extend(brought.map(|on| (key.0.clone(), on)));
                 queue.number = mark.number;
                 queue.took = Some(mark.since.clone());
@@ -607,7 +612,8 @@ impl Feed {
         let line = self.0.lock();
         let read = self.1.iter().filter_map(|key| Some((&key.0, line.queues.get(key).filter(|q| !q.unread && !q.runs_nobody())?)));
         read.map(|(instance, q)| match line.newest(instance) {
-            Some(first) => (q.number.1 >= first && !q.lacks()).then_some(true),
+            _ if q.lacks() => None,
+            Some(first) => (q.number.1 >= first).then_some(true),
             None => Some(false),
         }).try_fold(true, |all, one| Some(all && one?))
     }

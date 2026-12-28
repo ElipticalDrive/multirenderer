@@ -1,6 +1,6 @@
 //! A node inside a pipeline that keeps something and gives changes is told that a reader of it
 //! begins over ([`mr_core::Anew`]), and gives again what holds: to that reader alone.
-use mr_core::{Anew, CompiledPipeline, Library, Node, Port, Stored, Timer, pipeline::{NodeInstance, Part as _, Pipeline}};
+use mr_core::{Anew, CompiledPipeline, Library, Node, Options, Port, Stored, Timer, pipeline::{NodeInstance, Part as _, Pipeline}};
 use mr_core::{InputRole as _, Role as _, pipeline::BuildsIn as _};
 use mr_testing::built;
 use std::time::{Duration, Instant};
@@ -265,6 +265,32 @@ fn a_reader_begun_over_is_given_all_and_no_other() {
         ["one", "two"].iter().for_each(|n| p.start_over(n).unwrap());
         holds_all(&mut p, &what("both begun over"));
     });
+}
+
+/// A run says it is made of all that was given only once a reader begun over was given all again:
+/// not while that waits for it, made as something new by a maker that was told. Runs in turns, so
+/// that a value always waits for the run after the one it was made behind.
+#[test]
+fn a_run_is_not_made_of_all_while_a_reader_begun_over_lacks_it() {
+    for maker in [Planted::Steps, Planted::Ticks] {
+        for one in [Way::Ordinary, Way::Asynchronous, Way::Through] {
+            let pipeline = built(|s| {
+                let from = s.add(maker).named("from");
+                summed(s, from, one, "one");
+                summed(s, from, Way::Asynchronous, "two");
+            });
+            let options = Options { deterministic: true, ..Options::default() };
+            let mut p = CompiledPipeline::compile_with(&pipeline, &library(), options).unwrap_or_else(|e| panic!("{e:?}"));
+            holds_all(&mut p, &format!("{maker:?} {one:?}"));
+            for name in ["one", "two"] {
+                p.start_over(name).unwrap();
+                let runs: Vec<_> = (0..20).map(|_| (shown(&mut p), p.holds_all())).collect();
+                let whole: Vec<_> = runs.iter().filter(|r| r.1).collect();
+                let all = whole.iter().all(|r| r.0.iter().all(|o| o.1 == ALL));
+                assert!(all && !whole.is_empty(), "{maker:?} {one:?}: {name} begun over: {runs:?}");
+            }
+        }
+    }
 }
 
 /// Also where it begins over before the first steps reach it, or while they are on their way: over
