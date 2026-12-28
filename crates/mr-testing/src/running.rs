@@ -65,11 +65,6 @@ impl Running {
         }
     }
 
-    /// Has the next run given every part of the world from its first value, those standing too.
-    pub fn hands_anew(&mut self) {
-        self.parts.clear();
-    }
-
     /// Sets `knob` of the node making the pipeline's world, whose picture the next run waits for.
     pub fn set_world(&mut self, knob: &str, value: f64) {
         self.compiled.set_knob(crate::WORLD, knob, value).unwrap_or_else(|e| panic!("{e}"));

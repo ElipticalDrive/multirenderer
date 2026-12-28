@@ -4024,9 +4024,6 @@ fn every_feature_a_view_requests_is_switched_by_its_field_as_compiled() {
             if k > 0 {
                 p.compiled.finish_preparing().unwrap();
                 p.compiled.set_input_field("view", feature, value).unwrap();
-                // A part the switch has read again across an asynchronous edge is not named by
-                // `restarted`: all are given with it.
-                p.hands_anew();
                 let s = p.compiled.switching().unwrap();
                 assert_eq!((s.present, s.waiting), (vec![value == 1.0], None), "{feature} in {name}");
             }

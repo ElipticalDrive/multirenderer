@@ -1022,6 +1022,30 @@ impl Producer {
             // One that failed says so to whoever reads it.
             let _ = self.give(given.into_iter().map(|(instance, words)| Sets { label: asking.start(&instance), instance, words: words.into(), whole: None }).collect());
         }
+        self.give_new_readers();
+    }
+
+    /// Of a section made only of input nodes, which goes on where one reading it comes (back): what
+    /// each holds, once anything was given there, is that one's first value, under the number and
+    /// label it had. Changes are not: what they changed is given whole
+    /// ([`CompiledPipeline::restarted`]).
+    fn give_new_readers(&self) {
+        let mut line = self.shared.lock();
+        for (instance, (port, now, _)) in &self.fed {
+            if port.changes.is_some() || !line.gave(instance) {
+                continue;
+            }
+            let number = line.number(instance, true);
+            let label = self.last.get(instance).map(|l| l.1.clone()).filter(Labelled::is_asked);
+            let mark = Mark { labels: label.map(|l| Arc::from([l])), number: (number, number), ..Mark::default() };
+            let words: Arc<[u32]> = now.clone().into();
+            for (_, queue) in line.queues.iter_mut().filter(|((from, _), q)| from == instance && q.is_new()) {
+                queue.put(vec![(Crossing::Words(words.clone()), None)], mark.clone());
+            }
+        }
+        self.shared.rouse(&line);
+        drop(line);
+        self.shared.joined();
     }
 
     /// The labels of its outputs stating they are labelled, as of its last run.

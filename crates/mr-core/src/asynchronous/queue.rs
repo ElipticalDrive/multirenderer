@@ -641,6 +641,11 @@ impl Queue {
         self.changes.iter().any(Option::is_some)
     }
 
+    /// Whether nothing was put here yet, nor taken by what it goes on from.
+    pub(super) fn is_new(&self) -> bool {
+        self.values.is_empty() && self.again.is_none() && self.taken == 0 && self.number == (0, 0)
+    }
+
     /// `value`, `mark` beside it, joins those waiting; whoever makes it never waits. Where as many
     /// wait as may: of changes it joins the newest waiting, taken with it, none lost; any other
     /// value replaces the oldest, counted where the queue is read. Changes made since a switch the
