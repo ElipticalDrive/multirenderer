@@ -53,7 +53,7 @@ pub use receiver::{AskedBy, Receiver, SaidBack};
 pub(crate) use receiver::{is_at, misfit as receiver_misfit};
 pub use role::{InputRole, OutputRole, PortRole, Role};
 pub use sinks::{Combined, Emitted, InGrid, Nearest, Unique};
-pub(crate) use sinks::{tells, untold, won};
+pub(crate) use sinks::{untold, won};
 pub use stored::*;
 pub use knobs::*;
 pub use function::*;

@@ -1174,9 +1174,8 @@ pub fn api() -> ApiDecl {
             // as each node's own Rust object.
             fuses: true,
             // A value landing on an index another holds at the same distance loses: the first
-            // to land wins (the node's own code and the built loop alike). Of a node on a work
-            // group the earlier member's wins: the first of the whole set where each member's
-            // share is one run of it, maybe a later one where a type splits it interleaved.
+            // to land wins (the node's own code and the built loop alike), in shares too the first
+            // of the whole set.
             ties: &[Tie { combine: Combine::Nearest, case: "hits_at_one_distance", mode: "first_listed" }],
             // Each function runs once per call, whatever it scatters.
             repeats: &[],

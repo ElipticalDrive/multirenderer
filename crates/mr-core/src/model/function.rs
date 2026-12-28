@@ -226,11 +226,11 @@ pub enum Out {
 /// wherever it is not yet handled, never taken for another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Combine {
-    /// Each value comes with a distance; the nearest wins (ties: any of them). An index
-    /// nothing lands on holds what the function states as empty. Where the system asks
-    /// ([`Io::write_keys`], [`Group::wants_keys`]: the scatter's grids are joined, those of the
-    /// rounds it is read after or those of the shares its node is split into),
-    /// the function also hands it the distance that won at each index, and its item, as
+    /// Each value comes with a distance; the nearest wins (of equally near ones the lowest item's,
+    /// over rounds the earlier round's). An index nothing lands on holds what the function states as
+    /// empty. Where the system asks ([`Io::write_keys`], [`Group::wants_keys`]: the scatter's grids
+    /// are joined, those of the rounds it is read after or those of the shares its node is split
+    /// into), the function also hands it the distance that won at each index, and its item, as
     /// the built code of every API does ([`crate::Bind::Keys`]).
     Nearest,
     /// Each index is written at most once (by one call, once); an index nothing lands on holds

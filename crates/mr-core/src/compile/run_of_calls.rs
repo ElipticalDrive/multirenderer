@@ -427,10 +427,19 @@ impl CompiledPipeline {
             Bind::Keys(slot) if self.keyed(slot) => {
                 let len = scattered.iter().find(|s| s.0 == slot).expect("a scatter's keys").1;
                 let buf = self.engines[e].backend().alloc(len.max(1));
-                self.keys.insert(slot, Keys::Held(e, buf.clone(), len));
+                self.keys.insert(slot, Keys::Held { e, keys: buf.clone(), items: None, len });
                 Some(buf)
             }
-            Bind::Keys(_) => None,
+            Bind::Items(slot) if self.keyed_in_shares(slot) => {
+                let len = scattered.iter().find(|s| s.0 == slot).expect("a scatter's items").1;
+                let buf = self.engines[e].backend().alloc(len.max(1));
+                match self.keys.get_mut(&slot) {
+                    Some(Keys::Held { items, .. }) => *items = Some(buf.clone()),
+                    Some(Keys::Handed(_)) | None => unreachable!("the keys are bound before their items"),
+                }
+                Some(buf)
+            }
+            Bind::Keys(_) | Bind::Items(_) => None,
             Bind::Empty(slot) => {
                 let empty = self.empty_now.contains(&slot) as u32;
                 Some(self.cross(e, HostWords::Empty(slot), vec![empty]))

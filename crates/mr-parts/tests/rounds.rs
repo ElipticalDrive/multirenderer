@@ -52,7 +52,8 @@ mr_core::parts! {
     Planted {
         SumRows = "sum_rows", Seed = "seed", Tree = "tree", Lift = "lift", Spot = "spot",
         Pass = "pass", Ramp = "ramp", PassCounts = "pass_counts", Square = "square",
-        RampRows = "ramp_rows", SpotRows = "spot_rows", Step = "step", Tally = "tally",
+        RampRows = "ramp_rows", SpotRows = "spot_rows", SpotRowsTied = "spot_rows_tied",
+        Step = "step", Tally = "tally",
         Ask = "ask", Filter = "filter", StepBareSeen = "step_bare_seen", StepBareA = "step_bare_a",
         StepOnce = "step_once", Sum = "sum", Lumped = "lumped", Mix = "mix",
         OrderedSum = "ordered_sum", Stray = "stray", TreeNear = "tree_near",
@@ -323,13 +324,22 @@ fn $self.lift(px: vec2<u32>, extent: vec2<u32>, m: u32) -> u32 {
 ";
 
 fn spot() -> Node {
+    spotting(|_| Box::new(planted::Spot(planted::spot_of)), SPOT)
+}
+
+/// `spot` putting every value equally near.
+fn spot_tied() -> Node {
+    spotting(|_| Box::new(planted::Spot(planted::tied_of)), SPOT_TIED)
+}
+
+fn spotting(new: fn(&mr_core::Knobs) -> Box<dyn DynInstance>, wgsl: &'static str) -> Node {
     let f = decl(
         "spot",
         Domain::Grid(flat(1)),
         vec![at(0, Access::AtOwn)],
         vec![out(0, mr_core::Out::Scatter(Combine::Nearest))],
     );
-    let mut c = node(vec![list("v"), list("size")], vec![list("near").sized(flat(1))], vec![f], |_| Box::new(planted::Spot), SPOT);
+    let mut c = node(vec![list("v"), list("size")], vec![list("near").sized(flat(1))], vec![f], new, wgsl);
     c.code.push((apis().0, planted::SPOT));
     c
 }
@@ -339,6 +349,15 @@ const SPOT: &str = "
 fn $self.spot(px: vec2<u32>, extent: vec2<u32>, v: u32) {
     if (v != 0u) {
         $scatter.near(v % 8u, f32((v * 37u) % 61u) + f32(v) / 1024.0, v);
+    }
+}
+";
+
+/// `spot`'s code, each value where [`planted::tied_of`] says.
+const SPOT_TIED: &str = "
+fn $self.spot(px: vec2<u32>, extent: vec2<u32>, v: u32) {
+    if (v != 0u) {
+        $scatter.near(v % 8u, 1.0, v);
     }
 }
 ";
@@ -538,7 +557,7 @@ fn ask() -> Node {
 fn library() -> mr_core::Library {
     let mut lib = mr_parts::library();
     lib.nodes_mut().extend([(Planted::Seed.name(), mr_core::node_maker(seed)), (Planted::Tree.name(), mr_core::node_maker(tree)), ("tree_near", mr_core::node_maker(tree_near)), (Planted::Step.name(), mr_core::node_maker(step)), (Planted::Lift.name(), mr_core::node_maker(lift)), (Planted::Spot.name(), mr_core::node_maker(spot)), (Planted::Pass.name(), mr_core::node_maker(pass)), (Planted::Filter.name(), mr_core::node_maker(filter)), (Planted::Tally.name(), mr_core::node_maker(tally)), (Planted::Ask.name(), mr_core::node_maker(ask)), ("step_bare_a", mr_core::node_maker(step_bare::<0>)), (Planted::StepBareSeen.name(), mr_core::node_maker(step_bare::<2>))]);
-    lib.nodes_mut().extend([(Planted::Ramp.name(), mr_core::node_maker(ramp)), ("sum", mr_core::node_maker(sum)), ("stray", mr_core::node_maker(stray)), ("ordered_sum", mr_core::node_maker(ordered_sum)), ("mix", mr_core::node_maker(mix)), ("lumped", mr_core::node_maker(lumped)), (Planted::Square.name(), mr_core::node_maker(square)), (Planted::RampRows.name(), mr_core::node_maker(|| over_rows(ramp(), 0))), (Planted::SumRows.name(), mr_core::node_maker(|| over_rows(sum(), 1))), (Planted::SpotRows.name(), mr_core::node_maker(|| over_rows(spot(), 1))), (Planted::PassCounts.name(), mr_core::node_maker(pass_counts))]);
+    lib.nodes_mut().extend([(Planted::Ramp.name(), mr_core::node_maker(ramp)), ("sum", mr_core::node_maker(sum)), ("stray", mr_core::node_maker(stray)), ("ordered_sum", mr_core::node_maker(ordered_sum)), ("mix", mr_core::node_maker(mix)), ("lumped", mr_core::node_maker(lumped)), (Planted::Square.name(), mr_core::node_maker(square)), (Planted::RampRows.name(), mr_core::node_maker(|| over_rows(ramp(), 0))), (Planted::SumRows.name(), mr_core::node_maker(|| over_rows(sum(), 1))), (Planted::SpotRows.name(), mr_core::node_maker(|| over_rows(spot(), 1))), (Planted::SpotRowsTied.name(), mr_core::node_maker(|| over_rows(spot_tied(), 1))), (Planted::PassCounts.name(), mr_core::node_maker(pass_counts))]);
     lib
 }
 
@@ -1016,6 +1035,52 @@ fn a_nearest_wins_scatter_written_in_shares_joins_them_and_the_rounds() {
             }
             ran += 1;
         }
+    }
+    assert!(ran > 0, "the host's group runs everywhere");
+}
+
+/// Of equally near values the lowest item's stands, wherever the shares ran: the cells dealt out in
+/// turn over a work group, the values of all of them equally near, so that the earlier share's is
+/// not always the lowest item's.
+#[test]
+fn of_equally_near_values_the_lowest_item_s_wins_on_every_division() {
+    let _keep = mr_core::Keep::new();
+    let lib = library();
+    let once = built(|s| {
+        let (seed, r, p) = (named(s, "s", Planted::Square), named(s, "r", Planted::RampRows), named(s, "p", Planted::SpotRowsTied));
+        for instance in [r, p] {
+            instance.read(In::size, seed.out(Out::size));
+        }
+        p.read(In::v, r.out(Out::v)).apart();
+        shows(s, "near", p, Out::near);
+    });
+    // By hand, of the cells one share holds, and of all.
+    let cells = SQUARE.iter().product::<u32>();
+    let by_hand = |mine: &dyn Fn(u32) -> bool| {
+        let mut near = vec![0u32; cells as usize];
+        for v in (0..cells).filter(|&i| mine(i)).map(|i| (i * 5 + 2) % 53).filter(|&v| v != 0) {
+            let at = &mut near[planted::tied_of(v).0 as usize];
+            *at = if *at == 0 { v } else { *at };
+        }
+        near
+    };
+    let (want, first) = (by_hand(&|_| true), by_hand(&|i| i % 2 == 0));
+    assert!(want.iter().zip(&first).any(|(w, f)| *f != 0 && w != f), "the earlier share's is the lowest item's: {want:?}");
+    let undivided = |g: &BuiltPipeline| next_words(&mut CompiledPipeline::compile(g, &lib).unwrap_or_else(|e| panic!("{e:?}")));
+    assert_eq!(undivided(&once)["near"], want);
+    let mut ran = 0;
+    for devices in [["cpu", "cpu"], ["cpu", "gpu"], ["gpu", "cpu"], ["gpu", "gpu"]] {
+        let mut g = shared_out(&once, "p", ["r.v", "p.v"], ["cpu", "cpu"]);
+        for (k, d) in devices.iter().enumerate() {
+            let name = format!("u{k}");
+            let unit = g.topology.units.iter_mut().find(|u| u.name == name).expect("a member");
+            *unit = mr_core::UnitSpec::on(&name, &[*d]);
+        }
+        let Some(mut p) = on_devices(&g, &lib) else { continue };
+        for _ in 0..2 {
+            assert_eq!(next_words(&mut p)["near"], want, "{devices:?}");
+        }
+        ran += 1;
     }
     assert!(ran > 0, "the host's group runs everywhere");
 }

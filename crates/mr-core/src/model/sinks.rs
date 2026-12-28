@@ -30,8 +30,7 @@ fn count([w, h]: [u32; 2]) -> usize {
 }
 
 /// What won at an index of a nearest-wins scatter, higher winning: the key of its distance
-/// ([`crate::nearest_key`]), then its item, the lower the higher. 0: nothing landed. Its low half
-/// is 0 where its writer does not tell the item.
+/// ([`crate::nearest_key`]), then its item, the lower the higher. 0: nothing landed.
 #[inline]
 pub(crate) fn won(key: u32, item: u32) -> u64 {
     u64::from(key) << 32 | u64::from(u32::MAX - item)
@@ -41,12 +40,6 @@ pub(crate) fn won(key: u32, item: u32) -> u64 {
 #[inline]
 pub(crate) fn untold(won: u64) -> u64 {
     won >> 32 << 32
-}
-
-/// Whether `won` tells its item, or that nothing landed.
-#[inline]
-pub(crate) fn tells(won: u64) -> bool {
-    won == 0 || won as u32 != 0
 }
 
 /// A sink of [`Combine::Nearest`]: at each index of a grid the value landing there at the smallest

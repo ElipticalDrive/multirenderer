@@ -173,6 +173,12 @@ pub enum Bind {
     /// joined: read after rounds, or written in shares); otherwise unbound (`None`) and the back
     /// end keeps its own.
     Keys(usize),
+    /// The items that won a nearest-wins scatter into a slot: one word per index of its grid,
+    /// `u32::MAX` less the lowest item, by its index in the whole grid or set, whose value landed
+    /// there at the distance that won, 0 where nothing landed. Bound (filled by the code, from zero)
+    /// only where the scatter is written in shares, which join by it where they are equally near;
+    /// otherwise unbound (`None`) and the back end keeps its own.
+    Items(usize),
     /// Whether a slot of [`Plan::empty`] holds its type's empty value this run (one word,
     /// read: 1 if it does, else 0).
     Empty(usize),

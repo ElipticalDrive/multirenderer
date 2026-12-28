@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{Value, backend::{Buf, Join, Plan}, model::{Combine, Out, Write, tells, untold, won}};
+use crate::{Value, backend::{Buf, Join, Plan}, model::{Combine, Out, Write, untold, won}};
 use super::{CompiledPipeline, failure::{Invalid, Why}, order::Block};
 
 /// An edge marked `iterated`, while compiling: the input it binds (node instance, input), the input
@@ -27,10 +27,11 @@ pub(super) struct Rounds {
 }
 
 /// A nearest-wins scatter's keys: handed by native code, each a distance and its item
-/// ([`crate::model::won`]), or held on an engine (engine, buffer, words: `Bind::Keys`).
+/// ([`crate::model::won`]), or held on engine `e`, a word for each of `len` indices: the keys of the
+/// distances (`Bind::Keys`) and, of a scatter written in shares, the items (`Bind::Items`).
 pub(super) enum Keys {
     Handed(Vec<u64>),
-    Held(usize, Buf, usize),
+    Held { e: usize, keys: Buf, items: Option<Buf>, len: usize },
 }
 
 /// The grids of a scatter joined so far, in the output's stored form: their words and, of a
@@ -236,12 +237,8 @@ impl CompiledPipeline {
 
     /// `slot` the join of `grids`, the whole grids the shares of its writer scattered into, in
     /// order, each with its keys where they are asked for ([`CompiledPipeline::keyed`]). Of equally
-    /// near values the lowest item's wins, whichever share it is in; where a share does not tell its
-    /// items, the earlier share's.
-    pub(super) fn joined_by_combine(&mut self, slot: usize, combine: Combine, mut grids: Vec<(Value, Vec<u64>)>) {
-        if !grids.iter().all(|(_, keys)| keys.iter().all(|&k| tells(k))) {
-            grids.iter_mut().for_each(|(_, keys)| keys.iter_mut().for_each(|k| *k = untold(*k)));
-        }
+    /// near values the lowest item's wins, whichever share it is in and wherever that ran.
+    pub(super) fn joined_by_combine(&mut self, slot: usize, combine: Combine, grids: Vec<(Value, Vec<u64>)>) {
         let stored = self.plan.ports[slot].stored.expect("checked: a scatter in shares has a stored form");
         let mut joint = None;
         for (grid, keys) in grids {
@@ -267,7 +264,7 @@ impl CompiledPipeline {
         let words = self.plan.ports[slot].stored.expect("checked: a stored form").words;
         let keys = match how {
             Out::Scatter(c) if c.keyed() => match self.take_keys(slot) {
-                Keys::Held(_, buf, _) => Some(buf),
+                Keys::Held { keys, .. } => Some(keys),
                 Keys::Handed(_) => unreachable!("a value held as words has its keys held there"),
             },
             Out::Scatter(..) | Out::Emit | Out::One | Out::Whole(_) | Out::Callable => None,
@@ -339,10 +336,16 @@ impl CompiledPipeline {
     /// Whether the keys of the nearest-wins scatter into `slot` are asked for: its grids are
     /// joined, those of the rounds or those of the shares its writer runs in.
     pub(super) fn keyed(&self, slot: usize) -> bool {
+        self.keyed_in_rounds(slot) || self.keyed_in_shares(slot)
+    }
+
+    /// Whether the shares its writer runs in ask for the keys of the nearest-wins scatter into
+    /// `slot`, and for the items that won.
+    pub(super) fn keyed_in_shares(&self, slot: usize) -> bool {
         let in_shares = |&(n, f): &(usize, usize)| {
             self.exec[n].len() > 1 && self.scatters(n, f).iter().any(|&(s, c)| s == slot && c.keyed())
         };
-        self.keyed_in_rounds(slot) || self.plan.writer.get(&slot).is_some_and(in_shares)
+        self.plan.writer.get(&slot).is_some_and(in_shares)
     }
 
     /// Whether the rounds ask for the keys of the nearest-wins scatter into `slot`.
@@ -377,14 +380,22 @@ impl CompiledPipeline {
         }
     }
 
-    /// The keys the last run of `slot`'s writer handed, on the host; of those held on an engine the
-    /// items are not told.
+    /// The keys the last run of `slot`'s writer handed, on the host; held on an engine, of a scatter
+    /// written in no shares, the items are not told: rounds, which alone ask then, read none.
     pub(super) fn host_keys(&mut self, slot: usize) -> Vec<u64> {
         match self.take_keys(slot) {
             Keys::Handed(keys) => keys,
-            Keys::Held(e, buf, words) => {
-                let keys = self.download(e, &buf, words);
-                keys.into_iter().map(|k| if k == 0 { 0 } else { won(k, u32::MAX) }).collect()
+            Keys::Held { e, keys, items, len } => {
+                let keys = self.download(e, &keys, len);
+                let items = match items {
+                    Some(items) => self.download(e, &items, len),
+                    None if self.keyed_in_shares(slot) => {
+                        let (n, f) = self.plan.writer[&slot];
+                        panic!("{} handed no items of its nearest-wins scatter, whose shares are joined", self.plan.name(n, f))
+                    }
+                    None => vec![0; len],
+                };
+                keys.into_iter().zip(items).map(|(k, i)| won(k, u32::MAX - i)).collect()
             }
         }
     }

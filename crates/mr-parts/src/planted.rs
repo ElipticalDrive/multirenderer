@@ -554,16 +554,22 @@ pub fn spot_of(v: u32) -> (u32, f32) {
     (v % 8, ((v * 37) % 61) as f32 + v as f32 / 1024.0)
 }
 
-/// Over a grid, `v` read at its own index: each nonzero v into `near` at [`spot_of`], nearest
-/// wins, over the cells it covers; its keys handed where the system asks.
-pub struct Spot;
+/// Where `spot_rows_tied` puts a nonzero `v`: index v % 8, every value equally near.
+pub fn tied_of(v: u32) -> (u32, f32) {
+    (v % 8, 1.0)
+}
+
+/// Over a grid, `v` read at its own index: each nonzero v into `near` at the index and distance it
+/// says ([`spot_of`], [`tied_of`]), nearest wins, over the cells it covers; its keys handed where
+/// the system asks.
+pub struct Spot(pub fn(u32) -> (u32, f32));
 
 pub const SPOT: &str = concat!(module_path!(), "::{spot}");
 
 #[inline]
-pub fn spot(_: &Spot, _: [u32; 2], _: [u32; 2], v: &u32, near: &mut Nearest<u32>) {
+pub fn spot(to: &Spot, _: [u32; 2], _: [u32; 2], v: &u32, near: &mut Nearest<u32>) {
     if *v != 0 {
-        let (i, d) = spot_of(*v);
+        let (i, d) = (to.0)(*v);
         near.put(i, d, *v);
     }
 }
@@ -573,7 +579,7 @@ impl DynInstance for Spot {
         let v: &Vec<u32> = io.read(In::v);
         let mut near = mr_core::Nearest::new(io.extent, 0);
         for (i, &v) in io.indices().filter_map(|i| Some((i, v.get(i as usize)?))).filter(|&(_, &v)| v != 0) {
-            let (at, d) = spot_of(v);
+            let (at, d) = (self.0)(v);
             near.of_item(i);
             near.put(at, d, v);
         }

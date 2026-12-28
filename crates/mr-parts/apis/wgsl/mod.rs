@@ -66,7 +66,7 @@
 //!   call (keeping the nearest distance, then the lowest item, then writing), so it must be
 //!   pure and scatter the same values each time. The nearest key per index is kept where the
 //!   system asks for it (`Bind::Keys`, `mr_core::nearest_key`), so the grids of
-//!   rounds and of shares can be joined. From a function that declares it scatters
+//!   rounds and of shares can be joined, and of shares the lowest item (`Bind::Items`). From a function that declares it scatters
 //!   there uniquely (each index written by at most one call, once), it writes the value at
 //!   once and `distance` is ignored (beside a nearest-wins scatter, in the last of its runs).
 //!   From one that declares it scatters as the element's type states, the value lands on the
@@ -241,8 +241,8 @@ struct Shader {
 }
 
 /// The bindings of a scatter: the output grid (with its element's words) and, with nearest
-/// wins, the nearest key (`Bind::Keys`: the system's buffer where it asks for them, else the
-/// back end's) and the lowest item per index (the back end's).
+/// wins, the nearest key (`Bind::Keys`) and the lowest item (`Bind::Items`) per index: the system's
+/// buffers where it asks for them, else the back end's.
 #[derive(Clone, Copy)]
 struct Scatter {
     out: usize,
@@ -535,7 +535,7 @@ impl Wgsl {
             self.0.clear(out);
             if let Some(k) = s.nearest {
                 let len = held(binds[s.out].expect("the grid is bound")).words() / s.words;
-                // Keys the system asks for are its own buffer, emptied here.
+                // Keys and items the system asks for are its own buffers, emptied here.
                 for k in k {
                     match binds[k] {
                         Some(b) => self.0.clear(buffer(b)),
@@ -1320,7 +1320,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
             Combine::Nearest => {}
         }
         let keys = bind(Bind::Keys(slot), &mut binds);
-        let win = bind(Bind::System, &mut binds);
+        let win = bind(Bind::Items(slot), &mut binds);
         scatters.push(Scatter { out, words, nearest: Some([keys, win]) });
         entry += &format!(
             "@group(0) @binding({keys}) var<storage, read_write> sys_keys{port}: array<atomic<u32>>;\n\
