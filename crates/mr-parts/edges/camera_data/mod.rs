@@ -11,11 +11,16 @@
 //! it ([`Port::reads`]), so the view of a pipeline none of whose nodes reads it does not change as
 //! the runs go by.
 //!
+//! The view states its own moment and its camera's motion from there on ([`motion`]), always: whether
+//! any node reads it changes nothing of the value, so one that does is put into a running pipeline
+//! with all else standing. By it a reader puts the camera at another moment ([`View::camera_at`]), or tells whether the view goes on from one it read before ([`View::off`]).
+//!
 //! The view also holds the features requested with it ([`Parts::stated`](field@Parts::stated)):
 //! those of [`VIEWED`] (each declared once, in [`crate::featured`], where every part may
 //! name them), stated by knobs of the input node giving it (`input view : camera data lighting=1`),
 //! each 0 (not requested, as where nothing is said) or 1. They change nothing of its value: a node taking its features from the view
 //! ([`crate::featured::by_view`]) is made with those its view holds.
+pub mod motion;
 pub(crate) mod poses;
 
 use mr_core::{ApiType, Category, DataCheck, Field, InputKnob, KnobDecl, Mode, Number, Parts, Port, Region, Role, Stored, Takes, TypePart, Value};
@@ -70,19 +75,21 @@ pub struct View {
     pub height: f32,
     /// The view's number ([`NUMBER`]), where the value holds it; else 0.
     pub number: u32,
+    /// Its moment and its camera's motion ([`motion`]).
+    pub motion: motion::Motion,
 }
 
 impl View {
     /// The empty value of the type (its stored form read from no words): standing above the
     /// corner of the test world, looking at its middle, an output of no pixels, a field of view
     /// of 60 degrees, no lens shift, a height of 32 cells.
-    pub(crate) const EMPTY: View = View { eye: [-10.0, 20.0, -10.0], target: [16.0, 4.0, 16.0], w: 0, h: 0, fov: 60.0, shift: 0.0, height: 32.0, number: 0 };
+    pub(crate) const EMPTY: View = View { eye: [-10.0, 20.0, -10.0], target: [16.0, 4.0, 16.0], w: 0, h: 0, fov: 60.0, shift: 0.0, height: 32.0, number: 0, motion: motion::Motion { moment: 0, terms: [[0.0; 5]; motion::MOST] } };
 
     /// Its stored form: eye, then target, each x y z as `f32` bits, then width and height, then
-    /// field of view, shift and height as `f32` bits.
+    /// field of view, shift and height as `f32` bits, then its motion ([`motion::Motion`]).
     pub fn words(&self) -> Vec<u32> {
         let bits = |f: &[f32]| f.iter().map(|f| f.to_bits()).collect::<Vec<_>>();
-        [bits(&self.eye), bits(&self.target), vec![self.w, self.h], bits(&[self.fov, self.shift, self.height])].concat()
+        [bits(&self.eye), bits(&self.target), vec![self.w, self.h], bits(&[self.fov, self.shift, self.height]), self.motion.words()].concat()
     }
 
     /// Its stored form holding the view's number: [`View::words`], then the number.
@@ -98,23 +105,25 @@ impl View {
         }
         let f = |i: usize| f32::from_bits(words[i]);
         let number = words.get(WORDS).copied().unwrap_or(0);
-        View { eye: [f(0), f(1), f(2)], target: [f(3), f(4), f(5)], w: words[6], h: words[7], fov: f(8), shift: f(9), height: f(10), number }
+        let motion = motion::Motion::of(&words[PLACE..WORDS]);
+        View { eye: [f(0), f(1), f(2)], target: [f(3), f(4), f(5)], w: words[6], h: words[7], fov: f(8), shift: f(9), height: f(10), number, motion }
     }
 }
 
 const TYPES: &[ApiType] = &[ApiType {
     api: "wgsl",
     name: "View",
-    decls: "struct View { x: f32, y: f32, z: f32, tx: f32, ty: f32, tz: f32, w: u32, h: u32, fov: f32, shift: f32, height: f32 }\n",
+    decls: concat!("struct View { x: f32, y: f32, z: f32, tx: f32, ty: f32, tz: f32, w: u32, h: u32, fov: f32, shift: f32, height: f32", motion::fields_wgsl!(), " }\n"),
 }];
 
 const NUMBERED_TYPES: &[ApiType] = &[ApiType {
     api: "wgsl",
     name: "ViewNumbered",
-    decls: "struct ViewNumbered { x: f32, y: f32, z: f32, tx: f32, ty: f32, tz: f32, w: u32, h: u32, fov: f32, shift: f32, height: f32, number: u32 }\n",
+    decls: concat!("struct ViewNumbered { x: f32, y: f32, z: f32, tx: f32, ty: f32, tz: f32, w: u32, h: u32, fov: f32, shift: f32, height: f32", motion::fields_wgsl!(), ", number: u32 }\n"),
 }];
 
-const FIELDS: &[Field] = &[
+/// Its fields, but for its motion's and its number.
+const PLACED: [Field; PLACE] = [
     Field { name: "x", word: 0, number: Number::F32 },
     Field { name: "y", word: 1, number: Number::F32 },
     Field { name: "z", word: 2, number: Number::F32 },
@@ -128,23 +137,26 @@ const FIELDS: &[Field] = &[
     Field { name: "height", word: 10, number: Number::F32 },
 ];
 
-const NUMBERED_FIELDS: &[Field] = &[
-    Field { name: "x", word: 0, number: Number::F32 },
-    Field { name: "y", word: 1, number: Number::F32 },
-    Field { name: "z", word: 2, number: Number::F32 },
-    Field { name: "tx", word: 3, number: Number::F32 },
-    Field { name: "ty", word: 4, number: Number::F32 },
-    Field { name: "tz", word: 5, number: Number::F32 },
-    Field { name: "w", word: 6, number: Number::U32 },
-    Field { name: "h", word: 7, number: Number::U32 },
-    Field { name: "fov", word: 8, number: Number::F32 },
-    Field { name: "shift", word: 9, number: Number::F32 },
-    Field { name: "height", word: 10, number: Number::F32 },
-    Field { name: "number", word: 11, number: Number::U32 },
-];
+/// Its fields holding its number: [`PLACED`], then its motion's ([`motion::fields`]), then the number.
+const NUMBERED_FIELDS: &[Field] = &{
+    let mut all = [Field { name: NUMBER, word: WORDS, number: Number::U32 }; WORDS + 1];
+    let moves = motion::fields(PLACE);
+    let mut i = 0;
+    while i < WORDS {
+        all[i] = if i < PLACE { PLACED[i] } else { moves[i - PLACE] };
+        i += 1;
+    }
+    all
+};
+
+/// Its fields holding none.
+const FIELDS: &[Field] = NUMBERED_FIELDS.split_at(WORDS).0;
+
+/// The words of its stored form before its motion's.
+const PLACE: usize = 11;
 
 /// The words of its stored form.
-const WORDS: usize = 11;
+const WORDS: usize = PLACE + motion::WORDS;
 
 fn upload(v: &Value) -> Vec<u32> {
     v.downcast_ref::<View>().expect("camera data").words()
@@ -164,12 +176,11 @@ pub const PIXELS: mr_core::Shape = mr_core::Shape::new("pixels", |words| {
     [v.w, v.h]
 });
 
-/// A port carrying camera data: one element of eleven words (fields `x y z` the eye, `tx ty tz`
+/// A port carrying camera data: one element of its words (fields `x y z` the eye, `tx ty tz`
 /// the target, `w h` the output's size, `fov` the vertical field of view in degrees, `shift`
-/// the lens shift, `height` the view's height in cells); in WGSL a `View` with those fields.
-/// Where it holds the view's number ([`NUMBER`], asked by `.reads(NUMBER)` on a reader's input),
-/// twelve words, the number last
-/// (field `number`), in WGSL a `ViewNumbered`.
+/// the lens shift, `height` the view's height in cells, then its [`motion`]); in WGSL a `View` with
+/// those fields. Where it holds the view's number ([`NUMBER`], asked by `.reads(NUMBER)` on a
+/// reader's input), that comes last (field `number`), in WGSL a `ViewNumbered`.
 pub fn port(role: impl Role) -> Port {
     Port { name: role.name(), ..variant(0) }.generators(&["picked_pose", "random_pose"])
 }
@@ -181,8 +192,8 @@ const CHECKS: Option<&[DataCheck]> = Some(&[DataCheck::FINITE, DataCheck::of::<V
     (v.eye == v.target).then(|| format!("the point looked at is the eye itself, {:?}", v.eye))
 })]);
 
-/// The port of the type holding the parts `held` names (bit 0: [`NUMBER`]; the features, bits 1
-/// to 3, change nothing of the value).
+/// The port of the type holding the parts `held` names (bit 0: [`NUMBER`]; the features, the bits
+/// after it, change nothing of the value).
 fn variant(held: mr_core::PartBits) -> Port {
     let stored = match held & 1 {
         0 => Stored { types: TYPES, fields: FIELDS, input_knobs: KNOBS, checks: CHECKS, ..Stored::new(WORDS, upload, download) },
@@ -200,8 +211,9 @@ fn variant(held: mr_core::PartBits) -> Port {
 /// `white` is the user's offset from the default white point, read by the pipeline's mapping;
 /// `faintest_light`, needing recompilation, is how faint a light still counts, `view_reach`,
 /// `light_reach` and `media_reach`, needing it too, how far the camera's ray, a light and a medium
-/// reach, `anisotropy`, needing it too, how many samples a texture read takes at most.
-const KNOBS: &[InputKnob] = &[LEVEL, HEADROOM, PRECISION, WHITE, FAINTEST_LIGHT, view_reach(1000.0), light_reach(1000.0), media_reach(128.0), ANISOTROPY];
+/// reach, `anisotropy`, needing it too, how many samples a texture read takes at most, and
+/// `motion_terms`, needing it too, how many terms of the camera's motion are followed.
+const KNOBS: &[InputKnob] = &[LEVEL, HEADROOM, PRECISION, WHITE, FAINTEST_LIGHT, view_reach(1000.0), light_reach(1000.0), media_reach(128.0), ANISOTROPY, motion::TERMS];
 
 /// The headroom of the colour form above full white, in whole bits; 0 (none): SDR. More than the
 /// highest the colour's form holds is refused by it ([`HIGHEST`](crate::image::HIGHEST)).
@@ -347,6 +359,8 @@ pub const LEVEL: InputKnob = InputKnob {
         let l = level(&v);
         let bits = |f: f32| f.to_bits();
         [words[3], words[4], words[5], words[9]] = [bits(l.target[0]), bits(l.target[1]), bits(l.target[2]), bits(l.shift)];
+        // A level view looks up or down by its shift: no term of its motion turns it there.
+        (0..motion::MOST).for_each(|k| words[PLACE + motion::pitch(k)] = 0);
     },
     member: "",
     recompiles: false,
@@ -378,7 +392,8 @@ pub(crate) const ODD: Region = Region {
     test: |v, _| v.downcast_ref::<View>().is_some_and(|v| v.w % 2 == 1 && v.h % 2 == 1),
 };
 
-/// The view's number is set as the view's field `number` where its value holds it; a fly window
+/// The view's number is set as the view's field `number` where its value holds it, its motion told
+/// from the views given before it ([`motion`]); a fly window
 /// steers camera data as eye and target (its fields `x y z`, `tx ty tz`); the command line and a
 /// window give the output's size as its fields `w h`.
 pub fn edge_type() -> crate::EdgeType {
@@ -389,7 +404,7 @@ pub fn edge_type() -> crate::EdgeType {
     };
     crate::EdgeType {
         view_numbers: vec![crate::ViewNumber { ty, part: NUMBER, field: "number" }],
-        viewpoints: vec![crate::Viewpoint { ty, fields: ["x", "y", "z", "tx", "ty", "tz"], of: look }],
+        viewpoints: vec![crate::Viewpoint { ty, fields: ["x", "y", "z", "tx", "ty", "tz"], of: look, motion: &motion::NAMES, terms: &motion::TERMS.knob, tell: motion::tell }],
         dimensions: vec![crate::Dimensions { ty, fields: ["w", "h"] }],
         ..crate::EdgeType::of(port)
     }

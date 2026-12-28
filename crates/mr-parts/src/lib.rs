@@ -263,6 +263,14 @@ pub struct Viewpoint {
     pub fields: [&'static str; 6],
     /// The eye and target of a value in its stored form.
     pub of: fn(&[u32]) -> Look,
+    /// The type's fields holding how the viewpoint moves; whoever gives values,
+    /// one after the other, has each told the motion that led to it from those before
+    /// ([`motion::Told`]).
+    pub motion: &'static [&'static str],
+    /// The knob of an input node of the type saying in how many terms it is told.
+    pub terms: &'static mr_core::KnobDecl,
+    /// Tells it.
+    pub tell: Tell,
 }
 
 /// An eye and the point it looks at.
@@ -290,6 +298,11 @@ pub struct ViewNumber {
     /// The field (`mr_core::Field`) holding it where the value holds the part.
     pub field: &'static str,
 }
+
+/// Tells a value, in its stored form, what led to it: from the values before it
+/// (the newest first), given these microseconds after the newest, in so many terms; set, it has
+/// jumped from them.
+pub type Tell = fn(&mut [u32], &[Vec<u32>], u32, usize, bool);
 
 /// A world the pipeline's code feeds input nodes with, value by value, as the pipeline's code
 /// around a pipeline does (a pipeline makes no world of its own): one value of one type (its
@@ -528,6 +541,7 @@ pub(crate) mod directions;
 pub mod display;
 pub mod divide;
 pub mod mean;
+pub mod motion;
 pub mod narrowing;
 pub mod edits;
 pub mod feed;

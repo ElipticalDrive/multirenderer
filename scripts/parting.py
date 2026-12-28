@@ -43,7 +43,7 @@ CORE_D = {"model", "math", "choice", "backend", "wire"}
 CORE_T = {"scoring", "sample", "fuzz", "known", "picked", "guard", "requested", "speed"}
 CORE_H = {"renderer", "worker"}
 SRC_T = {"picked", "planted", "probe", "same_bits"}
-SRC_H = {"display", "feed", "flown", "host", "libraries", "paced", "paint", "sink", "view_number"}
+SRC_H = {"display", "feed", "flown", "host", "libraries", "motion", "paced", "paint", "sink", "view_number"}
 SRC_B = {"boxed"}
 TEST_NAMES = {"tests.rs", "known.rs", "planted.rs", "checked.rs", "shared_tests.rs"}
 

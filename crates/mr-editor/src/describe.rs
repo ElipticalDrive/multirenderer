@@ -783,13 +783,15 @@ impl Described {
     }
 
     /// The fields of input node `i` with their values as the pipeline gives them (the type's
-    /// empty value where it does not); those the type has not are shown too.
+    /// empty value where it does not); those the type has not are shown too, but none of how a
+    /// viewpoint moves: whoever steers it tells that ([`mr_parts::motion`]).
     pub fn fields(&self, i: &InputSpec) -> Vec<FieldAbout> {
         let given = |name: &str| i.fields.iter().rev().find(|(n, _)| n == name).map(|f| f.1);
         let mut out = vec![];
         let about = |k: KnobDecl| FieldAbout { name: k.name.into(), value: given(k.name).unwrap_or(k.default_value()), decl: Some(k) };
         if let Some((_, port)) = self.types.iter().find(|(n, _)| *n == i.ty) {
-            out.extend(held_fields(port).into_iter().map(about));
+            let told = self.viewpoint(&i.ty).map_or(&[][..], |v| v.motion);
+            out.extend(held_fields(port).into_iter().filter(|k| !told.contains(&k.name)).map(about));
             // The features it requests by its knobs: 0 (not requested) where unsaid.
             for &name in port.parts.as_ref().map_or(&[][..], |p| p.stated) {
                 out.push(about(feature(name, false, "")));

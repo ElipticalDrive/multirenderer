@@ -14,7 +14,7 @@ mr_core::roles! { in { view } out { view } }
 pub const MACHINE: &str = "far-hosted";
 
 /// The view the node gives.
-pub const GIVEN: View = View { eye: [1.0, 2.0, 3.0], target: [4.0, 5.0, 6.0], w: 8, h: 4, fov: 60.0, shift: 0.0, height: 32.0, number: 0 };
+pub const GIVEN: View = View { eye: [1.0, 2.0, 3.0], target: [4.0, 5.0, 6.0], w: 8, h: 4, fov: 60.0, shift: 0.0, height: 32.0, number: 0, motion: mr_parts::edges::camera_data::motion::Motion { moment: 0, terms: [[0.0; 5]; 3] } };
 
 /// A node of `far_view`.
 struct Given;

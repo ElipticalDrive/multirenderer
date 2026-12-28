@@ -2,7 +2,8 @@
 //! run an eye at a random place within `distance` cells of the origin, looking at a random
 //! point within 4 cells of it, never straight up or down, through a camera of a field of view
 //! between 30 and 90 degrees, a lens shift between -1 and 1 and a height between 8 and 64 cells,
-//! and a random view's number (given where a reader reads it). `seed` chooses them.
+//! and a random view's number (given where a reader reads it), told no
+//! motion: each pose is a jump from the one before. `seed` chooses them.
 use crate::edges::camera_data::{self, View};
 use crate::setting;
 use crate::nodes::view_source::Out;
@@ -26,7 +27,7 @@ impl NodeInstance {
         if (target[0] - eye[0]).hypot(target[2] - eye[2]) < 1.0 {
             target[0] = eye[0] + 1.0;
         }
-        View { eye, target, w: self.size[0], h: self.size[1], fov: 30.0 + 60.0 * r(6), shift: 2.0 * r(7) - 1.0, height: 8.0 + 56.0 * r(9), number: hash(s ^ 8) }
+        View { eye, target, w: self.size[0], h: self.size[1], fov: 30.0 + 60.0 * r(6), shift: 2.0 * r(7) - 1.0, height: 8.0 + 56.0 * r(9), number: hash(s ^ 8), ..View::EMPTY }
     }
 }
 

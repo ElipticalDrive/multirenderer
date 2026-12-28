@@ -48,6 +48,11 @@
 - The camera data describes everything the renderer needs to know about what it is to render, given
   the world. The lens shift and every other property of the camera itself are part of it and arrive
   at its input node, never as a knob of a node inside the pipeline (owner, 2026-12-01).
+- The view carries its camera's motion: the coefficients of a polynomial, as many terms as a
+  compile-time knob of the view says. Its edge type owns the code that puts the camera at another
+  time; no reader writes its own (architect, 2026-12-28). **◇** The terms count time from the view's
+  own moment: the eye's place by its derivatives, the way it looks by turning rates. They lead back
+  through the views given before; that clock stands while the camera does.
 - A world neither contains nor offers views (owner, 2026-12-07). What restricts a view to what a
   node accepts, or prepares it for the viewer's convenience, is a knob of the view input, work of
   the editor's side, never a node instance of the renderer: the view input describes which view

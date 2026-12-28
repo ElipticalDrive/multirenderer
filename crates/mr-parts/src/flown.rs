@@ -128,9 +128,11 @@ impl Flight {
     }
 }
 
-/// Each input node's type and value in its pipeline, for fields to be set over.
+/// Each input node's type and value in its pipeline, for fields to be set over, and what those given
+/// were told of their motion.
 pub struct Given {
     values: Vec<(String, InputElement, Port, Vec<u32>)>,
+    told: crate::motion::Told,
 }
 
 impl Given {
@@ -147,7 +149,7 @@ impl Given {
     }
 
     fn made(pipeline: &BuiltPipeline, lib: &Library, whole: bool) -> Result<Given, String> {
-        let mut values = vec![];
+        let (mut values, mut told) = (vec![], crate::motion::Told::default());
         // An input of a type of members is given as its members ([`mr_core::members`]).
         let traced = mr_core::members::as_compiled(pipeline, lib).ok();
         let (pipeline, lib) = traced.as_ref().map_or((pipeline, lib), |t| (&t.pipeline, &t.library));
@@ -166,9 +168,10 @@ impl Given {
                 return Err(format!("input node `{}`: no value of a pipeline refused", i.name));
             }
             let words = input::with_fields(&port, None, &i.fields)?.unwrap_or_else(|| input::empty(&port));
+            i.fields.iter().for_each(|(field, value)| told.set(&i.name, &port, field, *value));
             values.push((i.name.clone(), element, port, words));
         }
-        Ok(Given { values })
+        Ok(Given { values, told })
     }
 
     /// The fields to set for the view's number `n` (the first run 1) at each input whose
@@ -178,10 +181,22 @@ impl Given {
         set.filter(|(_, f)| !f.is_empty()).collect()
     }
 
-    /// Field `field` of input `name` is `value` in its pipeline from now on; nothing where that is
-    /// no input here or its value has no such field.
+    /// Tells each of `inputs` ([`Given::words`]) a viewpoint steers the motion that led to it from
+    /// those told before, given `now` (by one clock, never back). `jumped`: they were set where they
+    /// are, not moved there.
+    pub fn moved(&mut self, inputs: &mut [InputValue], now: std::time::Duration, jumped: bool) {
+        for (name, _, words) in inputs {
+            if let Some((_, _, port, _)) = self.values.iter().find(|v| v.0 == *name) {
+                self.told.tell(name, port, words, now, jumped);
+            }
+        }
+    }
+
+    /// Field `field` of input `name`, or the knob saying in how many terms its motion is told, is
+    /// `value` in its pipeline from now on; nothing where that is no input here or it has neither.
     pub fn set(&mut self, name: &str, field: &str, value: f64) {
         let Some((_, _, port, words)) = self.values.iter_mut().find(|v| v.0 == name) else { return };
+        self.told.set(name, port, field, value);
         if port.stored.is_some_and(|s| s.fields.iter().any(|f| f.name == field))
             && let Ok(Some(set)) = input::with_fields(port, Some(words.clone()), &[(field.into(), value)])
         {
