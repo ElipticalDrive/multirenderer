@@ -90,7 +90,7 @@ far.
   and meshes, are all proven while the foundation is built, before scaling (owner, 2026-11-30).
 - A node can be given a feature it lacks by an *adapter*, compile-time code that works even if
   slower: good pairings are fast and poor ones still work. An adapter is never a fallback chosen
-  while running.
+  while running, and stands only where the program puts it: the system inserts none ([G9]).
 
 ### T14 Optional functions, parts and identity
 

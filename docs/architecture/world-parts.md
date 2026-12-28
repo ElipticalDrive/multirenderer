@@ -158,7 +158,6 @@ map. A corner's coordinates are in its texture's own units, beside the number of
 view asks for the feature, and a node between a query over a mesh and what reads it gives its hits
 their place.
 
-Textures requested are met wherever the structure can do them (owner, 2026-12-08): a world stating
-no textures does not lack them but counts as one whose every texture is its material's plain colour,
-and is rendered with plain colours. Only a structure that cannot do textures makes the request
-invalid.
+Textures requested are met wherever the structure can do them (owner, 2026-12-08). Where the world
+given states none, what reads it decides whether that is a warning or an error ([G9]). Only a
+structure that cannot do textures makes the request invalid.

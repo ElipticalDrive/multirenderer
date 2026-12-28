@@ -23,7 +23,7 @@ What its parts hold: [lights, media, textures](world-parts.md).
   and a part no node reads costs nothing. What the world uses of each part it states itself, by the
   rule of features.
 - A world's storage follows the features the view requests and need do nothing that is not
-  requested.
+  requested. It states what it supports, which meets or exceeds what the view requests.
 
 ### G22 Saving a world
 

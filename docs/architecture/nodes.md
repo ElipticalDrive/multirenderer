@@ -29,8 +29,8 @@
 - **◇** It knows its inputs only as things it can read or call through their types, never which
   component is on the other end.
 - A node expects good data and is faithful to what it is given: apart from the region it states
-  ([Validity and failure](validity-and-failure.md)), it neither doubts nor repairs its inputs
-  (owner, 2026-12-26).
+  ([Validity and failure](validity-and-failure.md)) and from an input of the structure ([G9]), it
+  neither doubts nor repairs its inputs (owner, 2026-12-26).
 
 ### N4 What a node needs of each input
 

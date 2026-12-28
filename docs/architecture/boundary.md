@@ -9,6 +9,10 @@
   nothing (headless) or to something else. The renderer is agnostic to where its inputs come from
   and what its outputs are used for; everything beyond the boundary is for whatever uses the
   renderer to decide (owner, 2026-11-30).
+- Any edge type can be an input or an output of a structure: the boundary, of that type, between the
+  structure and the code outside it on the machine and device where that input or output lies.
+  Outside code is treated as a node there, calling and called through the boundary's edge. A send to
+  another machine is inside the structure.
 - Analysis happens inside the structure, ahead of the output node (owner, 2026-11-30).
 - The renderer only renders (owner, 2026-12-09). The program that uses it talks to it through the
   input nodes and receives its results through the output nodes; an edge that carries both ways, as
@@ -31,9 +35,10 @@
   structure's nodes know nothing of what lies outside. It is the interface between the outside and
   the inside of the renderer, and the compiled output need hold no such detour. **◇** So an input
   node may hold knobs that are no part of the value it hands in: they are read only by the code
-  outside the structure, and the structure never receives them. **◇** An input node carries a plain
-  value (a pose, a size, a time, a set of world changes); the nodes behind it make of it what they
-  like (a camera node makes rays of a pose).
+  outside the structure, and the structure never receives them.
+- What reads an input of the structure does not trust it to be correct. The input's edge type gives
+  the checks of its data; each reader calls them and decides whether a failure is a warning or an
+  error ([L5]). Nothing is inserted to reconcile what is given with what is read.
 - An input tells what it holds: its type and the parts of it its readers read. A value is set with
   what it is made of; one of another type or other parts is refused, naming the input, what it holds
   and what was given (owner, 2026-12-02).
@@ -52,9 +57,8 @@
   a window or a screen is done by whoever shows it. Changing the size may require a rebuild. The
   core knows only a grid sized by that value (owner, 2026-11-30). **◇** So the core knows no image,
   colour or screen.
-- An output node carries any stored type (a field of colour, a field of hits, a set of items); the
-  program outside decides how to show or save it (owner, 2026-11-30), a colour on a display by its
-  own mapping (owner, 2026-12-08).
+- The program outside decides how to show or save what an output gives (owner, 2026-11-30), a colour
+  on a display by its own mapping (owner, 2026-12-08).
 - An output is handed to its reader as words by default. A reader sharing the device the output
   lives on may ask for it where it lives (the device's buffer, laid out in its type's stored form),
   and then it is not read back; an output nobody asked for is not read (owner, 2026-12-07).
