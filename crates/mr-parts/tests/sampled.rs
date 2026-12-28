@@ -129,6 +129,7 @@ const REPLAY: &[Held] = &[
             let n0 = s.add(QuerySamples::QueryProbe).named("n0").within(k_gpu).api("wgsl").knob("seed", 61660);
             let n1 = s.add(ChangesQuery::HardwareCellQuery).named("n1").api("scalar");
             let n3 = s.add(Shading::MaterialShade).named("n3").api("scalar");
+            let faintest = s.add(FaintestLights::LeastLight).named("faintest");
             n0.query(n1.query);
             n1.changes(i0.asynchronous());
             n0.view(i1);
@@ -137,6 +138,7 @@ const REPLAY: &[Held] = &[
             n3.materials(i0);
             n3.sky(i0);
             n3.lights(i0);
+            n3.faintest(faintest.faintest);
             s.output(n3.colour).named("n3_colour");
             s.output(n0.hits).named("n0_hits");
         },
@@ -182,6 +184,7 @@ const REPLAY: &[Held] = &[
             let n2 = s.add(VolumeQuery::Dda).named("n2").within(k_gpu).api("wgsl");
             let n3 = s.add(ChangesVolume::BrickMap).named("n3");
             let n4 = s.add(VolumeSamples::VolumeProbe).named("n4").api("scalar").knob("seed", 25377);
+            let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
             n0.camera(n1.camera);
             n0.query(n2.query);
             n0.view(i0);
@@ -190,6 +193,7 @@ const REPLAY: &[Held] = &[
             n3.changes(i2.late());
             n4.volume(n3.volume);
             n4.view(i3);
+            n0.view_reach(view_reach.view_reach);
             s.output(n0.hits).named("n0_hits");
             s.output(n4.samples).named("n4_samples");
         },
@@ -209,6 +213,7 @@ const REPLAY: &[Held] = &[
             let n3 = s.add(TiledHits::QuadtreeDiscover).named("n3").api("scalar");
             let n4 = s.add(ViewCamera::OrthographicCamera).named("n4").within(k_gpu).api("wgsl");
             let n5 = s.add(VolumeQuery::Dda).named("n5").within(k_gpu).api("wgsl");
+            let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
             n0.volume(n1.volume);
             n0.view(i0.late());
             n1.changes(i3);
@@ -219,6 +224,7 @@ const REPLAY: &[Held] = &[
             n3.view(i1);
             n4.view(i2);
             n5.volume(n1.volume.late());
+            n3.view_reach(view_reach.view_reach);
             s.output(n3.hits).named("n3_hits");
             s.output(n0.cursor).named("n0_cursor");
         },
@@ -239,6 +245,10 @@ const REPLAY: &[Held] = &[
             let n6 = s.add(SurfaceColours::MaterialColour).named("n6").api("scalar");
             let n7 = s.add(DirectLights::LightsSummed).named("n7").api("scalar");
             let n8 = s.add(SideLights::SkySide).named("n8").api("scalar");
+            let faintest = s.add(FaintestLights::LeastLight).named("faintest");
+            let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
+            let light_reach = s.add(LightReaches::FarthestShadow).named("light_reach");
+            let media_reach = s.add(MediaReaches::FarthestMedia).named("media_reach");
             n0.hits(n1.hits);
             n0.view(i0);
             n6.materials(i1);
@@ -269,6 +279,12 @@ const REPLAY: &[Held] = &[
             n2.view(i0);
             n3.volume(n4.volume);
             n4.changes(i1.asynchronous());
+            n7.faintest(faintest.faintest);
+            n8.faintest(faintest.faintest);
+            n0.view_reach(view_reach.view_reach);
+            n1.view_reach(view_reach.view_reach);
+            n5.light_reach(light_reach.light_reach);
+            n0.media_reach(media_reach.media_reach);
             s.output(n0.colour).named("n0_colour");
             s.output(n1.hits).named("n1_hits");
         },
@@ -313,6 +329,10 @@ const REPLAY: &[Held] = &[
             let n7 = s.add(SurfaceColours::MaterialColour).named("n7").api("scalar");
             let n8 = s.add(DirectLights::LightsSummed).named("n8").api("scalar");
             let n9 = s.add(SideLights::SkySide).named("n9").api("scalar");
+            let faintest = s.add(FaintestLights::LeastLight).named("faintest");
+            let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
+            let light_reach = s.add(LightReaches::FarthestShadow).named("light_reach");
+            let media_reach = s.add(MediaReaches::FarthestMedia).named("media_reach");
             n0.hits(n1.hits);
             n0.view(i0);
             n7.materials(i1);
@@ -341,6 +361,11 @@ const REPLAY: &[Held] = &[
             n2.view(i0);
             n3.volume(n4.volume);
             n4.changes(i1.asynchronous());
+            n8.faintest(faintest.faintest);
+            n9.faintest(faintest.faintest);
+            n0.view_reach(view_reach.view_reach);
+            n5.light_reach(light_reach.light_reach);
+            n0.media_reach(media_reach.media_reach);
             s.output(n0.colour).named("n0_colour");
             s.output(n1.hits).named("n1_hits");
         },
@@ -360,6 +385,7 @@ const REPLAY: &[Held] = &[
             let n1 = s.add(ViewCamera::OrthographicCamera).named("n1").within(k_gpu).api("wgsl");
             let n2 = s.add(ChangesVolume::CellMap).named("n2");
             let n3 = s.add(WorldSight::SightReference).named("n3");
+            let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
             n0.camera(n1.camera);
             n0.view(i0);
             n0.volume(n2.volume.late());
@@ -371,6 +397,8 @@ const REPLAY: &[Held] = &[
             n3.camera(n1.camera.late());
             n3.view(i4);
             n3.volume(n2.volume.asynchronous());
+            n0.view_reach(view_reach.view_reach);
+            n3.view_reach(view_reach.view_reach);
             s.output(n3.seen).named("n3_seen");
             s.output(n2.held).named("n2_held");
         },
@@ -391,6 +419,7 @@ const REPLAY: &[Held] = &[
             let n2 = s.add(ChangesVolume::DenseGrid).named("n2");
             let n3 = s.add(WorldSight::SightRays).named("n3");
             let n4 = s.add(ViewCamera::OrthographicReference).named("n4");
+            let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
             n0.camera(n1.camera);
             n0.view(i0);
             n0.volume(n2.volume);
@@ -401,6 +430,8 @@ const REPLAY: &[Held] = &[
             n3.view(i3);
             n3.volume(n2.volume);
             n4.view(i4);
+            n0.view_reach(view_reach.view_reach);
+            n3.view_reach(view_reach.view_reach);
             s.output(n0.seen).named("n0_seen");
             s.output(n2.state).named("n2_state");
         },
@@ -436,11 +467,13 @@ const REPLAY: &[Held] = &[
             let n0 = s.add(FaceHits::HardwareFaceRaster).named("n0").within(k_gpu).api("wgsl");
             let n1 = s.add(ViewCamera::PinholeCamera).named("n1").within(k_gpu).api("wgsl");
             let n2 = s.add(ChangesFaces::FaceList).named("n2").api("scalar");
+            let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
             n0.camera(n1.camera);
             n0.faces(n2.faces.asynchronous());
             n0.view(i0);
             n1.view(i0);
             n2.changes(i1);
+            n0.view_reach(view_reach.view_reach);
             s.output(n0.hits).named("n0_hits");
             s.output(n2.faces).named("n2_faces");
         },

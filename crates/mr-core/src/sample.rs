@@ -15,8 +15,9 @@
 //! takes that; an input carrying emitted items and stating what it starts as is sometimes bound by
 //! an `iterated` edge closing a cycle through its node instance within the run, what bound it given
 //! to the input it starts as (an iterated edge closing none is refused as a type mismatch). A
-//! generator is never a node instance: one with nothing to read, giving a stored value, is an input
-//! node instead, fed values of its kind by the caller ([`Feeds`]); any other is not drawn. The
+//! generator with nothing to read, giving a stored value, is an input node instead, fed values of its
+//! kind by the caller ([`Feeds`]); one giving a value no input node carries and no other node gives (a
+//! node holding a number others ask) is a node instance as any other; any other is not drawn. The
 //! pipeline shows some of its stored outputs, unread ones first.
 //!
 //! Wired so, hardly two nodes run over one grid (each has an input node of its own stating it) or
@@ -228,6 +229,13 @@ fn draw(lib: &Library, seed: u64, instances: usize, attempt: u64, from: Option<u
         let free = listed.filter(|&p| generator(p) && parts[p].1.inputs.is_empty());
         free.flat_map(|p| &parts[p].1.outputs).find(|o| o.ty == input.ty && carried(o))
     };
+    // The nodes giving type `ty`: a generator only where none else does and no input node can
+    // (module doc).
+    let giving = |ty: TypeId| -> Vec<usize> {
+        let all: Vec<usize> = (0..parts.len()).filter(|&p| parts[p].1.outputs.iter().any(|o| o.ty == ty)).collect();
+        let alone = all.iter().all(|&p| generator(p) && !parts[p].1.outputs.iter().any(|o| o.ty == ty && carried(o)));
+        all.into_iter().filter(|&p| !generator(p) || alone && parts[p].1.inputs.is_empty()).collect()
+    };
     let name = |p: usize| parts[p].0;
     let mut rng = Rng(seed ^ attempt.wrapping_mul(0xd1b5_4a32_d192_ed03));
     // Module doc.
@@ -317,8 +325,7 @@ fn draw(lib: &Library, seed: u64, instances: usize, attempt: u64, from: Option<u
                 .collect();
             // A new node instance's node, or none: an input node.
             let fed = fed(&parts[made[k].part].1.inputs[i]);
-            let new: Vec<Option<usize>> =
-                (0..parts.len()).filter(|&p| !generator(p) && parts[p].1.outputs.iter().any(|o| o.ty == ty)).map(Some).chain(fed.map(|_| None)).collect();
+            let new: Vec<Option<usize>> = giving(ty).into_iter().map(Some).chain(fed.map(|_| None)).collect();
             let grid = |p: usize| parts[p].1.outputs.iter().enumerate().any(|(o, out)| out.ty == ty && over_grid(lib, &parts[p].1, o));
             let grids: Vec<Option<usize>> = new.iter().copied().filter(|p| p.is_some_and(grid)).collect();
             let new = if joined && at_own(lib, &parts[made[k].part].1, i) && !rng.one_in(4) && !grids.is_empty() { grids } else { new };
