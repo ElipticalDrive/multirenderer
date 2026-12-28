@@ -56,10 +56,9 @@ What its parts hold: [lights, media, textures](world-parts.md).
 
 - Whatever takes a world edge directly as its input, the storages foremost, coordinates through that
   edge. It carries both ways, also where it is serialized: one pipe (owner, 2026-12-26).
-  - **◇** What stands on the edge is a state, never a row of messages. Back: a wish, which is a
-    subscription ([G36]) to regions, each with its priority, replaced whole by a newer one of its
-    maker. Forward: with every answer what was given and what failed, as of the wish it answers.
-    Between the storages: what each of them holds. The newest state counts.
+  - **◇** A wish is a subscription ([G36]) to regions, each with its priority. Its answers say what
+    was given and what failed, as of the wish they answer. A storage providing to another on the
+    edge answers it likewise, by what it holds.
   - Receivers of one edge each hold the union of what they want (owner, 2026-12-26). **◇** A region
     stays while one of them wants it; any other may go when space is needed.
   - **◇** Where nobody states a wish, everything is wanted, and this costs nothing.
