@@ -2,11 +2,11 @@
 //! part reading it, and how values join and are taken.
 use std::{
     any::TypeId,
-    collections::{BTreeSet, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     sync::{Arc, Weak},
 };
 
-use crate::{Backend, Buf, Port, compile::{Failure, OutputLabel, Since}, far::Lost, label::Labelled, structure::EdgeSpec, input::InputSet, model::{KnobDecl, Spacing}};
+use crate::{Backend, Buf, Port, compile::{Failure, OutputLabel, Since}, far::Lost, label::Labelled, structure::EdgeSpec, input::{GivenWhole, InputSet}, model::{KnobDecl, Spacing}};
 use super::open::HandedClosure;
 
 /// The knobs an asynchronous edge has.
@@ -81,8 +81,9 @@ pub(super) struct Line {
     /// The run of the producer that began last was made for the parts it owed a value
     /// ([`Line::owes`]) alone: what it finishes is what was given before, given them again.
     pub(super) again: bool,
-    /// Its input nodes among `set` given whole: that replaces what its program still holds of them.
-    whole: BTreeSet<String>,
+    /// Its input nodes among `set` given whole, and what that is to what its program
+    /// still holds of them.
+    whole: BTreeMap<String, GivenWhole>,
     /// Per source node, how many values of it were given: the number of the last ([`Mark::number`]).
     given: HashMap<String, u64>,
     /// Per source node, the number of the first value of it made since what the part takes, or was
@@ -127,7 +128,7 @@ pub(crate) struct Begun {
 
 /// What the caller set at a part's input nodes since its last run began: the values, their labels
 /// and which were given whole.
-pub(super) type Set = (Vec<InputSet>, HashMap<String, Labelled>, BTreeSet<String>);
+pub(super) type Set = (Vec<InputSet>, HashMap<String, Labelled>, BTreeMap<String, GivenWhole>);
 
 impl Line {
     /// Its input node `input` is given whole.
@@ -135,9 +136,13 @@ impl Line {
         self.begun_again.iter_mut().for_each(|b| _ = b.given.insert(input.into()));
     }
 
-    /// Its input node `input`, of those a run of its takes ([`Line::set`]), is.
-    pub(super) fn set_whole(&mut self, input: &str) {
-        self.whole.insert(input.into());
+    /// Its input node `input`, of those a run of its takes ([`Line::set`]), is, `whole` saying how:
+    /// given whole twice before a run, it replaces what the program holds if either does.
+    pub(super) fn set_whole(&mut self, input: &str, whole: GivenWhole) {
+        let is = self.whole.entry(input.into()).or_insert(whole);
+        if whole == GivenWhole::Replaces {
+            *is = whole;
+        }
         self.given_whole(input);
     }
 

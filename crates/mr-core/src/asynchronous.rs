@@ -116,9 +116,11 @@
 //! again is given the input filling it whole, so the changes of that input still on their way to
 //! it, however many edges back, carry its node's name ([`queue::Mark`]) and are none for it as they
 //! arrive, whatever else takes them; so do those an input node or a late edge of a part before
-//! still holds ([`queue::Begun`]). Changes made of nothing (a constant's), which no input fills,
-//! their maker gives again, however many edges back, none for whatever did not begin again. While it works a part may ask whether a newer value waits for it
-//! ([`crate::Io::newer_waits`]); one that never asks pays nothing.
+//! still holds ([`queue::Begun`]). What a source gives whole comes after what waits for a part and
+//! replaces none of it, since readers that did not begin again have that still to take. Changes
+//! made of nothing (a constant's), which no input fills, their maker gives again, however many
+//! edges back, none for whatever did not begin again. While it works a part may ask whether a newer
+//! value waits for it ([`crate::Io::newer_waits`]); one that never asks pays nothing.
 //!
 //! A value made on a device crosses as the buffer it is in where every section reading it reads it on
 //! that back end alone ([`queue::Crossing`]): nobody waits for it to be read back, and nobody writes

@@ -11,7 +11,7 @@ use crate::{
     gate::Gate,
     structure::{EdgeSpec, End, BuiltStructure, NodeSpec},
     far::Lost,
-    input::{InputElement, InputSet},
+    input::{GivenWhole, InputElement, InputSet},
     label::{Asking, Labelled},
     scheduler::{Scheduler, Work},
 };
@@ -444,11 +444,11 @@ pub(crate) fn mark_read(callers: &[Feed], producers: &[Producer], gives: Option<
 
 /// A value set at an input node of a producer's part: `words` as it takes them
 /// ([`Producer::takes`]). Changes join those set since its last run began, as its run takes them,
-/// but where `whole`: they are all it takes.
+/// but where they are given whole in place of those.
 pub(crate) struct Sets {
     pub(crate) node: String,
     pub(crate) words: Arc<[u32]>,
-    pub(crate) whole: bool,
+    pub(crate) whole: Option<GivenWhole>,
     /// That of what entered so far.
     pub(crate) label: Labelled,
 }
@@ -517,7 +517,7 @@ impl Producer {
         if let Some((element, words)) = &set.words
             && let Ok(words) = self.takes(&set.name, element, &words.one())
         {
-            let _ = self.set_inputs(vec![Sets { node: set.name.clone(), words, whole: true, label: label.clone() }]);
+            let _ = self.set_inputs(vec![Sets { node: set.name.clone(), words, whole: Some(GivenWhole::Replaces), label: label.clone() }]);
         }
         for (field, value) in &set.fields {
             let _ = self.set_input_field(&set.name, field, *value, label.clone());
@@ -598,7 +598,7 @@ impl Producer {
 
     /// What `words` given its input node `node` are to it, `label` their label, from then on what
     /// it was given last: a value equal to that, or changes holding none, is nothing new, whoever
-    /// gives it. `whole`: it replaces what its readers held, so it is new whatever it is.
+    /// gives it. `whole`: it is all its readers hold, so it is new whatever it is.
     fn news(&mut self, node: &str, words: &Arc<[u32]>, whole: bool, label: &Labelled) -> News {
         let changes = self.ports.get(node).is_some_and(|p| p.changes.is_some());
         let last = self.last.insert(node.into(), (words.clone(), label.clone()));
@@ -623,16 +623,16 @@ impl Producer {
             self.input(&s.node)?;
         }
         settable(&self.shared.lock(), &first.node)?;
-        let sets: Vec<Sets> = sets.into_iter().filter(|s| self.news(&s.node, &s.words, s.whole, &s.label) != News::Nothing).collect();
+        let sets: Vec<Sets> = sets.into_iter().filter(|s| self.news(&s.node, &s.words, s.whole.is_some(), &s.label) != News::Nothing).collect();
         if sets.is_empty() {
             return Ok(());
         }
         let mut line = self.shared.lock();
         for Sets { node, words, whole, label } in sets {
             let (port, element) = self.input(&node).expect("looked up before");
-            crate::input::set_whole(&mut line.set, &node, element, words, (!whole).then_some(port));
-            if whole {
-                line.set_whole(&node);
+            crate::input::set_whole(&mut line.set, &node, element, words, (whole != Some(GivenWhole::Replaces)).then_some(port));
+            if let Some(whole) = whole {
+                line.set_whole(&node, whole);
             }
             if label.is_asked() {
                 line.entered.insert(node, label);
@@ -683,7 +683,7 @@ impl Producer {
         let mut given = vec![];
         for Sets { node, words, whole, label } in sets {
             self.fed.get_mut(&node).expect("an input fed by the caller").1 = words.to_vec();
-            given.push((self.news(&node, &words, whole, &label), node, words, label));
+            given.push((self.news(&node, &words, whole.is_some(), &label), node, words, label));
         }
         let mut line = self.shared.lock();
         if let Some(f) = &line.failed {
@@ -719,7 +719,7 @@ impl Producer {
     pub(crate) fn set_input_field(&mut self, node: &str, field: &str, value: f64, label: Labelled) -> Result<(), String> {
         if let Some((port, now)) = self.fed.get(node) {
             let words = crate::input::with_fields(port, Some(now.clone()), &[(field.to_string(), value)])?.expect("fields given");
-            return self.give(vec![Sets { node: node.into(), words: words.into(), whole: false, label }]);
+            return self.give(vec![Sets { node: node.into(), words: words.into(), whole: None, label }]);
         }
         // Refused here, so that its run takes it.
         let port = self.input(node)?.0;
@@ -853,7 +853,7 @@ impl Producer {
         }
         if !given.is_empty() {
             // One that failed says so to whoever reads it.
-            let _ = self.give(given.into_iter().map(|(node, words)| Sets { label: asking.start(&node), node, words: words.into(), whole: false }).collect());
+            let _ = self.give(given.into_iter().map(|(node, words)| Sets { label: asking.start(&node), node, words: words.into(), whole: None }).collect());
         }
     }
 
@@ -996,7 +996,7 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
     // A value the text gives is the first: whole elements, as made of its fields; refused only
     // where the producer failed already, at run time.
     let own = inputs.iter().filter(|i| producer.fed.contains_key(&i.node));
-    let given: Vec<_> = own.filter_map(|i| Some(Sets { node: i.node.clone(), words: i.given()?.clone().into(), whole: false, label: asking.start(&i.node) })).collect();
+    let given: Vec<_> = own.filter_map(|i| Some(Sets { node: i.node.clone(), words: i.given()?.clone().into(), whole: None, label: asking.start(&i.node) })).collect();
     if let Some(node) = given.first().map(|g| g.node.clone()) {
         producer.give(given).map_err(|e| vec![Invalid::new(Why::Failed, node, e)])?;
     }

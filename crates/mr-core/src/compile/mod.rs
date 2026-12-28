@@ -129,6 +129,8 @@ mod values;
 #[cfg(test)]
 mod back_tests;
 #[cfg(test)]
+mod given_whole_tests;
+#[cfg(test)]
 mod kept_data_tests;
 #[cfg(test)]
 mod labels_tests;
@@ -141,7 +143,7 @@ mod modes_tests;
 #[cfg(test)]
 mod tests;
 
-use std::{collections::{HashMap, HashSet}, sync::Arc};
+use std::{collections::{BTreeMap, HashMap, HashSet}, sync::Arc};
 
 use crate::{
     DynNode, Library, Value,
@@ -255,8 +257,9 @@ struct CallerSet {
     /// The input nodes read by a node a knob remade or a switch started over, not yet asked
     /// ([`Program::restarted`]).
     restarted: Vec<String>,
-    /// Those named so, not given since: what is set there next is all they hold.
-    whole: HashSet<String>,
+    /// Those named so, not given since: what is set there next is all their readers hold, and what
+    /// it is to what waits there.
+    whole: BTreeMap<String, crate::input::GivenWhole>,
     /// The next run is being fed: nothing takes over before it ([`Program::before_fed`]).
     fed: bool,
     /// While it is compiled anew as a far machine: the input nodes given values made otherwise

@@ -336,7 +336,7 @@ impl Program {
     /// What enters at input node `name` with `words`, a value of `element`, and the label it has
     /// from then on: to be kept once it is taken ([`Program::entered`]).
     pub(super) fn entering(&self, name: &str, element: &InputElement, words: &[u32]) -> (Option<Entered>, Labelled) {
-        let whole = self.caller.whole.contains(name).then(another);
+        let whole = self.caller.whole.contains_key(name).then(another);
         let asking = &self.labels.asking;
         let entered = asking.entering(name, self.caller.entered.get(name).copied(), element, words, whole);
         (entered, entered.map_or_else(Labelled::default, |e| asking.entry(name, Some(e), &[])))
@@ -399,7 +399,7 @@ impl Program {
         }
         let asking = self.labels.asking.clone();
         let entered: HashMap<String, Labelled> = asking.inputs().map(|i| (i.clone(), self.entry(i))).collect();
-        let lacking: Vec<String> = self.caller.whole.iter().chain(&self.caller.restarted).cloned().collect();
+        let lacking: Vec<String> = self.caller.whole.keys().chain(&self.caller.restarted).cloned().collect();
         self.producers.iter().for_each(|p| p.tell_labels(&asking, &entered, &lacking));
         self.labels.told(&asking, &entered, &lacking);
     }

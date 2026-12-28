@@ -1,9 +1,9 @@
 //! Knobs and inputs set on a running program.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{asynchronous::{Begun, Feed, Crossing, Mark, Nodes, Words}, input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
+use crate::{asynchronous::{Begun, Feed, Crossing, Mark, Nodes, Words}, input::{GivenWhole, InputElement, InputSet}, label::Labelled, renderer::Knob};
 use super::{
     Program, Slot, Source, each_once,
     builds::{BuildWhen, Made, build_timed},
@@ -295,10 +295,10 @@ impl Program {
     /// What setting input node `name` to `words`, of `element`, comes to, nothing set yet.
     fn setting(&mut self, name: &str, element: InputElement, words: Vec<u32>) -> Setting {
         let words: Arc<[u32]> = words.into();
-        let whole = self.caller.whole.contains(name);
+        let whole = self.caller.whole.get(name).copied();
         let away = self.switched_away(name);
         let waits = match away {
-            _ if whole => None,
+            _ if whole == Some(GivenWhole::Replaces) => None,
             true => self.switch.as_ref().and_then(|s| s.port_of(&element.ty)),
             false => self.waiting(name),
         };
@@ -332,7 +332,7 @@ impl Program {
         let mut mine = vec![];
         for (name, element, words, label) in &sets {
             let mut held = false;
-            let whole = self.caller.whole.contains(*name);
+            let whole = self.caller.whole.get(*name).copied();
             for (p, sets) in self.producers.iter().zip(&mut theirs).filter(|(p, _)| p.has(name)) {
                 held = true;
                 sets.push(crate::asynchronous::Sets { node: name.to_string(), words: p.takes(name, element, words)?, whole, label: label.clone() });
@@ -344,8 +344,9 @@ impl Program {
             }
         }
         for (name, ..) in &sets {
-            if self.caller.whole.remove(*name) {
-                // It replaces what the input still held, and is a change for whatever began before.
+            if self.caller.whole.remove(*name).is_some() {
+                // It takes the place of what the input still held, or comes after it, and is a
+                // change for whatever began before.
                 let nodes = &self.plan.nodes;
                 self.arrived_but.retain(|(n, _)| nodes[*n].id != *name);
                 self.gives.iter().for_each(|g| g.0.given_whole(name));
@@ -355,11 +356,11 @@ impl Program {
             p.set_inputs(sets)?;
         }
         for (name, words, whole, label) in mine {
-            if !whole {
+            if whole.is_none() {
                 self.set_after_what_stands(name, &words);
             }
             let compared = self.unchanged.counts();
-            let changed = self.giver(name)?.set(words, compared, whole)?;
+            let changed = self.giver(name)?.set(words, compared, whole == Some(GivenWhole::Replaces))?;
             self.news.given |= changed || !compared;
             self.input_changed(name, changed);
             self.labels.enter([(name.to_string(), label)]);
@@ -491,12 +492,12 @@ impl Program {
     /// late it comes ([`crate::renderer::Shot::restarted`]).
     ///
     /// None is named that has a source ([`Program::source`]): the source is told, and gives what
-    /// holds now.
+    /// holds now, taken after what waits there.
     pub fn restarted(&mut self) -> Vec<String> {
         self.gather_restarted();
         self.sources_anew();
         let named = std::mem::take(&mut self.caller.restarted);
-        self.caller.whole.extend(named.iter().cloned());
+        self.caller.whole.extend(named.iter().map(|i| (i.clone(), GivenWhole::Replaces)));
         named
     }
 
@@ -781,8 +782,8 @@ impl Program {
         self.leave_out(slots, &ids.into(), None);
     }
 
-    /// The input nodes `names` are given their next values whole.
-    pub(crate) fn given_whole_next(&mut self, names: BTreeSet<String>) {
+    /// The input nodes `names` are given their next values whole, each as it says.
+    pub(crate) fn given_whole_next(&mut self, names: BTreeMap<String, GivenWhole>) {
         self.caller.whole.extend(names);
     }
 
@@ -1103,7 +1104,7 @@ impl Program {
     /// [`Program::restarted`] names: of a program made anew, what was set before set again.
     pub(crate) fn begun(&mut self) -> Vec<String> {
         let named = self.state_inputs();
-        self.caller.whole.extend(named.iter().cloned());
+        self.caller.whole.extend(named.iter().map(|i| (i.clone(), GivenWhole::Replaces)));
         named
     }
 

@@ -252,7 +252,7 @@ impl Program {
         for i in inputs.iter().filter(other).cloned().collect::<Vec<_>>() {
             let words = i.given().cloned().unwrap_or_else(|| crate::input::empty(i.port()));
             // Refused only by a program that failed, as its next run says.
-            self.caller.whole.insert(i.node.clone());
+            self.caller.whole.insert(i.node.clone(), crate::input::GivenWhole::Replaces);
             let entered = self.labels.asking.as_given(&i.node, super::another());
             let label = self.labels.asking.entry(&i.node, entered, &[]);
             let _ = self.give_input(&i.node, i.element(), words.into(), label);

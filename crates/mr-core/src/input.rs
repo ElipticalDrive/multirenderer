@@ -316,6 +316,19 @@ impl SetWords {
     }
 }
 
+/// What a value given whole, for readers whose state started over, is to what no run took yet at
+/// its input node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GivenWhole {
+    /// It takes its place: whoever gives it joined every change since into it
+    /// ([`crate::Program::restarted`]).
+    Replaces,
+    /// It comes after it: a source counts what it gave as heard, so what that took away it does
+    /// not name again ([`crate::asking::Request::anew`]), and a reader that did not start over may
+    /// still have to take it.
+    Joins,
+}
+
 /// What a program's caller set at one input node ([`crate::Program::inputs_set`]): the value set
 /// whole last, if any, and the fields set since, each once with its latest value.
 #[derive(Clone, Debug)]
@@ -602,8 +615,9 @@ impl Giver {
     /// Takes `words`, as its knobs make them, as its value from the next run, or says
     /// why they are not one; whether they differ from the value it held, compared only if
     /// `compared`. Of a type of changes they join those it holds, which no run took yet
-    /// ([`crate::Program::changes_received`]), but where `whole`: they are all there is.
-    pub(crate) fn set(&mut self, words: Arc<[u32]>, compared: bool, whole: bool) -> Result<bool, String> {
+    /// ([`crate::Program::changes_received`]), but where they take
+    /// their place (`replaces`).
+    pub(crate) fn set(&mut self, words: Arc<[u32]>, compared: bool, replaces: bool) -> Result<bool, String> {
         // The state words of open functions: no elements of a stored form.
         if self.port.stored.is_none() {
             self.value = Some(SetWords::of(words));
@@ -614,7 +628,7 @@ impl Giver {
             true => words,
             false => prepared(&self.port, &self.knobs, words.to_vec()).into(),
         };
-        if let (Some(join), Some(value), false) = (self.port.changes, &mut self.value, whole) {
+        if let (Some(join), Some(value), false) = (self.port.changes, &mut self.value, replaces) {
             let changed = compared && !words.is_empty();
             value.push(join, words);
             return Ok(changed);

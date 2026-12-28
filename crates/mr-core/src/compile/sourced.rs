@@ -5,6 +5,7 @@ use std::sync::Arc;
 use super::{Failure, Program};
 use crate::InputElement;
 use crate::asking::{Answer, Request, Source, Sourced};
+use crate::input::GivenWhole;
 use crate::scheduler::Work;
 
 impl Program {
@@ -165,7 +166,8 @@ impl Program {
     }
 
     /// The readers of each input node named as started over that has a source hold nothing: its
-    /// source is told, and what it gives next replaces what waits there.
+    /// source is told, and what it gives next comes after what waits there, which a reader that did
+    /// not start over has still to take; what it says of its values, a state, replaces what it said.
     pub(super) fn sources_anew(&mut self) {
         let named = std::mem::take(&mut self.caller.restarted);
         for input in named {
@@ -173,10 +175,13 @@ impl Program {
             let of = crate::asking::told_of(&input).unwrap_or(&input);
             match self.caller.sources.iter().find(|s| s.0.input() == of) {
                 Some((source, _)) => {
-                    if of == input {
+                    let whole = if of == input {
                         source.anew();
-                    }
-                    self.caller.whole.insert(input);
+                        GivenWhole::Joins
+                    } else {
+                        GivenWhole::Replaces
+                    };
+                    self.caller.whole.insert(input, whole);
                 }
                 None => self.caller.restarted.push(input),
             }
