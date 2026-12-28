@@ -588,6 +588,15 @@ impl Producer {
         self.shared.change(|r| r.program.code_needed(node, knob, value, anew)).unwrap_or_default()
     }
 
+    /// What `said` gives of the knobs of its node `id` ([`Program::of_knobs`]), asked between two of
+    /// its runs; none where it has no such node, or failed.
+    pub(crate) fn of_knobs<T>(&self, id: &str, said: fn(&crate::Knobs) -> Vec<T>) -> Vec<T> {
+        if !self.has(id) {
+            return vec![];
+        }
+        self.shared.change(|r| r.program.of_knobs(id, said)).unwrap_or_default()
+    }
+
     /// Of `made`, its program takes what was built ahead for it ([`Program::take_built`]).
     pub(crate) fn take_built(&self, made: &mut Vec<crate::compile::Ahead>) {
         if !made.is_empty() {

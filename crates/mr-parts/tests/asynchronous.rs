@@ -133,21 +133,26 @@ fn framed(g: &BuiltStructure, node: &str) -> bool {
 /// A planted source standing in for a loader of the world: each run the next value of the
 /// world this program feeds an input of its type with ([`mr_parts::Feeder`]), the whole world
 /// first, then `edits` cells a value. Of a type of members, it gives each member (to any depth)
-/// where it is held, as the feeder feeds an input's members. (An input node streamed gives the
-/// value its caller set last, each run: values set between two runs are not each produced; see
+/// where it is held, as the feeder feeds an input's members; one the world states none of is its
+/// type's empty value, as an input's is. (An input node streamed gives the value its caller set
+/// last, each run: values set between two runs are not each produced; see
 /// [`an_input_node_streams_to_its_reader`].)
 struct Stream {
     feeder: mr_parts::Feeder,
-    /// Per member held: its output, the input of the feeder it is fed at, its stored form.
-    held: Vec<(PortRole, String, Stored)>,
+    /// Per member held: its output, the input of the feeder it is fed at (none: the world states
+    /// none), its stored form.
+    held: Vec<(PortRole, Option<String>, Stored)>,
 }
 
 impl DynNode for Stream {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut values = self.feeder.values(&[]);
         for (out, input, stored) in &self.held {
-            let k = values.iter().position(|v| &v.0 == input).expect("each member fed");
-            io.write_value(*out, (stored.download)(&values.remove(k).2, None, stored.held));
+            let fed = input.as_ref().map(|input| {
+                let k = values.iter().position(|v| &v.0 == input).expect("each member the world states fed");
+                values.remove(k).2
+            });
+            io.write_value(*out, (stored.download)(fed.as_deref().unwrap_or(&[]), None, stored.held));
         }
     }
 }
@@ -173,6 +178,8 @@ fn stream(port: Port) -> Component {
         out = out.gives(String::leak(path.clone()));
     }
     let role = out.role();
+    let world = mr_parts::worlds().into_iter().find(|w| w.0 == mr_testing::tests_world()).expect("the tests' world").1;
+    let stated = move |path: &str| (world.feed)(path).is_some();
     Component {
         outputs: vec![out],
         knobs: vec![KnobDecl { name: "edits", doc: "cells changed each value after the first", ..Default::default() }],
@@ -193,7 +200,7 @@ fn stream(port: Port) -> Component {
                     .iter()
                     .filter_map(|(path, m)| {
                         let out = member_at(role, path, |o, part| k.member_written(o, part))?;
-                        Some((out, input(path), m.stored.expect("a stored form")))
+                        Some((out, stated(path).then(|| input(path)), m.stored.expect("a stored form")))
                     })
                     .collect();
                 Box::new(Stream { feeder, held })
@@ -253,11 +260,12 @@ fn settled(p: &mut Program) -> Image {
     mr_testing::settled_frame(p, SCREEN).unwrap_or_else(|f| panic!("{f}")).remove(0).1
 }
 
-/// The values of node `world` that have arrived.
+/// The values of the world that have arrived: of the planted stream `world`, or, of a world the
+/// program feeds, of its changes (its other parts, given whole, come at a pace of their own).
 fn arrived(p: &Program) -> u64 {
     p.arrived()
         .iter()
-        .find(|(n, _)| mr_parts::feed::is(n, "world"))
+        .find(|(n, _)| n == "world" || n == "world.volume")
         .map_or(0, |a| a.1)
 }
 

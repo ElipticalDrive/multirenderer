@@ -244,3 +244,20 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
     holds(told(heeding, ignoring, None), &[mr_core::guard::IGNORED, "`planted_outline` declares knob `strength` and ignores it", "colour by ", "`sobel_reference` does not"]);
     holds(told(ignoring, ignoring, None), &[mr_core::guard::NOT_SHOWN, "`planted_outline`'s check do not show knob `strength`", "colour by "]);
 }
+
+/// A source of a world runs in a part of its own, its values read asynchronously by what probes its
+/// type's contract: the knobs its code reads there count as read, and one it does not read is told.
+#[test]
+fn a_knob_read_in_a_producer_is_read() {
+    const UNUSED: KnobDecl = KnobDecl { name: "unused", default: Some(0.0), doc: "planted", ..KnobDecl::NONE };
+    for source in ["picked_changes", "random_changes", "passing_cells", "stated_cells"] {
+        let mut lib = mr_parts::library();
+        let mut c = lib.component(source).unwrap();
+        c.knobs.push(UNUSED);
+        mr_testing::remade(&mut lib, source, mr_core::component_maker(move || c.clone()));
+        let scores = check::check(&lib, source, &check::Sampling { seeds: vec![1], frames: 2, ways: 4 });
+        assert!(scores.iter().all(|s| s.outcome.is_ok()), "{scores:#?}");
+        let told: Vec<&str> = scores.iter().flat_map(|s| &s.shows).filter(|s| s.shown == check::shows::Shown::Unread).map(|s| s.name).collect();
+        assert_eq!(told, ["unused"], "{source}");
+    }
+}

@@ -34,7 +34,7 @@ impl Program {
     /// code it was made in ([`crate::Knobs::choices`]; of every node compiled from it, each
     /// once).
     pub(crate) fn choices_of(&self, id: &str) -> Vec<(crate::Test, bool)> {
-        let mut all: Vec<(crate::Test, bool)> = self.plan.nodes.iter().filter(|n| n.id == id).flat_map(|n| n.knobs.choices()).collect();
+        let mut all: Vec<(crate::Test, bool)> = self.of_knobs(id, crate::Knobs::choices);
         all.sort();
         all.dedup();
         all
@@ -43,7 +43,14 @@ impl Program {
     /// The knobs of node `id` whose values its code read so far ([`crate::Knobs::read`]; of every
     /// node compiled from it).
     pub(crate) fn knobs_read_by(&self, id: &str) -> Vec<&'static str> {
-        self.plan.nodes.iter().filter(|n| n.id == id).flat_map(|n| n.knobs.were_read()).collect()
+        self.of_knobs(id, crate::Knobs::were_read)
+    }
+
+    /// What `said` gives of the knobs of every node compiled from node `id`, whichever part runs
+    /// it: the caller's or, its values read asynchronously, a producer's.
+    pub(crate) fn of_knobs<T>(&self, id: &str, said: fn(&crate::Knobs) -> Vec<T>) -> Vec<T> {
+        let own = self.plan.nodes.iter().filter(|n| n.id == id).flat_map(|n| said(&n.knobs));
+        own.chain(self.producers.iter().flat_map(|p| p.of_knobs(id, said))).collect()
     }
 
     /// The nodes a change of the knob needing recompilation `knob` ([`crate::InputKnob`]) to
