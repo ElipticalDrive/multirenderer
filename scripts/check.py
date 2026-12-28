@@ -58,7 +58,7 @@ type's context in the shipped pipelines or, where that cannot show it, of the sm
 can, at every placement its code offers (swaps.rs for the one name); (g) sampled pipelines grown
 from it (sampled.rs for the one name, a few). The scores (d) made are its record, written by (d)
 once all of it passed (`--no-record`: not; a worse one too, the record's diff showing it), each key below 100 %
-of a node whose declaration states no loss (`Node::loss`; the test says
+of a node whose JSON states no loss (`Node::loss`; the test says
 `unstated loss:`) printed loudly, last. Nothing is built after the tests' own build: that is what
 `target/verify` holds then.
 `records`: the scan of the score records against what the checks give now, by the binary built
@@ -1287,7 +1287,7 @@ def node(name, record, gate=False):
     stage(tests(f"(g) {name}: in sampled pipelines", s, t))
     print(f"node {name}: ok (stages: {', '.join(stages)}{'' if record else '; scores not recorded'})")
     if unstated := [l.removeprefix("unstated loss: ") for l in said.splitlines() if l.startswith("unstated loss: ")]:
-        print(f"!!! {name}: {len(unstated)} NEW KEYS BELOW 100 % and its declaration states no loss (`loss`):")
+        print(f"!!! {name}: {len(unstated)} NEW KEYS BELOW 100 % and its JSON states no loss (`loss`):")
         print("!!! " + "\n!!! ".join(unstated))
     if gate and not before and changed.unrecorded(name, said):
         print(f" FAIL node {name} has no record ({path.relative_to(ROOT)}): make it with"

@@ -192,26 +192,6 @@ pub fn node() -> Node {
             ("scalar", materials::seen_code!([ray_query::holdings_code] ("colour", "hits", "query"); []; [lighting, occlusion, bounces, coloured_shadows, light_textures, transparency, media_between_surfaces])),
         ],
         cases: mr_core::Cases { keeps: crate::edges::camera::AS_ROUNDED.to_vec(), ..Default::default() },
-        // Rounding: exact on the CPU without transparency; with it its front-to-back sums in f32
-        // differ from the reference's back-to-front ones in f64, a rounding more with each surface
-        // and stretch summed, and one more where a light has a texture, whose texel its strength is
-        // multiplied by: by up to 5 steps, 4 without the lights' textures.
-        // On a GPU the hit point rounds otherwise (the camera's ray and the query's t by another
-        // formula), which a point light's inverse-square term amplifies: 107 steps seen on llvmpipe,
-        // 90 on NVIDIA; without bounces, the side's light dimmed by how open the sky is instead, 172
-        // and 105. Where the camera's ray meets an edge of cells exactly, the point lies in the plane
-        // two cells share, so do rays from it towards some lights, and which cells those meet is
-        // no matter of rounding: no bound holds there.
-        loss: mr_core::Loss::RoundingAt(
-            &[("cpu", 5), ("gpu", 107)],
-            &[
-                (mr_core::Departs::Without("transparency"), &[("cpu", 0), ("gpu", 107)]),
-                (mr_core::Departs::Without("bounces"), &[("cpu", 4), ("gpu", 172)]),
-                (mr_core::Departs::Without("light_textures"), &[("cpu", 4), ("gpu", 107)]),
-                (mr_core::Departs::Knob("layers", 1.0), &[("cpu", 1), ("gpu", 107)]),
-                (mr_core::Departs::Knob("layers", 64.0), &[("cpu", 5), ("gpu", 107)]),
-            ],
-        ),
         ..Node::new(mr_core::instance_maker(|k| {
             let features = mr_core::made_with::<holds::Features>(k);
             Box::new(NodeInstance { layers: layers(k), far: lit_shading::far(k, features), faintest: lights::faintest(k), media: lit_shading::media(k, features), features })

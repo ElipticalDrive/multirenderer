@@ -60,9 +60,6 @@ pub fn node() -> Node {
         }],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{cast}"))],
         cases: mr_core::Cases { keeps: vec![mr_core::Keeps { case: "queries_at_one_distance", mode: "hit_of_first", ..Default::default() }], ..Default::default() },
-        // The queries it asks round on a GPU, itself nothing: over cells by 2 steps, over
-        // triangles the distance by 2931 where the ray grazes one, seen on NVIDIA.
-        loss: mr_core::Loss::Rounding(&[("gpu", 2931)]),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance(k.members_read(In::query)))))
     }
 }

@@ -77,7 +77,6 @@ pub fn node() -> Node {
         code: vec![("wgsl", WGSL)],
         // A GPU rounds the camera's ray, so one meeting an edge exactly falls on either side of it.
         cases: mr_core::Cases { keeps: vec![mr_core::Keeps { case: "ray_through_cell_edge", mode: "either_side", ..Default::default() }], ..Default::default() },
-        loss: ray_query::CAST_ON_DEVICE,
         ..Node::new(mr_core::instance_maker(|k| {
             // Read by its text: asked here, so that a change of it makes the node anew.
             camera_data::far(k);

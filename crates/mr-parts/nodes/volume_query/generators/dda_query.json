@@ -1,4 +1,6 @@
 {
   "does": "Steps cell by cell through the volume's bounds to the first non-empty cell.",
-  "procedure": "../tests/checked"
+  "procedure": "../tests/checked",
+  "loss": { "why": "Its distances are divided by the device, (face - origin) / dir, which a GPU does not round correctly: a hit's t is a few rounding steps off.",
+            "rounding": { "gpu": 2 } }
 }

@@ -26,6 +26,7 @@
       "does: a text",
       "job?: texts by name",
       "procedure: a path",
+      "loss?: a loss",
       "unlisted?: a text"
     ],
     "a probe": [
@@ -41,19 +42,20 @@
     "a loss": [
       "why: a text",
       "design?: true",
-      "rounding?: whole numbers by name",
+      "rounding?: whole numbers by device",
       "departs?: a list of a departure"
     ],
     "a departure": [
       "without?: a text",
       "knob?: a text",
       "at?: a number",
-      "rounding: whole numbers by name"
+      "rounding: whole numbers by device"
     ]
   },
   "one of": {
     "judges": ["node against reference", "reference alone", "node alone"],
-    "gate": ["step", "landing"]
+    "gate": ["step", "landing"],
+    "device": ["cpu", "gpu"]
   },
   "either": { "a loss": ["design", "rounding"], "a departure": ["without", "knob"] },
   "together": { "a loss": [["departs", "rounding"]], "a departure": [["knob", "at"], ["at", "knob"]] },
@@ -73,6 +75,7 @@
     "one of": "\"{key}\": is not one of: {all}",
     "either": "{of} states one of: {all}",
     "together": "\"{key}\" without \"{other}\"",
+    "device": "\"{key}\": \"{name}\" is no device; devices: {all}",
     "nothing": "\"{key}\": \"{path}\" points at nothing; this type's {what}s: {all}",
     "what": "\"{key}\": \"{path}\" is no {what}; this type's {what}s: {all}",
     "type": "\"{key}\": \"{path}\" is of the node type {type}",

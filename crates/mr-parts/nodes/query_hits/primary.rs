@@ -81,9 +81,6 @@ pub fn node() -> Node {
             ("scalar", ray_query::holdings_code!("hits", "hits", "query")),
         ],
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
-        // More than casters meeting cells alone (`ray_query::CAST_ON_DEVICE`): over triangles the
-        // query's distance rounds further, and the hit's place with it.
-        loss: mr_core::Loss::Rounding(&[("gpu", 832)]),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { tmax: camera_data::far(k), held: ray_query::held_out(k, Out::hits) })),
         )

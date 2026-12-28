@@ -29,8 +29,6 @@ pub trait Meets {
 
 /// Items a node holds, a tree built over them.
 pub trait Items: Meets + Clone + Default + Send + Sync + 'static {
-    /// What a query meeting them loses against the references of its type ([`mr_core::Loss`]).
-    const LOSS: mr_core::Loss;
     fn corners(&self) -> Vec<Corners>;
     /// The items on the input of `io` that takes them (the type's own reading of it, where a value
     /// may hold parts the query does not read).

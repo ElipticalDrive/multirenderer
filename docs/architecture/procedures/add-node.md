@@ -19,10 +19,11 @@ node. A further reference of a type is added in the same way, copied from a refe
 3. Rewrite each marked place and drop its mark: the docs; the JSON beside the code, `NAME.json`
    (`does`, one sentence; `procedure`, the path of the one test procedure of its node type that tests
    it; `reference`, the path of the one it is compared with, or `null`: untested;
-   `settles`, the outputs it takes where it builds its result up over several), which alone says these;
-   the facts in the code (cases, regions, knobs, APIs;
-   `loss`: `Design` where it is lossy by design, `Rounding` or `RoundingAt` with the largest
-   difference seen; `own`: what is so of the data of its own inputs and outputs, and which of its
+   `settles`, the outputs it takes where it builds its result up over several; `loss`, left out
+   where it is exact: `why`, then `design` where it is lossy by design, or `rounding`, the largest
+   difference seen per device, with `departs` where it differs at another knob value or without a
+   feature), which alone says these;
+   the facts in the code (cases, regions, knobs, APIs; `own`: what is so of the data of its own inputs and outputs, and which of its
    features hides which others or knobs; on an input
    taking the world's changes `.passive()` or `.strategies(..)`); the scalar code;
    the WGSL. `grep -rn 'NEW(NAME)'` finds what is left. How its functions take their arguments:

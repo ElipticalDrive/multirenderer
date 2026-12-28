@@ -108,20 +108,6 @@ pub fn node() -> Node {
         knobs: vec![knobs::bounces::seed(1.0), knobs::bounces::reach(8.0), layers_knob(8.0)],
         functions: arriving_lights::functions(vec!["scalar"]),
         code: vec![("scalar", materials::kept_code!("arriving, advance"; []; [coloured_shadows, light_textures, mesh_textures, transparency]))],
-        // Of a ray through surfaces the colours composited front to back in f32: exact where every
-        // surface stops a ray.
-        loss: mr_core::Loss::RoundingAt(
-            &[("cpu", 2)],
-            &[
-                (mr_core::Departs::Without("transparency"), &[("cpu", 0)]),
-                (mr_core::Departs::Without("textures"), &[("cpu", 3)]),
-                (mr_core::Departs::Without("fractional_coordinates"), &[("cpu", 3)]),
-                (mr_core::Departs::Knob("reach", 1.0), &[("cpu", 2)]),
-                (mr_core::Departs::Knob("reach", 1024.0), &[("cpu", 3)]),
-                (mr_core::Departs::Knob("layers", 1.0), &[("cpu", 1)]),
-                (mr_core::Departs::Knob("layers", 64.0), &[("cpu", 2)]),
-            ],
-        ),
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance {
                 seed: k.get("seed") as u32,

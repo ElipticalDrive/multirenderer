@@ -305,7 +305,7 @@ def marked(text, in_test=False):
         elif re.match(r"(pub(\(crate\))? )?const \w+: &str = ", t):
             what = "code", "code an API reads (WGSL text, or the path of the scalar function): rewrite"
         elif re.match(r"(pub(\(crate\))? )?fn node\(\)", t):
-            what = "fact", "the node's ports, knobs, functions and facts: state this technique's (cases, regions, knobs, apis, loss)"
+            what = "fact", "the node's ports, knobs, functions and facts: state this technique's (cases, regions, knobs, apis)"
         elif re.match(r"(pub fn world\(\)|mr_core::node_type! )", t):
             what = "fact", "what it declares: state its own"
         elif re.match(r"(pub(\(crate\))? )?(const )?fn \w+", t) and not in_test:

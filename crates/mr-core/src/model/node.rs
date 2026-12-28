@@ -52,8 +52,9 @@ pub struct Node {
     /// Its corner cases ([`Cases`]): on a reference, the ones it covers; on a technique, the
     /// answer it gives to each.
     pub cases: Cases,
-    /// Whether it may score below 100 % against its type's reference, and why ([`Loss`]): read
-    /// by the guard ([`crate::guard::unstated`]), never searched for in its doc.
+    /// Whether it may score below 100 % against its type's reference, and why ([`Loss`]): said by
+    /// the JSON beside its code, read by the guard ([`crate::guard::unstated`]), never searched
+    /// for in its doc.
     pub loss: Loss,
     /// Of one that needs time to settle, building up its result from run to run: how many
     /// runs that takes at most, a power of two up to [`crate::scoring::settling::MOST`]. Its score
@@ -142,9 +143,9 @@ pub fn tested_by(reference: impl crate::pipeline::Part) -> Option<&'static str> 
 }
 
 /// The node `n` as its code declares it, held to state nothing the JSON beside its code says: what it
-/// does, its type, what it is within it, its reference, how long it settles, why no edge type lists
-/// it, and where `loss`, its loss. One stating any is refused, naming it ([`Node::misnamed`]).
-pub fn unsaid(n: Node, loss: bool) -> Node {
+/// does, its type, what it is within it, its reference, what it loses against it, how long it settles
+/// and why no edge type lists it. One stating any is refused, naming it ([`Node::misnamed`]).
+pub fn unsaid(n: Node) -> Node {
     let stated = [
         ("doc", !n.doc.is_empty()),
         ("is", n.is.is_some()),
@@ -152,7 +153,7 @@ pub fn unsaid(n: Node, loss: bool) -> Node {
         ("tested", n.tested.is_some()),
         ("settles", n.settles.is_some()),
         ("unlisted", n.unlisted.is_some()),
-        ("loss", loss && n.loss != Loss::None),
+        ("loss", n.loss != Loss::None),
     ];
     let named: Vec<String> = stated.iter().filter(|s| s.1).map(|s| format!("`{}`", s.0)).collect();
     match named.is_empty() {
@@ -647,14 +648,13 @@ mod tests {
     }
 
     /// What the JSON beside a node's code says is stated there alone: each of it in the code is refused
-    /// by name, the loss where the JSON says one.
+    /// by name.
     #[test]
     fn what_the_json_says_is_not_stated_in_the_code_too() {
-        let said = |n: Node, loss: bool| unsaid(n, loss).misnamed;
+        let said = |n: Node| unsaid(n).misnamed;
         let plain = || Node::new(maker());
-        assert_eq!(said(plain(), true), None);
+        assert_eq!(said(plain()), None);
         let rounds = || Node { loss: Loss::Rounding(&[("cpu", 1)]), ..plain() };
-        assert_eq!(said(rounds(), false), None);
         for (n, field) in [
             (Node { doc: "Does.", ..plain() }, "`doc`"),
             (Node { meta: &[("is", "reference")], ..plain() }, "`meta`"),
@@ -662,7 +662,7 @@ mod tests {
             (Node { unlisted: Some("asked by name"), ..plain() }, "`unlisted`"),
             (rounds(), "`loss`"),
         ] {
-            let why = said(n, true).expect(field);
+            let why = said(n).expect(field);
             assert!(why.starts_with(&format!("its code states {field}, ")), "{why}");
         }
     }

@@ -1,5 +1,7 @@
 {
   "does": "Tiles split until a pixel or out of the volume's sight; single pixels cast.",
   "reference": "references/quarter_rays",
-  "procedure": "tests/checked"
+  "procedure": "tests/checked",
+  "loss": { "why": "A GPU rounds the camera's ray otherwise than the CPU, which moves its direction and the hit's t, and the cancellation in the hit's place amplifies it.",
+            "rounding": { "gpu": 720 } }
 }

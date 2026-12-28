@@ -1,5 +1,7 @@
 {
   "does": "The nearest of a mesh's triangles along the ray, traversed and met by the GPU's hardware.",
   "reference": "references/triangle_walk",
-  "procedure": "tests/checked"
+  "procedure": "tests/checked",
+  "loss": { "why": "Which triangle is met is decided exactly, so every difference is of rounding (but which of triangles in one plane to within it is nearest): the query works in f32, in another order of operations, against one rounding of the f64 answer. The distance is off by a few rounding steps of the triangle's size and its distance from the ray's start, over the cosine the ray meets it at: in steps of its own the more the nearer, without limit, so this is the largest seen, of a triangle some 13 cells across met 0.005 cells from the start.",
+            "rounding": { "cpu": 1291, "gpu": 1640 } }
 }

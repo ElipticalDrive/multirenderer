@@ -149,7 +149,6 @@ pub fn node() -> Node {
             },
         ],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{camera}"))],
-        loss: mr_core::Loss::Rounding(&[("cpu", 2), ("gpu", 4)]),
         ..Node::new(mr_core::instance_maker(|_| {
             let p = View::EMPTY;
             Box::new(NodeInstance { camera: Arc::new(Orthographic::looking(p.eye, p.target, p.height, p.shift)), version: 0 })

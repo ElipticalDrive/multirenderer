@@ -207,7 +207,6 @@ pub fn node() -> Node {
         ],
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
         known: mr_core::known_maker(known::answers),
-        loss: ray_query::CAST_ON_DEVICE,
         ..Node::new(mr_core::instance_maker(|k| {
             let held = ray_query::held_out(k, Out::hits);
             Box::new(NodeInstance { tmax: camera_data::far(k), held, seen: [0; 4], version: 0 })

@@ -389,9 +389,7 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
     body += f'            ..FnDecl::new("{name}", Domain::Once)\n        }}],\n'
     if texts:
         body += f"        code: vec![{', '.join(f'({chr(34)}{a}{chr(34)}, {a.upper()})' for a in texts)}],\n"
-    if reference:
-        body += fact("what it loses against its reference (`Design`, `Rounding`), or nothing") + "        loss: mr_core::Loss::None,\n"
-    elif not contract:
+    if not contract:
         body += '        known: mr_core::known_maker(known::answers),\n'
     if contract and contract.cases:
         body += "        cases: mr_core::Cases {\n            keeps: vec![\n"

@@ -167,7 +167,6 @@ pub fn node() -> Node {
         }],
         code: vec![("wgsl", WGSL), ("scalar", ray_query::holdings_code!("hits", "hits"))],
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
-        loss: ray_query::CAST_ON_DEVICE,
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { tmax: camera_data::far(k), held: ray_query::held_out(k, Out::hits) })),
         )

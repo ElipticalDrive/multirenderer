@@ -81,7 +81,7 @@ def fits(v, kind):
     return {"a text": text, "a path": text, "a path or null": lambda v: v is None or text(v),
             "a whole number": whole, "a number": lambda v: type(v) in (int, float),
             "true": lambda v: v is True, "texts by name": lambda _: by_name(text),
-            "whole numbers by name": lambda _: by_name(whole)}[kind](v)
+            "whole numbers by device": lambda _: by_name(whole)}[kind](v)
 
 
 def keys(says, of):
@@ -112,6 +112,10 @@ def keys(says, of):
                 wrong.append(said("kind", key=key, kind=kind))
         elif not fits(v, kind):
             wrong.append(said("kind", key=key, kind=kind))
+        elif kind == "whole numbers by device":
+            devices = LAID["one of"]["device"]
+            wrong += [said("device", key=key, name=d, all=", ".join(devices))
+                      for d in v if d not in devices]
         elif key in LAID["leads to"] and v is not None:
             led.append((key, v))
     either = LAID["either"].get(of)

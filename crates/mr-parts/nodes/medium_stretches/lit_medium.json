@@ -1,5 +1,7 @@
 {
   "does": "The world's media lit by its lights over a stretch of a ray: exp(-optical depth) of the light kept, and each light's strength times the medium's scattering share times the shares of 1 - exp(-optical depth) of the stretch's parts scattered in, each times the share of the light seen from its middle, as the node instance giving the shares says; without lighting nothing is scattered in.",
   "reference": "references/lit_medium_reference",
-  "procedure": "tests/checked"
+  "procedure": "tests/checked",
+  "loss": { "why": "Of the light kept: 0 on a GPU for a number below 2^-126, where the steps of f32 are 2^-149, so 750552 of them is less than 2^-129. The whole stretch's depth says it, no part of it: the same at every number of parts. The light added is within 117 steps at each. Only a part whose middle lies a rounding step from the reference's across the edge of a shadow could differ by more, being dark in the one and lit in the other: no rounding of the sum.",
+            "rounding": { "cpu": 212, "gpu": 750552 } }
 }

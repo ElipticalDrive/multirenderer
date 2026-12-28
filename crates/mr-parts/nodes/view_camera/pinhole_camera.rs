@@ -79,7 +79,6 @@ pub fn node() -> Node {
             },
         ],
         code: vec![("wgsl", CODE.as_str()), ("scalar", concat!(module_path!(), "::{camera}"))],
-        loss: mr_core::Loss::Rounding(&[("cpu", 3), ("gpu", 7)]),
         ..Node::new(mr_core::instance_maker(new))
     }
 }

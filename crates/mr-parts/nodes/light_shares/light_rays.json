@@ -1,5 +1,14 @@
 {
   "does": "The share of a light by shadow rays towards places across its extent, cast where it is asked: those meeting nothing, or with transparency what the surfaces met let through.",
   "reference": "references/share_reference",
-  "procedure": "tests/checked"
+  "procedure": "tests/checked",
+  "loss": { "why": "Of a ray through surfaces the product in f32 of what each lets through, met behind one another by up to 4 steps: more the more surfaces it goes through, and fewer where what they let through is of no texture; where every surface stops a ray, as on a GPU, exact. One ray's product is averaged with no other's.",
+            "rounding": { "cpu": 4 },
+            "departs": [
+              { "without": "transparency", "rounding": { "cpu": 0, "gpu": 0 } },
+              { "without": "textures", "rounding": { "cpu": 2, "gpu": 0 } },
+              { "knob": "rays", "at": 1, "rounding": { "cpu": 5, "gpu": 0 } },
+              { "knob": "rays", "at": 16, "rounding": { "cpu": 4, "gpu": 0 } },
+              { "knob": "layers", "at": 1, "rounding": { "cpu": 0, "gpu": 0 } },
+              { "knob": "layers", "at": 64, "rounding": { "cpu": 6, "gpu": 0 } } ] }
 }

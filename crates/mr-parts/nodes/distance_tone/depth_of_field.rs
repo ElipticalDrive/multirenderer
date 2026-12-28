@@ -105,7 +105,6 @@ pub fn node() -> Node {
             ..FnDecl::new("blurred", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         code: vec![("wgsl", WGSL), ("scalar", ray_query::holdings_code!("blurred", "hits"))],
-        loss: mr_core::Loss::Rounding(&[("cpu", 0), ("gpu", 0)]),
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance {
                 focus: k.get("focus") as f32,

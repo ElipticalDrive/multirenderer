@@ -87,7 +87,6 @@ pub type NodeInstance = world_sight::NodeInstance<Coarse>;
 
 pub fn node() -> Node {
     Node {
-        loss: mr_core::Loss::Design,
         known: mr_core::known_maker(|| known::answers(&[("apart", "1")])),
         ..world_sight::node(
             vec![("scalar", concat!(module_path!(), "::{NodeInstance::look}"))],

@@ -118,7 +118,6 @@ pub fn technique() -> Node {
             },
         ],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{query}"))],
-        loss: triangles::LOSS,
         cases: mr_core::Cases {
             // Of triangles met at one distance the one whose computed t rounds lower is hit (of
             // equal ones the first listed).

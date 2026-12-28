@@ -124,7 +124,6 @@ pub fn node<S: Stepping>(
         // It visits exactly the cells of a walk stepping face by face, from outside the bounds
         // too; on a GPU, of faces met at once, the one the device's division rounds nearer.
         cases: Rules::stepping(),
-        loss: ray_query::DIVIDED,
         ..Node::new(mr_core::instance_maker(make))
     }
 }

@@ -1,5 +1,7 @@
 {
   "does": "What a coarse grid of the view's rays runs through up to what hides the rest (lossy: what lies between the rays is missed).",
   "reference": "references/sight_reference",
-  "procedure": "tests/checked"
+  "procedure": "tests/checked",
+  "loss": { "why": "What lies between two rays of the coarse grid and is met by neither is not said to be seen: at the defaults, a view 1080 pixels and 60 degrees high has its rays 9 cells from each other at 1000 cells, well within a box.",
+            "design": true }
 }

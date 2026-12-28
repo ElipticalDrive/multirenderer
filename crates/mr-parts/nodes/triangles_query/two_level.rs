@@ -187,19 +187,12 @@ pub fn query(instance: &NodeInstance) -> Query {
     Query { mesh: instance.mesh.query(), copies: instance.copies.clone() }
 }
 
-/// The rounding of a query over a mesh's copies, as [`triangles::LOSS`]: more than in place, a copy
-/// being up to four times as large. The largest seen, on a copy four times as large met 0.00005 cells
-/// from the ray's start, is 0.0000001 cells, a rounding step of the coordinates it is worked from:
-/// many of so short a distance's own, and the more the shorter it is, without limit. The triangles of a copy of no extent along an axis lie in one plane to
-/// within the rounding of their corners, so there rounding decides which of them is nearest.
-const LOSS: mr_core::Loss = mr_core::Loss::Rounding(&[("cpu", 27137), ("gpu", 33608)]);
-
 /// The node `doc` whose tree over the mesh `rule` builds.
 pub fn node(rule: Rule<Tree>) -> Node {
     let inputs = vec![triangles::port(In::triangles), instances::port(In::instances).optional()];
     let build = rule.build;
     let scalar = concat!(module_path!(), "::{query}");
-    trees::declared(inputs, (WGSL, scalar), rule.knobs, LOSS, move |k| Box::new(NodeInstance::new(build, k)))
+    trees::declared(inputs, (WGSL, scalar), rule.knobs, move |k| Box::new(NodeInstance::new(build, k)))
 }
 
 /// The same in WGSL. Bindings: 0 the triangles, ten words each (their stored form); 1 the

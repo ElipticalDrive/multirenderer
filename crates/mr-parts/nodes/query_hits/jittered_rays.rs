@@ -167,7 +167,6 @@ pub fn node() -> Node {
         ],
         code: vec![("scalar", ray_query::holdings_code!("hits", ["advance", "camera"], "hits", "query"))],
         cases: mr_core::Cases { keeps: vec![camera::AS_CAST], ..Default::default() },
-        loss: mr_core::Loss::Design,
         ..Node::new(mr_core::instance_maker(|k| {
             let grid = (k.get("grid") as u32).max(1);
             Box::new(NodeInstance { seed: k.get("seed") as u32, grid, tmax: camera_data::far(k), run: 0, held: ray_query::held_out(k, Out::hits) })

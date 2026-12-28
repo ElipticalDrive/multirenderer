@@ -97,22 +97,6 @@ pub fn node() -> Node {
         knobs: vec![knobs::occlusion_rays::occlusion_rays(4.0), knobs::occlusion_rays::reach(2.0), layers_knob(8.0)],
         functions: vec![sky_opennesses::function(vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", materials::kept_code!("openness"; []; [transparency]))],
-        // Of a ray through surfaces the product in f32 of what each lets through, and the mean of the
-        // rays' products: exact where every surface stops a ray, and the farther a ray goes, the more
-        // surfaces it meets.
-        loss: mr_core::Loss::RoundingAt(
-            &[("cpu", 2), ("gpu", 3)],
-            &[
-                (mr_core::Departs::Without("transparency"), &[("cpu", 0), ("gpu", 0)]),
-                (mr_core::Departs::Without("textures"), &[("cpu", 1), ("gpu", 2)]),
-                (mr_core::Departs::Knob("occlusion_rays", 1.0), &[("cpu", 3), ("gpu", 3)]),
-                (mr_core::Departs::Knob("occlusion_rays", 8.0), &[("cpu", 1), ("gpu", 3)]),
-                (mr_core::Departs::Knob("reach", 0.25), &[("cpu", 1), ("gpu", 1)]),
-                (mr_core::Departs::Knob("reach", 64.0), &[("cpu", 3), ("gpu", 3)]),
-                (mr_core::Departs::Knob("layers", 1.0), &[("cpu", 0), ("gpu", 0)]),
-                (mr_core::Departs::Knob("layers", 64.0), &[("cpu", 2), ("gpu", 3)]),
-            ],
-        ),
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance {
                 rays: (k.get("occlusion_rays") as u32).clamp(1, 8),

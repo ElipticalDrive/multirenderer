@@ -74,7 +74,7 @@ pub fn node<I: Items, T: Walk>(
     rule: Rule<T>,
 ) -> Node {
     let build = rule.build;
-    declared(vec![items], family, rule.knobs, I::LOSS, move |k| Box::new(instance::<I, T>(build, k)))
+    declared(vec![items], family, rule.knobs, move |k| Box::new(instance::<I, T>(build, k)))
 }
 
 /// The node made with the knobs `k` whose tree over items `I` `build` builds.
@@ -83,14 +83,12 @@ pub fn instance<I: Items, T: Walk>(build: fn(&[Corners], &mr_core::Knobs) -> T, 
 }
 
 /// The node `doc` reading `inputs` when they change and answering from what `make` then
-/// holds of them, with its code (its walk in WGSL, the path of its scalar query), its `knobs`
-/// and its `loss`: what every query through a
-/// tree declares.
+/// holds of them, with its code (its walk in WGSL, the path of its scalar query) and its
+/// `knobs`: what every query through a tree declares.
 pub fn declared(
     inputs: Vec<Port>,
     (wgsl, scalar): (&'static str, &'static str),
     knobs: Vec<KnobDecl>,
-    loss: mr_core::Loss,
     make: impl Fn(&mr_core::Knobs) -> Box<dyn DynInstance> + Send + Sync + 'static,
 ) -> Node {
     let reads = inputs.iter().map(|port| port.role().read(Access::AtAny)).collect();
@@ -121,7 +119,6 @@ pub fn declared(
                 .to_vec(),
             ..Default::default()
         },
-        loss,
         ..Node::new(mr_core::instance_maker(make))
     }
 }

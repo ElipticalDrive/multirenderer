@@ -1,5 +1,7 @@
 {
   "does": "The first hit along a camera ray through each pixel, moved inside it by a jitter drawn per run; with the camera whose rays they are.",
   "reference": "references/pixel_rays",
-  "procedure": "tests/checked"
+  "procedure": "tests/checked",
+  "loss": { "why": "A jittered ray is another ray than the one through the pixel's centre, its hit at another t, often in another cell at edges; only with `grid` odd and the middle sub-pixel drawn is an image exact.",
+            "design": true }
 }

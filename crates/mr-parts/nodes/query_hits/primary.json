@@ -1,5 +1,7 @@
 {
   "does": "The first hit along the camera's ray through each pixel.",
   "reference": "references/pixel_rays",
-  "procedure": "tests/checked"
+  "procedure": "tests/checked",
+  "loss": { "why": "More than casters meeting cells alone: over triangles the query's distance rounds further, and the hit's place with it.",
+            "rounding": { "gpu": 832 } }
 }

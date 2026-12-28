@@ -1,5 +1,15 @@
 {
   "does": "The shaded colour of what a bounce ray drawn per pixel and run meets, the sky where it meets nothing, with transparency seen through the surfaces letting light through.",
   "reference": "references/arriving_reference",
-  "procedure": "tests/checked"
+  "procedure": "tests/checked",
+  "loss": { "why": "Of a ray through surfaces the colours composited front to back in f32: exact where every surface stops a ray.",
+            "rounding": { "cpu": 2 },
+            "departs": [
+              { "without": "transparency", "rounding": { "cpu": 0 } },
+              { "without": "textures", "rounding": { "cpu": 3 } },
+              { "without": "fractional_coordinates", "rounding": { "cpu": 3 } },
+              { "knob": "reach", "at": 1, "rounding": { "cpu": 2 } },
+              { "knob": "reach", "at": 1024, "rounding": { "cpu": 3 } },
+              { "knob": "layers", "at": 1, "rounding": { "cpu": 1 } },
+              { "knob": "layers", "at": 64, "rounding": { "cpu": 2 } } ] }
 }

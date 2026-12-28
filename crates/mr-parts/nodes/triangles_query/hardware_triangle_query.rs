@@ -116,7 +116,6 @@ pub fn node() -> Node {
             },
         ],
         code: vec![("wgsl", WGSL)],
-        loss: triangles::LOSS,
         cases: mr_core::Cases {
             // The device states neither whose an edge is, nor which of equally near triangles it
             // keeps, nor whether it meets one the ray starts on.

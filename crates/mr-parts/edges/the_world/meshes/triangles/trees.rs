@@ -28,7 +28,6 @@ impl Meets for Value {
 }
 
 impl Items for Value {
-    const LOSS: mr_core::Loss = super::LOSS;
     fn corners(&self) -> Vec<Corners> {
         self.iter().map(|t| t.corners).collect()
     }

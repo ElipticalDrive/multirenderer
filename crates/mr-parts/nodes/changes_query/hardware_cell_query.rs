@@ -168,7 +168,6 @@ pub fn node() -> Node {
         // It meets cells as closed boxes by distances the device's division rounds, so a cell
         // only touched is hit or not, and of faces met at once any is crossed first.
         cases: ray_query::Rules::boxes(),
-        loss: ray_query::DIVIDED,
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance::default())))
     }
 }

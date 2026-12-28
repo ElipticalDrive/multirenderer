@@ -1,5 +1,7 @@
 {
   "does": "The nearest of a mesh's triangles along the ray, through a bounding volume hierarchy.",
   "reference": "references/triangle_walk",
-  "procedure": "tests/checked"
+  "procedure": "tests/checked",
+  "loss": { "why": "As a triangle query in place, and more, a copy of a mesh being up to four times as large. The largest seen, on such a copy met 0.00005 cells from the ray's start, is 0.0000001 cells, a rounding step of the coordinates it is worked from: many of so short a distance's own, and the more the shorter it is, without limit. The triangles of a copy of no extent along an axis lie in one plane to within the rounding of their corners, so there rounding decides which of them is nearest.",
+            "rounding": { "cpu": 27137, "gpu": 33608 } }
 }

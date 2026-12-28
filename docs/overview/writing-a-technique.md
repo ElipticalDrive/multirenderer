@@ -51,9 +51,6 @@ pub fn node() -> Node {
         knobs: vec![outline::strength(1.0)],
         functions: vec![field::window::function("outlined", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{outlined}"))],
-        // Rounding: the measure of a strong edge is a sum in another order than the reference's,
-        // its rounding scaled by the pixel: 40 steps seen on the CPU and llvmpipe, 44 on NVIDIA.
-        loss: mr_core::Loss::Rounding(&[("cpu", 40), ("gpu", 44)]),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { strength: k.get("strength").clamp(0.0, 1.0) as f32 })),
         )
@@ -66,7 +63,9 @@ and in the JSON:
 ```json
 {
   "does": "Dark outlines: each pixel darkened by strength times its Sobel measure |gx| + |gy| of the lumas, at most 1.",
-  "reference": "references/sobel_reference"
+  "reference": "references/sobel_reference",
+  "loss": { "why": "The measure of a strong edge is a sum in another order than the reference's, its rounding scaled by the pixel: 40 steps seen on the CPU and llvmpipe, 44 on NVIDIA.",
+            "rounding": { "cpu": 40, "gpu": 44 } }
 }
 ```
 

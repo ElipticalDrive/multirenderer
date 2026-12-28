@@ -122,7 +122,6 @@ pub fn node() -> Node {
         functions: vec![crate::nodes::resampled::function("mean", vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{NodeInstance::mean}"))],
         cases: mr_core::Cases { own: vec![crate::nodes::resampled::sizes("scalar")], ..Default::default() },
-        loss: mr_core::Loss::Rounding(&[("cpu", 13), ("gpu", 13)]),
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
     }
 }

@@ -101,7 +101,7 @@ fn fits(v: &Value, kind: &str) -> bool {
         "a number" => v.is_number(),
         "true" => *v == Value::Bool(true),
         "texts by name" => by_name(|v| fits(v, "a text")),
-        "whole numbers by name" => by_name(Value::is_u64),
+        "whole numbers by device" => by_name(Value::is_u64),
         _ => panic!("build/layout.json: no kind {kind:?}"),
     }
 }
@@ -140,6 +140,10 @@ fn keys(says: &Map<String, Value>, of: &str, wrong: &mut Vec<String>, led: &mut 
             }
         } else if !fits(v, kind) {
             wrong.push(not);
+        } else if kind == "whole numbers by device" {
+            let all = texts(&LAYOUT["one of"]["device"]);
+            let other = v.as_object().into_iter().flatten().map(|(name, _)| name.as_str()).filter(|name| !all.contains(name));
+            wrong.extend(other.map(|name| said("device", &[("key", key), ("name", name), ("all", &joined(&all))])));
         } else if let (Some(path), Some(_)) = (v.as_str(), LAYOUT["leads to"].get(key)) {
             led.push((key.into(), path.into()));
         }
@@ -374,8 +378,8 @@ pub fn module(read: &Read, ty: &str, library: &str) -> String {
             writeln!(text, "{}pub mod {};", place(&f.code), f.name).unwrap();
             writeln!(text, "/// The declaration of the node `{}`: its code's, with what its JSON says.", f.name).unwrap();
             let is = format!("is: Some(std::any::TypeId::of::<{is}<'static>>())");
-            let (name, facts, loses) = (&f.name, facts(read, f, library), f.says.contains_key("loss"));
-            writeln!(text, "pub fn {name}() -> mr_core::Node {{\n    mr_core::Node {{ {is}, {facts}..mr_core::unsaid({name}::node(), {loses}) }}\n}}").unwrap();
+            let (name, facts) = (&f.name, facts(read, f, library));
+            writeln!(text, "pub fn {name}() -> mr_core::Node {{\n    mr_core::Node {{ {is}, {facts}..mr_core::unsaid({name}::node()) }}\n}}").unwrap();
         }
         if !within.is_empty() {
             text.push_str("}\n");

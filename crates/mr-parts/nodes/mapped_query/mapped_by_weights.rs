@@ -182,9 +182,6 @@ pub fn node() -> Node {
         own: mapped_query::own(),
         functions: vec![mapped_query::function(vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", crate::featured::featured_code!("cast"; [mesh_textures]))],
-        // On the CPU the place's sum in f32 alone. On a GPU the query it asks rounds there too: the
-        // distance by 2931 steps seen on NVIDIA, the place following its weights by 730.
-        loss: mr_core::Loss::Rounding(&[("cpu", 10), ("gpu", 2931)]),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { features: mr_core::made_with::<holds::Features>(k), textured: mapped_query::holds_corners(k) })),
         )

@@ -149,12 +149,6 @@ pub fn node() -> Node {
         knobs: vec![lit_steps::steps(8.0)],
         functions: vec![medium_stretches::function(vec!["scalar", "wgsl"], lit())],
         code: vec![("wgsl", WGSL), ("scalar", crate::featured::featured_code!("stretch"; [coloured_shadows, light_textures, lighting]))],
-        // Of the light kept: 0 on a GPU for a number below 2^-126, where the steps of f32
-        // are 2^-149, so 750552 of them is less than 2^-129. The whole stretch's depth says it, no part of it: the
-        // same at every number of parts. The light added is within 117 steps at each. Only a part whose
-        // middle lies a rounding step from the reference's across the edge of a shadow could differ
-        // by more, being dark in the one and lit in the other: no rounding of the sum.
-        loss: mr_core::Loss::Rounding(&[("cpu", 212), ("gpu", 750552)]),
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance { steps: medium_stretches::steps(k), faintest: lights::faintest(k), features: mr_core::made_with::<holds::Features>(k) })
         }))
