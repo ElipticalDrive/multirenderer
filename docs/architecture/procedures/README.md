@@ -15,7 +15,7 @@ touched among them. Where an action has a check beside it, its page says so.
 | [Adding a node type](add-node-type.md) | a job no node type covers |
 | [Adding an edge type](add-edge-type.md) | a value no edge type carries |
 | [Adding an API](add-api.md) | a language or library that nodes have code for |
-| [Adding a world](add-world.md) | a scene the pipeline feeds a renderer |
+| [Adding a world](add-world.md) | a scene, made by a node inside a pipeline |
 | [Adding a feature](add-feature.md) | a property of the picture that a view can ask for |
 | [Adding a knob](add-knob.md) | a number a person or a pipeline may set |
 | [Adding a pipeline](add-pipeline.md) | a shipped renderer; a pipeline kept as source |

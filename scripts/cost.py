@@ -3,7 +3,7 @@
 
   scripts/cost.py [BASE [HEAD]] [--build] [--no-record]
 
-Parts (of crates/mr-parts/: directories of edges, apis and worlds holding mod.rs, node types,
+Parts (of crates/mr-parts/: directories of edges and apis holding mod.rs, node types,
 directories of nodes holding contract.rs, and nodes, each a JSON of its type's directory) added
 from BASE to HEAD (BASE: the commit of the last row of records/cost.tsv, else the last tag, else
 the root; said). A table gives per added part: lines of its own files (a node type's: but its nodes'), lines outside them naming
@@ -37,11 +37,11 @@ import layout
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FILE = ROOT / "records" / "cost.tsv"
 PARTS = "crates/mr-parts"
-KINDS = ("nodes", "edges", "apis", "worlds")
+KINDS = ("nodes", "edges", "apis")
 # Where a part of each kind is told by.
 TOLD = [("node type", re.compile(r"nodes/(\w+)/contract\.rs")),
         ("node", re.compile(r"nodes/\w+/(?:(?:references|generators|probes)/)?(\w+)\.json")),
-        *((k, re.compile(rf"{k}/(\w+)/mod\.rs")) for k in ("edges", "apis", "worlds"))]
+        *((k, re.compile(rf"{k}/(\w+)/mod\.rs")) for k in ("edges", "apis"))]
 STATIC, NOISE = 1.10, 1.30  # a counted cost is said to grow past 10 %, a time or memory past 30 %
 COLUMNS = ("date commit parts added in_per out_per rec_lines_per rec_bytes_per tests_per lib_lines "
            "rec_lines gen_bytes build_s rss_mb check_s other_out_per other_lines_per keys_per "

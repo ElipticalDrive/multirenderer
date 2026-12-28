@@ -88,7 +88,7 @@ fn world_files() -> Vec<(&'static str, Made)> {
 }
 
 fn folder() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("worlds/textured/pictures")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("nodes/world_source/generators/textured/pictures")
 }
 
 #[test]

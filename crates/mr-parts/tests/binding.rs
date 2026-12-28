@@ -168,7 +168,6 @@ fn a_node_type_is_named_by_its_nodes_alone() {
         ("nodes/kind_a/generators/makes.json", "{}\n"),
         ("nodes/kind_a/references/plain.rs", "pub fn plain() { crate::nodes::kind_a::generators::makes::made() }\n"),
         ("nodes/kind_a/references/plain.json", "{}\n"),
-        ("worlds/other/mod.rs", "fn f() { crate::nodes::kind_a::generators::makes::made() }\n"),
         ("nodes/kind_a/reaches.rs", "use super::references::plain::plain;\n"),
         ("nodes/kind_a/reaches.json", "{}\n"),
         ("edges/lists/mod.rs", "const G: &[&str] = &[\"makes\", \"plain\"];\n"),
@@ -182,7 +181,6 @@ fn a_node_type_is_named_by_its_nodes_alone() {
     let named = |f: &str, what: &str| format!("crates/mr-parts/{f} names {what}");
     assert_eq!(v, [
         named("edges/lists/mod.rs", "node/plain"), named("nodes/kind_a/reaches.rs", "node/plain"), named("nodes/kind_b/of_b.rs", "nodes/kind_a"),
-        named("worlds/other/mod.rs", "node/makes"), named("worlds/other/mod.rs", "nodes/kind_a"),
     ]);
 }
 
@@ -321,7 +319,7 @@ fn ports_numbered_in(dir: &Path) -> Vec<String> {
 #[test]
 fn no_number_names_an_input_or_an_output() {
     let of = |dir: &str| ports_numbered_in(&root().join(PARTS).join(dir));
-    let numbered = ["nodes", "edges", "worlds", "src"].map(of).concat();
+    let numbered = ["nodes", "edges", "src"].map(of).concat();
     assert!(numbered.is_empty(), "an input or an output named by a number, not by its role:\n{}", numbered.join("\n"));
     // Caught when named so, in each fact and each call; not in a comment, nor where a role names it.
     let planted = Scratch::new("binding-numbered");

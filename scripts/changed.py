@@ -41,7 +41,7 @@ FALLBACK = ["clippy", "test", "units", "binding"]
 SCORED = ("crates/mr-core/", "crates/mr-testing/",
           *(f"crates/mr-parts/{d}/" for d in ("src", "edges", "nodes", "apis", "build")))
 # Where the library's other kinds of thing lie, whose contracts have tables; `src`: what they share.
-KEPT = re.compile(r"^crates/mr-parts/(nodes|edges|apis|worlds|pipelines|src)/")
+KEPT = re.compile(r"^crates/mr-parts/(nodes|edges|apis|pipelines|src)/")
 # A node type's directory, what lies in it no node's own (`owner`), or an edge type's.
 TYPE = re.compile(r"^crates/mr-parts/(nodes|edges)/([a-z][a-z0-9_]*)/")
 TEST_FILE = re.compile(r"^(?:crates/[^/]+/)?tests/([^/]+)\.rs$")
@@ -248,7 +248,6 @@ def self_check():
         (["crates/mr-parts/apis/wgsl/mod.rs"], ("fallback", scored, [], [])),
         (["crates/mr-parts/pipelines/spine.rs"], ("fallback", FALLBACK, [], [])),
         # What holds the contract of its kind.
-        (["crates/mr-parts/worlds/plain/mod.rs"], ("fallback", [*FALLBACK, "tables", "worlds"], [], [])),
         (["graphs/plain.rs"], ("fallback", [*FALLBACK, "graphs"], [], [])),
         (["crates/mr-editor/src/doc.rs"], ("fallback", FALLBACK, [], [])),
         (["crates/mr-parts/tests/spine.rs"], ("fallback", [*FALLBACK, "spine"], [], [])),
@@ -263,7 +262,7 @@ def self_check():
         ([], ("none", [], [], [])),
     ]
     bad, tried = [], len(cases)
-    holding = lambda where, new=False: {"worlds": ["tables", "worlds"], "src": ["tables"]}.get(where, ())
+    holding = lambda where, new=False: {"src": ["tables"]}.get(where, ())
     for ps, want, *other in cases:
         got = choose(ps, lambda n: n != "gone",
                      lambda n: ["crates/mr-parts/tests/spine.rs", "pipelines/x.rs"] if n == "named" else [],

@@ -1,13 +1,14 @@
 //! Finds the library parts: every directory under `nodes/` is a node type, declared by its
 //! `contract.rs` (`pub fn node_type() -> mr_core::NodeType`), and holds its nodes, each a file or a
 //! directory with a JSON beside it, where it lies saying what it is (`build/nodes.rs`); every
-//! directory under `edges/`, `apis/` and `worlds/` with a `mod.rs` is one, named by its directory.
+//! directory under `edges/` and `apis/` with a `mod.rs` is one, named by its directory.
 //! Adding a part is adding its files; no other file lists it. A node's code has `pub fn node() ->
 //! mr_core::Node`, and it is a Rust value in its type's enum (`src/parts.rs`); an edge type's
 //! `pub fn edge_type() -> crate::EdgeType`; an API's
 //! has `pub fn api() -> mr_core::ApiDecl` and `pub fn painting() ->
-//! Option<crate::paint::Painting>`; a world's `pub fn world() ->
-//! crate::World` (worlds are the pipeline's, not the library's: not in `PARTS`). Each is called by
+//! Option<crate::paint::Painting>`; a node making a world may have
+//! `pub fn world() -> crate::World` beside, which can be handed in from outside too (no part: not in
+//! `PARTS`). Each is called by
 //! the code written here, so one missing or not `pub` does not build. Beside the parts, every
 //! `pipelines/<name>.rs` is a renderer written as a pipeline's code:
 //! a module whose struct `Renderer` builds it (`mr_core::pipeline::Build`).
@@ -40,7 +41,7 @@ fn main() {
         let at = kinds.iter().position(|k| *k == kind).unwrap();
         (at, name.to_string(), format!("    mr_core::LibraryPart {{ name: {name:?}, kind: mr_core::LibraryPartKind::{kind} }},\n"))
     };
-    let dirs = ["edges", "nodes", "apis", "worlds"];
+    let dirs = ["edges", "nodes", "apis"];
     for dir in dirs {
         writeln!(code, "pub mod {dir} {{").unwrap();
         writeln!(linked, "mod {dir} {{").unwrap();
@@ -66,6 +67,10 @@ fn main() {
                 for f in laid.listed(Some(&name)) {
                     writeln!(nodes, "            ({:?}, mr_core::node_maker(nodes::{})),", f.name, nodes::declared(f)).unwrap();
                     list.push(part(&f.name, "Node"));
+                    // The node making a world gives it to be handed in too.
+                    if fs::read_to_string(&f.code).is_ok_and(|text| text.contains("\npub fn world() -> crate::World")) {
+                        writeln!(worlds, "    all.push(({0:?}, nodes::{name}::{1}::{0}::world()));", f.name, f.place).unwrap();
+                    }
                 }
                 continue;
             }
@@ -77,7 +82,6 @@ fn main() {
             let path = base.join(&name).join("mod.rs").display().to_string();
             writeln!(code, "    #[path = {path:?}]\n    pub mod {name};").unwrap();
             match dir {
-                "worlds" => writeln!(worlds, "    all.push(({name:?}, worlds::{name}::world()));").unwrap(),
                 "apis" => {
                     writeln!(apis, "            ({name:?}, apis::{name}::api()),").unwrap();
                     writeln!(paintings, "        ({name:?}, apis::{name}::painting()),").unwrap();

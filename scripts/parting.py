@@ -11,8 +11,8 @@ a line between two parts the wrong way.
 The parts: D what defines a node, an edge type and an API; S the objects a pipeline's source describes
 it with; L the library's nodes, edge types, APIs and the code they share; B the builder (compiler,
 scheduler); P the pipelines, and the library's nodes as their sources place and wire them; T test code
-(judges, test values, checks); H the host and the editor; W the worlds; X the roots of mr-parts, not
-sorted yet. What a part may name: `ALLOWED`.
+(judges, test values, checks); H the host and the editor; X the roots of mr-parts, not sorted yet. What
+a part may name: `ALLOWED`.
 
 What crosses a line is counted by what is named, not by how many files name it: one more node using
 what others use already changes no count. It sees paths written out, followed through re-exports to
@@ -25,7 +25,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ALLOWED = {"D": "D", "S": "DS", "L": "DL", "B": "DSB", "P": "DSLBW", "W": "DLW", "T": "DSLBPTHWX", "H": "DSLBPTHWX"}
+ALLOWED = {"D": "D", "S": "DS", "L": "DL", "B": "DSB", "P": "DSLB", "T": "DSLBPTHX", "H": "DSLBPTHX"}
 
 # How many things one part names of another it may not, per line; a line not here has none. They only fall.
 RECORDED = {
@@ -33,7 +33,6 @@ RECORDED = {
     "L->B": 4,
     "L->H": 24,
     "L->X": 12,
-    "W->X": 3,
 }
 
 CORE_D = {"model", "math", "choice", "backend", "wire"}
@@ -63,9 +62,9 @@ def part_of(rel):
             return "D"
         return "T" if top in CORE_T else "H" if top in CORE_H else "B" if top != "lib" else "X"
     top = rel[1]
-    if top in ("nodes", "edges", "apis", "worlds"):
+    if top in ("nodes", "edges", "apis"):
         checks = name in TEST_NAMES or "probes" in rel[2:-1] or top == "nodes" and len(rel) == 3
-        return "T" if checks else "W" if top == "worlds" else "L"
+        return "T" if checks else "L"
     if top == "pipelines":
         return "P"
     if top == "src":
@@ -195,7 +194,7 @@ def crossings(planted=None):
             elif p[0] == "crate" and len(p) > 1:
                 if p[1] in shared:
                     note(f, shared[p[1]], p[2] if len(p) > 2 else "(module)")
-                elif p[1] not in ("nodes", "edges", "apis", "worlds", "pipelines"):
+                elif p[1] not in ("nodes", "edges", "apis", "pipelines"):
                     note(f, parts / "src/lib.rs", p[1])
     return found
 

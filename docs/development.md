@@ -39,7 +39,6 @@ sizes and the lines.
 - `crates/mr-parts/pipelines/` (flat): the shipped renderers, Rust programs, one file each, known
   by that name.
 - `crates/mr-parts/tests/` (flat): the library's tests, a file per rule they hold.
-- `crates/mr-parts/worlds/` (flat): one directory per world.
 - `crates/mr-seeded/`: the seeded sequence the crates' tests draw their made inputs from.
 - `crates/mr-testing/`: what checks the library: found by its `build.rs` beside each node and edge type
   (known answers, cases of a node's own, what feeds a type, probes), and what the crates' tests share.

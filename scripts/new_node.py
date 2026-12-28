@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """A new part to be written in place: a node's skeleton from its type, roles and edge types, or a copy of
-an existing part (a node, a node type, a world or a program) to rewrite.
+an existing part (a node, a world's among them, a node type or a program) to rewrite.
 
   scripts/new_node.py NAME --type TYPE [--takes ROLE[:EDGE][?] ..] [--gives ROLE[:EDGE] ..]
                            [--reference NODE | --untested] [--apis scalar,wgsl] [--new] [--dry-run]
   scripts/new_node.py NAME --like PATTERN [--dry-run]       a node
-  scripts/new_node.py NAME --like KIND/PATTERN [--dry-run]  KIND: nodes (a node type), worlds or pipelines
+  scripts/new_node.py NAME --like KIND/PATTERN [--dry-run]  KIND: nodes (a node type) or pipelines
   scripts/new_node.py --self-check [build]                  see below
 
 `--type` (scripts/skeleton.py) writes a node of TYPE: what its contract says every node takes and gives,
@@ -53,9 +53,9 @@ import skeleton
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PARTS = ROOT / "crates/mr-parts"
-KINDS = ("nodes", "edges", "apis", "worlds")
+KINDS = ("nodes", "edges", "apis")
 # What is copied, by its procedure.
-PAGES = {"node": "add-node", "nodes": "add-node-type", "worlds": "add-world", "pipelines": "add-pipeline"}
+PAGES = {"node": "add-node", "nodes": "add-node-type", "pipelines": "add-pipeline"}
 
 # What a generator of a node type shares with a node of it: the node is a call of the declaration, and so is
 # the generator, below it.

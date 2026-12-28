@@ -15,14 +15,14 @@ mod nodes;
 fn main() {
     let crates = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("..");
     let (root, core) = (crates.join("mr-parts"), crates.join("mr-core/src"));
-    for dir in ["nodes", "edges", "apis", "worlds", "src", "pipelines", "build"].map(|d| root.join(d)).iter().chain([&core]) {
+    for dir in ["nodes", "edges", "apis", "src", "pipelines", "build"].map(|d| root.join(d)).iter().chain([&core]) {
         println!("cargo::rerun-if-changed={}", dir.display());
     }
     let laid = nodes::Read::of(&root, None);
     nodes::held(&laid);
     let mut text = nodes::checking(&laid, &root, "mr_parts");
     writeln!(text, "/// Every procedure a node may name, by its path.\npub const PROCEDURES: &[Procedure] = &[\n{}];", laid.procedures()).unwrap();
-    let parts = code::Parts::with_probes(&root, &["edges", "nodes", "apis", "worlds"], &core);
+    let parts = code::Parts::with_probes(&root, &["edges", "nodes", "apis"], &core);
     text += &code::written_nodes(&parts, &[]);
     let out = env::var("OUT_DIR").unwrap();
     fs::write(Path::new(&out).join("checking.rs"), text).unwrap();

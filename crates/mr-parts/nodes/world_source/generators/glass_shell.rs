@@ -81,6 +81,14 @@ const SETTINGS: &[KnobDecl] = &[
     setting::seed(0.0, "which edits"),
 ];
 
+/// The settings that shape it as it stands.
+const OWN: &[&str] = &["size", "sun_size"];
+
+/// It made inside a pipeline, standing as it was made.
+pub fn node() -> mr_core::Node {
+    crate::nodes::world_source::made(world(), OWN)
+}
+
 /// The solid cube in its shell of panes as a world the pipeline feeds input nodes with.
 pub fn world() -> crate::World {
     crate::edges::the_world::world::<Shape>(

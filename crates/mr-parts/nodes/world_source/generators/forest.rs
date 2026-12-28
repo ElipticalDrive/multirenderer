@@ -22,9 +22,6 @@ use crate::edges::{
     the_world::volume::{self, Edited, Seeded, Change},
 };
 
-#[cfg(test)]
-mod tests;
-
 /// The share `h`'s low 16 bits stand for, in [0, 1).
 fn share(h: u32) -> f64 {
     f64::from(h & 0xffff) / 65536.0
@@ -194,6 +191,14 @@ const SETTINGS: &[KnobDecl] = &[
     setting::seed(0.0, "the ground's waves, where the trees stand, their heights, their leaves and which edits"),
 ];
 
+/// The settings that shape it as it stands.
+const OWN: &[&str] = &["extent", "trees", "low", "high", "canopy", "leaves", "seed", "sun_size"];
+
+/// It made inside a pipeline, standing as it was made.
+pub fn node() -> mr_core::Node {
+    crate::nodes::world_source::made(world(), OWN)
+}
+
 /// The forest as a world the pipeline feeds input nodes with.
 pub fn world() -> crate::World {
     crate::edges::the_world::world::<Shape>(
@@ -208,3 +213,7 @@ impl crate::edges::the_world::Own for Shape {
         &[("extent", 24.0), ("trees", 4.0), ("high", 12.0), ("canopy", 2.0)];
     const VOLUME: Option<crate::NewFeed> = Some(volume::feed::<Edited<Shape>>);
 }
+
+#[cfg(test)]
+#[path = "../tests/forest.rs"]
+mod tests;

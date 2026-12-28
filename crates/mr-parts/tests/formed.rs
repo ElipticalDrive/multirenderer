@@ -201,7 +201,7 @@ const BY_HAND: usize = 9;
 
 #[test]
 fn the_stand_alone_forms_written_by_hand_only_become_fewer() {
-    let files = own_code(&["nodes", "src", "edges", "apis", "worlds"]);
+    let files = own_code(&["nodes", "src", "edges", "apis"]);
     let count: usize = files.iter().map(|f| std::fs::read_to_string(f).expect("read").lines().filter(|l| by_hand(l)).count()).sum();
     assert!(count <= BY_HAND, "{count} stand-alone forms are written by hand, {BY_HAND} before: a function is written in one of the two forms");
     assert_eq!(count, BY_HAND, "fewer are written by hand: lower `BY_HAND` to {count}");

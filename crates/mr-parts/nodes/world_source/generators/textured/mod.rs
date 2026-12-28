@@ -21,9 +21,6 @@ use crate::edges::{
     the_world::volume::{self, Change, Edited, Seeded},
 };
 
-#[cfg(test)]
-mod tests;
-
 /// The row's shape, from the settings' values.
 #[derive(Clone, Copy, Debug)]
 struct Shape {
@@ -97,6 +94,14 @@ const SETTINGS: &[KnobDecl] = &[
     setting::seed(0.0, "which edits"),
 ];
 
+/// The settings that shape it as it stands.
+const OWN: &[&str] = &["size", "sun_size"];
+
+/// It made inside a pipeline, standing as it was made.
+pub fn node() -> mr_core::Node {
+    crate::nodes::world_source::made(world(), OWN)
+}
+
 /// The row of textured blocks as a world the pipeline feeds input nodes with.
 pub fn world() -> crate::World {
     crate::edges::the_world::world::<Shape>(
@@ -110,3 +115,7 @@ impl crate::edges::the_world::Own for Shape {
     const VOLUME: Option<crate::NewFeed> = Some(volume::feed::<Edited<Shape>>);
     const PICTURES: Option<crate::NewFeed> = Some(pictures::feed::<Shape>);
 }
+
+#[cfg(test)]
+#[path = "../../tests/textured.rs"]
+mod tests;

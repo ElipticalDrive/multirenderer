@@ -285,11 +285,10 @@ pub struct ViewNumber {
 /// jumped from them.
 pub type Tell = fn(&mut [u32], &[Vec<u32>], u32, usize, bool);
 
-/// A world the pipeline's code feeds input nodes with, value by value, as the pipeline's code
-/// around a pipeline does (a pipeline makes no world of its own): one value of one type (its
-/// changes, how it ideally looks), all from one set of settings, given as its members' values. Each
-/// is a part under
-/// `worlds/` (`pub fn world()` in its `mod.rs`), found by the members it feeds.
+/// A world: one value of one type (its changes, how it ideally looks), all from one set of
+/// settings, given as its members' values. A node of the type `world_source` makes it inside a
+/// pipeline, and the code around a pipeline may feed input nodes with it, value by value: each is
+/// `pub fn world()` beside the node making it, found by the members it feeds.
 #[derive(Clone)]
 pub struct World {
     pub doc: &'static str,

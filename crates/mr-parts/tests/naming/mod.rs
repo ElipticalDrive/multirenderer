@@ -1,7 +1,7 @@
 //! The naming rule of the binding tests, shared by `binding.rs` (over the whole tree) and
 //! `node.rs` (for one part): code outside a part's directory never names it (an edge type
-//! may be named by nodes, node types, worlds and renderers' sources, an API by nodes and edge
-//! types, a world by nodes, which make it inside a pipeline, a node type by renderers' sources and
+//! may be named by nodes, node types and renderers' sources, an API by nodes and edge
+//! types, a node type by renderers' sources and
 //! by what lies in its directory, its nodes, and a generator by the edge types and elements, which list the generators making their values, and by
 //! nodes, which may share its code).
 //! "Names" means, in code (comments and text for people left out, see [`code_of`]): the string
@@ -55,7 +55,7 @@ pub fn root() -> PathBuf {
 
 /// A part as its files say it.
 pub struct Part {
-    /// What it is: `edges`, `apis`, `worlds`, a node type (`nodes`) or a `node`.
+    /// What it is: `edges`, `apis`, a node type (`nodes`) or a `node`.
     pub kind: &'static str,
     pub name: String,
     /// Its directory, or the path of its files without their ending (a node of one file).
@@ -285,9 +285,8 @@ pub fn violations_of(root: &Path, only: Option<(&str, &str)>) -> Vec<String> {
             let user = match part.kind {
                 // What feeds an edge type where it is checked is the checks' code: it says the types of
                 // the values fed, which may be another's of values of its own.
-                "edges" => under("nodes") || under("worlds") || source || under("edges") && file.ends_with("fed.rs"),
+                "edges" => under("nodes") || source || under("edges") && file.ends_with("fed.rs"),
                 "apis" => under("nodes") || under("edges"),
-                "worlds" => under("nodes"),
                 "nodes" => source,
                 // An element listing its generators may be the library's own (`src/`).
                 NODE if part.place() == "generators" => under("edges") || under("nodes") || under("src"),

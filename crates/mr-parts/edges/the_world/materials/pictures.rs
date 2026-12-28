@@ -559,7 +559,7 @@ pub fn file(name: &str, bytes: &[u8]) -> Picture {
 }
 
 /// `picture_file!("NAME")`: the picture of the PNG file `NAME` in the folder `pictures/` beside
-/// the world's `mod.rs` naming it ([`file`]); the file's bytes are part of the compiled world,
+/// the world's node's `mod.rs` naming it ([`file`]); the file's bytes are part of the compiled world,
 /// decoded when the world makes its pictures, so a world reads nothing when it runs.
 macro_rules! picture_file {
     ($name:literal) => {
