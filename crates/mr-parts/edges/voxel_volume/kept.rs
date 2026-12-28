@@ -80,16 +80,18 @@ impl Asked {
         given
     }
 
-    /// Of each box wanted, where its cells lie in more than one cube of the unit, the first of these:
-    /// such a box is not given. `first` finds the first cube of a box with a cell no passed box holds
-    /// ([`Layout::first`]).
+    /// Where the cells of the box `of` not held yet lie in more than one cube of the unit, the first of
+    /// these: such a box, wanted, is not given. `first` finds the first cube of a box with a cell no
+    /// passed box holds ([`Layout::first`]).
+    pub fn lies(&self, of: Cuboid, first: impl Fn(Cuboid, &dyn Fn(Cuboid) -> bool) -> Option<Cuboid>) -> Option<Cuboid> {
+        self.unit?;
+        let one = first(of, &|b| covered(b, &self.held))?;
+        first(of, &|b| covered(b, self.held.iter().chain([&one]))).map(|_| one)
+    }
+
+    /// Of each box wanted that is not given, where its first cells lie ([`Asked::lies`]).
     pub fn left(&self, first: impl Fn(Cuboid, &dyn Fn(Cuboid) -> bool) -> Option<Cuboid>) -> Vec<Option<Cuboid>> {
-        let cube = |&b: &Cuboid| {
-            self.unit?;
-            let one = first(b, &|of| covered(of, &self.held))?;
-            first(b, &|of| covered(of, self.held.iter().chain([&one]))).map(|_| one)
-        };
-        self.wanted.iter().map(cube).collect()
+        self.wanted.iter().map(|&b| self.lies(b, &first)).collect()
     }
 
     /// Where the first cells lie that nothing is said of, `first` as [`Asked::left`] takes it; none

@@ -208,6 +208,17 @@ impl Provider for Partial {
             (true, true) => Answer::Cells(within(&s.cells, std::slice::from_ref(asked)).into_iter().map(Change::from).collect()),
         }
     }
+    fn first(&self, (lo, hi): Cuboid, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+        let s = self.0.lock().unwrap();
+        let of_it = s.cells.keys().filter(|&&c| s.ready && wish(lo, hi, 0.0).holds(c) && !known((c, c.map(|v| v + 1))));
+        of_it.map(|&c| cube(c, side)).min_by_key(|&([x, y, z], _)| [z, y, x])
+    }
+}
+
+/// The aligned cube of `side` cells a side `cell` lies in.
+fn cube(cell: [i32; 3], side: i32) -> Cuboid {
+    let lo = cell.map(|v| v.div_euclid(side) * side);
+    (lo, lo.map(|v| v + side))
 }
 
 /// The cells of a cube of 12 a side from (-6, -6, -6) that `full` tells, each of a material of its
@@ -560,6 +571,63 @@ fn a_world_says_where_its_next_cells_lie() {
     for (k, (unit, entries, then)) in steps.into_iter().enumerate() {
         kept.hear(&feeder.given(false, asked(k as u32 + 2, unit, entries)));
         assert_eq!(said(&kept), then, "step {k}");
+    }
+}
+
+/// By a unit a box is given only where its cells lie in one aligned cube of it, whichever provider
+/// has them; of another it is said where the first lie, the box wanted up to there is given, and then
+/// the rest. Nothing of it is on its way meanwhile. By no unit, and by one larger than the box, it is
+/// given as it is asked, or cannot be where no provider has all of it.
+#[test]
+fn a_box_over_two_cubes_of_the_unit_says_where_its_first_cells_lie() {
+    let (low, high) = ([1, 1, 1], [5, 2, 1]);
+    let (both, first, rest): (Cuboid, _, _) = (([0; 3], [8, 4, 4]), ([0; 3], [4, 4, 4]), ([4, 0, 0], [8, 4, 4]));
+    // The provider asked first has the first cells, or the second one; or it has all.
+    for (nearer, farther) in [(vec![low], vec![high]), (vec![high], vec![low]), (vec![low, high], vec![])] {
+        let whole = nearer.len() == 2;
+        let store = |of: &[[i32; 3]]| Arc::new(Mutex::new(Store { cells: of.iter().map(|&c| (c, 7)).collect(), ready: true, ..Store::default() }));
+        // Each has the boxes on its own cells' side of the plane between the cubes.
+        let side = |of: &[[i32; 3]]| -> fn(&Entry) -> bool {
+            match of {
+                [one] if one[0] < 4 => |e| e.hi[0] <= 4,
+                [_] => |e| e.lo[0] >= 4,
+                [_, ..] => |_| true,
+                [] => |_| false,
+            }
+        };
+        let of = |cells: &[[i32; 3]]| Box::new(Partial(store(cells), side(cells))) as Box<dyn Provider>;
+        let mut parted = Parted::of(vec![of(&nearer), of(&farther)], Clock::default());
+        parted.in_parts(true);
+        let (mut held, mut number) = (Held::new(), 0);
+        let mut asked = |unit, wanted: Cuboid, has: &[Cuboid]| {
+            number += 1;
+            let entry = |mark| move |&(lo, hi): &Cuboid| Entry { mark, ..wish(lo, hi, 0.0) };
+            let entries = has.iter().map(entry(Mark::Held)).chain([entry(Mark::Wanted)(&wanted)]).collect();
+            let hints = world_state::Hints { unit, ..world_state::Hints::default() };
+            parted.wanted(&State { serial: number, hints, entries, ..State::default() }.words());
+            taken(&mut held, &parted.next(false));
+            let told = world_state::collect(parted.told()).state().expect("a state");
+            let places = |mark| marked(&told, mark).iter().map(place).collect::<Vec<_>>();
+            let cells: Vec<[i32; 3]> = held.keys().copied().collect();
+            assert!(parted.settled(), "nothing is on its way");
+            (places(Mark::Given), places(Mark::Held), places(Mark::CannotEver), cells)
+        };
+        let what = format!("{nearer:?} before {farther:?}");
+        assert_eq!(asked(4, both, &[]), (vec![], vec![first], vec![], vec![]), "{what}: over two cubes");
+        assert_eq!(asked(4, first, &[]), (vec![first], vec![rest], vec![], vec![low]), "{what}: up to the first");
+        assert_eq!(asked(4, rest, &[first]), (vec![first, rest], vec![], vec![], vec![low, high]), "{what}: the rest");
+        let mut parted = Parted::of(vec![of(&nearer), of(&farther)], Clock::default());
+        parted.in_parts(true);
+        for unit in [0, 16] {
+            let hints = world_state::Hints { unit, ..world_state::Hints::default() };
+            parted.wanted(&State { serial: 1, hints, entries: vec![wish(both.0, both.1, 0.0)], ..State::default() }.words());
+            let cells = parted.next(false).len() / Change::WORDS;
+            let told = world_state::collect(parted.told()).state().expect("a state");
+            let mark = if whole { Mark::Given } else { Mark::CannotEver };
+            assert_eq!(told.entries.iter().map(|e| (place(e), e.mark)).collect::<Vec<_>>(), [(both, mark)], "{what}, by {unit}");
+            assert_eq!(cells, if whole && unit == 0 { 2 } else { 0 }, "{what}, by {unit}: given once");
+            assert!(parted.settled());
+        }
     }
 }
 

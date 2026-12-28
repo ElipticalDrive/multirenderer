@@ -1,6 +1,8 @@
 //! A world's changes given in parts: [`Parted`], one source for every world and for a program's
 //! own ([`mr_core::asking::Source`]). Of the boxes its readers want it gives each as asked, the ones that matter most first, and
-//! says with every value which it gave and which it cannot ([`world_state`]). What the boxes hold it
+//! says with every value which it gave and which it cannot ([`world_state`]). By readers stating a unit
+//! a box is given as any storage gives it ([`Asked::lies`]): where its cells lie in one aligned cube
+//! of it, whichever providers have them; of any other it says where the first lie. What the boxes hold it
 //! has of its providers, a chain in which each hands on what it lacks: the world's feed, or a
 //! program's own (what is in memory, a disk, a generator, a server).
 //!
@@ -22,6 +24,7 @@ use super::world_state::{self, Cuboid, Entry, Mark, State};
 use mr_core::asking::{Answers, Request, Source};
 
 use crate::Clock;
+use crate::edges::voxel_volume::kept::{Asked, Changes};
 use crate::feed::{After, Parting};
 
 /// How many cells one value gives, but for the box that goes past them: a box is given whole.
@@ -37,10 +40,11 @@ pub trait Provider: Send {
     /// The cells of the box `asked`, of whatever sides, as they are after the changes it gave last.
     /// It answers at once: what takes long it does elsewhere, saying [`Answer::NotNow`] meanwhile.
     fn give(&mut self, asked: &Entry) -> Answer;
-    /// Where cells it holds lie: of the aligned cubes of `side` cells a side the first by (z, y, x)
-    /// with one of which `known` does not say that it is known; none where there is none, or it cannot
-    /// tell: whoever asks then wants the rest whole.
-    fn next(&mut self, _side: i32, _known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+    /// Where cells it holds of the box `within` lie, also those a provider before it has: of the
+    /// aligned cubes of `side` cells a side the first by (z, y, x) with one of which `known` does not
+    /// say that it is known; none where there is none, or it cannot tell: whoever asks then wants the
+    /// rest whole.
+    fn first(&self, _within: Cuboid, _side: i32, _known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
         None
     }
 }
@@ -65,14 +69,15 @@ pub struct Parted {
     count: u32,
     /// The boxes wanted, those that matter most first.
     wanted: Vec<Entry>,
-    /// All its readers said with that, and what they take cheapest.
-    asked: State,
+    /// All its readers said with that, as every storage is asked.
+    asked: Asked,
     /// The box the next cells lie in, where its readers go through it in pieces.
     ahead: Option<Cuboid>,
     /// The boxes given, none within another.
     given: BTreeMap<Cuboid, Given>,
-    /// What of the wanted is not given, and why.
-    unmet: Vec<Entry>,
+    /// What of the wanted is not given, each with what is said of it: why, or where its first cells
+    /// lie.
+    unmet: Vec<(Entry, Entry)>,
     /// What its readers hold.
     held: Cubes,
     /// What its readers want is known: they said it, or want all.
@@ -109,6 +114,12 @@ fn entry(at: Cuboid, mark: Mark, as_of: u32) -> Entry {
     Entry { lo: at.0, hi: at.1, info: 0, priority: 0.0, mark, as_of }
 }
 
+/// The first by (z, y, x) of the cubes `providers` say their cells lie in ([`Provider::first`]).
+fn first(providers: &[Box<dyn Provider>], within: Cuboid, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+    let all = providers.iter().filter_map(|p| p.first(within, side, known));
+    all.min_by_key(|&([x, y, z], _)| [z, y, x])
+}
+
 fn is_in(cell: [i32; 3], (lo, hi): Cuboid) -> bool {
     (0..3).all(|a| (lo[a]..hi[a]).contains(&cell[a]))
 }
@@ -134,7 +145,7 @@ impl Parted {
         let wanted = vec![entry(EVERYWHERE, Mark::Wanted, 0)];
         let (given, unmet, gone, said) = (BTreeMap::new(), vec![], BTreeSet::new(), vec![]);
         let (count, at_once, at, world, request) = (after.count, AT_ONCE, 0, None, None);
-        Parted { providers, at_once, count, wanted, asked: State::default(), ahead: None, given, unmet, held, heard: true, begun: false, clock, at, world, less: false, request, gone, said, answered: false }
+        Parted { providers, at_once, count, wanted, asked: Asked::default(), ahead: None, given, unmet, held, heard: true, begun: false, clock, at, world, less: false, request, gone, said, answered: false }
     }
 
     /// A world's feed made by `new`, at the settings of `clock`'s world.
@@ -175,13 +186,17 @@ impl Parted {
         self.unmet.clear();
         for asked in std::mem::take(&mut self.wanted) {
             let at = (asked.lo, asked.hi);
-            let unmet = |mark| Entry { mark, as_of: self.count, ..asked };
+            let unmet = |mark| (asked, Entry { mark, as_of: self.count, ..asked });
             // Of a box the changes tell its cells, no information apart.
             if asked.info != 0 {
                 self.unmet.push(unmet(Mark::CannotEver));
             } else if room == 0 && !self.has(at) {
                 self.unmet.push(unmet(Mark::NotNow));
-            } else if !self.has(at) {
+            } else if self.has(at) {
+                // Given before, its changes since with them.
+            } else if let Some(cube) = self.asked.lies(at, |b, known| first(&self.providers, b, self.asked.side(), known)) {
+                self.unmet.push((asked, entry(cube, Mark::Held, self.count)));
+            } else {
                 let answers = self.providers.iter_mut().map(|p| p.give(&asked)).enumerate();
                 match { answers }.find(|a| !matches!(a.1, Answer::Lacks)) {
                     Some((by, Answer::Cells(cells))) => {
@@ -233,26 +248,20 @@ impl Parted {
     }
 
     /// The first box by (z, y, x) of the unit its readers state with cells they said nothing of.
-    fn look_ahead(&mut self) -> Option<Cuboid> {
-        if self.asked.hints.unit == 0 || self.wanted.is_empty() {
-            return None;
-        }
-        let (side, entries) = (self.asked.hints.side(), &self.asked.entries);
-        let known = |(lo, hi): Cuboid| {
-            let of = Entry { lo, hi, ..entry(EVERYWHERE, Mark::Wanted, 0) };
-            entries.iter().any(|e| matches!(e.mark, Mark::Wanted | Mark::Held | Mark::LetGo) && e.covers(&of))
-        };
-        let all = self.providers.iter_mut().filter_map(|p| p.next(side, &known));
-        all.min_by_key(|&([x, y, z], _)| [z, y, x])
+    fn look_ahead(&self) -> Option<Cuboid> {
+        let side = self.asked.unit?;
+        self.asked.next(|b, known| first(&self.providers, b, side, known))
     }
 
     /// What is wanted now, in place of all that was before: what was not given yet and is wanted no
     /// more is given no more. The newest heard stands; what several readers want came as one.
     pub(super) fn wanted(&mut self, said: &[u32]) {
-        let Some(state) = world_state::collect(said.to_vec()).state() else { return };
+        let Some(mut state) = world_state::collect(said.to_vec()).state() else { return };
         self.heard = true;
         self.wanted = state.entries.iter().filter(|e| e.mark == Mark::Wanted).copied().collect();
-        self.asked = state;
+        // Of the cells: what is said of other information says nothing of them.
+        state.entries.retain(|e| e.info == 0);
+        self.asked = <geometry::Value as Changes>::asked(Some(&state.value()));
         self.wanted.sort_by(|a, b| b.priority.total_cmp(&a.priority));
     }
 
@@ -260,15 +269,15 @@ impl Parted {
     /// of it is known) or want all, as at first.
     pub(super) fn in_parts(&mut self, asked: bool) {
         self.wanted = if asked { vec![] } else { vec![entry(EVERYWHERE, Mark::Wanted, 0)] };
-        (self.heard, self.asked) = (!asked, State::default());
+        (self.heard, self.asked) = (!asked, Asked::default());
     }
 
-    /// Every box given, of each other wanted that it cannot be given, now or ever, and where the next
-    /// cells lie.
+    /// Every box given, of each other wanted that it cannot be given, now or ever, or where its first
+    /// cells lie, and where the next cells lie.
     pub(super) fn told(&self) -> Vec<u32> {
         let given = self.given.iter().map(|(&at, g)| entry(at, Mark::Given, g.as_of));
         let ahead = self.ahead.map(|at| entry(at, Mark::Held, self.count));
-        let entries = given.chain(self.unmet.iter().copied()).chain(ahead).collect();
+        let entries = given.chain(self.unmet.iter().map(|u| u.1)).chain(ahead).collect();
         State { serial: self.count, as_of: self.count, entries, ..State::default() }.words()
     }
 
@@ -332,9 +341,10 @@ impl Source for Parted {
         values.into_iter().for_each(|v| self.answer(v, to));
     }
 
+    /// A box of which it said where the first cells lie is not on its way: its readers are to want less.
     fn settled(&self) -> bool {
-        let never = |w: &Entry| self.unmet.iter().any(|u| u.mark == Mark::CannotEver && (u.lo, u.hi, u.info) == (w.lo, w.hi, w.info));
-        self.heard && self.wanted.iter().all(|w| never(w) || w.info == 0 && self.has((w.lo, w.hi)))
+        let done = |w: &Entry| self.unmet.iter().any(|(u, said)| said.mark != Mark::NotNow && (u.lo, u.hi, u.info) == (w.lo, w.hi, w.info));
+        self.heard && self.wanted.iter().all(|w| done(w) || w.info == 0 && self.has((w.lo, w.hi)))
     }
 }
 
@@ -378,17 +388,18 @@ impl Cubes {
         had.unwrap_or(0)
     }
 
-    /// The aligned cube of `side` cells a side, the first by (z, y, x), with a full cell that is not
-    /// `known`.
-    fn first(&self, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+    /// The aligned cube of `side` cells a side, the first by (z, y, x), with a full cell of the box
+    /// `within` that is not `known`.
+    fn first(&self, within: Cuboid, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
         let of = |[x, y, z]: [i32; 3]| [z, y, x].map(|c| c.div_euclid(side));
         let one = |c: [i32; 3], side: i32| (c, c.map(|v| v.saturating_add(side)));
         let mut first: Option<[i32; 3]> = None;
         for (at, cells) in &self.0 {
             let lo = at.map(|c| c * SIDE);
             // No cell of a cube is of one before that of its lowest.
-            if first.is_none_or(|f| of(lo) < f) && !known(one(lo, SIDE)) {
-                let left = cells.keys().map(|&c| (of(c), c)).filter(|(at, c)| first.is_none_or(|f| *at < f) && !known(one(*c, 1)));
+            let apart = (0..3).any(|a| lo[a].saturating_add(SIDE) <= within.0[a] || within.1[a] <= lo[a]);
+            if !apart && first.is_none_or(|f| of(lo) < f) && !known(one(lo, SIDE)) {
+                let left = cells.keys().filter(|&&c| is_in(c, within)).map(|&c| (of(c), c)).filter(|(at, c)| first.is_none_or(|f| *at < f) && !known(one(*c, 1)));
                 first = left.map(|c| c.0).min().or(first);
             }
         }
@@ -479,8 +490,8 @@ impl Provider for OfFeed {
         self.made.as_ref().map_or(Answer::NotNow, |m| Answer::Cells(m.cells.within((asked.lo, asked.hi))))
     }
 
-    fn next(&mut self, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
-        self.made.as_ref()?.cells.first(side, known)
+    fn first(&self, within: Cuboid, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+        self.made.as_ref()?.cells.first(within, side, known)
     }
 }
 
