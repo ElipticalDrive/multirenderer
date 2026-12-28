@@ -900,6 +900,12 @@ impl DynInstance for ValueGate {
     }
 }
 
+/// Whether `instance` is a gate sending each value over a link, whichever run it is: not one holding
+/// what reaches it by its runs ([`GateSpec::holds`]).
+pub(crate) fn sends(instance: &dyn DynInstance) -> bool {
+    instance.as_any().downcast_ref::<ValueGate>().is_some_and(|g| matches!(g.link, Over::Link(..)))
+}
+
 /// A gate's node instance on an edge of open functions: the words it is given (the state of the
 /// node instances they are made over) and their layout ([`crate::compile`]'s), across the relay and
 /// back, the layout as a header; it holds what arrived.

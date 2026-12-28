@@ -1751,6 +1751,13 @@ fn crossing(case: &str, far: bool) -> mr_core::pipeline::Assembled {
             more.read(In::numbers, timely.out(Out::numbers)).asynchronous();
             s.output(more.out(Out::more)).named("o");
         }
+        // The same, read in the caller's section, where a node runs each time.
+        "timed_beside" => {
+            let both = s.add(Planted::Since).named("both");
+            both.read(In::now, s.add(Planted::Timely).named("timely").within(a).knob("wait", 3_600_000.0).out(Out::numbers));
+            both.read(In::before, counted());
+            s.output(both.out(Out::more)).named("o");
+        }
         // Read there and here by nodes that cannot go on with a broken number, or that do.
         "broken" | "borne" => {
             let of = || s.add(if case == "broken" { Planted::Plus } else { Planted::Going });
@@ -2717,6 +2724,38 @@ fn a_far_machine_all_of_which_waits_is_not_asked_for_a_reader_with_room() {
     let timely = |n: u64| vec![("timely".to_string(), n)];
     assert_eq!(asked(), (timely(1), vec![1001]));
     assert_eq!(asked(), (timely(2), vec![1001]));
+    drop(p);
+    drop(side);
+}
+
+/// Nor for a node running each time in the section it stands in: it is asked in the first run, and
+/// in the one after a node there started over or a knob of it was set.
+#[test]
+fn a_far_machine_all_of_which_waits_is_not_asked_for_another_of_its_section() {
+    let side = start_built("far-timed_beside-a", "k", "crossing timed_beside");
+    far::reach("far-timed_beside-a", side.1, key("k"));
+    let mut p = compile(&crossing("timed_beside", true)).unwrap();
+    // The runs of ten it is asked in, and the count there in each: the far side runs as if what it
+    // asked for were due in every run it is asked for.
+    let mut before = vec![];
+    let mut asked = |p: &mut CompiledPipeline| {
+        let (mut runs, mut counts) = (vec![], vec![]);
+        for run in 0..10 {
+            let now = values(p).unwrap();
+            assert_ne!(now[1..], before, "what runs here stood");
+            before = now[1..].to_vec();
+            counts.push(now[0]);
+            if p.ran().iter().any(|f| f.starts_with("far run of ")) {
+                runs.push(run);
+            }
+        }
+        (runs, counts)
+    };
+    assert_eq!(asked(&mut p), (vec![0], vec![1; 10]));
+    p.start_over("timely").unwrap();
+    assert_eq!(asked(&mut p), (vec![0], vec![1; 10]));
+    p.set_knob("timely", "wait", 1_800_000.0).unwrap();
+    assert_eq!(asked(&mut p), (vec![0], vec![1; 10]));
     drop(p);
     drop(side);
 }

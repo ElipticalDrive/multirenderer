@@ -25,15 +25,19 @@
 //! One that has to run regardless (it counts its runs, or reads its own last output over a late
 //! edge that may stand still) states itself not pure.
 //!
+//! A value crosses the gates of an asynchronous edge once: one kept ([`crate::asynchronous`]) stands
+//! past them as it arrived there, in either setting of the knob, so all is counted there too.
+//!
 //! Everything runs where these counts do not reach: in rounds and what writes a value read in
 //! them, while built code is compared with what it replaces, split across engines, through
-//! gates, at late or copied slots, in node instances made again for others' state. Built code
-//! swapped in and knobs set run everything once again.
+//! the gates of other edges, at late or copied slots, in node instances made again for others'
+//! state. Built code swapped in and knobs set run everything once again.
 //!
 //! A node instance waiting for a call it asked for ([`crate::Timer`]) is held by the same counts: a
 //! function of it that is called one at a time does not run before that is due, but where a count of
 //! an input it reads is another than as it last ran ([`CompiledPipeline::waits_now`]). What it gave
-//! stands; of changes it gives none. An input the counts do not reach is new in every run.
+//! stands; of changes it gives none. An input the counts do not reach is new in every run. So with a
+//! far machine's run all of which waits: it is not asked.
 //!
 //! All of it is one knob of the system at a view ([`SKIP_UNCHANGED`], [`crate::of_system`]), on or
 //! off as a run begins. Off, every function runs in every run, and nothing is counted, marked,
@@ -63,7 +67,7 @@ pub const SKIP_UNCHANGED: SystemKnob = SystemKnob {
 #[derive(Default)]
 pub(super) struct Unchanged {
     /// The counts and marks, while the knob is on ([`SKIP_UNCHANGED`]) or a node instance may ask
-    /// for calls.
+    /// for calls, or a value crosses gates once.
     kept: Option<Counts>,
     /// Whether the knob is on.
     skips: bool,
@@ -125,7 +129,7 @@ impl CompiledPipeline {
         self.unchanged.ran.clear();
         self.unchanged.kept_runs.clear();
         self.unchanged.skips = self.requests.ask(&SKIP_UNCHANGED);
-        match (self.unchanged.skips || self.timers.any_here(), &mut self.unchanged.kept) {
+        match (self.unchanged.skips || self.takes_timer() || !self.crossed_once.is_empty(), &mut self.unchanged.kept) {
             (true, Some(counts)) => counts.kept_slots.clear(),
             (true, none) => {
                 *none = Some(Counts::default());
@@ -183,7 +187,8 @@ impl CompiledPipeline {
             return true;
         }
         let decl = &self.plan.instances[n].decl.functions[f];
-        let free = decl.pure
+        let once = self.crossed_once.contains(&n) && self.changes_read(n, f).next().is_none();
+        let free = (decl.pure || once)
             && !self.unchanged.all
             && self.exec[n].len() == 1
             && !self.over_gates.iter().any(|c| c.gate == n)
@@ -208,7 +213,7 @@ impl CompiledPipeline {
             || folds && counts.others.get(&(n, f)) == Some(&self.mark(n, f, 0, false)) && self.no_changes(n, f);
         let as_left = !writes_state || counts.left.get(&(n, f)) == Some(&self.state_count(n));
         if free && kept && same && as_left {
-            if !self.unchanged.skips {
+            if !self.unchanged.skips && !once {
                 return self.runs_uncounted(n, f);
             }
             for s in written {
@@ -232,7 +237,7 @@ impl CompiledPipeline {
             let others = self.mark(n, f, 0, false);
             self.counts().others.insert((n, f), others);
         }
-        if self.timers.of(n).is_some() {
+        if self.timers.may_ask(n) {
             let read = [true, false].map(|changes| self.inputs_mark(n, f, 0, changes));
             self.counts().read.insert((n, f), read);
         }

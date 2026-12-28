@@ -486,6 +486,9 @@ pub struct CompiledPipeline {
     across: HashSet<(usize, usize)>,
     /// The system's node instances handing their one input on as their one output (gates).
     hands_on: HashSet<usize>,
+    /// The gates of an asynchronous edge, which stand in a section of gates alone, that a value
+    /// crosses once: one kept does not cross again ([`unchanged`]).
+    crossed_once: HashSet<usize>,
     /// Observed edges carrying open functions: name, and the slot whose callable value is
     /// handed out, or why none can be.
     handles: Vec<(String, Result<usize, String>)>,

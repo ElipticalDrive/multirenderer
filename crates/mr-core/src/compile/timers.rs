@@ -49,19 +49,20 @@ impl Timers {
         self.own.get(&n)
     }
 
-    /// Whether a node instance of this section, not of a far machine's run, may ask.
-    pub(super) fn any_here(&self) -> bool {
-        !self.own.is_empty()
+    /// Whether node instance `n` may ask, or one there where it is a far machine's run.
+    pub(super) fn may_ask(&self, n: usize) -> bool {
+        self.own.contains_key(&n) || self.far.contains(&n)
     }
 
     /// A run begins, the call of all that is due: `deterministic`, of all asked for; made on what is
-    /// held (`holds`), of none.
-    pub(super) fn called(&mut self, deterministic: bool, holds: bool) {
+    /// held (`holds`), of none. `far`: the far machines' runs all of which waits, and until when.
+    pub(super) fn called(&mut self, deterministic: bool, holds: bool, far: Vec<(usize, Instant)>) {
         self.waiting.clear();
-        if self.own.is_empty() {
+        if self.is_empty() {
             return;
         }
         let now = (!deterministic).then(Instant::now);
+        self.waiting.extend(far.into_iter().filter(|(_, due)| holds || now.is_some_and(|now| now < *due)).map(|f| f.0));
         for (&n, timer) in &self.own {
             if !holds && timer.called(now) {
                 self.due.insert(n);
@@ -114,6 +115,11 @@ impl CompiledPipeline {
     pub(crate) fn awaits_calls(&self) -> bool {
         let far = || self.timers.far.iter().all(|&n| self.far_run(n).is_some_and(Running::awaits_calls));
         !self.timers.is_empty() && self.timers.own.values().all(|t| t.due().is_some()) && far()
+    }
+
+    /// The far machines' runs all of which waits for calls, and when the first is due.
+    pub(super) fn far_waiting(&self) -> Vec<(usize, Instant)> {
+        self.timers.far.iter().filter_map(|&n| Some((n, self.far_run(n).filter(|r| r.awaits_calls())?.due()?))).collect()
     }
 
     /// When a node instance of the caller's section asked to be called next ([`crate::Timer`]):

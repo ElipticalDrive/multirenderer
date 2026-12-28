@@ -6,7 +6,7 @@
 //! among them.
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
-    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::Ordering},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::{AtomicBool, Ordering}},
     time::Instant,
 };
 
@@ -1095,7 +1095,7 @@ impl Run {
     pub(crate) fn running(&self, requests: &Arc<Requests>) -> Box<dyn DynInstance> {
         let session = self.session.clone().expect("connected to before any code is made");
         let (run, requests) = (self.clone(), requests.clone());
-        Box::new(Running { run, session, requests, extents: vec![], entering: vec![], left: vec![], due: None, awaits: false })
+        Box::new(Running { run, session, requests, extents: vec![], entering: vec![], left: vec![], due: None, awaits: AtomicBool::new(false) })
     }
 }
 
@@ -1113,8 +1113,8 @@ pub(crate) struct Running {
     left: Vec<Vec<u32>>,
     /// When a node instance there asked to be called next.
     due: Option<Instant>,
-    /// Whether all there that may ask wait for a call, as the last shot told.
-    awaits: bool,
+    /// Whether all there wait for a call, as the last shot told, nothing there changed since.
+    awaits: AtomicBool,
 }
 
 impl Running {
@@ -1133,9 +1133,16 @@ impl Running {
         self.due
     }
 
-    /// Whether all there that may ask for calls wait for one, as the last shot told.
+    /// Whether all there that keep something wait for a call they asked for, as the last shot told:
+    /// asked again before that is due, given nothing new, it would give what it gave. Not where
+    /// something there was changed since.
     pub(crate) fn awaits_calls(&self) -> bool {
-        self.awaits
+        self.run.timed && self.awaits.load(Ordering::Relaxed)
+    }
+
+    /// Something there is changed: it is to be asked, whatever waits.
+    fn changed(&self) {
+        self.awaits.store(false, Ordering::Relaxed);
     }
 
     /// Whether its machine names a fallback.
@@ -1178,12 +1185,14 @@ impl Running {
 
     /// Sets a knob of a node instance there ([`Session::set_knob`]).
     pub(crate) fn set_knob(&self, instance: &str, knob: &str, value: f64) -> Result<(), String> {
+        self.changed();
         self.session.set_knob(instance, knob, value)
     }
 
     /// Has the far side go on as this run asks of it, `otherwise` its inputs (by index) whose
     /// values are made otherwise from now on ([`Session::tell`]).
     pub(crate) fn tell(&self, otherwise: &[usize]) -> Result<(), String> {
+        self.changed();
         let otherwise: Vec<String> = otherwise.iter().map(|&k| self.run.inputs[k].name.clone()).collect();
         self.session.tell(&self.run.told, &otherwise).map_err(|f| f.to_string())
     }
@@ -1204,12 +1213,14 @@ impl Running {
     /// ([`Session::left`]). `once`: whether nothing gives the changes entering at an input (by
     /// index) again.
     pub(crate) fn leave(&self, once: impl Fn(usize) -> bool) {
+        self.changed();
         let inputs = self.run.inputs.iter().enumerate().filter(|(k, i)| !is_heard(&i.name) && once(*k));
         self.session.left(&inputs.map(|(_, i)| i.name.as_str()).collect::<Vec<_>>());
     }
 
     /// Has a node instance there start over ([`Session::start_over`]).
     pub(crate) fn start_over(&self, instance: &str) -> Result<(), String> {
+        self.changed();
         self.session.start_over(instance)
     }
 
@@ -1284,7 +1295,7 @@ impl DynInstance for Running {
             Fault::Refused(why) => panic!("{why}"),
         });
         self.due = due.and_then(|wait| Instant::now().checked_add(wait));
-        self.awaits = awaits && self.due.is_some();
+        self.awaits = AtomicBool::new(awaits && self.due.is_some());
         self.arrived(&shown, warned);
         self.extents.clear();
         self.left.clear();
@@ -1306,7 +1317,8 @@ impl DynInstance for Running {
 
     /// The far side starts over too ([`Session::begin_anew`]).
     fn begin_anew(&mut self) -> Result<(), String> {
-        (self.extents, self.entering, self.left, self.due, self.awaits) = (vec![], vec![], vec![], None, false);
+        (self.extents, self.entering, self.left, self.due) = (vec![], vec![], vec![], None);
+        self.changed();
         self.run.arrivals().begin_anew();
         self.session.begin_anew()
     }

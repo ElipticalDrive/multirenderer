@@ -968,6 +968,11 @@ impl CompiledPipeline {
                     return Err(refused);
                 }
                 let mut dynamic = made;
+                let arrives = |n: usize| arrivals.iter().any(|a| a.instance == plan.instances[n].id);
+                let crossed_once = match !arrivals.is_empty() && (0..dynamic.len()).all(|n| hands_on.contains(&n) || arrives(n)) {
+                    true => hands_on.iter().copied().filter(|&n| crate::gate::sends(&*dynamic[n])).collect(),
+                    false => HashSet::new(),
+                };
                 hands_on.extend((0..dynamic.len()).filter(|&n| dynamic[n].hands_on()));
                 let handles = handles(&plan, &engines, &exec, &states, &dynamic, &mut native_open, observed);
                 let bound = bound(pipeline, &ends);
@@ -1039,6 +1044,7 @@ impl CompiledPipeline {
                     outputs,
                     across,
                     hands_on,
+                    crossed_once,
                     handles,
                     source: Source::Part,
                     features: vec![],

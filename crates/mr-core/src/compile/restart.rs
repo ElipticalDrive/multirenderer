@@ -118,8 +118,8 @@ impl CompiledPipeline {
             plan: _, dynamic: _, exec: _, places: _, members: _, scheduler: _, engines: _, schedule: _, rounds: _,
             native_open: _, shadow_engines: _, shadow_copy: _, arrived_root: _, own_fn: _, features: _, apart: _,
             unread: _, entering: _, meetings: _, over_gates: _, far_open: _, hands: _, unwanted: _, host_reads: _, outputs: _,
-            across: _, hands_on: _, handles: _, source: _, built: _, number: _, ahead: _, building: _, edges: _,
-            edge_of: _, joins: _, options: _, producers: _, feeds: _, gives: _, back: _, hears: _, less: _,
+            across: _, hands_on: _, crossed_once: _, handles: _, source: _, built: _, number: _, ahead: _, building: _,
+            edges: _, edge_of: _, joins: _, options: _, producers: _, feeds: _, gives: _, back: _, hears: _, less: _,
             keeping: _, lib: _, requests: _, switch: _, computes: _, asking: _, diverted: _, diverting: _,
             half_changed: _, _alive: _,
             // Of both.
