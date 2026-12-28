@@ -185,7 +185,7 @@ impl OutputOf {
 pub struct NodeType {
     /// What the node type is.
     pub doc: &'static str,
-    /// Which type it is, whatever its ports: the Rust type of its placed node, which
+    /// Which type it is, whatever its ports: the Rust type of its inputs' roles, which
     /// [`node_type!`](crate::node_type) declares with it (of one made by hand, any type of its
     /// own). One without is refused ([`crate::meta::refused`]).
     pub is: Option<TypeId>,
@@ -279,3 +279,119 @@ pub struct CheckedBy {
 
 /// Gives a node type's declaration.
 pub type MakeNodeType = fn() -> NodeType;
+
+/// Declares a node type, once: `node_type()` (its [`NodeType`]) and its roles ([`Role`](crate::Role)),
+/// each a value of the enum `In`, of inputs, or `Out`, of outputs, with its edge type
+/// ([`TakesEdge`](crate::TakesEdge), [`GivesEdge`](crate::GivesEdge)). It describes and no more:
+/// `In` is the type's identity ([`NodeType::is`](field@crate::NodeType::is)), and `by_role!`, made
+/// beside it, hands what it is and its roles to a macro of whoever writes code by their names (typed
+/// methods to wire a node by, say).
+///
+/// `takes` names the inputs every node of the type requires and `gives` the outputs every one gives,
+/// `roles` after either the roles a node's other inputs, or outputs, may have
+/// ([`NodeType::input_roles`](field@crate::NodeType::input_roles)), each role with its edge type,
+/// the same in every node. `same` lists the groups
+/// of inputs expected to be of the same data ([`NodeType::same`](crate::NodeType::same)), `before`
+/// each input that is another's value of the run before, as `input: that other`
+/// ([`NodeType::before`](crate::NodeType::before)), `of` per output the inputs its data comes
+/// from, as `output: [inputs]` ([`NodeType::of`](field@crate::NodeType::of)); the three speak of
+/// roles of `takes` and `gives` alone, a node of its others ([`OwnFacts`](crate::OwnFacts)).
+/// `checked_by` the node types checking a source's
+/// contract ([`CheckedBy`](crate::CheckedBy)), each as `(what it takes) -> (what it gives)`,
+/// `cases` its corner cases ([`Case`](crate::Case)).
+///
+/// A node names its ports by the roles, in what it declares and in its node instances' code. So a
+/// node type is declared one to a module, and a role misspelled does not compile:
+///
+/// ```
+/// mod walk {
+///     mr_core::node_type! {
+///         Walk: "Walks.";
+///         takes { rays: u32 }
+///         roles { eye: f32 }
+///         gives { hits: u64 }
+///         fields: &[mr_core::MetaField::IS_COMPARED],
+///     }
+/// }
+/// # fn main() {
+/// use mr_core::{Port, Role};
+/// assert_eq!([Port::of::<u32>(walk::In::eye.name()).name, walk::Out::hits.name()], ["eye", "hits"]);
+/// # }
+/// ```
+///
+/// ```compile_fail,E0599
+/// mod walk {
+///     mr_core::node_type! {
+///         Walk: "Walks.";
+///         takes { rays: u32 }
+///         roles { eye: f32 }
+///         gives { hits: u64 }
+///         fields: &[mr_core::MetaField::IS_COMPARED],
+///     }
+/// }
+/// # fn main() {
+/// mr_core::Port::of::<u32>(walk::In::eyes);
+/// # }
+/// ```
+#[macro_export]
+macro_rules! node_type {
+    (
+        $name:ident: $doc:literal;
+        takes { $($input:ident: $takes:ty),* $(,)? }
+        $(roles { $($own:ident: $fits:ty),* $(,)? })?
+        $(same { $([$($of:ident),* $(,)?]),* $(,)? })?
+        $(before { $($then:ident: $now:ident),* $(,)? })?
+        gives { $($output:ident: $gives:ty),* $(,)? }
+        $(roles { $($extra:ident: $more:ty),* $(,)? })?
+        $(of { $($made:ident: [$($source:ident),* $(,)?]),* $(,)? })?
+        $(checked_by { $(($($checks:ty),*) -> ($($finds:ty),*)),* $(,)? })?
+        $(cases { $($case:expr),* $(,)? })?
+        fields: $fields:expr $(,)?
+    ) => {
+        #[doc = $doc]
+        pub fn node_type() -> $crate::NodeType {
+            $crate::NodeType {
+                doc: $doc,
+                is: Some(std::any::TypeId::of::<In>()),
+                inputs: vec![$($crate::InputOf::new(stringify!($input), $crate::EdgeOf::of::<$takes>())),*],
+                input_roles: vec![$($($crate::InputOf::new(stringify!($own), $crate::EdgeOf::of::<$fits>())),*)?],
+                same: vec![$($(vec![$(stringify!($of)),*]),*)?],
+                of: vec![$($((stringify!($made), vec![$(stringify!($source)),*])),*)?],
+                before: vec![$($((stringify!($then), stringify!($now))),*)?],
+                outputs: vec![$($crate::OutputOf::new(stringify!($output), $crate::EdgeOf::of::<$gives>())),*],
+                output_roles: vec![$($($crate::OutputOf::new(stringify!($extra), $crate::EdgeOf::of::<$more>())),*)?],
+                checked_by: vec![$($($crate::CheckedBy {
+                    inputs: vec![$($crate::EdgeOf::of::<$checks>()),*],
+                    outputs: vec![$($crate::EdgeOf::of::<$finds>()),*],
+                }),*)?],
+                cases: vec![$($($case),*)?],
+                fields: $fields,
+            }
+        }
+
+        $crate::roles!(@side In InputRole "an input" $($input)* $($($own)*)?);
+        $crate::roles!(@side Out OutputRole "an output" $($output)* $($($extra)*)?);
+
+        $(impl $crate::TakesEdge<{ In::$input as usize }> for In { type Edge = $takes; })*
+        $($(impl $crate::TakesEdge<{ In::$own as usize }> for In { type Edge = $fits; })*)?
+        $(impl $crate::GivesEdge<{ Out::$output as usize }> for Out { type Edge = $gives; })*
+        $($(impl $crate::GivesEdge<{ Out::$extra as usize }> for Out { type Edge = $more; })*)?
+
+        $crate::node_type!(@told ($) $doc $name
+            { $($input: $takes,)* } { $($($own: $fits,)*)? } { $($output: $gives,)* } { $($($extra: $more,)*)? });
+    };
+    // `$d`: a dollar sign, for the macro made to state its own pattern by.
+    (@told ($d:tt) $($told:tt)*) => {
+        /// Hands the macro `then` what the node type is, its name and its roles, each with its edge
+        /// type as written here (a path of this module's): the inputs every node has, those one may
+        /// have, and the outputs likewise.
+        #[allow(unused_macros)]
+        macro_rules! by_role {
+            ($d($d then:tt)+) => {
+                $d($d then)+! { $($told)* }
+            };
+        }
+        #[allow(unused_imports)]
+        pub(crate) use by_role;
+    };
+}

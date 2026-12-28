@@ -38,8 +38,8 @@ pub struct Node {
     /// declares ([`NodeType::form`]), as (field, value) pairs, one per field of the form. The
     /// checks read what it is from here ([`crate::meta`]), never from its name.
     pub meta: &'static [(&'static str, &'static str)],
-    /// The reference it is compared with, a node of its own node type, by its name: that of
-    /// the value naming it ([`crate::tested_by`]). None: it is unchecked, unless its metadata says what
+    /// The reference it is compared with, a node of its own node type, by its name.
+    /// None: it is unchecked, unless its metadata says what
     /// else it is to the checks, or it is a source, whose type says what checks it
     /// ([`NodeType::checked_by`]). What job of its type it does is that reference's to say
     /// ([`MetaField::subtype`]).

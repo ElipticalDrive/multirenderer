@@ -9,7 +9,7 @@ use mr_core::{
 };
 use mr_parts::{
     edges::the_world::{self, lighting::sky::Lights},
-    nodes::lights_source::LightsSource,
+    nodes::lights_source,
 };
 use mr_parts::parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera, ViewReaches};
 
@@ -36,7 +36,7 @@ impl DynInstance for Sky {
 /// The source this pipeline defines: the sky, the same every run.
 pub fn sky() -> Node {
     Node {
-        is: Some(TypeId::of::<LightsSource>()),
+        is: Some(TypeId::of::<lights_source::In>()),
         outputs: vec![the_world::port(Out::sky).gives("lighting.sky")],
         functions: vec![FnDecl {
             writes: vec![Out::sky.write(mr_core::Out::One)],

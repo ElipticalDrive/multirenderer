@@ -126,6 +126,17 @@ impl Parts {
     }
 }
 
+/// A type whose value, read as it stands, gives one of type `T`: each type its own, and a type
+/// of members (stated beside it) each member's.
+#[diagnostic::on_unimplemented(
+    message = "an input taking `{T}` is given `{Self}`",
+    label = "this gives `{Self}`",
+    note = "an input is handed a value of its own edge type, or of a type of members holding it"
+)]
+pub trait Holds<T> {}
+
+impl<T> Holds<T> for T {}
+
 /// A family of element types stating parts given on demand ([`Parts`]): its container of
 /// elements (a field of them) holding any set of its parts is one type, the set known at run
 /// time, laid out as code naming the set lays out its elements. So a generic container port

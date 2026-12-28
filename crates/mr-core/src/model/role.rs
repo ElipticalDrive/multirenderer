@@ -227,7 +227,7 @@ impl Node {
 mod tests {
     use super::*;
     use crate::known::call;
-    use subtracts::{In, Out, Subtracts, node_type};
+    use subtracts::{In, Out, node_type};
 
     /// Gives its input `less` taken from its input `from`.
     struct Less;
@@ -240,7 +240,6 @@ mod tests {
         }
     }
 
-    #[allow(dead_code, reason = "no pipeline places a node instance of it")]
     mod subtracts {
         crate::node_type! {
             Subtracts: "Takes one number from another.";
@@ -315,7 +314,7 @@ mod tests {
             let values: Vec<Value> = c.inputs.iter().map(|_| Box::new(1u32) as Value).collect();
             let alone = call(&c, &values.iter().map(Some).collect::<Vec<_>>()).expect_err(says);
             assert!(alone.contains(says), "{alone}");
-            let made = node_of::<Subtracts<'static>>(move || Node { meta: &[("is", "reference")], ..c.clone() });
+            let made = node_of::<In>(move || Node { meta: &[("is", "reference")], ..c.clone() });
             let lib = Library::new(vec![("subtracts", made)], vec![("subtraction", node_type)], vec![]);
             let refused = crate::meta::refused(&lib);
             assert!(refused.iter().any(|r| r.contains("`subtracts`") && r.contains(says)), "{refused:?}");

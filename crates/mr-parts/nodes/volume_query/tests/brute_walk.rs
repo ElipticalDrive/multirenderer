@@ -44,5 +44,5 @@ fn planted(new: fn(&Knobs) -> Box<dyn DynInstance>, mode: &'static str) -> Node 
 
 #[test]
 fn a_free_contact_allows_each_ray_its_own_mode_and_no_answer_of_none() {
-    free_of_each_ray::<crate::nodes::volume_query::VolumeQuery<'static>>(|| planted(mixed, "either_is_hit"), [|| planted(mixed, "touched_is_hit"), || planted(mixed, "entered_is_hit")], || planted(off, "either_is_hit"));
+    free_of_each_ray::<crate::nodes::volume_query::In>(|| planted(mixed, "either_is_hit"), [|| planted(mixed, "touched_is_hit"), || planted(mixed, "entered_is_hit")], || planted(off, "either_is_hit"));
 }

@@ -10,7 +10,7 @@ use mr_core::{
 use mr_parts::{
     edges::{camera_data, field},
     image::Rgb,
-    nodes::tone::{In, Out, Tone},
+    nodes::tone::{In, Out},
     parts::{self, ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera, ViewReaches},
 };
 
@@ -55,7 +55,7 @@ pub fn node() -> Node {
         ..KnobDecl::NONE
     };
     NodeInstance::node("scalar", Node {
-        is: Some(TypeId::of::<Tone>()),
+        is: Some(TypeId::of::<In>()),
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![white],

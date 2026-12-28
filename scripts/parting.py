@@ -10,8 +10,9 @@ a line between two parts the wrong way.
 
 The parts: D what defines a node, an edge type and an API; S the objects a pipeline's source describes
 it with; L the library's nodes, edge types, APIs and the code they share; B the builder (compiler,
-scheduler); P the pipelines; T test code (judges, test values, checks); H the host and the editor; W
-the worlds; X the roots of mr-parts, not sorted yet. What a part may name: `ALLOWED`.
+scheduler); P the pipelines, and the library's nodes as their sources place and wire them; T test code
+(judges, test values, checks); H the host and the editor; W the worlds; X the roots of mr-parts, not
+sorted yet. What a part may name: `ALLOWED`.
 
 What crosses a line is counted by what is named, not by how many files name it: one more node using
 what others use already changes no count. It sees paths written out, followed through re-exports to
@@ -24,7 +25,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ALLOWED = {"D": "D", "S": "DS", "L": "DSL", "B": "DSB", "P": "DSLBW", "W": "DLW", "T": "DSLBPTHWX", "H": "DSLBPTHWX"}
+ALLOWED = {"D": "D", "S": "DS", "L": "DL", "B": "DSB", "P": "DSLBW", "W": "DLW", "T": "DSLBPTHWX", "H": "DSLBPTHWX"}
 
 # How many things one part names of another it may not, per line; a line not here has none. They only fall.
 RECORDED = {
@@ -41,6 +42,8 @@ CORE_H = {"renderer", "worker"}
 SRC_T = {"probe", "same_bits"}
 SRC_H = {"display", "feed", "flown", "host", "libraries", "motion", "paced", "paint", "sink", "view_number"}
 SRC_B = {"boxed"}
+# How a pipeline's source places the library's nodes and wires them.
+SRC_P = {"parts", "placed"}
 # What checks a node or an edge type, by its file's name: beside what it checks, or in `probes/`; and
 # the procedures the types share, at the root of `nodes/`.
 TEST_NAMES = {"tests.rs", "known.rs", "own_cases.rs", "fed.rs", "planted.rs", "checked.rs", "linked.rs", "shared_tests.rs"}
@@ -67,7 +70,7 @@ def part_of(rel):
         return "P"
     if top == "src":
         m = rel[2].removesuffix(".rs")
-        return "T" if m in SRC_T else "H" if m in SRC_H else "B" if m in SRC_B else "X" if m == "lib" else "L"
+        return "T" if m in SRC_T else "H" if m in SRC_H else "B" if m in SRC_B else "P" if m in SRC_P else "X" if m == "lib" else "L"
     return "t"
 
 

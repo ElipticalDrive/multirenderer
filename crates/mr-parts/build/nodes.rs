@@ -23,7 +23,7 @@
 //! check it has all, without another file listing any ([`checking`]).
 //!
 //! The facts are written as Rust ([`module`]): beside a node's module `NAME` a function `NAME`
-//! giving what its code declares with the JSON's facts put in, a reference as the value naming it.
+//! giving what its code declares with the JSON's facts put in, a reference by its name.
 use std::{
     collections::BTreeMap,
     fmt::Write as _,
@@ -435,7 +435,14 @@ pub fn module(read: &Read, ty: &str, library: &str) -> String {
     let place = |path: &Path| format!("#[path = {:?}]\n", path.display().to_string());
     let mut text = format!("pub mod {ty} {{\n");
     match &one.contract {
-        Some(file) => write!(text, "{}mod contract;\npub use contract::*;\n", place(file)).unwrap(),
+        Some(file) => {
+            write!(text, "{}mod contract;\npub use contract::*;\n", place(file)).unwrap();
+            if library != "crate" {
+                // A pipeline's own, which wires it by its placed node instance; the library's are
+                // placed outside it (`src/placed.rs`).
+                text.push_str("by_role! { mr_core::placed }\n");
+            }
+        }
         None => writeln!(text, "pub use {library}::nodes::{ty}::*;").unwrap(),
     }
     for (name, file) in &one.shared {
@@ -455,7 +462,7 @@ pub fn module(read: &Read, ty: &str, library: &str) -> String {
         if !within.is_empty() {
             writeln!(text, "pub mod {within} {{").unwrap();
         }
-        nodes.iter().for_each(|f| text.push_str(&one_module(read, f, library)));
+        nodes.iter().for_each(|f| text.push_str(&one_module(f)));
         if !within.is_empty() {
             text.push_str("}\n");
         }
@@ -464,14 +471,14 @@ pub fn module(read: &Read, ty: &str, library: &str) -> String {
 }
 
 /// The module of the node `f` and the function giving its declaration.
-fn one_module(read: &Read, f: &Found, library: &str) -> String {
-    let (name, facts) = (&f.name, facts(read, f, library));
-    let is = format!("{}{}", if f.place.is_empty() { "" } else { "super::" }, camel(&f.ty));
+fn one_module(f: &Found) -> String {
+    let (name, facts) = (&f.name, facts(f));
+    let is = format!("{}In", if f.place.is_empty() { "" } else { "super::" });
     format!(
         "#[path = {:?}]\npub mod {name};\n\
          /// The declaration of the node `{name}`: its code's, with what its JSON says.\n\
          pub fn {name}() -> mr_core::Node {{\n    \
-         mr_core::Node {{ is: Some(std::any::TypeId::of::<{is}<'static>>()), {facts}..mr_core::unsaid({name}::node()) }}\n}}\n",
+         mr_core::Node {{ is: Some(std::any::TypeId::of::<{is}>()), {facts}..mr_core::unsaid({name}::node()) }}\n}}\n",
         f.code.display().to_string()
     )
 }
@@ -484,7 +491,6 @@ fn one_module(read: &Read, f: &Found, library: &str) -> String {
 /// `crate`) what several known answers share is the crate's module, and nothing is planted.
 pub fn checking(read: &Read, root: &Path, of: &str) -> String {
     let own = of == "crate";
-    let library = if own { "crate" } else { "mr_parts" };
     let (mut text, mut puts, mut probes) = (format!("pub mod nodes {{\npub use {of}::nodes::*;\n"), String::new(), String::new());
     let file = |path: &Path, name: &str| format!("#[path = {:?}]\npub mod {name};\n", path.display().to_string());
     for (ty, one) in &read.types {
@@ -507,7 +513,7 @@ pub fn checking(read: &Read, root: &Path, of: &str) -> String {
             }
             let place = places.entry(&f.place);
             if f.place == code::PROBES {
-                place.or_default().push_str(&one_module(read, f, library));
+                place.or_default().push_str(&one_module(f));
                 writeln!(probes, "        ({:?}, mr_core::node_maker(nodes::{at})),", f.name).unwrap();
             } else if !within.is_empty() {
                 write!(place.or_default(), "pub mod {} {{\npub use {of}::nodes::{at}::*;\n{within}}}\n", f.name).unwrap();
@@ -557,7 +563,7 @@ pub fn checking(read: &Read, root: &Path, of: &str) -> String {
 }
 
 /// What the JSON of the node `f` says, as the fields of its declaration.
-fn facts(read: &Read, f: &Found, library: &str) -> String {
+fn facts(f: &Found) -> String {
     let mut all = String::new();
     let mut put = |field: &str, value: String| write!(all, "{field}: {value}, ").unwrap();
     if f.is != "a node" {
@@ -575,14 +581,8 @@ fn facts(read: &Read, f: &Found, library: &str) -> String {
             "does" => put("doc", format!("{:?}", v.as_str().unwrap())),
             "reference" => put("tested", match v.as_str().and_then(|p| from_root(&f.at, p)) {
                 None => "None".into(),
-                Some(at) => {
-                    let name = &code::module_of(at.rsplit('/').next().unwrap());
-                    // A pipeline's own is no value of the library's.
-                    match library == "crate" || !read.found.iter().any(|o| o.at == at) {
-                        true => format!("mr_core::tested_by({library}::parts::{}::{})", camel(&f.ty), camel(name)),
-                        false => format!("Some({name:?})"),
-                    }
-                }
+                // Known to be there, and a reference of its type ([`Read::of`]).
+                Some(at) => format!("Some({:?})", code::module_of(at.rsplit('/').next().unwrap())),
             }),
             "loss" => put("loss", loss(v)),
             "layout" => put("layout", format!("{:?}", v.as_str().and_then(|p| from_root(&f.at, p)))),
@@ -696,7 +696,7 @@ mod tests {
         assert_eq!((read.types.len(), named(&one.shared), named(&one.tests)), (2, vec!["shared".into()], vec!["laid_linked".into()]));
         let text = module(&read, &read.found[0].ty, "crate");
         for says in [
-            "tested: mr_core::tested_by(crate::parts::ProbeLaid::LaidReference)",
+            "tested: Some(\"laid_reference\")",
             "tested: None",
             "doc: \"Gives the probe value, from one file.\"",
             "loss: mr_core::Loss::RoundingAt(&[(\"cpu\", 0)], &[(mr_core::Departs::Knob(\"by\", 2.0), &[(\"cpu\", 1)])])",
@@ -750,8 +750,14 @@ mod tests {
         let read = Read::of(&root, Some(&fixtures()));
         assert!(read.wrong.is_empty(), "{:?}", read.wrong);
         let text = module(&read, &read.found[0].ty, "mr_parts");
-        assert!(text.contains("tested: mr_core::tested_by(mr_parts::parts::ProbeLaid::LaidReference)"), "{text}");
+        assert!(text.contains("tested: Some(\"laid_reference\")"), "{text}");
         assert!(text.contains("pub use mr_parts::nodes::probe_laid::*;"), "{text}");
+        assert!(!text.contains("mr_core::placed"), "{text}");
+        // Of a type the pipeline declares itself, its placed node instance too.
+        fs::write(dir.join("contract.rs"), "").unwrap();
+        let own = module(&Read::of(&root, Some(&fixtures())), &read.found[0].ty, "mr_parts");
+        assert!(own.contains("pub use contract::*;\nby_role! { mr_core::placed }"), "{own}");
+        fs::remove_file(dir.join("contract.rs")).unwrap();
         assert_eq!(Read::of(&root, None).wrong.len(), 3);
     }
 

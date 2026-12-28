@@ -443,7 +443,7 @@ const EDGE_TYPE: ThingKind = ThingKind {
     dir: "edges",
     made_of: &[
         "Port", "Category", "InformationKind", "Stored", "DataCheck", "Meets", "ApiType", "Element", "Form", "Combining", "Difference", "Field", "Empty",
-        "TypeFn", "EdgeFn", "Region", "Within", "Cursor", "CursorValue", "Parts", "TypePart", "Follows", "Family",
+        "TypeFn", "EdgeFn", "Region", "Within", "Cursor", "CursorValue", "Parts", "TypePart", "Follows", "Family", "Holds",
         "ElementPart", "Members", "Set", "Laid", "Nil", "Has", "Not", "Chosen", "AskedBy",
         "Modes", "Cells", "Split", "Splitting", "Joins", "Way", "Streaming", "Stream",
     ],

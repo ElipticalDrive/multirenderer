@@ -112,9 +112,9 @@ shade.hits(prim.hit);
 
 | Written | The Rust compiler says |
 |---|---|
-| `prim.camra(view)` | no method named `camra` found for struct `mr_parts::nodes::query_hits::QueryHits<'s>` in the current scope |
+| `prim.camra(view)` | no method named `camra` found for struct `mr_parts::placed::query_hits::QueryHits<'s>` in the current scope |
 | `shade.sky(view)` | an input taking `Lights` is given `View` |
-| `shade.hits(prim.hit)` | no field `hit` on type `mr_parts::nodes::query_hits::QueryHits<'_>` |
+| `shade.hits(prim.hit)` | no field `hit` on type `mr_parts::placed::query_hits::QueryHits<'_>` |
 
 Both ways mix freely. What neither shows Rust, such as an input left unconnected, the library
 [refuses](refusals.md) when it compiles the pipeline.

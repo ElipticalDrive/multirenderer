@@ -126,7 +126,7 @@ fn node<C: Conversion>(c: &C, lib: &Library) -> Node {
 }
 
 /// Declares the node type of a pipeline's own conversions ([`Conversion`]), as
-/// [`node_type!`](crate::node_type) declares a library's, and what a run of one takes and gives:
+/// [`own_node_type!`](crate::own_node_type) declares one, and what a run of one takes and gives:
 /// `Takes`, a reference per input, and `Gives`, a value per output, by their names; `of` states
 /// what each output's data comes from, as there. `carries` states, as `output: [inputs]`, that an
 /// output is those inputs changed and supports the features they do; one stating nothing supports
@@ -140,7 +140,7 @@ macro_rules! conversion {
         $(of { $($of:tt)* })?
         $(carries { $($made:ident: [$($source:ident),* $(,)?]),+ $(,)? })?
     ) => {
-        $crate::node_type! {
+        $crate::own_node_type! {
             $name: $doc;
             takes { $($input: $takes),+ }
             gives { $($output: $gives),+ }

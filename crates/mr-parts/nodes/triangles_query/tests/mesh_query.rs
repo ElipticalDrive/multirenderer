@@ -78,7 +78,7 @@ fn planted(new: fn(&Knobs) -> Box<dyn DynInstance>, mode: &'static str) -> Node 
 
 #[test]
 fn a_free_edge_allows_each_ray_its_own_mode_and_no_answer_of_none() {
-    free_of_each_ray::<crate::nodes::triangles_query::TrianglesQuery<'static>>(|| planted(mixed, "hit_or_missed"), [|| planted(mixed, "hit"), || planted(mixed, "missed")], || planted(off, "hit_or_missed"));
+    free_of_each_ray::<crate::nodes::triangles_query::In>(|| planted(mixed, "hit_or_missed"), [|| planted(mixed, "hit"), || planted(mixed, "missed")], || planted(off, "hit_or_missed"));
 }
 
 /// Given copies it answers every ray as over the triangles of a mesh listing them copy by copy,

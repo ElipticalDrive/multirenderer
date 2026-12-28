@@ -84,7 +84,7 @@ fn a_storage_keeping_what_left_or_was_replaced_is_found() {
             Some(takes) => Node { new: planted(takes), code: vec![], ..whole },
             None => whole,
         };
-        lib.nodes_mut().push((PLANTED, mr_core::node_of::<crate::nodes::changes_volume::ChangesVolume>(move || c.clone())));
+        lib.nodes_mut().push((PLANTED, mr_core::node_of::<crate::nodes::changes_volume::In>(move || c.clone())));
         let all = lib.nodes().len();
         lib.nodes_mut().retain(|(n, _)| passing || *n != PASSING);
         assert_eq!(lib.nodes().len(), all - usize::from(!passing), "the generator is listed");

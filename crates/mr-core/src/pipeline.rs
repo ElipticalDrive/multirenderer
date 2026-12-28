@@ -78,10 +78,11 @@
 //! name, a value of another type or an input it has not is refused by the compiler. A node instance
 //! whose node states no node type's Rust value is placed by a value declared for it
 //! ([`parts!`](crate::parts)), its inputs and outputs named by role, as above. A node type is declared once
-//! ([`node_type!`](crate::node_type)); a mark is put on the value read.
+//! ([`node_type!`](crate::node_type), one of a program's own by
+//! [`own_node_type!`](crate::own_node_type)); a mark is put on the value read.
 //!
 //! ```
-//! use mr_core::pipeline::{Holds, Part, Pipeline, Timing};
+//! use mr_core::{Holds, pipeline::{Part, Pipeline, Timing}};
 //!
 //! pub struct Whole;
 //! pub struct Member;
@@ -89,7 +90,7 @@
 //! impl Holds<Member> for Whole {}
 //!
 //! mod walk {
-//!     mr_core::node_type! {
+//!     mr_core::own_node_type! {
 //!         Walk: "Walks.";
 //!         takes { rays: super::Member, eye: u32 }
 //!         roles { more: u64 }
@@ -223,7 +224,7 @@ pub use building::{AppliesTo, Builder, BuildsIn};
 pub use built::{BuiltPipeline, EdgeSpec, End, GateSpec, GroupSpec, Half, Kept, INPUT_PORT, TOLD_PORT, InputSpec, InstanceSpec, Opened, PipelineKnob, PipelineKnobs, Through, Timing};
 pub use conversion::{CONVERSION_FIELDS, Conversion, Converted, GivesOf, TakesOf};
 pub use settings::{PLACE, Said, Settings};
-pub use typed::{Connects, Given, Holds, Listed, Marked, Part, Placed, Read, Reads, Untyped, resolved, tested_by};
+pub use typed::{Connects, Given, Listed, Marked, Part, Placed, Read, Reads, Untyped, resolved, tested_by};
 pub use crate::model::Defined;
 pub use written::{Typed, by_name, word, written};
 

@@ -1,10 +1,10 @@
 //! The nodes there are, as Rust values: per node type an enum of its nodes, any of them
 //! ([`Nodes`]), and the node types ([`NodeTypes`]). A pipeline places a node by its value
-//! (`s.add(TYPE::NODE)`) and a node names its reference by one, so one misspelled does not
-//! compile. The stem of nodes written for one API each is a value too: of whichever fits where it is
-//! placed ([`mr_core::Library::siblings`]). A value's text is the node's name in the library ([`Part::name`]); text is resolved to
-//! the value by `FromStr` ([`Nodes`], [`NodeTypes`]), which refuses one that names none, saying
-//! the nearest there is.
+//! (`s.add(TYPE::NODE)`), so one misspelled does not compile, and wires it by its type's placed node
+//! instance ([`placed`](super::placed)). The stem of nodes written for one API each is a value too:
+//! of whichever fits where it is placed ([`mr_core::Library::siblings`]). A value's text is the node's
+//! name in the library ([`Part::name`]); text is resolved to the value by `FromStr` ([`Nodes`],
+//! [`NodeTypes`]), which refuses one that names none, saying the nearest there is.
 //!
 //! `build.rs` writes the list from the directories of the node types: a node added is a value here with no line of its own.
 use mr_core::pipeline::{NodeInstance, Part, resolved};
@@ -27,7 +27,7 @@ macro_rules! nodes {
             impl Part for $ty {
                 // (By `super`: what names a node by its value runs no node type's code, as the
                 // build tells it by the paths of the crate, `build/code.rs`.)
-                type Is<'s> = super::nodes::$module::$ty<'s>;
+                type Is<'s> = super::placed::$module::$ty<'s>;
                 fn name(&self) -> &'static str {
                     match *self {
                         $($ty::$value => stringify!($name),)*

@@ -45,7 +45,7 @@ pub(crate) fn stated(port: Port, changes: Option<mr_core::ChangesJoin>) -> Port 
 /// values its members are.
 macro_rules! of_members {
     ($whole:ident: $called:literal, $what:literal; $($part:literal: $doc:literal = $port:expr, $given:expr;)* gives $($value:ty),*) => {
-        $(impl mr_core::pipeline::Holds<$value> for $whole {})*
+        $(impl mr_core::Holds<$value> for $whole {})*
 
         const PARTS: &[mr_core::TypePart] = &[$(mr_core::TypePart { name: $part, doc: $doc, needs: &[] }),*];
 

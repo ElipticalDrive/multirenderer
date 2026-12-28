@@ -205,15 +205,15 @@ fn library(nodes: Vec<(&'static str, mr_core::MakeNode)>) -> Bench {
     let mut lib = mr_testing::library();
     lib.types_mut().extend([("planted_adds", adds::node_type as mr_core::MakeNodeType), ("planted_listed", words::node_type), ("planted_counted", counts::node_type)]);
     lib.nodes_mut().extend([
-        (Planted::Words.name(), node_of::<words::Listed<'static>>(listed)),
-        ("counted", node_of::<counts::Counted<'static>>(counted)),
+        (Planted::Words.name(), node_of::<words::In>(listed)),
+        ("counted", node_of::<counts::In>(counted)),
     ]);
     lib.nodes_mut().extend(nodes);
     lib.feeding(&list("words"), &["listed"]).feeding(&count("count"), &["counted"])
 }
 
 fn of_type(make: impl Fn() -> Node + Send + Sync + 'static) -> mr_core::MakeNode {
-    node_of::<adds::Adds<'static>>(make)
+    node_of::<adds::In>(make)
 }
 
 /// What a node states of each input and output is held to its type's contract, the port named

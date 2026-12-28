@@ -53,7 +53,7 @@ macro_rules! generic {
                     }
                 }
 
-                crate::node_type!(@any $value);
+                crate::placed!(@any $value);
 
                 impl<'s> $value<'s> {
                     #[doc = concat!("Hands its input `", stringify!($takes), "` the value `from`, of any type.")]

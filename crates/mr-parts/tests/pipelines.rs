@@ -22,7 +22,7 @@ mod made_up {
     use mr_core::pipeline::{Part, Typed};
 
     mod eye {
-        mr_core::node_type! {
+        mr_core::own_node_type! {
             SomeCamera: "A camera there is not.";
             takes {}
             roles { pose: u8 }
@@ -33,7 +33,7 @@ mod made_up {
     }
 
     mod walk {
-        mr_core::node_type! {
+        mr_core::own_node_type! {
             SomeWalk: "A walk there is not.";
             takes {}
             roles { pose: u8, camera: u16, rays: u32, last: i64, kept: i64, changes: u64, lights: i8, lit: i16, a: i32 }

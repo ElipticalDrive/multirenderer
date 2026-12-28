@@ -1,7 +1,8 @@
 One directory per node type, named by the type (lower snake case):
 
 - `contract.rs`: `mr_core::node_type!`, what the type is, and what its nodes share; code they
-  share may also lie in a file beside it. The nodes of the type alone name it.
+  share may also lie in a file beside it. The nodes of the type alone name it. It only describes: the
+  typed methods a pipeline wires a node by are written from it elsewhere (`src/placed.rs`).
 - its nodes, each one file, `NAME.rs`, or a directory, `NAME/mod.rs`, where it has several. Where
   it lies says what it is: a technique in the type's directory itself, a reference in
   `references/`, a generator in `generators/`, a probe in `probes/`, which the checks alone are built with.

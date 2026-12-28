@@ -220,13 +220,13 @@ fn a_list_is_read_in_the_order_of_its_members_numbers() {
     assert_eq!(runs(&g, 2), [vec![1, 40, 27, 13, 1, 1], vec![2, 40, 27, 13, 2, 2]]);
 }
 
-/// Declared by `node_type!`, the method of a role not required takes a value of the role's edge type,
+/// Declared by `own_node_type!`, the method of a role not required takes a value of the role's edge type,
 /// marked as any value read is, and what such an output gives is of its role's; a list's
 /// members are named, by whoever builds the pipeline.
 #[test]
 fn a_roles_method_takes_its_edge_type_and_a_lists_members_are_named() {
     mod gathers {
-        mr_core::node_type! {
+        mr_core::own_node_type! {
             Gathers: "Gathers items.";
             takes { size: Vec<u32> }
             roles { items: Vec<u32>, more: Vec<u32> }
