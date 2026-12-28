@@ -370,9 +370,7 @@ impl Gate {
             Crosses::Far(run) => return Ok(run.running(&self.requests)),
         };
         let link = match does {
-            Does::Send(setting) => Over::Link(Box::new(
-                Link::open(setting, &self.traffic).map_err(|e| format!("its connections could not be opened: {e}"))?,
-            )),
+            Does::Send(setting) => Over::opened(setting, self.traffic.clone())?,
             Does::Hold(Kept::Behind) => Over::Run(None),
             Does::Hold(Kept::Still) => Over::Still(Box::new(Still {
                 changes: port.changes.is_some(),
@@ -863,7 +861,7 @@ impl Expanded {
 /// What a gate's words cross: a link, the time to the next run, holding the words and the
 /// header that reached it last (none before the first), or all runs after the first.
 enum Over {
-    Link(Box<Link>),
+    Link(Box<Link>, Setting, Arc<Traffic>),
     Run(Option<(Vec<u32>, Vec<u32>)>),
     Still(Box<Still>),
 }
@@ -901,10 +899,26 @@ impl Still {
 }
 
 impl Over {
+    /// A link of `setting`, counting in `traffic`, its relay running.
+    fn opened(setting: Setting, traffic: Arc<Traffic>) -> Result<Over, String> {
+        let link = Link::open(setting, &traffic).map_err(|e| format!("its connections could not be opened: {e}"))?;
+        Ok(Over::Link(Box::new(link), setting, traffic))
+    }
+
+    /// Nothing crossed it yet: what a link still carries is of another.
+    fn begin_anew(&mut self) -> Result<(), String> {
+        match self {
+            Over::Link(_, setting, traffic) => *self = Over::opened(*setting, traffic.clone())?,
+            Over::Run(last) => *last = None,
+            Over::Still(still) => (still.held, still.runs) = Default::default(),
+        }
+        Ok(())
+    }
+
     /// `words` and their `header` across: what arrives on the far side.
     fn cross(&mut self, words: Vec<u32>, header: Vec<u32>) -> (Vec<u32>, Vec<u32>) {
         match self {
-            Over::Link(link) => waiting(|| link.cross(&words, &header)).unwrap_or_else(|e| link.failed(e)),
+            Over::Link(link, ..) => waiting(|| link.cross(&words, &header)).unwrap_or_else(|e| link.failed(e)),
             Over::Run(last) => {
                 let now = (words, header);
                 last.replace(now.clone()).unwrap_or(now)
@@ -926,6 +940,10 @@ impl DynInstance for ValueGate {
         let words = io.value(0).map(|v| (self.stored.upload)(v)).unwrap_or_default();
         let (arrived, _) = self.link.cross(words, vec![]);
         io.outputs[0] = Some((self.stored.download)(&arrived, None, self.stored.held));
+    }
+
+    fn begin_anew(&mut self) -> Result<(), String> {
+        self.link.begin_anew()
     }
 }
 
@@ -954,6 +972,11 @@ impl DynInstance for OpenGate {
 
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.layout.clone(), self.words.clone()]
+    }
+
+    fn begin_anew(&mut self) -> Result<(), String> {
+        (self.layout, self.words) = (vec![], vec![]);
+        self.link.begin_anew()
     }
 }
 

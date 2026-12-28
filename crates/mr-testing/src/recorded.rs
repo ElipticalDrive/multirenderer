@@ -14,6 +14,9 @@ impl Backend for Recording {
     fn device_name(&self) -> String {
         self.0.device_name()
     }
+    fn gone(&self) -> Option<String> {
+        self.0.gone()
+    }
     fn offers(&self, plan: &Plan, n: usize, f: usize) -> Result<(), String> {
         self.0.offers(plan, n, f)
     }

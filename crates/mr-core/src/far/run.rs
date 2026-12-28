@@ -1188,6 +1188,11 @@ impl Running {
         found.unwrap_or_else(|failure| std::panic::resume_unwind(Box::new(failure)));
     }
 
+    /// Whether its machine is there; why not.
+    pub(crate) fn stands(&self) -> Result<(), String> {
+        self.session.lost().map_or(Ok(()), |lost| Err(lost.to_string()))
+    }
+
     /// Its inputs (by index) filling state there that started over since this was last asked.
     pub(crate) fn restarted(&self) -> Vec<usize> {
         let names = self.session.restarted();
@@ -1240,6 +1245,13 @@ impl DynInstance for Running {
             io.outputs[k] = Some((stored.download)(&value.words, None, stored.held));
             self.extents.push(value.extent);
         }
+    }
+
+    /// The far side starts over too ([`Session::begin_anew`]).
+    fn begin_anew(&mut self) -> Result<(), String> {
+        (self.extents, self.entering, self.left) = (vec![], vec![], vec![]);
+        self.run.arrivals().begin_anew();
+        self.session.begin_anew()
     }
 
     fn extents(&self) -> Vec<Option<[u32; 2]>> {

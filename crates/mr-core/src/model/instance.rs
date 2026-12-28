@@ -126,6 +126,12 @@ pub trait DynInstance: Send + AsAny {
         let _ = words;
         unreachable!("take_words called on a node instance that does not take words")
     }
+    /// Of the system's own node instances: it is as the compiler made it, holding nothing of the
+    /// runs before ([`crate::CompiledPipeline::restart`]), or why it cannot be. Any other's object
+    /// is made anew.
+    fn begin_anew(&mut self) -> Result<(), String> {
+        Err("it does not say how it begins anew".into())
+    }
 }
 
 /// What a call sees: the values bound to its inputs, places for its outputs, the extent of the

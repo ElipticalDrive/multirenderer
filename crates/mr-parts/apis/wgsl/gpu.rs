@@ -663,6 +663,11 @@ impl Gpu {
         self.there();
     }
 
+    /// Why the device is gone, if it is.
+    pub(super) fn is_gone(&self) -> Option<String> {
+        self.gone.get().cloned()
+    }
+
     /// Fails the run where the device is gone, saying why.
     fn there(&self) {
         if let Some(why) = self.gone.get() {

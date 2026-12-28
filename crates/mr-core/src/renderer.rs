@@ -11,9 +11,10 @@
 //! a process. Both are [`Isolated`]: asked the same way.
 //!
 //! A failed renderer stays failed until it is restarted ([`Isolated::restart`], never by
-//! itself): its pipeline is compiled anew by what first made it, the knobs and inputs set since
-//! are set again, and its state starts over as at the first run. The renderer keeps those
-//! apart from the pipeline, so they outlive its failure.
+//! itself): its pipeline's state starts over as at the first run, nothing compiled, the knobs and
+//! inputs set staying ([`CompiledPipeline::restart`]). Where the pipeline is gone, or what it stood
+//! on is, it is compiled anew by what first made it, and the knobs and inputs set since are set
+//! again: the renderer keeps those apart from the pipeline, so they outlive it.
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
@@ -75,15 +76,19 @@ pub struct Shot {
 }
 
 /// What a restart gives ([`Isolated::restart`]): the knobs and inputs set again but refused,
-/// and the input nodes whose readers' state started over, as [`Shot::restarted`] names them.
+/// the input nodes whose readers' state started over, as [`Shot::restarted`] names them, and
+/// whether anything was compiled for it.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Restarted {
     /// The knobs and inputs refused this time, each with the reason.
     pub refused: Vec<String>,
-    /// The input nodes filling the state of the pipeline made anew
+    /// The input nodes filling the state of the pipeline started over
     /// ([`CompiledPipeline::state_inputs`]): the caller gives each what is held now (of a world's
     /// changes: the whole world with every change since joined into it).
     pub restarted: Vec<String>,
+    /// Why its pipeline was compiled anew, where it could not start over as it stood
+    /// ([`CompiledPipeline::restart`]); none: nothing was compiled.
+    pub compiled: Option<String>,
 }
 
 /// Why a renderer's pipeline was not made: the text its failure carries, and, where the
@@ -369,17 +374,20 @@ pub trait Isolated {
     /// stored form.
     fn shoot_with(&self, knobs: Vec<Knob>, inputs: Vec<InputValue>, ask: bool) -> Reply<Shot>;
 
-    /// Starts the renderer anew, after the work handed to it before (a worker process is ended at
-    /// once, that work failing where it has not answered it), whether it failed or not:
-    /// its pipeline (and a thread or process that died) is dropped, the pipeline is made again
-    /// from the same as at the start, and the knobs and inputs set since then
-    /// ([`CompiledPipeline::knobs_set`], [`CompiledPipeline::inputs_set`]) are set again. The reply
-    /// is the knobs and inputs refused this time and why (the pipeline runs without them; they are
-    /// kept for the next restart) with the input nodes whose readers' state started over, or why
-    /// there is no running pipeline: the failure later answers give too, until a restart succeeds.
-    /// A failed restart keeps them all, so it may be tried again. An input's last value is set
-    /// again as it was: a world's last edits, not the world; the caller gives the inputs the
-    /// reply names what is held now with the next run ([`CompiledPipeline::restarted`]).
+    /// Starts the renderer over, after the work handed to it before, whether it failed or not: its
+    /// pipeline's state is as at the first run, nothing compiled ([`CompiledPipeline::restart`]).
+    /// Where there is no pipeline to start over (its thread or process died, or a process has not
+    /// answered all handed to it: it is ended at once, that work failing), or it cannot (what it
+    /// stood on is gone), the pipeline is made again from the same as at the start, and the knobs
+    /// and inputs set since then ([`CompiledPipeline::knobs_set`],
+    /// [`CompiledPipeline::inputs_set`]) are set again; the reply says why
+    /// ([`Restarted::compiled`]). The reply is also the knobs and inputs refused this time and why
+    /// (the pipeline runs without them; they are kept for the next restart) with the input nodes
+    /// whose readers' state started over, or why there is no running pipeline: the failure later
+    /// answers give too, until a restart succeeds. A failed restart keeps them all, so it may be
+    /// tried again. An input's last value is set again as it was: a world's last edits, not the
+    /// world; the caller gives the inputs the reply names what is held now with the next run
+    /// ([`CompiledPipeline::restarted`]).
     fn restart(&mut self) -> Reply<Restarted>;
 
     /// Everything the renderer reports ([`Status`]), in one call, as of the work handed to it
@@ -720,8 +728,17 @@ fn take(p: &mut CompiledPipeline, pipeline: &BuiltPipeline, builder: Option<&Bui
     Ok(())
 }
 
-/// A restart's work on the renderer's thread: the old pipeline dropped, a new one made and the
-/// recorded knobs, inputs and outputs asked for set on it.
+/// A restart's work on the renderer's thread: its pipeline started over where that can, else why
+/// not.
+fn started_over(compiled: &mut Result<CompiledPipeline, Failure>) -> Result<Result<Restarted, Failure>, String> {
+    let p = compiled.as_mut().map_err(|f| f.to_string())?;
+    let over = catch_unwind(AssertUnwindSafe(|| p.restart().map(|()| p.restarted())));
+    let restarted = over.unwrap_or_else(|panic| Err(format!("panicked: {}", panic_text(&*panic))))?;
+    Ok(p.failure().map_or(Ok(Restarted { restarted, ..Restarted::default() }), |f| Err(f.clone())))
+}
+
+/// A restart's work where its pipeline cannot start over: the old pipeline dropped, a new one made
+/// and the recorded knobs, inputs and outputs asked for set on it.
 fn remake(
     compiled: &mut Result<CompiledPipeline, Failure>,
     make: &Mutex<Make>,
@@ -753,7 +770,7 @@ fn remake(
     p.restarted();
     let restarted = p.begun();
     // A crash while setting them fails the new pipeline.
-    p.failure().map_or(Ok(Restarted { refused, restarted }), |f| Err(f.clone()))
+    p.failure().map_or(Ok(Restarted { refused, restarted, compiled: None }), |f| Err(f.clone()))
 }
 
 impl Isolated for RendererThread {
@@ -822,7 +839,10 @@ impl Isolated for RendererThread {
         let (reasons, wanted) = (self.reasons.clone(), (self.wanted.clone(), self.handed.clone()));
         let builder = self.builder.clone();
         let job: Job = Box::new(move |compiled| {
-            let _ = tell.send(remake(compiled, &make, &reasons, &record, &inputs, (&wanted.0, &wanted.1), builder.as_ref()));
+            let _ = tell.send(started_over(compiled).unwrap_or_else(|why| {
+                let made = remake(compiled, &make, &reasons, &record, &inputs, (&wanted.0, &wanted.1), builder.as_ref());
+                made.map(|over| Restarted { compiled: Some(why), ..over })
+            }));
         });
         let alive = self.thread.as_ref().is_some_and(|t| !t.is_finished());
         let unsent = match &self.jobs {

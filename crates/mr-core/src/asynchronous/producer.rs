@@ -55,6 +55,27 @@ impl Drop for Paused {
     }
 }
 
+/// Every one of `producers`, and what the caller's section `gives`, has run nothing, labelled as
+/// `asking` says ([`CompiledPipeline::restart`]): each is waited for between two of its runs, and
+/// none runs meanwhile. Refused, nothing changed, where one stands on something gone; `begun` once
+/// any did begin.
+pub(crate) fn restart(producers: &mut [Producer], gives: Option<&Gives>, asking: &Asking, begun: &mut bool) -> Result<(), String> {
+    {
+        let shared: Vec<Arc<Shared>> = producers.iter().filter(|p| p.is_task()).map(|p| p.shared.clone()).collect();
+        let mut held: Vec<_> = shared.iter().map(|s| s.compiled()).collect();
+        let mut sections = vec![];
+        for section in &mut held {
+            sections.push(section.as_mut().ok_or("the thread of a section ended, its pipeline with it")?);
+        }
+        sections.iter().try_for_each(|s| s.compiled.stands_whole())?;
+        *begun = true;
+        sections.into_iter().try_for_each(SectionPipeline::begin_anew)?;
+        let lines = producers.iter().map(|p| &p.shared).chain(gives.map(|g| &g.shared));
+        lines.for_each(|s| s.lock().begin_anew());
+    }
+    producers.iter_mut().try_for_each(|p| p.begin_anew(asking))
+}
+
 /// Per far machine's run a pipeline is to do without, by its node instance, the node instances
 /// there: they stand in its place in the pipeline compiled anew.
 pub(crate) type Instead = HashMap<String, Vec<String>>;
@@ -140,6 +161,8 @@ pub(crate) struct Producer {
     /// Per input node, the value the caller gave it last and its label: the same again is nothing
     /// new ([`Producer::news`]). None: not known, whatever is given is new.
     last: HashMap<String, (Arc<[u32]>, Labelled)>,
+    /// Per input node, the value the pipeline states, where it does.
+    stated: HashMap<String, Arc<[u32]>>,
     pub(super) sources: Vec<Given>,
     /// What its pipeline takes from other sections ([`CompiledPipeline::feeds`]).
     feeds: Vec<Feed>,
@@ -871,6 +894,27 @@ impl Producer {
         restarted
     }
 
+    /// Its input nodes hold what the pipeline states, labelled as `asking` says; what is given
+    /// again comes after.
+    fn begin_anew(&mut self, asking: &Asking) -> Result<(), String> {
+        for (input, port) in &self.ports {
+            let value = self.stated.get(input).cloned().unwrap_or_else(|| crate::input::empty(port).into());
+            if let Some(fed) = self.fed.get_mut(input) {
+                fed.1 = value.to_vec();
+            }
+            self.last.insert(input.clone(), (value, asking.start(input)));
+        }
+        self.give_stated(asking)
+    }
+
+    /// Of a section made only of input nodes: the values the pipeline states are the first given.
+    fn give_stated(&mut self, asking: &Asking) -> Result<(), String> {
+        let own = self.stated.iter().filter(|(input, _)| self.fed.contains_key(*input));
+        let given = own.map(|(input, words)| Sets { instance: input.clone(), words: words.clone(), whole: None, label: asking.start(input) });
+        let given: Vec<_> = given.collect();
+        if given.is_empty() { Ok(()) } else { self.give(given) }
+    }
+
     /// Its input nodes as `inputs` now hold; one of them the caller is the producer of, whose
     /// value holds other sections than before, has the value the text gives, labelled as `asking`
     /// says.
@@ -878,6 +922,7 @@ impl Producer {
         let own = || inputs.iter().filter(|i| self.instances.contains(&i.instance));
         self.inputs = own().map(|i| (i.instance.clone(), i.element().clone())).collect();
         self.ports = own().map(|i| (i.instance.clone(), i.port().clone())).collect();
+        self.stated = stated(inputs, &self.instances);
         let mut given = vec![];
         for i in own() {
             if let Some((port, now)) = self.fed.get_mut(&i.instance).filter(|f| f.0.ty != i.port().ty) {
@@ -920,6 +965,12 @@ pub(super) fn refused(e: Stopped) -> Vec<Invalid> {
 /// The node instances of other compiled pipelines the open functions of `arrivals` are made over.
 fn called(arrivals: &[Arrival]) -> HashSet<String> {
     arrivals.iter().flat_map(|a| a.opened.iter().flatten().flat_map(|c| &c.instances)).map(|c| c.origin.clone()).collect()
+}
+
+/// The values the pipeline states at those of `inputs` among `instances`, by name.
+fn stated(inputs: &[crate::input::Input], instances: &BTreeSet<String>) -> HashMap<String, Arc<[u32]>> {
+    let own = inputs.iter().filter(|i| instances.contains(&i.instance));
+    own.filter_map(|i| Some((i.instance.clone(), i.given()?.clone().into()))).collect()
 }
 
 /// Whether the same input nodes fill what arrives in `a` and `b`, by the same way.
@@ -1009,6 +1060,7 @@ pub(super) fn start(part: Section, lib: &Library, gates: &[Gate], inputs: &[crat
             .filter(|i| instances.contains(&i.instance))
             .map(|i| (i.instance.clone(), (i.given().cloned().unwrap_or_else(|| crate::input::empty(i.port())).into(), asking.start(&i.instance))))
             .collect(),
+        stated: stated(inputs, &instances),
         sources: sources.clone(),
         feeds: compiled.feeds().to_vec(),
         inside,
@@ -1032,10 +1084,6 @@ pub(super) fn start(part: Section, lib: &Library, gates: &[Gate], inputs: &[crat
     }
     // A value the text gives is the first: whole elements, as made of its fields; refused only
     // where the producer failed already, at run time.
-    let own = inputs.iter().filter(|i| producer.fed.contains_key(&i.instance));
-    let given: Vec<_> = own.filter_map(|i| Some(Sets { instance: i.instance.clone(), words: i.given()?.clone().into(), whole: None, label: asking.start(&i.instance) })).collect();
-    if let Some(instance) = given.first().map(|g| g.instance.clone()) {
-        producer.give(given).map_err(|e| vec![Invalid::new(Why::Failed, instance, e)])?;
-    }
+    producer.give_stated(&asking).map_err(|e| vec![Invalid::new(Why::Failed, "a producer", e)])?;
     Ok(producer)
 }

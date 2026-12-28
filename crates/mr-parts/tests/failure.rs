@@ -59,6 +59,8 @@ struct Inject {
     waited: AtomicBool,
     /// How many differing builds were made.
     differing: AtomicUsize,
+    /// The device of the wrapped API is gone.
+    gone: AtomicBool,
     /// How many times [`Another`] was put.
     misput: AtomicUsize,
     /// How [`Misputting`] puts its value of another type: 0 not, 1 by `Io::write`, 2 by
@@ -228,6 +230,14 @@ fn a_crash_in_any_node_leaves_the_pipeline_running() {
                 assert!(failure.at.split(['.', ' ']).next() == Some(instance.id.as_str()), "{failure}");
                 assert_eq!(run_at(&mut p, SCREEN).expect_err("a failed pipeline ran"), failure);
                 assert_eq!(p.failure(), Some(&failure));
+                // Restarted, its runs are those of one that never ran, by the code it has.
+                let built = p.builds().len();
+                p.restart().unwrap_or_else(|e| panic!("{name}, {}: {e}", instance.id));
+                let mut anew = compile(&with, &lib).unwrap();
+                for i in 0..3 {
+                    assert!(run_at(&mut p, SCREEN) == run_at(&mut anew, SCREEN), "{name}, {kind} in {}: run {i} after a restart", instance.id);
+                }
+                assert_eq!(p.builds().len(), built, "{name}, {kind} in {}: built for a restart", instance.id);
                 let mut again = compile(&g, &mr_parts::library()).unwrap();
                 for _ in 0..2 {
                     run_at(&mut again, SCREEN).unwrap_or_else(|f| panic!("{name} after a {kind} in {}: {f}", instance.id));
@@ -368,6 +378,9 @@ const HUGE: usize = 1 << 60;
 struct Injecting(Box<dyn Backend>, Arc<Inject>);
 
 impl Backend for Injecting {
+    fn gone(&self) -> Option<String> {
+        self.1.gone.load(Ordering::SeqCst).then(|| "injected".into()).or_else(|| self.0.gone())
+    }
     fn offers(&self, plan: &Plan, n: usize, f: usize) -> Result<(), String> {
         if self.1.mode() == Mode::OffersPanics {
             panic!("injected crash in the compiler");
@@ -766,6 +779,25 @@ fn a_restarted_renderer_holds_the_knobs_set_from_its_first_run() {
         assert!(shown(&r) == set, "API {a} wrapped: another first run than with the knob set");
     }
     assert!(built > 0, "no API wrapped holds the knob");
+}
+
+/// Its device gone, a pipeline is not restarted as it stands, unchanged by the asking: its renderer
+/// compiles it anew, saying why.
+#[test]
+fn a_pipeline_whose_device_is_gone_is_compiled_anew() {
+    let _keep = mr_core::Keep::new();
+    let inj = Arc::<Inject>::default();
+    let (g, lib) = (pipeline(GRAPH_NAMES[0]), with_api_wrapped(0, &inj));
+    let mut r = mr_core::RendererThread::start("gone", move || CompiledPipeline::compile(&g, &lib));
+    let shown = |r: &mr_core::RendererThread| r.ask(|p| mr_testing::outputs_at(p, SCREEN)).wait().unwrap().unwrap();
+    let first = shown(&r);
+    inj.gone.store(true, Ordering::SeqCst);
+    let refused = r.ask(|p| p.restart()).wait().unwrap().expect_err("it stood on what is gone");
+    assert!(refused.contains("gone: injected"), "{refused}");
+    shown(&r);
+    assert_eq!(r.restart().wait().map(|r| r.compiled), Ok(Some(refused)));
+    inj.gone.store(false, Ordering::SeqCst);
+    assert_eq!(shown(&r), first);
 }
 
 /// A device that does not finish (a read of the wrapped API says so: no such work is made)

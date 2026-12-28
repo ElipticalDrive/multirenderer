@@ -115,6 +115,16 @@ impl Known {
         }
     }
 
+    /// The values of a pipeline begun anew were made since no switch.
+    pub(super) fn begin_anew(&mut self) {
+        let Known { made, took, behindhand, awaited, coming, back: _, behind: _, fills: _, again: _, way: _, constants: _, holds: _ } = self;
+        made.clear();
+        took.clear();
+        behindhand.clear();
+        awaited.clear();
+        coming.clear();
+    }
+
     /// The node instances giving what comes back, each with the arriving node instance it comes
     /// back at.
     pub(super) fn back(&self) -> impl Iterator<Item = (usize, usize)> + '_ {

@@ -204,6 +204,12 @@ impl Arrivals {
         }
     }
 
+    /// No run gave any value yet.
+    pub(crate) fn begin_anew(&mut self) {
+        self.there.clear();
+        self.values.iter_mut().for_each(|v| (v.looked, v.warned) = (None, vec![]));
+    }
+
     /// What stands wrong, there and here: per warning the node instance reading it, and the
     /// warning.
     pub(crate) fn warned(&self) -> impl Iterator<Item = (String, String)> {

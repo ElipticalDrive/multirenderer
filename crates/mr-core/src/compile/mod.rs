@@ -115,6 +115,7 @@ mod over_gates;
 mod place;
 mod compiled;
 mod rounds;
+mod restart;
 mod run;
 mod settings;
 mod share;
@@ -548,6 +549,8 @@ pub struct CompiledPipeline {
     inside: Option<usize>,
     /// Why a run failed; every later run gives it again.
     failed: Option<Failure>,
+    /// A crash ended a change of its code before it was whole ([`restart`]).
+    half_changed: bool,
     /// The parts of the pipeline producing values for asynchronous edges, each a
     /// task of the scheduler, at any depth: owned by the caller's pipeline.
     producers: Vec<Producer>,

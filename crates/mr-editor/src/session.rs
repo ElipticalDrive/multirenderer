@@ -13,8 +13,8 @@
 //! stated switchable. A knob the pipeline's code refuses
 //! makes the pipeline compile anew, which tells the reasons where they belong. The pipeline
 //! followed is the document's; what [`crate::switched`] says is laid over it. A pipeline's code
-//! that failed is shown failed, and is made anew only by [`Session::restart`] or an edit that
-//! compiles the pipeline anew.
+//! that failed is shown failed until [`Session::restart`] or an edit that compiles the pipeline
+//! anew.
 //!
 //! A pipeline written as Rust source not built in runs in the worker of its host
 //! ([`mr_parts::host`], [`Session::hosted`]); everything after the command that starts the
@@ -75,6 +75,9 @@ use crate::{
 const REST: Duration = Duration::from_millis(150);
 /// The running pipeline's status is asked for this often.
 const TOLD: Duration = Duration::from_millis(250);
+/// A renderer that has not answered what it was asked for this long after a restart is asked for
+/// may never do: another is started beside it.
+const ANSWERS: Duration = Duration::from_secs(1);
 /// The stretch frame rates are counted over.
 const STRETCH: Duration = Duration::from_secs(1);
 /// The stretch frame times are kept for.
@@ -204,6 +207,7 @@ struct Shares {
     /// This frame does not continue the last (the view or the world jumped): the chain's nodes
     /// start over with it.
     jumped: bool,
+    restarts: Restarts,
     pace: Live,
     stop: bool,
     /// A frame is under way.
@@ -232,6 +236,11 @@ struct Got {
     /// What its pipeline built, run again.
     built: Option<Result<Reported, String>>,
     failure: Option<Failure>,
+    /// Its renderer restarted: why its pipeline was compiled anew for it, if it was.
+    restarted: Option<Option<String>>,
+    /// Knobs of the last run were refused, or it failed before all were set: the pipeline holds
+    /// what its compiled pipeline does not.
+    unset: bool,
     building: bool,
     status: Option<Arc<Status>>,
     cost: Option<Arc<Cost>>,
@@ -257,9 +266,19 @@ impl Shared {
     }
 }
 
+/// How a restart asked of a driver stands.
+#[derive(Clone, Copy, PartialEq)]
+enum Restarts {
+    No,
+    Asked,
+    UnderWay,
+}
+
 /// What a driver does next.
 enum Next {
     Frame { pose: Option<Pose>, size: Option<[u32; 2]>, held: bool, around: Arc<Around>, wanted: Option<Vec<String>>, shared: Vec<String>, set: Box<Set> },
+    /// Its renderer restarts.
+    Restart,
     Status,
     Stop,
 }
@@ -284,6 +303,10 @@ fn next(shared: &Shared, first: bool, loading: bool, told: Option<Instant>) -> N
     loop {
         if s.stop {
             return Next::Stop;
+        }
+        if s.restarts == Restarts::Asked {
+            s.restarts = Restarts::UnderWay;
+            return Next::Restart;
         }
         if s.got.failure.is_some() {
             s = shared.wake.wait(s).unwrap_or_else(PoisonError::into_inner);
@@ -414,7 +437,7 @@ impl Shares {
 }
 
 /// Drives `renderer`, running `graph`, until told to stop.
-fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltPipeline, lib: &Library, around: &Around) {
+fn drive(shared: &Shared, renderer: &mut dyn Isolated, graph: &BuiltPipeline, lib: &Library, around: &Around) {
     let mut boundary = Boundary::of(graph, lib, around);
     // The input nodes fed, and of what was handed last, until it takes over.
     let mut fed_instances = graph.inputs.clone();
@@ -437,6 +460,19 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltPipeline, lib: &
         match next(shared, first || !restarted.is_empty(), loading, told) {
             Next::Stop => return,
             Next::Status => {}
+            Next::Restart => {
+                let over = renderer.restart().wait();
+                let mut s = shared.lock();
+                s.restarts = Restarts::No;
+                (s.got.failure, s.got.unset) = (over.as_ref().err().cloned(), false);
+                if let Ok(over) = over {
+                    s.got.said.extend(over.refused);
+                    s.got.restarted = Some(over.compiled);
+                    restarted = over.restarted;
+                }
+                // Its next run is its first.
+                (first, told) = (true, None);
+            }
             Next::Frame { pose, size, held, around, wanted, shared: shares, mut set } => {
                 if let Some(settings) = set.build.take() {
                     let built = renderer.build(&settings).wait();
@@ -459,9 +495,10 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltPipeline, lib: &
                 let taking = s.taking.is_some();
                 drop(s);
                 let knobs = set.knobs.clone();
-                let mut done = ready(renderer, *set, wants, shares, taking, &mut restarted);
+                let mut done = ready(&*renderer, *set, wants, shares, taking, &mut restarted);
                 parts.push(("set changed knobs", fed.elapsed()));
                 let mut s = shared.lock();
+                s.got.unset = done.as_ref().map_or(true, |d| !d.knobs_refused.is_empty());
                 if let Ok(done) = &mut done
                     && let Some(how) = done.took.take()
                     && let Some(n) = s.taking.take()
@@ -495,7 +532,7 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltPipeline, lib: &
                     Values::default()
                 });
                 parts.push(("inputs: the worlds' and the driven values", made.elapsed()));
-                given = Some(done.and_then(|done| shot(renderer, values, done.knobs_refused, &mut restarted)));
+                given = Some(done.and_then(|done| shot(&*renderer, values, done.knobs_refused, &mut restarted)));
                 // Held, the worlds still give what that frame's readers ask: the next shows it.
                 loading = match &mut boundary {
                     Ok(b) if held => b.carry(true, |answers| renderer.carry(answers).wait().ok()).unwrap_or(false),
@@ -691,7 +728,7 @@ impl Told {
 
 impl Run {
     /// `begun` of `lib` running in `renderer`, which sets `knobs` first.
-    fn start(begun: Begun, lib: &Library, (renderer, knobs): (Box<dyn Isolated + Send>, Vec<Knob>), around: Arc<Around>, (shown, shared): (&Option<Vec<String>>, &[String]), size: Option<[u32; 2]>, drive: &Drive) -> Run {
+    fn start(begun: Begun, lib: &Library, (mut renderer, knobs): (Box<dyn Isolated + Send>, Vec<Knob>), around: Arc<Around>, (shown, shared): (&Option<Vec<String>>, &[String]), size: Option<[u32; 2]>, drive: &Drive) -> Run {
         let name = renderer.name().to_string();
         let Begun { of, chained, instances, with_chain } = begun;
         let handed = if with_chain || chained == of { vec![] } else { vec![(1, chained.clone())] };
@@ -712,6 +749,7 @@ impl Run {
             asked: None,
             knobs,
             jumped: false,
+            restarts: Restarts::No,
             chain: instances,
             pace: Live::new(&name, size, drive.cap, drive.want).expect("rates accepted before"),
             stop: false,
@@ -720,7 +758,7 @@ impl Run {
         };
         let shared = Arc::new(Shared { shares: Mutex::new(shares), wake: Condvar::new() });
         let (own, made, fed, lib) = (shared.clone(), runs.clone(), around.clone(), lib.clone());
-        let driver = std::thread::Builder::new().name(format!("{name} driven")).spawn(move || self::drive(&own, &*renderer, &made, &lib, &fed));
+        let driver = std::thread::Builder::new().name(format!("{name} driven")).spawn(move || self::drive(&own, &mut *renderer, &made, &lib, &fed));
         let (driver, failure) = match driver {
             Ok(d) => (Some(d), None),
             Err(e) => (None, Some(Failure::new("the renderer's driver", e.to_string()))),
@@ -811,6 +849,13 @@ impl Run {
         let came = got.frames != self.frames || got.failure.is_some() && self.failure.is_none();
         self.frames = got.frames;
         self.failure.clone_from(&got.failure);
+        if let Some(compiled) = got.restarted.take() {
+            if compiled.is_some() {
+                self.told.builds = 0;
+            }
+            let how = compiled.map_or_else(|| "restarted".into(), |why| format!("restarted, compiled anew: {why}"));
+            say.push(Said::new(Kind::Restart, "", how));
+        }
         self.building = got.building;
         if self.status.as_ref().map(Arc::as_ptr) != got.status.as_ref().map(Arc::as_ptr) {
             self.heat.clone_from(&got.heat);
@@ -880,6 +925,27 @@ impl Run {
         told.warned.clone_from(&s.warned);
     }
 
+    /// Whether its driver is asked to restart its renderer: not one that never made its pipeline,
+    /// or is being restarted, or whose compiled pipeline lacks a knob of its pipeline, refused as
+    /// it failed.
+    fn restart(&mut self) -> bool {
+        let mut s = self.shared.lock();
+        if self.driver.is_none() || self.unmade() || s.restarts != Restarts::No || s.got.unset {
+            return false;
+        }
+        (s.restarts, s.got.failure) = (Restarts::Asked, None);
+        drop(s);
+        self.failure = None;
+        self.shared.wake.notify_all();
+        true
+    }
+
+    /// Whether its driver has not come to the restart it was asked for: its renderer still answers
+    /// what it was asked before.
+    fn holds_up(&self) -> bool {
+        self.shared.lock().restarts == Restarts::Asked
+    }
+
     /// Whether its pipeline was never made.
     fn unmade(&self) -> bool {
         self.failure.is_some() && self.status.as_ref().is_none_or(|s| !s.made)
@@ -890,7 +956,7 @@ impl Run {
     /// asked for, so none brings it.
     fn awaits(&self) -> bool {
         let s = self.shared.lock();
-        s.got.failure.is_none() && (s.takes() || s.build.is_some() || self.given.is_some() || !s.got.took.is_empty() || !s.paused && (s.got.awaited || s.got.answered > self.frames || s.asks_more()))
+        s.got.failure.is_none() && (s.restarts != Restarts::No || s.takes() || s.build.is_some() || self.given.is_some() || !s.got.took.is_empty() || !s.paused && (s.got.awaited || s.got.answered > self.frames || s.asks_more()))
     }
 
     /// Whether a frame is under way, was given and not taken, or is to come for a knob or with
@@ -988,6 +1054,8 @@ pub struct Session {
     /// The frame's size applied, and one asked for since when.
     size: Option<[u32; 2]>,
     resting: Option<([u32; 2], Instant)>,
+    /// When a restart was asked of the driver of the one running, until that comes to it.
+    restarting: Option<Instant>,
     /// Pipelines started, frames given, all told.
     started: u64,
     frames: u64,
@@ -1357,6 +1425,7 @@ impl Session {
             reasons: vec![],
             size: None,
             resting: None,
+            restarting: None,
             started: 0,
             frames: 0,
             rates: (drive.cap, drive.want),
@@ -1857,9 +1926,15 @@ impl Session {
         Said::new(Kind::File, output, format!("output {output}: {said}"))
     }
 
-    /// Makes a pipeline's code of the pipeline anew, as asked.
+    /// Restarts the renderer of the pipeline running ([`Isolated::restart`]), which goes on in its
+    /// place: its state starts over, nothing compiled where that can. The pipeline is compiled anew
+    /// where what runs is not of it, was never made, is restarted already or does not answer.
     pub fn restart(&mut self, drive: &Drive) {
-        self.compile(drive);
+        let shown = self.next.is_none() && self.reasons.is_empty();
+        match self.current.as_mut().is_some_and(|run| shown && run.restart()) {
+            true => self.restarting = Some(Instant::now()),
+            false => self.compile(drive),
+        }
     }
 
     /// Names the outputs shown or used (`None`: all, as it starts): its frames give those and
@@ -1939,6 +2014,15 @@ impl Session {
         }
         self.rebuild(drive, say);
         self.restate(drive, say);
+        if let Some(since) = self.restarting {
+            let held_up = self.current.as_ref().is_some_and(Run::holds_up);
+            if !held_up || since.elapsed() >= ANSWERS {
+                self.restarting = None;
+                if held_up && self.next.is_none() {
+                    self.compile(drive);
+                }
+            }
+        }
         if let Some(refused) = self.next.as_mut().and_then(|next| next.take(&mut self.written, say)) {
             let mut run = self.next.take().expect("just taken from");
             match &run.failure {

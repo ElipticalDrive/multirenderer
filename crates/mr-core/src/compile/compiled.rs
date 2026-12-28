@@ -574,7 +574,7 @@ impl CompiledPipeline {
                 self.entering_anew(&old.entering, &old.meetings);
                 taken.settle(self);
                 self.given_as_said(old, inputs);
-                taken.restarted.iter().for_each(|i| self.restart(i.clone()));
+                taken.restarted.iter().for_each(|i| self.names_restarted(i.clone()));
                 // An input node a producer has only now holds what the caller set before (at one
                 // new here or holding other parts, it was given with the rest).
                 let held = |set: &&InputSet| was.iter().any(|(n, e)| *n == set.name && self.input_element(n).ok() == Some(e));
@@ -1086,6 +1086,7 @@ impl CompiledPipeline {
                     submitted: vec![],
                     inside: None,
                     failed: None,
+                    half_changed: false,
                     producers: vec![],
                     feeds: asynchronous::feeds(arrivals, &heard),
                     gives: None,

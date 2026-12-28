@@ -457,8 +457,16 @@ impl CompiledPipeline {
     pub(crate) fn set_input_again(&mut self, set: &InputSet) -> Result<(), String> {
         if let Some((element, words)) = &set.words {
             self.keep_input(&set.name, element, words.one().to_vec())?;
+            if set.sourced {
+                self.is_sourced(&set.name);
+            }
         }
         set.fields.iter().try_for_each(|(f, v)| self.keep_input_field(&set.name, f, *v))
+    }
+
+    /// The value now kept of input node `name` was given by its source.
+    pub(super) fn is_sourced(&mut self, name: &str) {
+        self.caller.inputs.iter_mut().filter(|i| i.name == name).for_each(|i| i.sourced = true);
     }
 
     /// What the caller set at its input nodes since compilation, each once, in the order of
@@ -531,16 +539,16 @@ impl CompiledPipeline {
         for n in 0..self.plan.instances.len() {
             let Some(run) = self.far_run(n) else { continue };
             let slots = run.restarted().into_iter().filter_map(|k| self.plan.instances[n].bound[k]).collect();
-            self.inputs_behind(slots).into_iter().for_each(|i| self.restart(i));
+            self.inputs_behind(slots).into_iter().for_each(|i| self.names_restarted(i));
         }
         // Those filling state a producer started over as a value arrived there.
         for i in self.producers.iter().flat_map(|p| p.take_restarted()).collect::<Vec<_>>() {
-            self.restart(i);
+            self.names_restarted(i);
         }
     }
 
     /// Input node `input` is one of [`CompiledPipeline::restarted`], named once.
-    pub(super) fn restart(&mut self, input: String) {
+    pub(super) fn names_restarted(&mut self, input: String) {
         self.labels.lacks(&input);
         if !self.caller.restarted.contains(&input) {
             self.caller.restarted.push(input);
@@ -586,7 +594,7 @@ impl CompiledPipeline {
             self.try_knob(instance, knob, value)?;
             for p in std::iter::once(p).chain(apart) {
                 let restarted = self.producers[p].set_knob(instance, knob, value)?;
-                restarted.into_iter().for_each(|i| self.restart(i));
+                restarted.into_iter().for_each(|i| self.names_restarted(i));
             }
             if self.holds_functions(instance) {
                 self.knob_contained(instance, knob, |p| p.set_knob_unguarded(instance, knob, value))?;
@@ -599,7 +607,7 @@ impl CompiledPipeline {
         self.knob_contained(instance, knob, |p| p.set_knob_unguarded(instance, knob, value))?;
         for p in apart {
             let restarted = self.producers[p].set_knob(instance, knob, value)?;
-            restarted.into_iter().for_each(|i| self.restart(i));
+            restarted.into_iter().for_each(|i| self.names_restarted(i));
         }
         Ok(())
     }
@@ -663,7 +671,7 @@ impl CompiledPipeline {
         out.unwrap_or_else(|panic| {
             let failure = Failure::new(instance, format!("panicked while knob `{knob}` changed: {}", panic_text(&*panic)));
             let text = failure.to_string();
-            self.failed = Some(failure);
+            (self.failed, self.half_changed) = (Some(failure), true);
             Err(text)
         })
     }
@@ -783,7 +791,7 @@ impl CompiledPipeline {
         if let Some(p) = self.producers.iter().position(held).filter(|_| here.is_none_or(|n| self.known().arrives(n) || self.holds_functions(instance))) {
             for p in std::iter::once(p).chain(apart) {
                 let restarted = self.producers[p].start_over(instance)?;
-                restarted.into_iter().for_each(|i| self.restart(i));
+                restarted.into_iter().for_each(|i| self.names_restarted(i));
             }
             return match here.filter(|_| self.holds_functions(instance)) {
                 Some(n) => begin(self, n),
@@ -802,7 +810,7 @@ impl CompiledPipeline {
         begin(self, n)?;
         for p in apart {
             let restarted = self.producers[p].start_over(instance)?;
-            restarted.into_iter().for_each(|i| self.restart(i));
+            restarted.into_iter().for_each(|i| self.names_restarted(i));
         }
         Ok(())
     }
@@ -824,7 +832,7 @@ impl CompiledPipeline {
     /// over by it. Another state, an output or another part takes them all the same; those made of
     /// more than those inputs, which nothing gives again, it takes too.
     pub(super) fn filled_again(&mut self, instances: &[usize]) {
-        self.inputs_read(instances).into_iter().for_each(|i| self.restart(i));
+        self.inputs_read(instances).into_iter().for_each(|i| self.names_restarted(i));
         instances.iter().for_each(|&n| self.labels.begins(&self.plan.instances[n].id));
         let filled: Vec<usize> = instances.iter().copied().filter(|&n| self.holds_state(n)).collect();
         let slots = filled.iter().flat_map(|&n| self.slots_read(n)).collect();

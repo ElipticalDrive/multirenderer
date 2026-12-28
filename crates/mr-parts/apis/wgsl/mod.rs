@@ -260,6 +260,9 @@ impl Backend for Wgsl {
     fn device_name(&self) -> String {
         self.0.name.clone()
     }
+    fn gone(&self) -> Option<String> {
+        self.0.is_gone()
+    }
     fn offers(&self, plan: &Plan, n: usize, f: usize) -> Result<(), String> {
         let decl = &plan.instances[n].decl.functions[f];
         let scatters = |c: Option<Combine>| {

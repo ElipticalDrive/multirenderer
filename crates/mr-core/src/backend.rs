@@ -249,6 +249,11 @@ pub trait Backend: Send + Sync {
     fn device_name(&self) -> String {
         String::new()
     }
+    /// Why nothing runs on its device any more, where that is gone (lost, or not finishing what it
+    /// was given): what stands there is to be compiled anew. Never by default.
+    fn gone(&self) -> Option<String> {
+        None
+    }
     /// Whether it runs function `f` of node instance `n` as placed: a refusal is a feature its unit
     /// does not offer (or not yet), said in the reason; always a way that does not fit
     /// ([`crate::Why::Unfit`]), never a fault, since another placement may fit.

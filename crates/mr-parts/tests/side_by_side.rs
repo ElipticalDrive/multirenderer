@@ -239,7 +239,7 @@ impl Drop for Bomb {
 }
 
 #[test]
-fn a_restart_compiles_anew_and_sets_the_knobs_again() {
+fn a_restart_starts_over_and_compiles_only_what_is_gone() {
     if compile(&pipeline("spine"), &mr_parts::library(), Options::default()).is_none() {
         return;
     }
@@ -290,10 +290,11 @@ fn a_restart_compiles_anew_and_sets_the_knobs_again() {
     for run in [true, false] {
         assert_eq!(r.shoot(vec![], run).wait().unwrap().outputs, Err(failure.clone()));
     }
-    assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
+    let in_place = |r: &mut RendererThread| assert_eq!(r.restart().wait().map(|r| (r.refused, r.compiled)), Ok((vec![], None)));
+    in_place(&mut r);
     assert_eq!(runs(&r), expected, "after a crash in a node instance");
     // Restarted without having failed: its state starts over.
-    assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
+    in_place(&mut r);
     assert_eq!(runs(&r), expected, "restarted healthy");
 
     // A crash in the work handed to it.
@@ -303,22 +304,27 @@ fn a_restart_compiles_anew_and_sets_the_knobs_again() {
     assert_eq!(runs(&r), expected, "after a crash in the work");
 
     // The thread itself dying.
-    let (go, wait) = channel::<()>();
-    drop(r.ask(move |_| {
-        wait.recv().unwrap();
-        Bomb
-    }));
-    go.send(()).unwrap();
-    let failure = r.shoot_with(vec![], sized(&pipeline(MEDIUM), SCREEN), true).wait().expect_err("a dead thread answered");
+    let dies = |r: &RendererThread| {
+        let (go, wait) = channel::<()>();
+        drop(r.ask(move |_| {
+            wait.recv().unwrap();
+            Bomb
+        }));
+        go.send(()).unwrap();
+        r.shoot_with(vec![], sized(&pipeline(MEDIUM), SCREEN), true).wait().expect_err("a dead thread answered")
+    };
+    let failure = dies(&r);
     println!("thread died: {failure}");
     assert_eq!(r.shoot_with(vec![], sized(&pipeline(MEDIUM), SCREEN), true).wait(), Err(failure));
-    assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
+    let restarted = r.restart().wait().unwrap();
+    assert_eq!((restarted.refused, restarted.compiled.is_some()), (vec![], true));
     assert_eq!(runs(&r), expected, "after the thread died");
     others(1);
 
     // Restarts that cannot compile, or crash while making or setting a knob: shown, kept,
     // and tried again.
     for (making, says) in [(INVALID, "no_such_node"), (PANICS, "injected crash while making")] {
+        dies(&r);
         steer.making.store(making, Ordering::SeqCst);
         for _ in 0..2 {
             let failure = r.restart().wait().expect_err("restarted what cannot be made");
@@ -330,6 +336,7 @@ fn a_restart_compiles_anew_and_sets_the_knobs_again() {
         assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
         assert_eq!(runs(&r), expected, "after a restart that could not be made");
     }
+    dies(&r);
     steer.knob_panics.store(true, Ordering::SeqCst);
     let failure = r.restart().wait().expect_err("a crashing knob was set again");
     steer.knob_panics.store(false, Ordering::SeqCst);
@@ -339,11 +346,13 @@ fn a_restart_compiles_anew_and_sets_the_knobs_again() {
     assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
     assert_eq!(runs(&r), expected, "after a restart a knob crashed");
 
-    // A knob refused at a restart is said, and set again by the next.
+    // A knob refused at a restart is said, and set again by the next that compiles.
+    dies(&r);
     steer.making.store(RENAMED, Ordering::SeqCst);
     let refused = r.restart().wait().unwrap().refused;
     assert!(refused.len() == 1 && refused[0].contains(&format!("no node instance `{shade_id}`")), "{refused:?}");
     r.shoot_with(vec![], sized(&pipeline(MEDIUM), SCREEN), true).wait().unwrap().outputs.unwrap();
+    dies(&r);
     steer.making.store(SOUND, Ordering::SeqCst);
     assert_eq!(r.restart().wait().map(|r| r.refused), Ok(vec![]));
     assert_eq!(runs(&r), expected, "after a refused knob");

@@ -1946,6 +1946,9 @@ impl Backend for Reading {
     fn device_name(&self) -> String {
         self.inner.device_name()
     }
+    fn gone(&self) -> Option<String> {
+        self.inner.gone()
+    }
     fn offers(&self, plan: &Plan, n: usize, f: usize) -> Result<(), String> {
         self.inner.offers(plan, n, f)
     }

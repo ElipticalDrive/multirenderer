@@ -933,6 +933,31 @@ fn a_source_is_told_that_its_readers_begin_over() {
     assert_eq!(s.trace[4..], ["4: asked 2 [7] anew", "4: took [1] told [2]"], "{:?}", s.trace);
 }
 
+/// A restart asks a source anew, by what its receivers said before their first run, and what it had
+/// given before is taken by no run after: nothing given since, the input node is as at the first. A
+/// value set there by hand after it stays.
+#[test]
+fn a_restart_asks_a_source_anew_and_takes_nothing_it_gave_before() {
+    let (mut p, planting, source) = sourced(true);
+    planting.lock().unwrap().open = true;
+    ask(&mut p, 3);
+    source.rouse();
+    p.settle();
+    let before = {
+        let mut s = planting.lock().unwrap();
+        (s.round, s.open) = (4, false);
+        s.trace.len()
+    };
+    p.restart().unwrap();
+    assert_eq!(ask(&mut p, 1), [[0u32; 0]], "what it gave before the restart is taken");
+    let asked = planting.lock().unwrap().trace[before..].to_vec();
+    assert!(matches!(&*asked, [a] if a.starts_with("4: asked ") && a.ends_with(" [] anew")), "{asked:?}");
+    let element = p.input_element("given").unwrap().clone();
+    p.set_input("given", &element, vec![9]).unwrap();
+    p.restart().unwrap();
+    assert_eq!(ask(&mut p, 1), [[9]], "set by hand");
+}
+
 /// What is asked of an input node whose source is in another process stands at the pipeline and
 /// crosses when whoever holds the connection asks, once per request, no run asked for; what the
 /// source gave arrives the same way and waits for the next run.

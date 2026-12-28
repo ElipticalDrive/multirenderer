@@ -60,6 +60,10 @@ impl DynInstance for GivesBack {
     fn extents(&self) -> Vec<Option<[u32; 2]>> {
         vec![self.extent]
     }
+    fn begin_anew(&mut self) -> Result<(), String> {
+        (self.words, self.extent) = (vec![], None);
+        Ok(())
+    }
 }
 
 /// Why an input of `c` cannot be given back what the output it names was kept as, if so.

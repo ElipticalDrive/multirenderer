@@ -79,6 +79,9 @@ impl<F: FnMut(&mut dyn DynInstance, usize, &mut Io) + Send + 'static> DynInstanc
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         self.inner.take_words(words);
     }
+    fn begin_anew(&mut self) -> Result<(), String> {
+        self.inner.begin_anew()
+    }
 }
 
 /// A node whose calls are `call`, given the node instance `inner`, the function called and what the

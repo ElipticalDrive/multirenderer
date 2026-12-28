@@ -180,6 +180,15 @@ impl Standing {
         ends.iter().filter_map(|end| all.get(end)).any(|s| s.roused && (s.again || s.is_new()))
     }
 
+    /// Nothing is said at any end yet, whoever hears it.
+    pub(crate) fn begin_anew(&self) {
+        for stand in self.lock().values_mut() {
+            stand.said.iter_mut().for_each(|s| s.1 = Arc::from([]));
+            (stand.wants, stand.number, stand.heard) = (Arc::from([]), 0, 0);
+            (stand.again, stand.roused) = (false, false);
+        }
+    }
+
     /// Whether a request stands at one of `ends` that is another than the one heard there last.
     pub(crate) fn is_new(&self, ends: &[String]) -> bool {
         let all = self.lock();

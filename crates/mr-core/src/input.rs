@@ -343,6 +343,9 @@ pub(crate) struct InputSet {
     pub words: Option<(InputElement, SetWords)>,
     /// The fields set since, by name.
     pub fields: Vec<(String, f64)>,
+    /// The value was given by the input node's source ([`crate::CompiledPipeline::source`]), not
+    /// set by hand.
+    pub sourced: bool,
 }
 
 /// `name` set whole joins `sets`, what was set there before gone; or, given `waits` (its port, of
@@ -368,13 +371,13 @@ pub(crate) fn set_whole(sets: &mut Vec<InputSet>, name: &str, element: &InputEle
         }
         None => SetWords::of(words),
     };
-    sets.push(InputSet { name: name.into(), words: Some((element.clone(), given)), fields: vec![] });
+    sets.push(InputSet { name: name.into(), words: Some((element.clone(), given)), fields: vec![], sourced: false });
 }
 
 /// Field `field` of `name` set joins `sets`, over what was set there before.
 pub(crate) fn set_field(sets: &mut Vec<InputSet>, name: &str, field: &str, value: f64) {
     let at = sets.iter().position(|i| i.name == name);
-    let mut set = at.map_or_else(|| InputSet { name: name.into(), words: None, fields: vec![] }, |i| sets.remove(i));
+    let mut set = at.map_or_else(|| InputSet { name: name.into(), words: None, fields: vec![], sourced: false }, |i| sets.remove(i));
     set.fields.retain(|(f, _)| f != field);
     set.fields.push((field.into(), value));
     sets.push(set);
@@ -604,7 +607,7 @@ impl Input {
 
     pub(crate) fn giver(&self) -> Box<dyn DynInstance> {
         let value = self.given.as_deref().map(|w| SetWords::of(w.into()));
-        Box::new(Giver { element: self.element.clone(), port: self.port.clone(), value, knobs: self.knobs.clone() })
+        Box::new(Giver { element: self.element.clone(), port: self.port.clone(), stated: value.clone(), value, knobs: self.knobs.clone() })
     }
 }
 
@@ -615,6 +618,8 @@ pub(crate) struct Giver {
     pub(crate) port: Port,
     /// `None`: the type's empty value.
     pub(crate) value: Option<SetWords>,
+    /// The value the pipeline states: what it holds as it begins.
+    stated: Option<SetWords>,
     /// Its knobs with their values ([`knobs`]): what it makes of every value it is given.
     pub(crate) knobs: Vec<(crate::InputKnob, f64)>,
 }
@@ -647,11 +652,24 @@ impl Giver {
     }
 }
 
+/// `old`, an input node instance's object a pipeline takes over, begins anew with the value stated
+/// for `new`, the one made for that pipeline; any other is left as it is.
+pub(crate) fn begin_as(old: &mut dyn DynInstance, new: &dyn DynInstance) {
+    if let (Some(old), Some(new)) = (old.as_any_mut().downcast_mut::<Giver>(), new.as_any().downcast_ref::<Giver>()) {
+        old.stated.clone_from(&new.stated);
+    }
+}
+
 impl DynInstance for Giver {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = self.port.stored.expect("an input's type is stored");
         self.value.iter_mut().for_each(SetWords::settle);
         let value = self.value.as_ref().map(SetWords::one);
         io.outputs[0] = Some((stored.download)(value.as_deref().unwrap_or(&[]), None, stored.held));
+    }
+
+    fn begin_anew(&mut self) -> Result<(), String> {
+        self.value.clone_from(&self.stated);
+        Ok(())
     }
 }

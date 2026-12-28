@@ -193,8 +193,8 @@ impl std::fmt::Display for Invalid {
 crate::wire::wired! {
     /// A run that failed (a crash in a node instance's call or in the system itself): where, and
     /// why. Defined behaviour: the pipeline lives on and keeps giving this failure for every later
-    /// run, since its state may be half-written; compiling the pipeline again starts it anew (a
-    /// held renderer restarts: [`crate::Isolated::restart`]).
+    /// run, since its state may be half-written, until it is restarted
+    /// ([`CompiledPipeline::restart`]; a held renderer: [`crate::Isolated::restart`]).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Failure {
         /// Where it failed: the node instance the system was calling into, the calls running

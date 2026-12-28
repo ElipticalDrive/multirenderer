@@ -10,10 +10,11 @@
 //! contained as in any renderer. The connection is a real local one (TCP on the loopback),
 //! carrying [`wire`](crate::wire) messages.
 //!
-//! A restart ([`Isolated::restart`]) ends the process at once, whatever its state (it may never
-//! answer; work it has not answered fails), starts the command anew and sets the knobs set since
-//! the start: the caller's side keeps them, as each answer tells them before any run is made, so
-//! a process dying in a run takes none with it. What the pipeline is compiled from is the
+//! A restart ([`Isolated::restart`]) is asked of the process where that answered all it was asked:
+//! its renderer starts over there. Any other may never answer: it is ended at once, whatever its
+//! state (work it has not answered fails), the command started anew and the knobs set since the
+//! start set again: the caller's side keeps them, as each answer tells them before any run is made,
+//! so a process dying in a run takes none with it. What the pipeline is compiled from is the
 //! caller's too ([`Worker::start`]'s `source`), handed to each process started, so a restart
 //! compiles from the same.
 //!
@@ -37,6 +38,7 @@ use std::{
     process::{Child, Command, ExitStatus},
     sync::{
         Arc, Mutex, Weak,
+        atomic::{AtomicUsize, Ordering},
         mpsc::{Sender, channel},
     },
     thread::JoinHandle,
@@ -67,6 +69,11 @@ pub(crate) const TOLD: u32 = 6;
 pub(crate) const KNOB: u32 = 7;
 pub(crate) const OVER: u32 = 9;
 pub(crate) const LEFT: u32 = 12;
+/// Of a far machine's pipeline: it starts over, given nothing yet
+/// ([`CompiledPipeline::restart_unfed`]).
+pub(crate) const AFRESH: u32 = 13;
+/// A restart of the process's renderer ([`Isolated::restart`]).
+const RESTART: u32 = 14;
 
 /// Its pipeline run again, given other settings.
 const BUILD: u32 = 10;
@@ -88,6 +95,8 @@ pub struct Worker {
     name: String,
     process: Arc<Mutex<Process>>,
     from: Arc<Mutex<Origin>>,
+    /// How many pieces of work handed to its thread are not answered yet.
+    unanswered: Arc<AtomicUsize>,
     jobs: Option<Sender<Job>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -120,6 +129,10 @@ struct Process {
     /// How many times it was called off ([`Worker::call_off`]): one is started only for the count
     /// it was asked for at.
     called_off: u64,
+    /// The process answered something: its pipeline was made, or why not is known.
+    answered: bool,
+    /// It lacks knobs or inputs set before it was started, which were not all set again.
+    lacks: bool,
 }
 
 /// The connection to the worker process, or why there is none.
@@ -146,6 +159,7 @@ fn connect(from: &mut Origin, process: &Mutex<Process>, count: u64) -> Link {
         if p.called_off != count {
             return Err(failure("called off before it was started".into()));
         }
+        p.answered = false;
         p.child = Some(from.command.env(ADDRESS, address.to_string()).spawn().map_err(refused)?);
     }
     loop {
@@ -203,7 +217,7 @@ fn exchange<T>(
     talk: impl FnOnce(&mut TcpStream) -> io::Result<T>,
 ) -> Result<T, Failure> {
     let stream = link.as_mut().map_err(|f| f.clone())?;
-    talk(stream).map_err(|e| {
+    talk(stream).inspect(|_| lock(process).answered = true).map_err(|e| {
         let f = ended(process, format!("{e}"));
         *link = Err(f.clone());
         f
@@ -236,7 +250,11 @@ fn ask(
     if let Some((knobs, taken)) = set {
         keep(&mut from.knobs, &knobs);
         let taken = inputs.into_iter().zip(taken).filter(|(_, t)| *t != 0);
-        let set: Vec<InputSet> = taken.map(|((name, element, words), _)| InputSet { name, words: Some((element, SetWords::of(words.into()))), fields: vec![] }).collect();
+        let set = |(name, element, words): InputValue| {
+            let words = Some((element, SetWords::of(words.into())));
+            InputSet { name, words, fields: vec![], sourced: false }
+        };
+        let set: Vec<InputSet> = taken.map(|(value, _)| set(value)).collect();
         keep_inputs(&mut from.inputs, &set);
     }
     let mut m = exchange(link, process, In::receive)?;
@@ -294,20 +312,34 @@ impl Worker {
                 given: vec![],
                 inputs: vec![],
             })),
+            unanswered: Arc::default(),
             jobs: None,
             thread: None,
         };
         worker.spawn();
-        worker.hand(Box::new(|link, from, process| *link = connect(from, process, 0)));
+        drop(worker.hand(|link, from, process| {
+            *link = connect(from, process, 0);
+            Ok(())
+        }));
         worker
     }
 
-    /// Hands `job` to the thread speaking to the worker; with no such thread, its reply says
-    /// so.
-    fn hand(&self, job: Job) {
+    /// Hands `work` to the thread speaking to the worker, its reply what that gives; with no such
+    /// thread, the reply says so.
+    fn hand<T: Send + 'static>(&self, work: impl FnOnce(&mut Link, &mut Origin, &Mutex<Process>) -> Result<T, Failure> + Send + 'static) -> Reply<T> {
+        let (tell, answer) = channel();
+        let unanswered = self.unanswered.clone();
+        unanswered.fetch_add(1, Ordering::SeqCst);
+        let job: Job = Box::new(move |link, from, process| {
+            let out = work(link, from, process);
+            // Before the reply: whoever has it finds the worker free.
+            unanswered.fetch_sub(1, Ordering::SeqCst);
+            let _ = tell.send(out);
+        });
         if let Some(jobs) = &self.jobs {
             let _ = jobs.send(job);
         }
+        Reply { answer }
     }
 
     /// A new thread to speak to a worker process, none started yet.
@@ -324,6 +356,7 @@ impl Worker {
             })
             .ok();
         self.jobs = self.thread.is_some().then_some(jobs);
+        self.unanswered = Arc::default();
     }
 
     /// Ends the process, whatever it is doing, from outside the thread speaking to it, which may
@@ -354,19 +387,11 @@ impl Isolated for Worker {
     }
 
     fn shoot_with(&self, knobs: Vec<Knob>, inputs: Vec<InputValue>, values: bool) -> Reply<Shot> {
-        let (tell, answer) = channel();
-        self.hand(Box::new(move |link, from, process| {
-            let _ = tell.send(ask(link, process, from, &knobs, inputs, values));
-        }));
-        Reply { answer }
+        self.hand(move |link, from, process| ask(link, process, from, &knobs, inputs, values))
     }
 
     fn status(&self) -> Reply<Status> {
-        let (tell, answer) = channel();
-        self.hand(Box::new(move |link, _, process| {
-            let _ = tell.send(Worker::status_of(link, process));
-        }));
-        Reply { answer }
+        self.hand(move |link, _, process| Worker::status_of(link, process))
     }
 
     fn want_outputs(&self, names: Option<Vec<String>>) -> Reply<()> {
@@ -378,60 +403,63 @@ impl Isolated for Worker {
     }
 
     fn take_pipeline(&self, pipeline: &BuiltPipeline) -> Reply<Result<(), String>> {
-        let (tell, answer) = channel();
         let (asked, pipeline) = (report::built_out(Out::new().u32(TAKE), pipeline), pipeline.clone());
-        self.hand(Box::new(move |link, from, process| {
-            let _ = tell.send(match asked {
+        self.hand(move |link, from, process| {
+            match asked {
                 Ok(asked) => told(link, process, asked).inspect(|_| from.handed = Some(pipeline)),
                 Err(e) => Ok(Err(e)),
-            });
-        }));
-        Reply { answer }
+            }
+        })
     }
 
     fn build(&self, settings: &Settings) -> Reply<Result<Reported, String>> {
-        let (tell, answer) = channel();
         let words = settings.words();
-        self.hand(Box::new(move |link, _, process| {
-            let _ = tell.send(reported(link, process, strings_out(Out::new().u32(BUILD), &words)));
-        }));
-        Reply { answer }
+        self.hand(move |link, _, process| reported(link, process, strings_out(Out::new().u32(BUILD), &words)))
     }
 
     fn start_over(&self, instances: Vec<String>) -> Reply<Result<(), String>> {
-        let (tell, answer) = channel();
-        self.hand(Box::new(move |link, _, process| {
-            let _ = tell.send(told(link, process, strings_out(Out::new().u32(START_OVER), &instances)));
-        }));
-        Reply { answer }
+        self.hand(move |link, _, process| told(link, process, strings_out(Out::new().u32(START_OVER), &instances)))
     }
 
     fn carry(&self, answers: Vec<(String, Answer)>) -> Reply<Vec<(String, Request)>> {
-        let (tell, answer) = channel();
-        self.hand(Box::new(move |link, _, process| {
+        self.hand(move |link, _, process| {
             let asked = count(Out::new().u32(CARRY), &answers, |m, (input, answer)| answer.put(m.str(input)));
             let carried = exchange(link, process, |stream| {
                 asked.send(stream)?;
                 In::receive(stream)
             });
             let requests = |m: &mut In| list(m, |m| Ok((m.str()?, Request::take(m)?)));
-            let carried = carried.and_then(|mut m| results(&mut m, requests, Failure::take).map_err(|e| failure(format!("answered wrongly: {e}")))?);
-            let _ = tell.send(carried);
-        }));
-        Reply { answer }
+            carried.and_then(|mut m| results(&mut m, requests, Failure::take).map_err(|e| failure(format!("answered wrongly: {e}")))?)
+        })
     }
 
-    /// In a new process, and on a new thread if the one speaking to it died. The process running
-    /// is ended at once: it may never answer.
+    /// In its process, where that answered all it was asked; else in a new one, and on a new thread
+    /// if the one speaking to it died, the process running ended at once: it may never answer.
     fn restart(&mut self) -> Reply<Restarted> {
-        let count = self.call_off();
-        if self.thread.as_ref().is_none_or(|t| t.is_finished()) {
+        let lives = self.thread.as_ref().is_some_and(|t| !t.is_finished());
+        let free = lives && self.unanswered.load(Ordering::SeqCst) == 0;
+        let as_it_stands = {
+            let p = lock(&self.process);
+            (free && p.answered && !p.lacks).then_some(p.called_off)
+        };
+        let (free, count) = (as_it_stands.is_some(), as_it_stands.unwrap_or_else(|| self.call_off()));
+        if !lives {
             self.end();
             self.spawn();
         }
-        let (tell, answer) = channel();
-        self.hand(Box::new(move |link, from, process| {
+        self.hand(move |link, from, process| {
+            let why = match free {
+                true => match exchange(link, process, |stream| {
+                    Out::new().u32(RESTART).send(stream)?;
+                    In::receive(stream)
+                }) {
+                    Ok(mut m) => return restarted_in(&mut m).map_err(|e| failure(format!("answered wrongly: {e}")))?,
+                    Err(lost) => lost.to_string(),
+                },
+                false => link.as_ref().err().map_or_else(|| format!("{PROCESS} had not answered all it was asked"), Failure::to_string),
+            };
             kill(process);
+            lock(process).lacks = true;
             // The memory it gave is its own: the process started now numbers its anew.
             from.given.clear();
             *link = connect(from, process, count);
@@ -451,14 +479,13 @@ impl Isolated for Worker {
             let wanted = from.wanted.clone();
             let restarted = restarted.and_then(|r| wanting(link, process, &wanted).map(|()| r));
             // Its pipeline is made anew: the inputs filling its state are named by its status.
-            let restarted = restarted.and_then(|refused| {
+            restarted.and_then(|refused| {
                 let restarted = Self::status_of(link, process)?.state_inputs;
                 let _ = told(link, process, Out::new().u32(BEGUN))?;
-                Ok(Restarted { refused, restarted })
-            });
-            let _ = tell.send(restarted);
-        }));
-        Reply { answer }
+                lock(process).lacks = false;
+                Ok(Restarted { refused, restarted, compiled: Some(why) })
+            })
+        })
     }
 }
 
@@ -521,21 +548,15 @@ impl Worker {
     /// why there is none: it was built by no pipeline ([`serve`]), the building failed, or the
     /// process did.
     pub fn pipeline(&self) -> Reply<Result<Reported, String>> {
-        let (tell, answer) = channel();
-        self.hand(Box::new(move |link, _, process| {
-            let _ = tell.send(reported(link, process, Out::new().u32(PIPELINE)));
-        }));
-        Reply { answer }
+        self.hand(move |link, _, process| reported(link, process, Out::new().u32(PIPELINE)))
     }
 
     /// Changes what is asked of its pipeline's outputs, and asks it of the process.
     fn asked(&self, change: impl FnOnce(&mut Asked) + Send + 'static) -> Reply<()> {
-        let (tell, answer) = channel();
-        self.hand(Box::new(move |link, from, process| {
+        self.hand(move |link, from, process| {
             change(&mut from.wanted);
-            let _ = tell.send(wanting(link, process, &from.wanted));
-        }));
-        Reply { answer }
+            wanting(link, process, &from.wanted)
+        })
     }
 
     /// The status asked of the worker process, which answers with its pipeline's (or, with none,
@@ -887,6 +908,11 @@ pub fn serve_built<E: Into<Unmade>>(
     })
 }
 
+/// What a restart in the process gave, as [`answer`] puts it.
+fn restarted_in(m: &mut In) -> io::Result<Result<Restarted, Failure>> {
+    results(m, |m| Ok(Restarted { refused: strings_in(m)?, restarted: strings_in(m)?, compiled: Wire::take(m)? }), Failure::take)
+}
+
 /// The pipeline a worker's compiled pipeline was last built by; `None`: by none.
 pub(crate) type Built = Arc<Mutex<Option<Result<Reported, String>>>>;
 
@@ -950,7 +976,7 @@ pub(crate) fn answer(
     mut more: impl FnMut(u32, &mut In, &RendererThread) -> Option<Out>,
 ) {
     let renderer = RendererThread::start("worker", move || make(&source));
-    let renderer = match builder {
+    let mut renderer = match builder {
         Some(b) => renderer.built_by(b),
         None => renderer,
     };
@@ -1000,6 +1026,16 @@ pub(crate) fn answer(
                 let Ok(answers) = list(&mut m, |m| Ok((m.str()?, Answer::take(m)?))) else { break };
                 let answer = match renderer.carry(answers).wait() {
                     Ok(requests) => count(Out::new().u32(1), &requests, |m, (input, request)| request.put(m.str(input))),
+                    Err(f) => f.put(Out::new().u32(0)),
+                };
+                if answer.send(&mut stream).is_err() {
+                    break;
+                }
+                continue;
+            }
+            Ok(RESTART) => {
+                let answer = match renderer.restart().wait() {
+                    Ok(Restarted { refused, restarted, compiled }) => compiled.put(strings_out(strings_out(Out::new().u32(1), &refused), &restarted)),
                     Err(f) => f.put(Out::new().u32(0)),
                 };
                 if answer.send(&mut stream).is_err() {

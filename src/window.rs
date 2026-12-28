@@ -178,7 +178,7 @@ impl Viewer {
         }
         let said = format!("{}: restarting", view.renderer.name());
         eprintln!("{said}");
-        // A frame still asked for is of the pipeline being dropped.
+        // A run still asked for is of the runs before.
         view.asked = None;
         view.restarting = Some(view.renderer.restart());
         view.pace.restart();
@@ -198,9 +198,10 @@ impl Viewer {
                 view.restarting = None;
                 fresh |= v == shown;
                 match answer {
-                    Ok(Restarted { refused, restarted }) => {
+                    Ok(Restarted { refused, restarted, compiled }) => {
                         view.feeder.anew(&restarted);
-                        eprintln!("{}: restarted", view.renderer.name());
+                        let how = compiled.map_or(String::new(), |why| format!(", compiled anew: {why}"));
+                        eprintln!("{}: restarted{how}", view.renderer.name());
                         for r in &refused {
                             eprintln!("{}: {r}", view.renderer.name());
                         }

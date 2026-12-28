@@ -213,14 +213,16 @@ fn a_source_opened_with_settings_keeps_them_in_every_worker_started_for_it() {
     until(&mut s, &drive, "a frame", |s| s.counts().1 > 0);
     until(&mut s, &drive, "a frame of the colour 6", |s| toned(s, 6.0));
 
-    // Restarted, its worker is handed the pipeline shown: the settings stay.
+    // Restarted, it starts over in its worker: the settings stay.
+    let frames = s.counts().1;
     s.restart(&drive);
-    until(&mut s, &drive, "the restart", |s| s.counts().0 == 2 && !matches!(s.state(), State::Compiling { .. }));
+    until(&mut s, &drive, "the restart", |s| s.counts().1 > frames && !matches!(s.state(), State::Compiling { .. }));
+    assert_eq!(s.counts().0, 1, "restarted by another pipeline");
     until(&mut s, &drive, "a frame of the restarted one", |s| toned(s, 6.0));
 
     // Its source edited: the worker of the host built anew is given them too.
     edit(&file, ".field(\"lighting\", 1)", ".field(\"lighting\", 0)");
-    until(&mut s, &drive, "the swap", |s| s.counts().0 == 3 && !matches!(s.state(), State::Compiling { .. }));
+    until(&mut s, &drive, "the swap", |s| s.counts().0 == 2 && !matches!(s.state(), State::Compiling { .. }));
     let rebuilt = s.rebuilt().expect("its pipeline, built anew");
     assert_eq!(knob(&rebuilt.graph, "curve", "white"), Some(6.0));
     until(&mut s, &drive, "a frame of the new one", |s| toned(s, 6.0));

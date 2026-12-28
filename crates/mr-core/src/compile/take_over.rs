@@ -472,6 +472,7 @@ impl CompiledPipeline {
             }
             if !anew {
                 crate::asynchronous::arrive_as(&mut *old.dynamic[m], &*self.dynamic[n]);
+                crate::input::begin_as(&mut *old.dynamic[m], &*self.dynamic[n]);
                 std::mem::swap(&mut self.dynamic[n], &mut old.dynamic[m]);
                 if let Some(mut own) = old.beside.remove(&m) {
                     // Its section ran nothing, nobody reading its node instance, and does again.
@@ -577,7 +578,7 @@ impl CompiledPipeline {
         let begins = new.iter().filter(|&&n| self.made_again_for(n).is_none()).chain(fresh).copied().collect::<Vec<_>>();
         self.filled_again(&begins);
         // So is what fills the state of a far machine's run begun there with it.
-        self.filling_there(new.iter().copied()).into_iter().for_each(|i| self.restart(i));
+        self.filling_there(new.iter().copied()).into_iter().for_each(|i| self.names_restarted(i));
     }
 
     /// Begins, going on from no section, with what it `brought` of others.
@@ -600,6 +601,7 @@ impl CompiledPipeline {
         self.takes(old, map, switch);
         self.producers = std::mem::take(&mut old.producers);
         self.failed = old.failed.take();
+        self.half_changed = old.half_changed;
         let own = std::mem::replace(&mut self.counted, std::mem::take(&mut old.counted));
         self.counted.build_costs.extend(own.build_costs);
         self.counted.runs_begun = self.counted.runs_begun.max(own.runs_begun);
@@ -633,7 +635,7 @@ impl CompiledPipeline {
     }
 
     /// Whether a value of `element` is changes, joined with those before ([`Port::changes`]).
-    fn takes_changes(&self, element: &InputElement) -> bool {
+    pub(super) fn takes_changes(&self, element: &InputElement) -> bool {
         crate::input::stored_type(&self.lib, &element.ty).is_ok_and(|p| p.changes.is_some())
     }
 

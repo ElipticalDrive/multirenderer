@@ -79,6 +79,13 @@ impl Labels {
         self.entered = asking.inputs().map(|i| (i.clone(), asking.start(i))).collect();
     }
 
+    /// Of a pipeline begun anew, the same labelled.
+    pub(super) fn begin_anew(&mut self) {
+        let Labels { asking, codes, .. } = std::mem::take(self);
+        self.codes = codes;
+        self.begin(&asking);
+    }
+
     /// Goes on knowing what `old`, whose pipeline's node instances its own takes over, did of those
     /// `here`.
     pub(super) fn go_on(&mut self, old: &mut Labels, here: impl Fn(&str) -> bool) {

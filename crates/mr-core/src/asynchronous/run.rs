@@ -242,6 +242,13 @@ pub(super) struct SectionPipeline {
 }
 
 impl SectionPipeline {
+    /// It has run nothing ([`CompiledPipeline::begin_anew`]).
+    pub(super) fn begin_anew(&mut self) -> Result<(), String> {
+        let SectionPipeline { compiled, sources: _, runs: _, anew, finished, new, links } = self;
+        (*anew, *finished, *new) = (true, None, vec![]);
+        crate::gate::opening_into(links, || compiled.begin_anew())
+    }
+
     /// One step of the section `shared`: a run, where it has a next value ([`Runs`]) and a section
     /// reading it wants that ([`Line::is_wanted`]) or another section asks it for something it has
     /// not heard yet ([`crate::asking`]), or it only says what a node instance wants
@@ -900,6 +907,12 @@ impl DynInstance for Receiver {
 
     fn number(&self) -> Option<(u64, u64)> {
         (self.number.1 != 0).then_some(self.number)
+    }
+
+    fn begin_anew(&mut self) -> Result<(), String> {
+        (self.extents, self.there, self.number) = (vec![], vec![], (0, 0));
+        self.last.iter_mut().for_each(|last| *last = None);
+        Ok(())
     }
 }
 

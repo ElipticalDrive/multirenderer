@@ -736,6 +736,7 @@ fn a_failure_is_kept_until_restart() {
     s.restart(&away);
     until(&mut s, &away, "the restart", |s| matches!(s.state(), State::Runs { .. } | State::Building));
     another(&mut s, &away);
+    assert_eq!(s.counts().0, n.0, "restarted by another pipeline");
 }
 
 /// The commands the script's documentation shows.
@@ -3394,9 +3395,10 @@ fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
     let mut s = Session::with_library("sizeless", &g, lib, &Around::default(), &drive, Leaving::default());
     s.shown_at([32, 20]);
     let mut said = until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());
-    let first = s.counts().0;
+    let (started, first) = s.counts();
     s.restart(&drive);
-    said.extend(until(&mut s, &drive, "a frame of another", |s| s.counts().0 > first && matches!(s.state(), State::Runs { .. })));
+    said.extend(until(&mut s, &drive, "a run after the restart", |s| s.counts().1 > first && matches!(s.state(), State::Runs { .. })));
+    assert_eq!(s.counts().0, started, "restarted by another pipeline");
     let warned: Vec<_> = said.iter().filter(|w| w.text.starts_with("warning: ")).collect();
     assert!(warned.len() == 1 && warned[0].at == "many" && warned[0].text.contains("never given a size"), "{said:#?}");
 }

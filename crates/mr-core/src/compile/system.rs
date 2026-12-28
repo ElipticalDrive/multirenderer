@@ -12,6 +12,10 @@ impl DynInstance for NotCalled {
     fn call(&mut self, _: usize, _: &mut Io) {
         unreachable!("the system gives this node instance's value itself")
     }
+
+    fn begin_anew(&mut self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// Their [`crate::Node::new`]: the system makes its node instances' objects itself.
@@ -44,6 +48,11 @@ impl DynInstance for Carried {
 
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         self.words = words.into_iter().next().unwrap_or_default();
+    }
+
+    fn begin_anew(&mut self) -> Result<(), String> {
+        self.words.clear();
+        Ok(())
     }
 }
 

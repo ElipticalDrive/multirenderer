@@ -128,8 +128,18 @@ struct Line {
     unsettled: bool,
     /// What it gave and the pipeline has not taken.
     given: Vec<Answer>,
+    /// The first request the pipeline made since it began anew: an answer of one before is none.
+    since: u32,
     /// Why it crashed, not yet taken.
     failed: Option<String>,
+}
+
+impl Line {
+    /// `answers` wait for the pipeline, but those of what was asked before it began anew.
+    fn takes(&mut self, answers: impl IntoIterator<Item = Answer>) {
+        let since = self.since;
+        self.given.extend(answers.into_iter().filter(|a| a.of >= since));
+    }
 }
 
 fn lock<T: ?Sized>(of: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -178,7 +188,18 @@ impl Sourced {
 
     /// What the far end gave arrives: it waits for the pipeline's next run.
     pub(crate) fn arrive(&self, answer: Answer) {
-        lock(&self.line).given.push(answer);
+        lock(&self.line).takes([answer]);
+    }
+
+    /// Its pipeline began anew: it is asked for all that holds now, less where its readers want
+    /// `less`, and what it gave before is none.
+    pub(crate) fn begin_anew(self: &Arc<Self>, less: bool) {
+        let mut line = lock(&self.line);
+        let since = line.wanted.number + 1;
+        let wanted = Request { number: since, wants: less.then(|| Arc::from([])), anew: true };
+        *line = Line { wanted, since, heard: line.heard, roused: true, ..Line::default() };
+        drop(line);
+        self.ready();
     }
 
     /// What its values are made of, where its maker said so.
@@ -348,7 +369,10 @@ impl Work for Sourced {
         }));
         drop(source);
         let mut line = lock(&self.line);
-        line.given.extend(to.given);
+        if wanted.number < line.since {
+            return Step::Ran;
+        }
+        line.takes(to.given);
         match asked {
             Ok(unsettled) => line.unsettled = unsettled,
             Err(crash) => (line.unsettled, line.failed) = (false, Some(crate::compile::panic_text(&*crash))),

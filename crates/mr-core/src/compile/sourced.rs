@@ -163,7 +163,10 @@ impl CompiledPipeline {
             None => self.any_element(input).ok_or_else(|| format!("no input node `{input}`"))?.clone(),
         };
         self.caller.answered = true;
-        self.keep_input(input, &element, answer.value)
+        self.keep_input(input, &element, answer.value)?;
+        self.is_sourced(input);
+        self.is_sourced(&told);
+        Ok(())
     }
 
     /// The readers of each input node named as started over that has a source hold nothing: its

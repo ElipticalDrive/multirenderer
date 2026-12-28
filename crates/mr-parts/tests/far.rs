@@ -2798,6 +2798,33 @@ fn a_far_pipeline_that_failed_is_handed_to_no_pipeline_compiled_after() {
     assert_eq!(values(&mut compile(&there).unwrap()).unwrap()[0], 1001);
 }
 
+/// A pipeline stopped by a failure over there restarts there, over the connection it has: its node
+/// instances there begin afresh. With the connection ended it is refused, saying so, and the
+/// renderer holding it compiles it anew.
+#[test]
+fn a_far_pipeline_that_failed_restarts_with_the_pipeline_it_runs_for() {
+    let there = || compiled(Some("far-over"), "failing", "plus");
+    let side = start_built("far-over", "k", "failing plus");
+    far::reach("far-over", side.1, key("k"));
+    let mut r = mr_core::RendererThread::start("over", move || compile(&there()));
+    for _ in 0..2 {
+        let ran = r.ask(|p| [0; 3].map(|_| values(p).map(|v| v[0]))).wait().unwrap();
+        assert_eq!((&ran[0], &ran[1]), (&Ok(1001), &Ok(1002)));
+        assert!(ran[2].as_ref().is_err_and(|f| f.contains("planted: no third number")), "{ran:?}");
+        assert_eq!(r.restart().wait().map(|r| r.compiled), Ok(None));
+    }
+    assert_eq!(r.ask(|p| values(p).unwrap()[0]).wait(), Ok(1001));
+    drop(side);
+    let refused = r.ask(|p| p.restart()).wait().unwrap().expect_err("its machine is gone");
+    assert!(refused.contains("machine `far-over` at "), "{refused}");
+    let side = start_built("far-over", "k", "failing plus");
+    far::reach("far-over", side.1, key("k"));
+    let compiled = r.restart().wait().unwrap().compiled.expect("compiled anew");
+    assert!(compiled.contains("machine `far-over` at "), "{compiled}");
+    assert_eq!(r.ask(|p| values(p).unwrap()[0]).wait(), Ok(1001));
+    drop(side);
+}
+
 /// A pipeline handed to a pipeline's code whose far side ended and runs again is refused, naming
 /// the machine: the state there is lost, which is that pipeline's failure, found by its next run.
 #[test]
@@ -4512,7 +4539,8 @@ impl Counted {
 /// A number whose highest bit is changed on the way to another machine, or on the way back, is a
 /// value like any other to what reads the message: the type's check finds it where it arrives, for
 /// who reads it there. One that cannot go on ends the pipeline, named with its input; ones that go
-/// on do, each a warning of the pipeline here, on whichever side it is read, until the next value.
+/// on do, each a warning of the pipeline here, on whichever side it is read, until the next value
+/// or a restart.
 #[test]
 fn a_number_changed_between_machines_is_found_where_it_arrives() {
     // The last two numbers of the run whose message is to be changed; none: 0.
@@ -4545,6 +4573,9 @@ fn a_number_changed_between_machines_is_found_where_it_arrives() {
             assert!([instance, "refused: its input `numbers`", given, &wrong].iter().all(|w| said.contains(w)), "{said}");
             assert!(changed == there || f.at == instance, "{said}");
         }
+        *wanted.lock().unwrap() = [0; 2];
+        p.restart().unwrap();
+        assert_eq!(values(&mut p).unwrap(), [2001, 2002, 2007], "restarted");
     }
     let (_side, wanted) = served("borne");
     let mut p = waited(&crossing("borne", true)).unwrap();
@@ -4557,6 +4588,8 @@ fn a_number_changed_between_machines_is_found_where_it_arrives() {
     // Broken there, it is broken still as it comes back.
     assert_eq!(run(&mut p, [4, 7]), (2007 | 1 << 31, vec!["there".into(), "more".into()]));
     assert_eq!(run(&mut p, [1006, 1007]), (2007 | 1 << 31, vec!["more".into()]));
+    p.restart().unwrap();
+    assert_eq!(p.warned(), [], "restarted, nothing was given yet");
     assert_eq!(run(&mut p, [0; 2]), (2007, vec![]));
 }
 

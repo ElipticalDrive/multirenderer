@@ -805,6 +805,18 @@ impl Session {
         self.state().begin(&self.at, change).map_err(|f| f.to_string())
     }
 
+    /// Has the pipeline there restart, given nothing yet ([`CompiledPipeline::restart_unfed`]):
+    /// stopped by an error, it runs again. Refused in the far side's words.
+    fn begin_anew(&self) -> Result<(), String> {
+        let mut state = self.state();
+        state.change(&self.at, Out::new().u32(worker::AFRESH)).map_err(|f| f.to_string())?;
+        // What crossed last is kept at both ends, and said again as it was only where it is.
+        let State { stream: _, failed, holds: _, restarted, given, left, got: _, told } = &mut *state;
+        (*failed, *left) = (false, false);
+        (*restarted, *given, *told) = (vec![], HashMap::new(), vec![]);
+        Ok(())
+    }
+
     /// The run here that its last shot was for is left: the far side leaves the one it made for it,
     /// and the next shot goes on with that ([`CompiledPipeline::leave_given`]). Of the values given
     /// it since, one it was given in that run is no news, changes neither; `once` names the input
@@ -1062,6 +1074,7 @@ fn caller(
             let (instance, knob, value) = (m.str().ok()?, m.str().ok()?, m.f64().ok()?);
             Some(changed(renderer, move |p| p.set_knob(&instance, &knob, value)))
         }
+        worker::AFRESH => Some(changed(renderer, CompiledPipeline::restart_unfed)),
         worker::OVER => {
             let instance = m.str().ok()?;
             Some(changed(renderer, move |p| p.start_over(&instance)))

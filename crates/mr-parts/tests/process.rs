@@ -477,7 +477,7 @@ fn a_restarted_worker_starts_over_with_its_knobs() {
     let failure = w.shoot_with(vec![], sized(&pipeline(MEDIUM), SCREEN), true).wait().unwrap().outputs.expect_err("a crash gave values");
     set("panic", false);
     assert_eq!(w.shoot_with(vec![], sized(&pipeline(MEDIUM), SCREEN), true).wait().unwrap().outputs, Err(failure));
-    assert_eq!(w.restart().wait().map(|r| r.refused), Ok(vec![]));
+    assert_eq!(w.restart().wait().map(|r| (r.refused, r.compiled)), Ok((vec![], None)));
     assert_eq!(runs(&w), one, "after a contained crash");
 
     // The process killed in the run of a shot setting a knob.
@@ -488,18 +488,22 @@ fn a_restarted_worker_starts_over_with_its_knobs() {
     assert_eq!(failure.at, "the worker process");
     assert_eq!(w.shoot_with(vec![], sized(&pipeline(MEDIUM), SCREEN), true).wait(), Err(failure));
     assert_eq!(runs(&beside), alone_next(name, 1));
-    assert_eq!(w.restart().wait().map(|r| r.refused), Ok(vec![]));
+    let restarted = w.restart().wait().unwrap();
+    assert!(restarted.refused.is_empty() && restarted.compiled.is_some_and(|why| why.contains("ended (")));
     assert_eq!(runs(&w), both, "after the process was killed");
     // Restarted without having failed: its state starts over.
     let restarted = w.restart().wait().unwrap();
-    assert_eq!(restarted.refused, Vec::<String>::new());
+    assert_eq!((&restarted.refused, &restarted.compiled), (&vec![], &None));
     assert_eq!(runs(&w), both, "restarted healthy");
     // What it restarts is what a thread renderer restarts for the same change.
     let mut thread = RendererThread::start("thread", move || triggered(name));
     thread.shoot(vec![first, second], false).wait().unwrap();
     assert_eq!(thread.restart().wait().unwrap().restarted, restarted.restarted);
 
-    // A restart that cannot compile.
+    // A restart that cannot compile, the process gone.
+    set("kill", true);
+    w.shoot_with(vec![], sized(&pipeline(MEDIUM), SCREEN), true).wait().expect_err("a killed worker answered");
+    set("kill", false);
     set("invalid", true);
     for _ in 0..2 {
         let failure = w.restart().wait().expect_err("restarted what cannot be compiled");

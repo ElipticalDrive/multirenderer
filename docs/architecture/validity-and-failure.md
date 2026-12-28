@@ -59,6 +59,7 @@
   warning where the pipeline can continue, and an error where it cannot. Either is shown with the
   node and the reason, and reads the same from every API. A node may so refuse an input outside the
   region it states.
-- After an error a pipeline stays stopped until it is restarted. A machine lost in a run is such an
-  error where it names no fallback; where it names one, only the sections that stood on it are made
-  anew (owner, 2026-12-25).
+- After an error a pipeline stays stopped until it is restarted: its state is as at the first run,
+  the values given at its inputs stay, and nothing is compiled, unless what it stood on is gone
+  (architect, 2026-12-26). A machine lost in a run is such an error where it names no fallback;
+  where it names one, only the sections that stood on it are made anew (owner, 2026-12-25).

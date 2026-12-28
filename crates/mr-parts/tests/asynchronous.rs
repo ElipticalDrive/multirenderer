@@ -64,6 +64,8 @@
 //! whether a newer value waits stops once one does, work not asking finishes. Pipelines are
 //! configured only by node instance ids; no node is named.
 //!
+//! A pipeline restarted gives in its runs what one that never ran does, whatever ran before.
+//!
 //! What one section makes on a device and another reads there crosses as the buffer it is in: read
 //! back by nobody, and written again only once the last reader let it go. A unit run again because
 //! something in it outgrew its room calls late open functions over the state its run began with.
@@ -94,6 +96,7 @@ mr_core::parts! {
         Reads = "reads", Tick = "tick", KeptShows = "kept_shows", Kept = "planted_kept",
         BaseNw = "base_nw", TickingFed = "ticking_fed", TickingNw = "ticking_nw",
         Ticking = "ticking", Patched = "patched", Tell = "tell", Hear = "hear", Mix = "mix",
+        Sums = "sums", Halts = "halts",
     }
 }
 
@@ -3757,4 +3760,99 @@ fn such_a_function_runs_natively_beside_state_on_a_gpu_and_no_state_is_read_back
     let (host, device) = (said(false), said(true));
     assert!(host.starts_with("in lockstep"), "{host}");
     assert!(device.starts_with("not one part") && device.contains("different engines"), "{device}");
+}
+
+/// Hands on what it reads, but crashes while armed: a run cut in the middle.
+struct Halts(Arc<AtomicBool>);
+
+impl DynInstance for Halts {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let given = io.read::<Vec<u32>>(In::n).clone();
+        assert!(!self.0.load(Ordering::SeqCst), "planted: halted");
+        io.write(Out::out, given);
+    }
+}
+
+/// The first number of `n` added to that of `seen`.
+struct Sums;
+
+impl DynInstance for Sums {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let first = |v: &Vec<u32>| v.first().copied().unwrap_or(0);
+        let sum = first(io.read(In::n)) + first(io.read(In::seen));
+        io.write(Out::out, vec![sum]);
+    }
+}
+
+/// Stopped by a crash in the middle of a run, or not at all, and restarted: every run after gives
+/// what a pipeline that never ran does, given what is held at its input, and nothing is built. A
+/// node counting its runs, read asynchronously, through a gate, and in the run; a sum of its own
+/// late value and an input's; the run cut once both counted: natively and with the sum on the GPU.
+#[test]
+fn a_restart_leaves_nothing_of_the_runs_before_and_builds_nothing() {
+    let halted = Arc::new(AtomicBool::new(false));
+    let armed = halted.clone();
+    let sources = mr_testing::recorded::Sources::default();
+    let mut lib = mr_testing::recorded::recording(library(), &sources, |_| true);
+    lib.nodes_mut().push((Planted::Count.name(), mr_core::node_maker(|| once(vec![], words_numbers("out"), vec![], |_| Box::new(Count(0))))));
+    lib.nodes_mut().push((Planted::Halts.name(), mr_core::node_maker(move || {
+        let armed = armed.clone();
+        once(vec![words_numbers("n")], words_numbers("out"), vec![], move |_| Box::new(Halts(armed.clone())))
+    })));
+    lib.nodes_mut().push((Planted::Sums.name(), mr_core::node_maker(|| {
+        let mut sums = once(vec![words_numbers("n"), words_numbers("seen")], words_numbers("out"), vec![], |_| Box::new(Sums));
+        sums.functions[0].apis.push(words_api());
+        sums.functions[0].pure = true;
+        sums.code = vec![(words_api(), "fn $self.run() -> u32 { return $any.n(0u) + $any.seen(0u); }\n")];
+        sums
+    })));
+    let g = built(|s| {
+        let given = s.input(&words_numbers("n").category_name()).named("given");
+        let [t, u, both, all] = ["t", "u", "both", "all"].map(|id| s.add(Planted::Sums).named(id));
+        let [here, apart] = ["here", "apart"].map(|id| s.add(Planted::Count).named(id));
+        let [cut, taken] = ["cut", "taken"].map(|id| s.add(Planted::Halts).named(id));
+        // `t`: the input's value once more each run; `u`: the count of the runs, summed.
+        t.read(In::n, given);
+        t.read(In::seen, t.out(Out::out)).late();
+        u.read(In::n, here.out(Out::out));
+        u.read(In::seen, u.out(Out::out)).late();
+        cut.read(In::n, u.out(Out::out));
+        taken.read(In::n, apart.out(Out::out)).asynchronous().gate(Gate::default());
+        // One run gives them all, added.
+        both.read(In::n, t.out(Out::out));
+        both.read(In::seen, cut.out(Out::out));
+        all.read(In::n, both.out(Out::out));
+        all.read(In::seen, taken.out(Out::out));
+        s.output(all.out(Out::out)).named("all");
+    });
+    let options = Options { deterministic: true, ..options() };
+    let runs = |p: &mut CompiledPipeline| -> Vec<Vec<u32>> {
+        let all = (0..4).map(|_| p.next_stored().unwrap_or_else(|f| panic!("{f}")));
+        all.map(|out| out.iter().flat_map(|o| o.1.iter().copied()).collect()).collect()
+    };
+    for (g, on) in on_both(&g) {
+        let Some(p) = compiled(&g, &lib, options) else {
+            eprintln!("SKIPPED: {on}");
+            continue;
+        };
+        let mut p = p.unwrap_or_else(|e| panic!("{on}: {e:?}"));
+        let element = InputElement::of(&words_numbers("n").category_name(), &[]);
+        p.set_input("given", &element, vec![5]).unwrap();
+        let first = runs(&mut p);
+        assert!(first[0][0] > 5 && first[3][0] > 4 * 5 + 10, "{on}, nothing arrived: {first:?}");
+        let built = (sources.lock().unwrap().len(), p.builds().len());
+        for halts in [true, false] {
+            assert_ne!(runs(&mut p), first, "{on}: the runs before do not show");
+            halted.store(halts, Ordering::SeqCst);
+            if halts {
+                let failed = p.next_stored().expect_err("a crash gave values");
+                assert!(failed.at.contains("cut") || failed.at.contains("taken"), "{on}: {failed}");
+                halted.store(false, Ordering::SeqCst);
+                assert_eq!(p.next_stored().map(|_| ()), Err(failed), "{on}: it ran on by itself");
+            }
+            p.restart().unwrap_or_else(|e| panic!("{on}: {e}"));
+            assert_eq!(runs(&mut p), first, "{on}, stopped {halts}");
+            assert_eq!((sources.lock().unwrap().len(), p.builds().len()), built, "{on}: built for a restart");
+        }
+    }
 }

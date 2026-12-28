@@ -133,6 +133,14 @@ pub(crate) struct Begun {
 pub(super) type Set = (Vec<InputSet>, HashMap<String, Labelled>, BTreeMap<String, GivenWhole>);
 
 impl Line {
+    /// Its producer has run nothing and was given nothing; who reads it and what is under way with
+    /// its pipeline stay.
+    pub(super) fn begin_anew(&mut self) {
+        let Line { queues, has_pipeline, asked, paused, asked_in_runs, says, .. } = std::mem::take(self);
+        let queues = queues.into_iter().map(|(of, q)| (of, q.begun_anew())).collect();
+        *self = Line { queues, has_pipeline, asked, paused, asked_in_runs, says, ..Line::default() };
+    }
+
     /// Its input node `input` is given whole.
     pub(super) fn given_whole(&mut self, input: &str) {
         self.begun_again.iter_mut().for_each(|b| _ = b.given.insert(input.into()));
@@ -729,6 +737,27 @@ impl Queue {
         let kept = [self.kept.take(), self.again.take()].into_iter().flatten().map(|k| k.0);
         let waiting = std::mem::take(&mut self.values).into_iter().flat_map(|p| p.values);
         self.held.take().into_iter().chain(kept).chain(waiting).collect()
+    }
+
+    /// It, nothing having waited in it yet.
+    fn begun_anew(self) -> Queue {
+        let Queue { carries, ports, changes, most, unread, by, asks, shown, of, .. } = self;
+        let there = vec![None; ports.len()];
+        Queue {
+            carries, ports, changes, most, unread, by, asks, shown, of, there,
+            values: VecDeque::new(),
+            taken: 0,
+            replaced: 0,
+            held: None,
+            number: (0, 0),
+            took: None,
+            lost: false,
+            kept: None,
+            again: None,
+            left: false,
+            begun_again: vec![],
+            owed: Some(Owed::default()),
+        }
     }
 
     /// No value waits, and none the section took is one any more.
