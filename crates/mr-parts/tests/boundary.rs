@@ -707,20 +707,23 @@ fn the_same_pipeline_runs_headless_to_a_file_and_to_a_window() {
         if !display {
             c.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
         }
-        c.output().unwrap()
+        let ended = c.output().unwrap();
+        let (said, printed) = (String::from_utf8_lossy(&ended.stderr), String::from_utf8_lossy(&ended.stdout));
+        assert!(ended.status.success(), "{connection}: {}\nstderr: {said}\nstdout: {printed}", ended.status);
+        ended
     };
     let _ = std::fs::remove_dir_all(dir.join("bin"));
-    let none = out("image=none", true);
-    assert!(none.status.success(), "{}", String::from_utf8_lossy(&none.stderr));
+    out("image=none", true);
     assert!(!dir.join("bin").exists(), "connected to nothing, yet written");
     let to_words = format!("image=file:{}", dir.join("bin/image.words").display());
-    let file = out(&to_words, true);
-    assert!(file.status.success(), "{}", String::from_utf8_lossy(&file.stderr));
+    out(&to_words, true);
     assert_eq!(sink::words_of(&std::fs::read(dir.join("bin/image.words")).unwrap()), *headless.words, "the binary's words file");
-    // Unconnected and no display: the image file, as the pipeline here writes it.
-    let headless_default = out("--option=fuse=off", false);
-    assert!(headless_default.status.success(), "{}", String::from_utf8_lossy(&headless_default.stderr));
-    assert!(std::fs::read(dir.join("bin/image.ppm")).unwrap() == ppm, "the binary's default image file");
+    // Unconnected and no display: the image file, as the pipeline here writes it. Where a display is
+    // there whatever the environment says, the default is a window: the file is named.
+    let always = cfg!(any(windows, target_os = "macos"));
+    let to_image = format!("image=file:{}", dir.join("bin/image.ppm").display());
+    out(if always { &to_image } else { "--option=fuse=off" }, false);
+    assert!(std::fs::read(dir.join("bin/image.ppm")).unwrap() == ppm, "the binary's image file");
     // A window is drawn on an adapter: told by a pipeline whose nodes run on one.
     let gpu = mr_testing::pipeline("plain walk.place=gpu prim.place=gpu shade.place=gpu");
     let adapter = mr_testing::compiled(&gpu, &lib, Default::default()).is_some();
@@ -729,7 +732,6 @@ fn the_same_pipeline_runs_headless_to_a_file_and_to_a_window() {
     } else if sink::display() {
         let window = out("image=window", true);
         let said = String::from_utf8_lossy(&window.stderr);
-        assert!(window.status.success(), "{said}");
         let presented: u64 = said.lines().find_map(|l| l.split(" frames presented").next().filter(|_| l.contains("frames presented"))?.parse().ok()).unwrap_or(0);
         assert!(presented > 0, "no frame presented in the window: {said}");
     } else {
