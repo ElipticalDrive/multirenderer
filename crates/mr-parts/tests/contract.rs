@@ -243,6 +243,7 @@ const NODE: ThingKind = ThingKind {
         }),
         says("its WGSL passes the lint", Author, Test("node::every_nodes_wgsl_passes_the_lint")),
         says("what its WGSL calls and gives over its edges is what their types declare, and nothing called at once calls what is called one at a time", Author, Test("open_compiled::a_node_calling_or_giving_what_no_edge_type_declares_is_refused_by_name")),
+        says("its WGSL over items takes its inputs by their roles and the rest of the call by `$call`", Author, Test("open_compiled::a_text_over_items_naming_no_input_it_reads_is_refused_by_name")),
         says("a function of its WGSL that others call only reads", Author, Test("open_compiled::a_node_whose_function_others_call_writes_is_refused_by_name")),
         says("every top-level name of its WGSL is its own", Author, Test("node::every_top_level_name_of_a_nodes_wgsl_is_its_own")),
         says("a line of its code that chooses names what it declares", Author, Test("node::every_directive_of_a_nodes_code_names_what_it_declares")),

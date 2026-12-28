@@ -470,8 +470,8 @@ impl DynInstance for Land {
 }
 
 const LAND: &str = "
-fn $self.land(i: u32, count: u32, area: vec2<u32>, v: u32) {
-    $scatter.near(v % 8u, f32(v), i + 1u);
+fn $self.land(v: u32) {
+    $scatter.near(v % 8u, f32(v), $call.index + 1u);
 }
 ";
 

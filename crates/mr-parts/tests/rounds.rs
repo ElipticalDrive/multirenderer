@@ -164,8 +164,9 @@ impl DynInstance for Tree {
 
 const TREE: &str = "
 @group(0) @binding($bind.0) var<storage, read_write> $self.state: array<atomic<u32>>;
-fn $self.grow(i: u32, count: u32, area: vec2<u32>, v: u32) -> u32 {
-    if (2u * v + 1u < area.x) {
+fn $self.grow(in: u32) -> u32 {
+    let v = in;
+    if (2u * v + 1u < $call.extent.x) {
         $emit.next(2u * v);
         $emit.next(2u * v + 1u);
     }
@@ -240,7 +241,8 @@ impl DynInstance for Step {
 }
 
 const STEP: &str = "
-fn $self.step(i: u32, count: u32, area: vec2<u32>, v: u32) -> u32 {
+fn $self.step(ITEMS: u32) -> u32 {
+    let v = ITEMS;
     let m = $count.more;
     if (v >= 2u) { $emit.a(v / 2u); }
     if (v >= 3u) { $emit.b(v / 3u); }
@@ -248,6 +250,11 @@ fn $self.step(i: u32, count: u32, area: vec2<u32>, v: u32) -> u32 {
     return v + m;
 }
 ";
+
+/// The text of `step`, over the items of `items`.
+fn step_text(items: In) -> &'static str {
+    String::leak(STEP.replace("ITEMS", items.name()))
+}
 
 /// The one function of `step`, over the items of `items`.
 fn stepping(items: In) -> FnDecl {
@@ -265,7 +272,7 @@ fn step() -> Node {
         vec![list("a").work(), list("b").work(), list("seen"), list("last")],
         vec![stepping(In::r#in)],
         |_| Box::new(Step(In::r#in)),
-        STEP,
+        step_text(In::r#in),
     )
 }
 
@@ -287,7 +294,8 @@ fn steps() -> NodeType {
 
 /// `step` of one round: it runs over `first` and has no input fed back.
 fn step_once() -> Node {
-    Node { inputs: vec![list("first"), list("more").optional()], functions: vec![stepping(In::first)], new: mr_core::instance_maker(|_| Box::new(Step(In::first))), ..step() }
+    let code = vec![(apis().1, step_text(In::first))];
+    Node { code, inputs: vec![list("first"), list("more").optional()], functions: vec![stepping(In::first)], new: mr_core::instance_maker(|_| Box::new(Step(In::first))), ..step() }
 }
 
 /// `step` with one emitted output of no stored form (the same type, so it binds alike):
@@ -454,9 +462,9 @@ impl DynInstance for Pass {
 }
 
 const PASS: &str = "
-fn $self.pass(i: u32, count: u32, area: vec2<u32>, v: u32) {
+fn $self.pass(in: u32) {
     if ($count.grid == 0xffffffffu) { return; }
-    $emit.out(v);
+    $emit.out(in);
 }
 ";
 

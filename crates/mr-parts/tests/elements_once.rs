@@ -91,8 +91,8 @@ const HOISTER_WGSL: &str = "
 fn $self.prime() {
     $self.base[0] = $table.pick(5u) + $table.pick(7u);
 }
-fn $self.each(i: u32, count: u32, area: vec2<u32>, k: u32) -> u32 {
-    return $self.base[0] + k;
+fn $self.each(ks: u32) -> u32 {
+    return $self.base[0] + ks;
 }
 ";
 

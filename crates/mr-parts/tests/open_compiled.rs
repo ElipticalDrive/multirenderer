@@ -249,6 +249,36 @@ fn changed(lib: &mr_core::Library, name: &str, from: &str, to: &str, with: impl 
     c
 }
 
+/// The text of a function over items takes the inputs it reads at its own index by their roles, and
+/// asks the rest of its call by `$call`: the item's index, their number and the grid's extent as
+/// leading parameters, an input left out and a name `$call` has not are refused by name before
+/// anything is built, the raster form's two functions alike; and `$call` in a node none of whose
+/// functions runs over items.
+#[test]
+fn a_text_over_items_naming_no_input_it_reads_is_refused_by_name() {
+    let lib = mr_parts::library();
+    let (one, drawn) = ("face_raster", "hardware_face_raster");
+    let same = |_: &mut Node| {};
+    let hits = "fn $self.hits(faces: Face) {";
+    let at = "fn $self.hits_at(faces: Face, px: vec2<u32>) {";
+    let cover = "fn $self.hits_cover(faces: Face)";
+    let cases = [
+        (one, hits, "fn $self.hits(i: u32, count: u32, screen: vec2<u32>, faces: Face) {", "`$self.hits` takes `i`: over items it takes the inputs it reads at its own index by their roles (`faces`)"),
+        (one, hits, "fn $self.hits(face: Face) {", "`$self.hits` takes `face`"),
+        (one, hits, "fn $self.hits() {", "`$self.hits` does not take `faces`"),
+        (one, hits, "fn $self.hits(faces: Face, px: vec2<u32>) {", "`$self.hits` takes `px`"),
+        (one, "$call.extent", "$call.area", "names `$call.area`, and `$call.index`, `$call.count` and `$call.extent` are"),
+        (drawn, at, "fn $self.hits_at(count: u32, faces: Face, px: vec2<u32>) {", "`$self.hits_at` takes `count`"),
+        (drawn, cover, "fn $self.hits_cover(px: vec2<u32>, faces: Face)", "`$self.hits_cover` takes `px`"),
+        (drawn, at, "fn $self.hits_at(px: vec2<u32>, faces: Face) {", ""),
+        ("edge_outline", "fn $self.outlined(", "fn $self.first() -> u32 { return $call.index; }\nfn $self.outlined(", "names `$call.index`, and no function of it runs over items"),
+    ];
+    for (name, from, to, said) in cases {
+        let why = mr_core::meta::refusal(&lib, name, &changed(&lib, name, from, to, same)).unwrap_or_default();
+        assert!(if said.is_empty() { why.is_empty() } else { why.contains(said) }, "`{name}`, `{to}`: {why}");
+    }
+}
+
 /// What a node's text calls over its edges, and gives on them, is what their types declare, else it
 /// is refused by its name before anything is built: a function the type of an input has not, an input
 /// that is none, a function given that is none of its output's type or takes or answers otherwise;

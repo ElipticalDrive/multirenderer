@@ -155,12 +155,12 @@ fn $self.brick(c: vec3<i32>) -> u32 {
     let b = (c >> vec3<u32>(u32($self.box[12]))) - vec3<i32>($self.box[6], $self.box[7], $self.box[8]);
     return u32((b.z * $self.box[10] + b.y) * $self.box[9] + b.x);
 }
-fn $self.update(i: u32, count: u32, screen: vec2<u32>, ch: Change) {
-    let cell = vec3<i32>(ch.cx, ch.cy, ch.cz);
+fn $self.update(changes: Change) {
+    let cell = vec3<i32>(changes.cx, changes.cy, changes.cz);
     let size = vec3<i32>($self.box[3], $self.box[4], $self.box[5]);
     let l = cell - $self.volume.bounds_min();
     if (any(l < vec3<i32>(0)) || any(l >= size)) {
-        if (ch.material != 0u) {
+        if (changes.material != 0u) {
             atomicMin(&$self.need[0], cell.x);
             atomicMin(&$self.need[1], cell.y);
             atomicMin(&$self.need[2], cell.z);
@@ -172,10 +172,10 @@ fn $self.update(i: u32, count: u32, screen: vec2<u32>, ch: Change) {
     }
     let at = (l.z * size.y + l.y) * size.x + l.x;
     let old = $self.cells[at];
-    $self.cells[at] = ch.material;
+    $self.cells[at] = changes.material;
     // A run's changes are a set: no other call changes this cell.
-    if ((old == 0u) != (ch.material == 0u)) {
-        if (ch.material != 0u) {
+    if ((old == 0u) != (changes.material == 0u)) {
+        if (changes.material != 0u) {
             atomicAdd(&$self.bricks[$self.brick(cell)], 1u);
         } else {
             atomicSub(&$self.bricks[$self.brick(cell)], 1u);

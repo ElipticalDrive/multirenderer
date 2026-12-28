@@ -8,12 +8,12 @@
 //! pipeline has built yet is found too.
 use std::ops::Range;
 
-use mr_core::{Called, Node, EdgeFn, Passed, Port};
+use mr_core::{Access, Called, Domain, EdgeFn, Node, Passed, Port, Read};
 
-use super::{API, alone, extension};
+use super::{API, alone, arguments, extension, ident, takes};
 
 /// The words that stand before `.NAME` and are no input (module doc of the API).
-const HEADS: [&str; 14] = ["self", "bind", "boxes", "corners", "len", "knob", "type", "as", "bound", "emit", "scatter", "put", "any", "count"];
+const HEADS: [&str; 15] = ["self", "bind", "call", "boxes", "corners", "len", "knob", "type", "as", "bound", "emit", "scatter", "put", "any", "count"];
 
 /// A function the code defines: its name as written, the names of `$self.A.B` (else none), what
 /// stands between its parentheses, its result and its body, and where it stands.
@@ -39,6 +39,8 @@ pub(super) fn misfit(c: &Node) -> Option<String> {
     let src = read(code);
     let defined = functions(&src);
     paths(&src).filter(|p| !HEADS.contains(&p[0])).find_map(|p| unknown(c, &p))
+        .or_else(|| paths(&src).filter(|p| p[0] == "call").find_map(|p| itemless(c, &p)))
+        .or_else(|| defined.iter().find_map(|f| misnamed(c, &defined, f)))
         .or_else(|| defined.iter().find_map(|f| misgiven(c, f)))
         .or_else(|| defined.iter().find_map(|f| plain_within(c, &defined, f)))
         .or_else(|| defined.iter().find_map(|f| written_within(c, &defined, f)))
@@ -148,6 +150,52 @@ fn unknown(c: &Node, path: &[&str]) -> Option<String> {
         None => Some(format!("its WGSL calls `${said}`, and it has no input `{}`", path[0])),
         Some(n) => n.declared().err().map(|why| format!("its WGSL calls `${said}`, and {why}")),
     }
+}
+
+/// What a call over items asks of itself.
+const OF_CALL: &str = "`$call.index`, `$call.count` and `$call.extent` are the item's index, how many items there are and the extent of the grid scattered into first";
+
+/// Why `path`, `$call.NAME`, says nothing: no such name, or no function of `c` runs over items.
+fn itemless(c: &Node, path: &[&str]) -> Option<String> {
+    let said = path.join(".");
+    // Of the extent, one side too: `$call.extent.x`.
+    if !matches!(path, ["call", "index" | "count"] | ["call", "extent", ..]) {
+        return Some(format!("its WGSL names `${said}`, and {OF_CALL}"));
+    }
+    let over_items = c.functions.iter().any(|f| matches!(f.domain, Domain::Items { .. }));
+    (!over_items).then(|| format!("its WGSL names `${said}`, and no function of it runs over items"))
+}
+
+/// Why `f`, where it is the text of a function of `c` over items (one of `defined`: `NAME`, or in
+/// the raster form `NAME_cover` and `NAME_at`), takes other parameters than the inputs that reads at
+/// its own index, each by its role.
+fn misnamed(c: &Node, defined: &[Defined], f: &Defined) -> Option<String> {
+    let &[name] = &f.path[..] else { return None };
+    let drawn = |of: &str| defined.iter().any(|d| d.path.len() == 1 && d.path[0].strip_suffix("_cover") == Some(of));
+    let mut over_items = c.functions.iter().filter(|d| matches!(d.domain, Domain::Items { .. }) && d.apis.contains(&API));
+    let (of, at) = over_items.find_map(|d| match drawn(d.name) {
+        false => (name == d.name).then_some((d, false)),
+        true => match name.strip_prefix(d.name)? {
+            "_cover" => Some((d, false)),
+            "_at" => Some((d, true)),
+            _ => None,
+        },
+    })?;
+    let own = of.reads.iter().filter_map(|r| match *r {
+        Read::Input { input, how: Access::AtOwn } => c.inputs.get(input).map(|p| p.name),
+        _ => None,
+    });
+    let own: Vec<&str> = own.collect();
+    let params = arguments(f.params);
+    let said = own.iter().map(|p| format!("`{}`", ident(p))).chain(at.then(|| "`px`".to_string())).collect::<Vec<_>>().join(", ");
+    let other = params.iter().find(|p| !(own.iter().any(|port| takes(p, port)) || at && *p == "px"));
+    let left = own.iter().find(|port| !params.iter().any(|p| takes(p, port)));
+    let wrong = match (other, left) {
+        (Some(other), _) => format!("takes `{other}`"),
+        (None, Some(left)) => format!("does not take `{}`", ident(left)),
+        (None, None) => return None,
+    };
+    Some(format!("its WGSL's `$self.{name}` {wrong}: over items it takes the inputs it reads at its own index by their roles ({said}); {OF_CALL}"))
 }
 
 /// `t` as types are compared: no spaces, the short names of vectors written out.

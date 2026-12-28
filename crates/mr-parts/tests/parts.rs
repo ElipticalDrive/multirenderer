@@ -783,7 +783,8 @@ impl DynInstance for Halve {
 }
 
 const HALVE: &str = "
-fn $self.halve(i: u32, count: u32, area: vec2<u32>, x: $type.in) {
+fn $self.halve(in: $type.in) {
+    let x = in;
     if (x.v >= 2u) {
 $holds next.twice
         $emit.next($type.next(x.v / 2u, 2u * (x.v / 2u) + 1u));
@@ -818,7 +819,7 @@ impl DynInstance for Again {
 }
 
 const AGAIN: &str = "
-fn $self.again(i: u32, count: u32, area: vec2<u32>, x: $type.x) {
+fn $self.again(x: $type.x) {
 $holds out.twice
     $emit.out($type.out(x.v, x.twice));
 $else
@@ -846,13 +847,13 @@ impl DynInstance for Word {
 }
 
 const ITEM_PLAIN: &str = "
-fn $self.word(i: u32, count: u32, area: vec2<u32>, x: $type.x) -> u32 {
+fn $self.word(x: $type.x) -> u32 {
     return x.v;
 }
 ";
 
 const ITEM_SUM: &str = "
-fn $self.word(i: u32, count: u32, area: vec2<u32>, x: $type.x) -> u32 {
+fn $self.word(x: $type.x) -> u32 {
     return x.v + x.twice;
 }
 ";

@@ -169,7 +169,7 @@ fn sources(dir: &std::path::Path, into: &mut Vec<std::path::PathBuf>) {
 /// How many stand-alone forms the library's own code writes by hand: an `impl` of
 /// `DynInstance`. The attribute writes those of the functions it reads. What a node type's
 /// `tests/` plant is no node of the library.
-const BY_HAND: usize = 24;
+const BY_HAND: usize = 23;
 
 #[test]
 fn the_stand_alone_forms_written_by_hand_only_become_fewer() {

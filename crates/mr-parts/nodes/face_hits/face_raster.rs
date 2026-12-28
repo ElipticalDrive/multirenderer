@@ -66,9 +66,10 @@ fn corners(face: &Face) -> [[f32; 3]; 4] {
 
 /// The same in WGSL, one call per face.
 const WGSL: &str = concat!("
-fn $self.hits(i: u32, count: u32, screen: vec2<u32>, face: Face) {
-    let cell = vec3<i32>(face.cx, face.cy, face.cz);
-    let normal = vec3<i32>(face.nx, face.ny, face.nz);
+fn $self.hits(faces: Face) {
+    let screen = $call.extent;
+    let cell = vec3<i32>(faces.cx, faces.cy, faces.cz);
+    let normal = vec3<i32>(faces.nx, faces.ny, faces.nz);
     var a = 0u;
     if (normal.y != 0) { a = 1u; } else if (normal.z != 0) { a = 2u; }
     let b = (a + 1u) % 3u;
@@ -96,7 +97,7 @@ fn $self.hits(i: u32, count: u32, screen: vec2<u32>, face: Face) {
             if (!(pb >= (lo[b] - ray.origin[b]) * e && pb <= (hi[b] - ray.origin[b]) * e)) { continue; }
             if (!(pc >= (lo[c] - ray.origin[c]) * e && pc <= (hi[c] - ray.origin[c]) * e)) { continue; }
             var h: $type.hits;
-            h.t = t; h.cx = cell.x; h.cy = cell.y; h.cz = cell.z; h.material = face.material;
+            h.t = t; h.cx = cell.x; h.cy = cell.y; h.cz = cell.z; h.material = faces.material;
 $holds hits.orientation
             h.nx = f32(normal.x); h.ny = f32(normal.y); h.nz = f32(normal.z);
 $end

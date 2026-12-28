@@ -107,20 +107,22 @@
 //! `fn $self.NAME(px: vec2<u32>, extent: vec2<u32>, ...)`, after its index (column, row) and the
 //! grid's width and height one argument per input it reads at its own index (in the order of
 //! its reads), each the element of that input's stored form (its zero value when the input is
-//! not connected). An items function `NAME` is `fn $self.NAME(i: u32, count: u32, area:
-//! vec2<u32>, ...)`: the item's index, the number of items and the width and height of the
-//! grid it scatters into first (0 when none), then the inputs read at its own index (the
-//! item's element). A once function `NAME` is `fn $self.NAME()`, run
+//! not connected). An items function `NAME` is `fn $self.NAME(ROLE: T, ...)`: each parameter is an
+//! input it reads at its own index, by the input's role (a member's dots as `__`), the set it runs
+//! over given as its item, in any order; `$call.index` is the item's index, `$call.count` the number of
+//! items and `$call.extent` the width and height of the
+//! grid it scatters into first (0 when none), also in what it calls of its node's own code. A once
+//! function `NAME` is `fn $self.NAME()`, run
 //! by one invocation; it has no index, so it reads its inputs whole (at any index). A function writing one value at its own index returns the element of the
 //! first output it writes so (`-> E`), else nothing; whatever else it writes it writes through
 //! `$bind`, `$put`, `$emit` and `$scatter`. An items function may
 //! instead be given in the raster form, which draws each item on the hardware rasteriser:
-//! `fn $self.NAME_cover(i: u32, count: u32, area: vec2<u32>, ...) -> vec4<u32>` gives the
-//! indices of the grid it scatters into first (`area` wide and high) the item covers (`x0, y0,
+//! `fn $self.NAME_cover(ROLE: T, ...) -> vec4<u32>` gives the
+//! indices of the grid it scatters into first the item covers (`x0, y0,
 //! x1, y1`, the last two excluded) and
-//! `fn $self.NAME_at(i: u32, count: u32, area: vec2<u32>, ..., px: vec2<u32>)` runs once per
-//! index covered (`px` its column and row), for every item in parallel (arguments as for `NAME`, then the pixel; it
-//! returns nothing). The covers are computed first, then the items drawn over them. A function
+//! `fn $self.NAME_at(ROLE: T, ..., px: vec2<u32>)` runs once per
+//! index covered (`px` its column and row), for every item in parallel (parameters as for `NAME`,
+//! and that; it returns nothing). The covers are computed first, then the items drawn over them. A function
 //! in this form writes no value at its own index (an item has none or many such calls): the
 //! API implements none that does. A function over items or a grid running its calls in bands of
 //! `N` (`mr_core::FnDecl::band`, at most 256) has each band run as one workgroup of `N`
@@ -128,7 +130,7 @@
 //! domain's order (over a grid, row by row). Its code declares the room a band
 //! shares, `var<workgroup> $self.NAME: array<T, N>;`, and waits for the band's other calls with
 //! `workgroupBarrier()`. Every call of a band runs to its end, those past the domain's end too
-//! (an index at or past `count`, a pixel past the grid's last row), so the entry never returns
+//! (an index at or past `$call.count`, a pixel past the grid's last row), so the entry never returns
 //! early; the value a call returns is stored only where it lies in the domain, and the function
 //! writes nothing else. It is never in the raster form.
 //! An open function has the name and
@@ -630,8 +632,8 @@ fn formed(plan: &Plan, n: usize, port: usize, e: &str, entry: &mut String) -> St
     format!("{name}({e})")
 }
 
-/// The arguments, after the index and extent or the item, count and area, of a call of function
-/// `f` of node instance `n` at index `i`: per input it reads at its own index, the stored element
+/// The arguments of a call of function `f` of node instance `n` at index `i` by the inputs they are
+/// of (over a grid they follow the index and the extent, in this order): per input it reads at its own index, the stored element
 /// bound as `sys_sK` (K its binding) and read through `sys_ownK(i)` (its zero value past the
 /// elements it holds: a value of another grid), its zero value if not connected, or, for a
 /// fused read, a call
@@ -645,25 +647,25 @@ fn own_reads(
     binds: &mut Vec<Bind>,
     entry: &mut String,
     lens: &mut Vec<(usize, usize)>,
-) -> String {
+) -> Vec<(usize, String)> {
     let instance = &plan.instances[n];
-    let mut args = String::new();
+    let mut args = vec![];
     for r in &instance.decl.functions[f].reads {
         let Read::Input { input, how: Access::AtOwn } = *r else { continue };
         let element = element(&instance.decl.inputs[input]);
         let Some(slot) = instance.bound[input] else {
-            args += &format!(", {element}()");
+            args.push((input, format!("{element}()")));
             continue;
         };
         if plan.inline.contains(&(n, f, input)) {
             let (p, g) = plan.writer[&slot];
             todo.push(p);
-            let inner = own_reads(plan, p, g, todo, binds, entry, lens);
+            let inner = following(&own_reads(plan, p, g, todo, binds, entry, lens));
             // Over the same grid as its reader: called with the same index; fused, written in
             // the form of its type as unfused.
             let call = format!("n{p}_{}(px, extent{inner})", plan.instances[p].decl.functions[g].name);
             let port = plan.instances[p].slots.iter().position(|&s| s == slot).expect("the writer's slot");
-            args += &format!(", {}", formed(plan, p, port, &call, entry));
+            args.push((input, formed(plan, p, port, &call, entry)));
             continue;
         }
         let words = instance.decl.inputs[input].stored.expect("placement checked").words;
@@ -680,9 +682,20 @@ fn own_reads(
             );
             b
         });
-        args += &format!(", sys_own{b}(i)");
+        args.push((input, format!("sys_own{b}(i)")));
     }
     args
+}
+
+/// The arguments `args` as they follow others in a call.
+fn following(args: &[(usize, String)]) -> String {
+    args.iter().map(|(_, arg)| format!(", {arg}")).collect()
+}
+
+/// Whether the parameter `param` of a function called per item takes the input `port`: named as it,
+/// or as the port of members it is a member of (which stands as that member).
+fn takes(param: &str, port: &str) -> bool {
+    ident(port) == param || port.strip_prefix(param).is_some_and(|rest| rest.starts_with('.'))
 }
 
 /// The parameters (inside the parentheses) and the return type (` -> T`, or nothing) of
@@ -833,6 +846,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     let mut lens: Vec<(usize, usize)> = vec![];
     let args = own_reads(plan, n, f, &mut todo, &mut binds, &mut entry, &mut lens);
     let mut included = HashSet::new();
+    let after = following(&args);
     // Every (node, output) whose `$emit.PORT` some included code names.
     let mut emit_names: Vec<(usize, usize)> = vec![];
     // Every (node, output) whose `$scatter.PORT` some included code names.
@@ -908,6 +922,13 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                 });
                 Ok((i.to_string(), false))
             }
+            // The own item of the call the entry makes.
+            "call" => match name {
+                "index" => Ok(("sys_item".to_string(), false)),
+                "count" => Ok(("sys_items".to_string(), false)),
+                "extent" => Ok(("sys_extent".to_string(), false)),
+                _ => Err(format!("`$call.{name}` is not `$call.index`, `$call.count` or `$call.extent`")),
+            },
             "len" => {
                 let k: usize = name
                     .parse()
@@ -1123,10 +1144,13 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
         true => ("struct SysShare { extent: vec2<u32>, cells: u32, count: u32, runs: array<vec2<u32>> }\n", "SysShare"),
         false => ("", "vec4<u32>"),
     };
-    // The call's item (for nearest wins) and where its own index's values go.
+    // The call's own index (for nearest wins too) and where the values there go; over items, how
+    // many there are and the grid scattered into first.
     entry += &format!(
         "{share}@group(0) @binding({s}) var<storage, read> sys_grid: {grid};\n\
          var<private> sys_item: u32;\n\
+         var<private> sys_items: u32;\n\
+         var<private> sys_extent: vec2<u32>;\n\
          var<private> sys_at: u32;\n"
     );
     // An input read at any index: its stored elements bound and their number, read through
@@ -1323,9 +1347,26 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     let name = decl.name;
     // The value it returns in the form of its type: `$e` the value.
     let form = returned.map_or("$e".to_string(), |p| formed(plan, n, p, "$e", &mut entry));
+    let items = matches!(decl.domain, Domain::Items { .. });
+    // The arguments of `NAME` and `ending` over items, by the names of its parameters: each the
+    // input's of that role, `px` the index covered.
+    let by_role = |ending: &str| -> Result<String, Invalid> {
+        let wrong = |why: String| Invalid::new(Why::Build, &instance.id, format!("its WGSL: {why}"));
+        let (params, _) = signature(&code, &format!("n{n}_{name}{ending}")).ok_or_else(|| wrong(format!("it defines no `$self.{name}{ending}`")))?;
+        let given = |param: String| {
+            let own = args.iter().find(|(input, _)| takes(&param, instance.decl.inputs[*input].name));
+            match own {
+                Some((_, arg)) => Ok(arg.clone()),
+                None if param == "px" && ending == "_at" => Ok("vec2<u32>(c.pos.xy)".to_string()),
+                None => Err(wrong(format!("`$self.{name}{ending}` takes `{param}`, no input it reads at its own index"))),
+            }
+        };
+        Ok(arguments(&params).into_iter().map(given).collect::<Result<Vec<_>, _>>()?.join(", "))
+    };
+    let own = if items && !drawn(plan, n, f) { by_role("")? } else { after.clone() };
     // The call, its first value at its own index stored where `sys_at` says.
     let call = |head: &str| {
-        let call = format!("n{n}_{name}({head}{args})");
+        let call = format!("n{n}_{name}({head}{own})");
         match returned {
             Some(p) => format!("sys_out{p}[sys_at] = {};", form.replace("$e", &call)),
             None => format!("{call};"),
@@ -1334,7 +1375,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     // In bands: every call of a workgroup runs to its end (they wait for each other), its value
     // stored only where the call is in the domain (`live`).
     let banded = |head: &str, live: &str| {
-        let call = format!("n{n}_{name}({head}{args})");
+        let call = format!("n{n}_{name}({head}{own})");
         match returned {
             Some(p) => {
                 let e = form.replace("$e", "sys_e");
@@ -1344,8 +1385,9 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
         }
     };
     let band = decl.band;
-    let items = matches!(decl.domain, Domain::Items { .. });
     let mut covers = None;
+    // What a call over items may ask of itself (`$call`).
+    let here = "sys_item = i; sys_items = sys_grid.x; sys_extent = sys_grid.zw;";
     if band > 1 && items {
         // A band is a workgroup of `band` consecutive items; `sys_grid` as below.
         entry += &format!(
@@ -1353,11 +1395,11 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
              fn main(@builtin(global_invocation_id) g: vec3<u32>) {{\n\
              \x20   let count = sys_grid.x;\n\
              \x20   let i = g.y * sys_grid.y + g.x;\n\
-             \x20   sys_item = i;\n\
+             \x20   {here}\n\
              \x20   sys_at = i;\n\
              \x20   {}\n\
              }}\n",
-            banded("i, count, sys_grid.zw", "i < count")
+            banded("", "i < count")
         );
     } else if band > 1 {
         // Over a grid in bands: a workgroup of `band` consecutive cells; `sys_grid` as below. A
@@ -1389,7 +1431,8 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
              fn main(@builtin(global_invocation_id) g: vec3<u32>) {{\n\
              \x20   let i = g.y * sys_grid.y + g.x;\n\
              \x20   if (i >= sys_grid.x) {{ return; }}\n\
-             \x20   sys_covers[i] = n{n}_{name}_cover(i, sys_grid.x, sys_grid.zw{args});\n\
+             \x20   {here}\n\
+             \x20   sys_covers[i] = n{n}_{name}_cover({});\n\
              }}\n\
              struct SysCover {{ @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) i: u32 }}\n\
              @vertex\n\
@@ -1407,10 +1450,12 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
              @fragment\n\
              fn fs(c: SysCover) {{\n\
              \x20   let i = c.i;\n\
-             \x20   sys_item = i;\n\
+             \x20   {here}\n\
              \x20   sys_at = i;\n\
-             \x20   n{n}_{name}_at(i, sys_grid.x, sys_grid.zw{args}, vec2<u32>(c.pos.xy));\n\
-             }}\n"
+             \x20   n{n}_{name}_at({});\n\
+             }}\n",
+            by_role("_cover")?,
+            by_role("_at")?
         );
     } else if items {
         // `sys_grid` holds the number of items, the calls per row of workgroups and the
@@ -1421,15 +1466,15 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
              \x20   let count = sys_grid.x;\n\
              \x20   let i = g.y * sys_grid.y + g.x;\n\
              \x20   if (i >= count) {{ return; }}\n\
-             \x20   sys_item = i;\n\
+             \x20   {here}\n\
              \x20   sys_at = i;\n\
              \x20   {}\n\
              }}\n",
-            call("i, count, sys_grid.zw")
+            call("")
         );
     } else if decl.domain == Domain::Once {
         // One call, with no index of its own; a value it writes is element 0.
-        let args = args.strip_prefix(", ").unwrap_or(&args);
+        let args = after.strip_prefix(", ").unwrap_or(&after);
         let call = match returned {
             Some(p) => format!("sys_out{p}[0] = {};", form.replace("$e", &format!("n{n}_{name}({args})"))),
             None => format!("n{n}_{name}({args});"),

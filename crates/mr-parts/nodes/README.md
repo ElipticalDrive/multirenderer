@@ -73,9 +73,11 @@ pub fn NAME(&self, choices: C, extent: [u32; 2], ROLE: .., ROLE: ..) -> ..
 ## Arguments of a function's code in WGSL
 
 Whole in `apis/wgsl/mod.rs`. Over a grid `fn $self.NAME(px: vec2<u32>, extent: vec2<u32>, ...)`,
-over items `fn $self.NAME(i: u32, count: u32, area: vec2<u32>, ...)`, then one argument per
-input read at its own index, in the order of its reads (its zero value when not connected);
-once a run `fn $self.NAME()`. An input read at any index is not an argument:
+then one argument per input read at its own index, in the order of its reads (its zero value when not
+connected). Over items `fn $self.NAME(ROLE: T, ...)`: each such input by its role, the set as its
+item; `$call.index`, `$call.count` and `$call.extent` are the item's index, how many there are and the
+extent of the grid scattered into first; `$scatter.PORT(index, distance, value)` and `$emit.PORT(value)`
+put where Rust puts into a sink. Once a run `fn $self.NAME()`. An input read at any index is not an argument:
 `$any.PORT(k)` is its element at index `k` (the zero value past the end or when not
 connected), `$count.PORT` the number of its elements (0 when not connected).
 E.g. in `edge_outline`: `if i < $count.colour { c = $any.colour(i); }`.

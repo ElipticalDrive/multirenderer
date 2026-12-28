@@ -55,9 +55,10 @@ fn $self.sight() {
 fn $self.quarter(q: Tile) {
     if (q.x0 < q.x1 && q.y0 < q.y1) { $emit.children(q); }
 }
-fn $self.discover(i: u32, count: u32, screen: vec2<u32>, t: Tile) {
+fn $self.discover(tiles: Tile) {
+    let screen = $call.extent;
     let seen = vec4<u32>($self.seen[0], $self.seen[1], $self.seen[2], $self.seen[3]);
-    let c = Tile(max(t.x0, seen.x), max(t.y0, seen.y), min(t.x1, seen.z), min(t.y1, seen.w));
+    let c = Tile(max(tiles.x0, seen.x), max(tiles.y0, seen.y), min(tiles.x1, seen.z), min(tiles.y1, seen.w));
     if (c.x0 >= c.x1 || c.y0 >= c.y1) { return; }
     if (c.x1 - c.x0 == 1u && c.y1 - c.y0 == 1u) {
         let ray = $camera.ray(vec2<u32>(c.x0, c.y0), screen);

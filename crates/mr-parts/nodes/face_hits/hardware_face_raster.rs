@@ -1,9 +1,16 @@
 //! Faces drawn into the screen by the GPU's rasteriser: each face is drawn over the pixels the
 //! camera bounds it to, every pixel's ray is met with the face exactly, and the nearest hit per
 //! pixel wins (a scatter). Back faces are skipped. Nothing hit: `Hit::MISS`.
-use crate::edges::{camera, faces, camera_data, field, ray_query};
+use crate::edges::{
+    camera::{self, Camera},
+    camera_data,
+    faces::{self, Face},
+    field,
+    ray_query::{self, Hit, Members},
+};
+use crate::formed::Items;
 use crate::nodes::face_hits::{In, Out};
-use mr_core::{Access, Combine, Node, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{InputRole, Nearest, Node};
 
 struct NodeInstance;
 
@@ -17,19 +24,20 @@ fn $self.plane(face: Face) -> vec4<f32> {
     return vec4<f32>(f32(a), n, f32(vec3<i32>(face.cx, face.cy, face.cz)[a] + select(0, 1, n > 0.0)), 0.0);
 }
 
-fn $self.hits_cover(i: u32, count: u32, screen: vec2<u32>, face: Face) -> vec4<u32> {
-    let p = $self.plane(face);
+fn $self.hits_cover(faces: Face) -> vec4<u32> {
+    let p = $self.plane(faces);
     let a = u32(p.x);
-    var lo = vec3<f32>(vec3<i32>(face.cx, face.cy, face.cz));
+    var lo = vec3<f32>(vec3<i32>(faces.cx, faces.cy, faces.cz));
     var hi = lo + vec3<f32>(1.0);
     lo[a] = p.z;
     hi[a] = p.z;
-    return $camera.bounds(lo, hi, screen);
+    return $camera.bounds(lo, hi, $call.extent);
 }
 
-fn $self.hits_at(i: u32, count: u32, screen: vec2<u32>, face: Face, px: vec2<u32>) {
-    let cell = vec3<i32>(face.cx, face.cy, face.cz);
-    let p = $self.plane(face);
+fn $self.hits_at(faces: Face, px: vec2<u32>) {
+    let screen = $call.extent;
+    let cell = vec3<i32>(faces.cx, faces.cy, faces.cz);
+    let p = $self.plane(faces);
     let a = u32(p.x);
     let b = (a + 1u) % 3u;
     let c = (a + 2u) % 3u;
@@ -49,31 +57,33 @@ fn $self.hits_at(i: u32, count: u32, screen: vec2<u32>, face: Face, px: vec2<u32
     if (!(pb >= (lo[b] - ray.origin[b]) * e && pb <= (lo[b] + 1.0 - ray.origin[b]) * e)) { return; }
     if (!(pc >= (lo[c] - ray.origin[c]) * e && pc <= (lo[c] + 1.0 - ray.origin[c]) * e)) { return; }
     var h: $type.hits;
-    h.t = t; h.cx = cell.x; h.cy = cell.y; h.cz = cell.z; h.material = face.material;
+    h.t = t; h.cx = cell.x; h.cy = cell.y; h.cz = cell.z; h.material = faces.material;
 $holds hits.orientation
-    h.nx = f32(face.nx); h.ny = f32(face.ny); h.nz = f32(face.nz);
+    h.nx = f32(faces.nx); h.ny = f32(faces.ny); h.nz = f32(faces.nz);
 $end
 ", ray_query::placed_wgsl!("h"), "
     $scatter.hits(px.y * screen.x + px.x, t, h);
 }
 ");
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, _: &mut Io) {
-        unreachable!("its only API is wgsl")
-    }
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each face drawn by the rasteriser.
+    #[function(gives = Out::hits)]
+    fn hits<O: Members>(
+        &self,
+        held: O,
+        extent: [u32; 2],
+        camera: impl Camera,
+        faces: impl Items<Face>,
+    ) -> impl Fn(usize, &mut Nearest<Hit<O>>);
 }
 
 pub fn node() -> Node {
-    Node {
+    let hits = ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION));
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera::port(In::camera), faces::port(In::faces), camera_data::port(In::view)],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION)).sized(In::view.extent(&camera_data::PIXELS))],
-        functions: vec![FnDecl {
-            reads: vec![In::camera.read(Access::Calls), In::faces.read(Access::AtOwn)],
-            writes: vec![Out::hits.write(mr_core::Out::Scatter(Combine::Nearest))],
-            apis: vec!["wgsl"],
-            ..FnDecl::new("hits", In::faces.items())
-        }],
+        outputs: vec![hits.sized(In::view.extent(&camera_data::PIXELS))],
         code: vec![("wgsl", WGSL)],
         // A GPU rounds the camera's ray, so one meeting an edge exactly falls on either side of it.
         cases: mr_core::Cases { keeps: vec![mr_core::Keeps { case: "ray_through_cell_edge", mode: "either_side", ..Default::default() }], ..Default::default() },
@@ -82,5 +92,5 @@ pub fn node() -> Node {
             camera_data::far(k);
             Box::new(NodeInstance)
         }))
-    }
+    })
 }

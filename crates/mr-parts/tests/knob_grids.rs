@@ -112,8 +112,8 @@ impl DynInstance for Strewn {
 }
 
 const STREWN: &str = "
-fn $self.strew(i: u32, count: u32, area: vec2<u32>, a: u32) {
-    if (a < area.x * area.y) { $scatter.v(a, 0.0, a + 1u); }
+fn $self.strew(a: u32) {
+    if (a < $call.extent.x * $call.extent.y) { $scatter.v(a, 0.0, a + 1u); }
 }
 ";
 

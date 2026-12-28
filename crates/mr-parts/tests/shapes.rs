@@ -176,7 +176,7 @@ impl DynInstance for Gather {
 }
 
 const GATHER: &str = "
-fn $self.gather(i: u32, count: u32, area: vec2<u32>, a: u32) -> u32 {
+fn $self.gather(a: u32) -> u32 {
     let n = $count.b;
     var k = 0u;
     if (n > 0u) { k = a % n; }
@@ -512,7 +512,7 @@ impl DynInstance for Hand {
 }
 
 const HAND: &str = "
-fn $self.hand(i: u32, count: u32, area: vec2<u32>, a: u32) { $emit.v(a); }
+fn $self.hand(a: u32) { $emit.v(a); }
 ";
 
 fn hand() -> Node {
@@ -530,7 +530,7 @@ fn covered(v: u32, extent: [u32; 2]) -> Vec<u32> {
 }
 
 const COVER: &str = "
-fn $self.draw_cover(i: u32, count: u32, area: vec2<u32>, v: u32) -> vec4<u32> {
+fn $self.draw_cover(v: u32) -> vec4<u32> {
     if (v >= 96u) { return vec4<u32>(0u); }
     let x = (v % 8u) * 2u;
     return vec4<u32>(x, v / 8u, x + 1u + (v & 1u), v / 8u + 1u);
@@ -574,8 +574,8 @@ impl DynInstance for Drawn {
 
 const DRAWN: &str = "
 @group(0) @binding($bind.0) var<storage, read_write> $self.state: array<atomic<u32>>;
-fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, v: u32, px: vec2<u32>) {
-    let k = px.y * area.x + px.x;
+fn $self.draw_at(v: u32, px: vec2<u32>) {
+    let k = px.y * $call.extent.x + px.x;
     $scatter.u(k, 0.0, 100u * v + $any.b(k % $count.b) + atomicLoad(&$self.state[0]));
     $emit.odd(2u * k);
     $emit.odd(2u * k + 1u);
@@ -636,8 +636,8 @@ impl DynInstance for Near {
 }
 
 const NEAR: &str = "
-fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, v: u32, px: vec2<u32>) {
-    let k = px.y * area.x + px.x;
+fn $self.draw_at(v: u32, px: vec2<u32>) {
+    let k = px.y * $call.extent.x + px.x;
     $scatter.u(k, 0.0, v + 1u);
     $scatter.near(k / 4u, f32(v), v + 1u);
 }
@@ -663,7 +663,7 @@ fn drawn_values(values: usize) -> Node {
     let writes = (0..values).map(|p| out(p, mr_core::Out::One)).collect();
     let f = decl("draw", In::v.items(), vec![at(0, Access::AtOwn)], writes);
     let outputs = [list("x"), list("y")].into_iter().take(values).collect();
-    let code = raster("fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, v: u32, px: vec2<u32>) {}\n");
+    let code = raster("fn $self.draw_at(v: u32, px: vec2<u32>) {}\n");
     node(vec![list("v"), list("size")], outputs, vec![f], |_| Box::new(Hand), code)
 }
 
@@ -715,7 +715,8 @@ fn $self.summed(l: u32) -> u32 {
     for (var k = 0u; k <= l; k++) { s += $self.room[k]; }
     return s;
 }
-fn $self.sums(i: u32, count: u32, area: vec2<u32>) -> u32 {
+fn $self.sums() -> u32 {
+    let i = $call.index;
     $self.room[i % 64u] = $any.c(i);
     return $self.summed(i % 64u);
 }
@@ -780,8 +781,10 @@ fn bands_drawn() -> Node {
         band: 64,
         ..decl("draw", In::v.items(), vec![at(0, Access::AtAny)], vec![out(0, mr_core::Out::Scatter(Combine::Unique))])
     };
-    let at = "fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, px: vec2<u32>) {}\n";
-    node(vec![list("v"), list("size")], vec![list("u").sized(rows_of(1))], vec![f], |_| Box::new(Hand), raster(at))
+    // What a band reads is read at any index, so no input is an argument.
+    let text = COVER.replace("(v: u32) -> vec4<u32> {", "() -> vec4<u32> {\n    let v = $any.v($call.index);");
+    let text = Box::leak((text + "fn $self.draw_at(px: vec2<u32>) {}\n").into_boxed_str());
+    node(vec![list("v"), list("size")], vec![list("u").sized(rows_of(1))], vec![f], |_| Box::new(Hand), text)
 }
 
 /// Over the items `a`: `run[i]` and `flat[i]` tell the grid the call knows, the first it
@@ -800,8 +803,9 @@ impl DynInstance for Areas {
 }
 
 const AREAS: &str = "
-fn $self.areas(i: u32, count: u32, area: vec2<u32>, a: u32) {
-    let v = 1000u * area.x + area.y + a;
+fn $self.areas(a: u32) {
+    let i = $call.index;
+    let v = 1000u * $call.extent.x + $call.extent.y + a;
     $scatter.run(i, 0.0, v);
     $scatter.flat(i, 0.0, v);
 }
