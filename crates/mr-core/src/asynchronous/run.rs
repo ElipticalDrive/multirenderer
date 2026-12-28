@@ -891,7 +891,9 @@ fn taken_there(sources: &[Given], line: &Line) -> HashMap<String, Arc<dyn Backen
         for (i, gift) in s.gifts.iter().enumerate() {
             let Some(name) = gift.stored() else { continue };
             for q in queues() {
-                let here = q.there[i].as_ref().and_then(Weak::upgrade);
+                // While a switch gives the node instance more outputs, a reader's list may be of those
+                // before: of one it does not have it is not known where it is read.
+                let here = q.there.get(i).and_then(Option::as_ref).and_then(Weak::upgrade);
                 let on = all.entry(name.clone()).or_insert_with(|| here.clone());
                 if !on.as_ref().zip(here.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(a, b)) {
                     *on = None;
