@@ -321,11 +321,13 @@ fn the_callers_part_on_two_units_gives_what_it_gives_on_one() {
         s.unit(&[HOST]).cores(2).named("two");
     });
     split.topology = pair.topology;
-    for (k, n) in split.instances.iter_mut().enumerate() {
+    // The world and its day run beside the caller's part, at any time: they stay on neither unit.
+    let beside = |id: &str| ["world", "day"].contains(&id);
+    for (k, n) in split.instances.iter_mut().filter(|n| !beside(&n.id)).enumerate() {
         n.unit = Some(["one", "two"][k % 2].into());
     }
     let (on_one, ran) = shown(&whole).expect("on the CPU");
-    assert!(ran.iter().flat_map(|r| &r.calls).all(|c| ["world", "day"].contains(&c.0.as_str())), "the caller's section ran elsewhere: {ran:?}");
+    assert!(ran.iter().flat_map(|r| &r.calls).all(|c| beside(&c.0)), "the caller's section ran elsewhere: {ran:?}");
     let (on_two, ran) = shown(&split).expect("on the CPU");
     assert!(on_one == on_two, "other values on two units");
     for unit in ["one", "two"] {
