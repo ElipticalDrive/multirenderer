@@ -48,10 +48,7 @@ impl NodeInstance {
         let (colour, last) = (colour.own(), last.own());
         move |px| {
             let (c, l) = (colour(px), last(px));
-            if !(self.off <= self.tolerance) {
-                return c;
-            }
-            Rgb([0, 1, 2].map(|i| self.channel(c[i], l[i])))
+            if self.off <= self.tolerance { Rgb([0, 1, 2].map(|i| self.channel(c[i], l[i]))) } else { c }
         }
     }
 }
